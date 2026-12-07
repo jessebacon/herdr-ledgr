@@ -79,11 +79,11 @@
   },
   {
    "do": "prompt",
-   "text": "I'll keep an eye on the ticket for her answer."
+   "text": "I'll keep an eye on the ticket for their answer."
   },
   {
    "do": "reply",
-   "text": "Good. The tag list and both dry-run reports are attached to the ticket, so the moderator lead has everything she needs to sign off.",
+   "text": "Good. The tag list and both dry-run reports are attached to the ticket, so the moderator lead has everything they need to sign off.",
    "model_called": true,
    "extractor": null
   }

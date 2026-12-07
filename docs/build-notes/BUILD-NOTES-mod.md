@@ -1478,7 +1478,7 @@ for `bar: "sheet"` only:
   block then went from 96 to 148 px through the installer's own `place_host`, nothing else in the file
   changed, and Herdr's status showed no errors. Tests: 22.5; what is still not seen: 22.6.
 
-## 23. Asks declared first: the store and the writer (2026-12-07, branch `asks-declared-first`, not installed)
+## 23. Asks declared first: the store and the writer (2026-12-07, branch `asks-declared-first`; installed the same day, 23.12)
 
 One real session (2026-12-03 to 12-07) showed four store-side faults: an asks event from the extractor's model
 updated a recorded ask in place (a declared blocking ask became needed, three declared asks were reworded, their
@@ -1620,7 +1620,7 @@ Counted on the owner's live store on 2026-12-07, without reading text. Under the
 fix: 287 open asks of extractor origin, 283 of which convert (5 blocking, 77 needed, 201 optional; 19 sessions, 123
 in one). Earlier that day, before the review, under the looser rule and an hour or so of use earlier: 337 open asks
 in warm sessions, 269 of them model-made and untouched (4 blocking, 76 needed, 189 optional) in 17 sessions, 119 in
-one; the 34 cold sessions were not counted then. The live run has not happened: the build is not installed.
+one; the 34 cold sessions were not counted then. The live run, at the install: 290 (23.12).
 
 ### 23.7 Retention, older builds
 
@@ -1671,8 +1671,8 @@ the real `store.js` as its writer: 32 of 32 at 8.
   never converted; `open_asks` on a session still cold from before the upgrade counts its model-made open asks until
   it thaws, while the panel's merged view shows them as candidates; the Stop still writes the turn's message uuid
   into the anchor of a closed ask anchored at that turn (`on_stop`).
-- Not seen live: the migration on the real store, the lapse in a real exchange, a confirm by a real agent. The
-  build is not installed.
+- Not seen live: a confirm by a real agent, the lapse of a candidate a new extraction made. The migration on the
+  real store and the lapse of migrated candidates were seen after the install (23.12).
 
 ### 23.10 The outside review (2e7e032)
 
@@ -1714,5 +1714,30 @@ review"). The store's three, each with a check that fails on 75e9bba:
   guess whose key is among an ask's `keysWas` is dropped); nothing else reads it.
 - Tests: `test_store.mjs` 2,272 to 2,296 (2,326 after fbd7a13). Recorded again, not changed: once the migration has run, asks an older
   build's extractor adds after a rollback stay open and counted, the cost of running it once.
+
+### 23.12 Installed, seen live (2026-12-07)
+
+Installed at 17:43 from 4588ce7 on the owner's word ("please install the latest, update docs and determine if this is
+fit to push public") with the maintainer's answers file: 93 files written to `mods/ledgr`, 3 engine files copied to the
+overlay host (`store.js` and `writer.js` among the engine files), `herdr-app check` of the three mods passing, the
+installer's run of the offline suite passing on the installed copy (store 2,326; list 707 and seams 226 there against
+the repo's 709 and 240, by the lead's reading because some checks need files only the repo holds, such as `setup/`,
+not traced check by check), the installed mods identical to the repo, the threshold kept at `needed`, the doctor
+healthy before and after (it lists the new one-time copy). Read from `store.json`, `snapshot.json` and `writer.log`,
+not from any ask's text:
+
+- The migration (23.6), at the writer's first start after the install (17:43:02): `writer.log` says 290 open asks the
+  extractor had made are unconfirmed now, the store as it was kept in `store.pre-asks-<ms>.json` (782 KB);
+  `d.unconfirmed` is `{v: 1, n: 290}`; the four open asks of extractor origin that a declaration had taken over or
+  the person had touched were left alone, as counted beforehand; `store.json` stays `v: 1`. The afternoon's count
+  had been 283; more had accumulated by the install.
+- The lapse with the note (23.2, 23.11): within four minutes two sessions took a turn, every candidate of each was
+  named (`notedTurn`), and at those turns' ends 123 and 44 candidates lapsed, none made unconfirmed at or after its
+  prompt and none un-named. 117 stayed unconfirmed in 15 sessions that had not taken a turn yet.
+- `snapshot.json` (23.5): `threshold` `needed`, the `asks` map for 53 sessions, a verdict on every item, 451 KB (332
+  KB that morning on the older build); `store.json` 768 KB.
+
+Not seen: anything by eye; a new extraction's candidate outside the lead's own session (there one was seen made, named by the note and lapsed at the turn's end, and a second confirmed under its handle by a declaration of its text); a confirm by `repeat_of`;
+the snapshot rewritten after a threshold change; the chips after the migration. Not pushed.
 
 Pins (2026-11-07: the PINS lane, search, Ask here, the hold control, the box's ⌘S): `BUILD-NOTES-pins.md`.

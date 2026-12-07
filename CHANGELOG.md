@@ -4,7 +4,40 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks: the documents for the setting and the two later reviews (2026-12-07)
+### Asks: installed, seen live (2026-12-07)
+
+- Installed at 17:43 from 4588ce7 on the owner's word ("please install the latest, update docs and determine if this
+  is fit to push public") with the maintainer's answers file: 93 files written to `mods/ledgr`, 3 engine files copied
+  to the overlay host, the hooks and the MCP server already registered for both config folders, `herdr-app check` of
+  the three mods passing, the installer's run of the offline suite passing on the installed copy (hooks 301, store
+  2,326, MCP 299, the corpus 45 of 45; list 707 and seams 226 there against the repo's 709 and 240, by the lead's
+  reading because some checks need files only the repo holds, not traced check by check), the threshold kept at
+  `needed`, the installed mods identical to the repo, the doctor healthy before and after.
+- Seen live in the records, without reading any ask's text: the migration at the writer's first start (17:43:02),
+  290 open asks unconfirmed, `store.pre-asks-<ms>.json` 782 KB, `d.unconfirmed` `{v: 1, n: 290}`, four asks taken
+  over or touched left alone; two sessions' first prompts printing the note and naming every candidate, and 123 and 44
+  migrated candidates lapsing at those turns' ends, none un-named; `snapshot.json` 451 KB with the `asks` map for 53
+  sessions and a verdict on every item; `store.json` 768 KB.
+- Not seen: anything by eye, the MCP server's new results in a live session, a new extraction's candidate outside the
+  lead's own session (there one was seen made, named and lapsed, and a second confirmed under its handle by a
+  declaration of its text), a confirm by `repeat_of` through the newer server, the setting at "Not recorded", the chips after the migration. Not pushed; a pre-publication
+  audit running. The documents say so: `CLAUDE.md`, `docs/design/Asks.md`, the build notes, the design doc's
+  Section 11.
+- The pre-publication audit, independent and read-only, of the 15 unpublished commits: no privacy or secret
+  finding; two user-facing gaps, the RECIPE's "Done when" (it described a demo the build no longer draws: turn
+  17's "below threshold (2)", where the demo now shows "unconfirmed (1)" and a "not confirmed" row under CLOSED)
+  and the README's missing upgrade section, both closed in this commit (`RECIPE.md` "Done when", `README.md`
+  "Upgrading", with a Status row, the Claude Code version the server's whole instructions need, and what `prose`
+  now does).
+- `RECIPE.md` is over the installer test's warning line on purpose: 59,283 bytes, under the gallery's 65,536 (the
+  test warns from 57,344 and fails at 65,536). The facts the earlier passes cut to stay under the warning are
+  restored (the answer and sheet limits, the capture box's off line in full, the quote's rule, the off-space
+  hint, the half-pixel rounding, the second config folder, the provider's name, the server's instructions);
+  `docs/publishing-requirements.md` gives the size.
+- Reinstalled after this commit, so the installed mods equal the repo again: it changed two corpus fixtures (a
+  gendered pronoun for an invented person made neutral) and documents, no code.
+
+### 4588ce7: asks, the documents for the setting and the two later reviews
 
 - The documents brought in line with 75e9bba, 6e47fcb and fbd7a13; no code or test changed. `CLAUDE.md`: the status row
   (the setting, the two commits, the final numbers, the proposal no longer open, a third check in progress),

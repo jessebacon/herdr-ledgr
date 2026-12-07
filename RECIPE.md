@@ -78,7 +78,8 @@ beside it).
     and Retry. Under an open group with answers typed: "Paste 2 answers into pane t21" and a dim
     "pasted into the prompt, never sent".
   - Row buttons, 18 px, bordered: Done on the hovered and the cursor row; Paste in place of the
-    state word once an ask's answer is typed or picked; Promote below the threshold. A click
+    state word once an ask's answer is typed or picked; Promote below the threshold and on an
+    unconfirmed row. A click
     elsewhere on a row opens its dialog, and that row is drawn raised. Once a click has given the
     list the keyboard, the cursor row is selected with a 2 px accent left edge.
   - Footer, 30 px: the folds "older than a day (n) ›", "deferred (n) ›", "closed (n) ›", and a
@@ -86,8 +87,9 @@ beside it).
     session's archived items, dim rows with the state word "archived" and no button; each opens in the
     dialog read-only (an ARCHIVED section first, no answer box), its one action Reopen.
   - Off in this space: instead of the lanes, "ledgr is off in this space", a dim line (nothing is
-    captured or extracted here; items are kept) and a primary button "ledgr on in this space".
-    A held session whose own space is off reads "ledgr is off in <space name>".
+    captured or extracted here; items are kept), a primary button "ledgr on in this space", and a
+    line pointing at the session menu. A held session whose own space is off reads "ledgr is off in
+    <space name>".
 - **Detail dialog** (a click or Enter on a row). Centered, 60 % by 75 % of the window, which dims;
   popover fill inside Herdr's dialog frame. Header, 44 px: glyph, Ask 15 (13 px semibold), its pill,
   the facts ("decide · turn 17 · declared by the agent"), the state word, the session,
@@ -99,8 +101,7 @@ beside it).
   height, at least eight lines, eight in one column; under it a chip per attached image, a PNG's or
   JPEG's thumbnail in 112 × 72, its name, Reveal and Remove, and Paste image; then the hint and Paste
   answer), RESULT, QUESTIONS ABOUT IT, QUOTE (dim); a question's TEXT, QUOTE, ABOUT, PINS (N),
-  BRANCHES, the Branch
-  confirmation; a pin's PASSAGE (badges unverified, clipped, archived), NOTE, ANCHOR, USED IN, ITS
+  BRANCHES, the Branch confirmation; a pin's PASSAGE (badges unverified, clipped, archived), NOTE, ANCHOR, USED IN, ITS
   MESSAGE (or "That message is no longer saved; the pin keeps the passage."); a branch's QUESTION,
   MANIFEST, ASKED IN THIS BRANCH, CONCLUSION, Conclude editor, PREAMBLE. Footer: the status line; the
   buttons (a primary where the kind has one, Done, Defer ▾, the kind's own, ⋯ for the rest); the
@@ -116,10 +117,10 @@ beside it).
   Closed items stay in the list (− 3 days +), Idle sessions move out of store.json (− 7 days +,
   "never" at 0), Branch depth (− 2 +, 0 to 4), Open files with, and Off spaces (each Herdr space by
   name, on or off; an id Herdr no longer has, with Drop); the chosen value in accent. Footer: the
-  status line and the path of config.json, "edit anything
+  status line (what the last click saved, or why not) and the path of config.json, "edit anything
   else there".
 - **Text scale** (0.8 to 1.6) multiplies every text size above, the heights of one-line rows and
-  buttons, the glyph column and the checkboxes; icons keep their size, and the host
+  buttons, the glyph column and the checkboxes, to a half pixel; icons keep their size, and the host
   button and the chip stop at 26 px to stay inside their bars.
 - **Capture box** (cmd-J). A popup at the top of the window, 600 by 320, no dimming, so the stream
   stays visible. Title "Park a question", then "t21 · <name> · turn N (working)" and the agent pill;
@@ -128,7 +129,8 @@ beside it).
   characters), else a "Quote (optional)" field and a one-line reason; the hints "Enter park · ⌘Enter
   park + /btw · ⌘S pin · Esc cancel"; "session: t21 ↻ 1/3" to switch. From the PINS lane, pins mode,
   600 by 340: "Ask about 2 pins", up to four pin labels, no quote. Over a pane where ledgr is off:
-  "ledgr is off in this space", "Nothing is parked.", no field.
+  "ledgr is off in this space", "Nothing is parked. The ledgr panel's session menu (›) turns it on
+  again for this space.", no field.
 - **Header chip** (optional), in each pane header, 18 px, 10.5 px text: hidden with nothing open;
   "? 2", dim, while the agent works and you parked questions this turn; "1 blocking · 2 asks · 1
   parked" in blocked on a faint blocked tint while a blocking ask is open, even while the agent
@@ -150,18 +152,21 @@ beside it).
   by what the task needs, never by tone: blocking (the agent stopped or cannot finish without you),
   needed (the task is not done until you act), optional (a suggestion). Declared first, and the
   declaration is the ledger: told at session start, the agent declares each blocking or needed item
-  with ledgr's declare_asks tool when the MCP server is registered (rows appear at once; a second
-  call adds), else in a fenced ledgr-asks block at the end of its reply.
-  Told that ledgr clears what blocks it and never hands you work, the agent does all the task needs
-  that it can do itself, stops for a go-ahead before a step that cannot be undone, and declares only
-  what only you can give: a step beyond the task is an offer, neither taken nor declared, and status
-  or a wait on its own subagents, tools or builds is no ask, even as "I need". Each ask carries a
-  summary: exactly what you are to do, readable without the reply. Extracted only as a guess: a turn
-  with no ledgr tool call and no block goes to the provider, and what it
-  finds is unconfirmed, never counted, until the agent declares it, you promote it, or the next turn
-  ends. The threshold decides which levels are open rows that count; the rest fold as suggestions
-  (Settings can drop them instead), and Promote lifts one. An agent ledgr has no
-  adapter for gets the questions lane only.
+  with ledgr's declare_asks tool when the MCP server is registered (rows appear at once, "declared by
+  the agent (tool)", settled at the turn's end; a second call in the turn adds), else in a fenced
+  ledgr-asks block at the end of its reply. ledgr is there to cut the back and forth and clear what
+  blocks the agent, never to hand you work: told so, the agent does all the task needs that it can
+  do itself, stops for a go-ahead before a step the task needs that cannot be undone, and declares
+  only what only you can give; a step beyond the task is an offer, neither taken nor declared; not
+  status (what is done, pending or uncommitted), and not what it waits on from its own subagents,
+  tools or builds, even when it writes "I need"; the quote is the one or two sentences that make the
+  ask. Each ask carries a summary: exactly what you are to do, readable without the reply.
+  Extracted only as a guess: a turn with no ledgr tool call and no block goes to the provider
+  (Claude Haiku by default), and what it finds is unconfirmed, never counted, until the agent
+  declares it, you promote it, or the next turn ends; the next prompt names them to the agent. The
+  threshold decides which levels are open rows that count; the rest fold as suggestions, and Promote
+  lifts one; with Asks below the threshold set to Not recorded they are not recorded at all, and the
+  agent says them in a line of prose. An agent ledgr has no adapter for gets the questions lane only.
 - **Who owns the closing list.** ledgr, the default: the agent keeps blocking and needed items out
   of its prose and ends with exactly one line, "ledgr: 3 items for you, 1 blocking", so the reply's
   last screen stays the work's. both: the reply lists them as usual and declares them too. prose: no
@@ -170,7 +175,8 @@ beside it).
 - **Following focus.** The host button and cmd-shift-J show or hide the panel. It follows the
   focused agent's session across spaces unless held; a chip click shows the panel on that chip's
   session. A focused agent pane with no ledgr session yet says "no ledgr session yet" and that it
-  joins at its next prompt; a shell keeps the last session.
+  joins at its next prompt (a second config folder needs its own hook entries); a shell keeps the
+  last session.
 - **The list's keyboard.** A click gives the list the keyboard: Up and Down move one, PageUp and
   PageDown eight, Home and End to either end, over every row, lane head and fold line; Enter does
   what a click there does (a row opens its dialog); Space checks a pin; Esc clears the cursor. Up
@@ -183,7 +189,7 @@ beside it).
   show the next or previous item of its lane in place, in the panel's order (asks by turn, newest
   first, blocking first, below the threshold last; questions; pins), posting the typed answer first;
   the panel's cursor follows, and at either end nothing moves. A several-line answer is read back as
-  one. On close, a typed answer
+  one; the box holds 4,000 characters, and a sheet over 24,000 is refused. On close, a typed answer
   is posted, the cursor returns to the row, the dialog's last words show in the status line, and the
   keyboard returns to the list after Esc or a closing act, stays in the pane after a paste or Go to
   anchor, and stays where you clicked otherwise. A Conclude text being edited is kept for a day.
@@ -323,8 +329,8 @@ beside it).
   writes `terminals/<t>.json` (terminal to session id, transcript path, cwd, turn, space) and
   `sessions/<sid>.json` (`config_dir`, `profile`, `space`, `ledgr_off`, `instruct_mode`), spools
   `session_start` (a fork carrying `LEDGR_PARENT` also `branch_started`, a compact `compacted`), and
-  prints the mode's instruction (`lib/asks-instruction-ledgr.txt` or `-both.txt`; then `-blocking-only.txt`
-  with `extract.belowThreshold` drop at `blocking`). UserPromptSubmit
+  prints the mode's instruction (`lib/asks-instruction-ledgr.txt` or `-both.txt`; then
+  `-blocking-only.txt` with `extract.belowThreshold` drop at `blocking`). UserPromptSubmit
   counts the turn, spools `prompt` with its `[A5]` / `[Q3]` refs, then one `answers_landed`,
   `confluence_landed` or `pins_asked` per marker message; it prints a note naming unconfirmed asks
   after a turn whose model call found any (`instruct_reinject`), the new wording once after an
@@ -334,8 +340,8 @@ beside it).
   block of the turn, `last_assistant_message` last; that message alone, marked `lagged`, while the
   transcript lags) and `<turn>.json`, and spools `pending`; part B (`extract.sh`, in the background)
   finds the message uuid (at 0, 1, 2, 4 s, rewriting lagged files), spools `stop`, settles the turn
-  from `mcp/<sid>/<turn>.json` (made by any ledgr tool call), else a valid block, else the
-  provider (forced JSON output), and spools `asks`. Stop prints nothing.
+  from `mcp/<sid>/<turn>.json` (made by any ledgr tool call; each declared ask once), else a valid
+  block, else the provider with forced JSON output, and spools `asks`. Stop prints nothing.
 - **The block**, one bullet per item: `- blocking · decide · Choose how many approvals a release
   needs · "the sentence it comes from" · options: one | two · summary: The gate is built and off; I
   recommend one.` (level and kind required; quote, options and the summary optional, the summary
@@ -350,14 +356,19 @@ beside it).
   refs.
 - **The MCP server** (`bin/mcp/ledgr_mcp.py`, stdio JSON-RPC; tools only when `HC_TERMINAL_ID` or
   `LEDGR_TERMINAL` is set): `declare_asks` (items with level, kind, text, summary, quote, options,
-  recommended, `repeat_of`; an item without a summary refuses the call;
-  spools `asks` with `source: "tool"`; a second call adds; returns handles, effects and the pointer
-  line), `resolve_asks` (one `act` event per ask, `actor: "agent"`; a result per handle: resolved,
-  already_closed with how, not_recorded, unknown), `open_asks` (open asks with their verdict, the
-  unconfirmed, the closed of 7 days), `parked_questions` (an empty list with a note until the panel
-  has a release action). Every call marks `mcp/<sid>/<turn>.json`; results carry `warnings`,
-  `do_next`. In an off space each answers `off: true` and writes nothing. Details:
-  `bin/mcp/README.md`.
+  recommended, `repeat_of`; an item without a summary refuses the whole call, nothing recorded;
+  spools `asks` with `source: "tool"`; a second call in the turn adds; returns each item's handle,
+  state and effect, the turn's open declarations and the pointer line; with `extract.belowThreshold`
+  drop, an item below the threshold is held back and listed in `below_setting`), `resolve_asks`
+  (handles and a note; one `act` event per ask, `actor: "agent"`, recorded as `resolvedBy:
+  "agent"`; a result per handle: resolved, already_closed with how and turn, not_recorded, unknown),
+  `open_asks` (this session's asks with handles and their verdict, the unconfirmed ones, those
+  closed in the last 7 days; from `snapshot.json`, a cold session's from its file),
+  `parked_questions` (an empty list with a note until the panel has a release action). Every call
+  marks `mcp/<sid>/<turn>.json`, so the turn is never extracted; a result's text is rendered from
+  its JSON (`warnings` with codes, `do_next`). In an off space each answers `off: true` and writes
+  nothing. Its `instructions` say: `resolve_asks` first when the user's message settles an open ask,
+  `declare_asks` once when the reply's work is done. Details: `bin/mcp/README.md`.
 - **Spool and writer.** Every change is one JSON event, written atomically to `ledgr-data/spool/`:
   from the hooks, the box (`capture` with `request.pins`, at most 12; `pin`), the panel and dialogs
   (`act`, `clear_questions`, `retry`, `branch`, `conclude`, `close_branch`, `resume`, `forget`,
@@ -389,16 +400,18 @@ beside it).
   `sessions`, `branches`, `terminals`, and its own `pins` map, `pn_<uuid>` ids with per-session
   handles P1, P2, which nothing reading items ever sees; a cold session's record keeps `cold: {file,
   at, n}`, `n` its counts by level); `snapshot.json` (`{v, updatedAt, threshold, items, cold, asks}`,
-  read by the extractor and the MCP server: open, answered, deferred and unconfirmed items with
-  their verdict, and those dismissed in 7 days; `asks` each session's handle counter and closed
-  asks; `cold` each cold session's file);
+  read by the extractor and the MCP server: open, answered, deferred and unconfirmed items, each
+  with its verdict, `state`, `counted` and `level`, plus those dismissed in the last 7 days; `asks`
+  per session its handle counter and the closed asks the store holds; `cold` names each cold
+  session's file, which they read for its items);
   `cold/<sid>.<ms>-<rand6>.json` (one cold session, `{ledgr: "ledgr-cold", v: 1, sessionId, at,
   session, items, turns, n}`, created once) and `cold/held/<sid>/` (events kept for one whose file
   cannot be read, under their spool names); `spool/`; `terminals/`; `sessions/`; `turns/<sid>/` (the
   newest 50 per session); `mcp/<sid>/`; `archive/<sid>/items-<ms>-<rand6>.jsonl` and
   `turns-<ms>-<rand6>.jsonl` (at most 512 KiB each; `<sid>` with every character outside
   `A-Za-z0-9._-` made `_`; an id the store holds wins over any line, else the newest file's last
-  line); `store.pre-retention-<ms>.json`, `store.pre-asks-<ms>.json` (kept once); `attachments/`
+  line); `store.pre-retention-<ms>.json` (the store before housekeeping's first run, kept);
+  `store.pre-asks-<ms>.json` (the store before the asks migration, kept); `attachments/`
   (answers' images, never deleted by ledgr); `log/`; `tmp/`; `config.json`. An ask's `summary` is
   kept on its item, never in `snapshot.json`. Limits are code, `config.js` `LIMITS`: pin 4,000
   characters, note 200, 12 pins per question, 24,000 pinned characters per branch, 200 search
@@ -511,12 +524,13 @@ adding it):
 
 - **Claude Code hooks** in each Claude settings file the person chooses (the entries above). Outside
   a Herdr terminal (`HC_TERMINAL_ID` unset) they do nothing. Their only output into the model's
-  context is the instruction (about 687 words for `ledgr`, 625 for `both`, none for `prose`) and a
-  95-word note naming unconfirmed asks (32 more words at drop with blocking) at the moments listed
-  under The hooks, and in an off space the three-line off text, once.
+  context is the instruction (about 687 words for `ledgr`, 625 for `both`, none for `prose`), a
+  note naming unconfirmed asks (95 words and a line an ask, at most 8), and, with
+  `extract.belowThreshold` drop at threshold `blocking`, 32 words saying only blocking items are kept,
+  at the moments listed under The hooks; in an off space the three-line off text, once.
 - **One network endpoint.** At each turn's end with no ledgr tool call and no valid block, the
   extractor sends that turn's last assistant message (at most 60,000 characters) and the session's
-  recorded asks to the chosen provider: the Anthropic Messages API
+  recorded asks (their handles and texts) to the chosen provider: the Anthropic Messages API
   (`claude-haiku-5-5`), an OpenAI-compatible server the person names, or `claude -p` on their
   subscription. A block skips the call (unless `extract.audit_rate` samples it); provider `none`
   never calls; the MCP server makes no call. The
@@ -646,8 +660,11 @@ What tripped the build up:
   `herdr-app do mod.open --name ledgr` over a working agent opens the box; Enter writes a `capture`
   event and the row appears in YOUR QUESTIONS, the chip showing `? 1 · 0`.
 - `herdr-app do ledgr.demo` draws the three lanes with every status: Pin 1 and Pin 2, Question 9
-  with "2 pins", turn 17 with Ask 6 first (◆, blocking) and "below threshold (2)" folded; every row
-  is one line at 280 and 360 px. `ledgr.demo-detail` opens Ask 15's dialog with WHAT TO DO and the
+  with "2 pins"; at the default threshold (needed), turn 17 with Ask 6 and Ask 15 first (◆,
+  blocking) and its seven other asks, with no "below threshold" line, and Ask 3, two days old, still
+  in ASKED OF YOU under turn 12; below the groups a closed "unconfirmed (1)" line whose one row, Ask
+  13, reads "unconfirmed" with Promote (Done on hover); CLOSED holds Ask 14 reading "not confirmed"; every
+  row is one line at 280 and 360 px. `ledgr.demo-detail` opens Ask 15's dialog with WHAT TO DO and the
   passage marked, and `demo-detail:Q3`, `:P2`, `:br-q3-7c1e` draw their sections, in two columns
   and, narrow, in one; Esc leaves the cursor on that row. `ledgr.demo-settings` shows two sample
   spaces and a stale id, and saves nothing. After `ledgr.archived`, CLOSED ends with "archived (3) ·

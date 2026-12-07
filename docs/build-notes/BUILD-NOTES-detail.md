@@ -1394,7 +1394,7 @@ path is inserted plain, not quoted or with escaped spaces; that one file per lin
 **Still unseen live:** whether the clipboard script prompts when it does run (Paste image, or a clipboard holding an
 image and no file reference); whether a thumbnail draws now that an attachment line exists.
 
-## 21. Asks declared first in the reading copies (2026-12-07, branch `asks-declared-first`, not installed)
+## 21. Asks declared first in the reading copies (2026-12-07, branch `asks-declared-first`; installed the same day)
 
 What the extractor's model finds in a reply the agent declared nothing in is now a candidate, `status:
 "unconfirmed"` (`store.js`, `BUILD-NOTES-mod.md` 23): never counted, in no lane, with its own two acts. And a counted
@@ -1486,7 +1486,8 @@ the panel's drawn rows and lane count against `chips()` and `open_asks` on one s
   (the promote rule, `store.js` `isGuess`, 2e7e032): it shows as an open, promoted ask with its own level, not a
   candidate.
 - Not seen drawn: the fold, the candidate's row and dialog, the lapsed row. They are checked through the test stubs
-  and `herdr-app check` only; the build is not installed.
+  and `herdr-app check` only. Installed 2026-12-07 at 17:43 (`BUILD-NOTES-mod.md` 23.12), but nothing of it has been
+  looked at by eye yet.
 
 ### 21.6 The settings row "Asks below the threshold" (2026-12-07, 75e9bba)
 

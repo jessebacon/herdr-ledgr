@@ -923,8 +923,8 @@ there (learned on this build).
   having been named; `open_asks` on a session still cold from before the upgrade reads its file, which the
   migration has not touched, and counts its model-made open asks until it thaws, while the panel's merged
   view shows them as candidates.
-- Not seen live: the note in a real session, the gate and the settle on a real exchange, the migration's
-  candidates being named at a first prompt. The build is not installed.
+- Not seen live: the gate and the settle on a real exchange. The note at a session's first prompt naming the
+  migration's candidates was seen after the install ("Installed, seen live", below).
 
 ### The review (2e7e032), the Python part
 
@@ -980,7 +980,7 @@ below the threshold be recorded, "make it a setting maybe?". The contract and th
   prompt); the corpus gains six cases, each failing on 40a6b7b's code (`below-setting-*`): `corpus: 38 cases
   at 9: 38 passing, 0 failing as expected`.
 - Known limits: nothing recorded before the switch changes (a needed ask recorded at `blocking` stays a folded
-  suggestion until someone closes it). Not seen live, and not installed.
+  suggestion until someone closes it). Installed 2026-12-07; the setting not yet switched to "Not recorded" live.
 
 ## The second outside review, the Python side (2026-12-07, 6e47fcb)
 
@@ -1023,4 +1023,24 @@ was half fixed and four smaller faults were new, all fixed in 6e47fcb, each with
 - Known limit: where no note is expected (`prose`, `instruct_reinject` false) a candidate still lapses unnamed, as
   designed; where one is, a candidate not named waits exactly one extra turn and then lapses, named or not (the
   store's `waitedTurn`, fbd7a13, after a third check found the wait unbounded for a candidate whose mark was dropped:
-  `BUILD-NOTES-mod.md` 23.11). Not seen live, and not installed.
+  `BUILD-NOTES-mod.md` 23.11). Installed 2026-12-07; the note and the hand-over seen live (below).
+
+## Installed, seen live (2026-12-07)
+
+Installed at 17:43 from 4588ce7 on the owner's word ("please install the latest, update docs and determine if this is
+fit to push public") with the maintainer's answers file (`./install.sh --yes --answers
+examples/personal-overlay/answers.local.json`): the hooks and the MCP server were already registered for both config
+folders, the installer's run of the offline suite passed on the installed copy (hooks 301, MCP 299, the corpus 45 of
+45), the doctor was healthy before and after. Its extraction line before the install: "last 200 turns: 52 declared by
+the agent (block 0, tool 52), 148 extracted by the model". Read from `hook.log` and the store, not from any ask's text:
+
+- The note at a session's first prompt (Asks.md 6): within four minutes two sessions took a turn, and each one's first
+  prompt printed the note (`asks_note … items=8 (first prompt)`); the prompt events' `noted` covered every candidate
+  of the session (each got `notedTurn`), and at those turns' ends 123 and 44 migrated candidates lapsed, none un-named.
+  Two more sessions had been given the note and had not ended their turn.
+- Not seen: the MCP server's new results in a live session (a running session keeps the server process it started
+  with until `/mcp` or a resume; the hooks are new at once); a new extraction's candidate in any session but the lead's own
+  (there one was seen whole: `hook.log` `extract … source=model asks=1 … dropped=1`, `unconfirmed_pending`, then
+  `asks_note … items=1 (after turn N)` at the next prompt, and its lapse at that turn's end; a second was confirmed
+  under its handle by a declaration of its text); the gate on a turn with a ledgr tool call; the blocking-only text (the setting is at its
+  default). Not pushed.
