@@ -27,7 +27,7 @@
   },
   {
    "do": "reply",
-   "text": "The answer and the export file are posted on the tracker ticket. I'm noting it in the changelog now.\n\nI posted the answer as approved: it sits in the thread under the moderator lead's comment, with the 380-row export attached. She is notified. The changelog holds her answer and the row counts, in a change that is on `main` but not pushed.\n\nWhen the moderator lead replies \"approved\", I'll:\n1. Mark both batches approved.\n2. Stage them against the live site as the read-only account.\n3. Hand you the import command to run under your personal account, then one unchanged publish in the admin.\n4. Check the result and compare the before and after exports.",
+   "text": "The answer and the export file are posted on the tracker ticket. I'm noting it in the changelog now.\n\nI posted the answer as approved: it sits in the thread under the moderator lead's comment, with the 380-row export attached. They are notified. The changelog holds their answer and the row counts, in a change that is on `main` but not pushed.\n\nWhen the moderator lead replies \"approved\", I'll:\n1. Mark both batches approved.\n2. Stage them against the live site as the read-only account.\n3. Hand you the import command to run under your personal account, then one unchanged publish in the admin.\n4. Check the result and compare the before and after exports.",
    "model_called": true,
    "extractor": [
     {
@@ -71,7 +71,7 @@
   },
   {
    "do": "prompt",
-   "text": "OK. Tell me when she answers."
+   "text": "OK. Tell me when they answer."
   },
   {
    "do": "reply",

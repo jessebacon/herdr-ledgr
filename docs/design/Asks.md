@@ -5,7 +5,8 @@ commits of Section 11: 96f888d (1), 57f94c6 (2), 696c81c (3), 4052344 (the promp
 runs, 8.1), 3770437 (4), b0e7c2a (5), e36fa2f (6), 0a8cf1a (7), 14cfa66 (the outside review's findings),
 then the documents (8: 7108117), then the setting of Section 13 (7278ab8, asks below the threshold, the corpus's
 9), then 9604d73 (the second outside review's findings, the corpus's 10), then 9d1ffae (the third check's one
-finding: an un-named candidate waits one turn, then lapses; the corpus's 11); not installed, the live check pending. The
+finding: an un-named candidate waits one turn, then lapses; the corpus's 11), documented in c2367a1; installed on
+the owner's machine 2026-12-07 at 17:43 from c2367a1, seen live in part (Section 12, "Seen live"); not pushed. The
 text below is the contract the builders followed, with the places where the build changed it brought in line with
 the code: 3.3.4's order and 3.7's thaw (commit 4), 8.1's tuned prompt (4052344), 3.3.1, 3.3.4, 3.4, 3.6, 3.7, 5.1,
 6, 8, 10, 11 and 12 after the first review (14cfa66), 3.3.3, 3.3.4, 6, 11, 12 and 13 after the second (9604d73), and 3.3.4, 10, 11 and 12 after the third (9d1ffae). File and line numbers are a6f52bc's, and Section 12's "Not checked" is the contract's
@@ -833,7 +834,8 @@ outside `run-all.sh` until commit 7, with the count below.
   review's fixes, 14cfa66, came after 7 and changed code and suites; the documents followed it.)
 - `RECIPE.md` is 57,329 bytes; the guard warns from 57,344 and fails at 65,536. Commit 8 replaces its
   sentences on offers, the reinjection, the snapshot and the extractor (:150-:169, :331, :393, :420, :515)
-  and adds nothing net (built: 57,328).
+  and adds nothing net (built: 57,328; after the pre-publication audit the facts cut to fit were restored and
+  the RECIPE stands at 59,283, over the warning line on purpose).
 - The 2026-11-05 decision "offers are extracted as optional" and the 2026-11-06 "a second call in the turn
   replaces the first" are superseded; `CLAUDE.md`'s log says so in commit 8.
 
@@ -904,6 +906,31 @@ Not checked:
 - The new prompt (8.1) has not been sent to a model; the live layer (10.2) is its first test. The word
   counts are those of drafts.
 - `herdr-app check`, and how the dialog and the fold draw, were not tried.
+
+Seen live after the install (2026-12-07, 17:43, from c2367a1; read from the store, `writer.log` and `hook.log`, not
+from any ask's text), which settles part of the list above:
+
+- The migration (3.6) at the writer's first start after the install: 290 open asks the extractor had made became
+  unconfirmed, the store as it was kept in `store.pre-asks-<ms>.json` (782 KB), `d.unconfirmed` `{v: 1, n: 290}`; the
+  four open asks of extractor origin a declaration had taken over or the person had touched were left alone, as
+  counted beforehand; `store.json` stayed `v: 1`. The number was counted, no longer estimated: 283 that afternoon
+  under the final rule, 290 at the install.
+- The note at a session's first prompt (6) and the `notes`/`noted` hand-over (3.3.4): within four minutes two
+  sessions took a turn; each one's first prompt printed the note (`asks_note … items=8 (first prompt)`), every
+  candidate of the session got `notedTurn`, and at those turns' ends 123 and 44 candidates lapsed, none made
+  unconfirmed at or after its prompt and none un-named. 117 stayed unconfirmed in 15 sessions that had not taken a
+  turn yet.
+- The snapshot's growth (3.5), measured: 332 KB that morning on the older build, 451 KB after, with the `asks` map for
+  53 sessions and a verdict on every item; `store.json` 768 KB.
+- `herdr-app check` passed for the three installed mods (it passed from the repo at every commit).
+
+Not seen live: anything by eye (the `unconfirmed (N)` fold, the candidate's row and dialog, a lapsed row's "not
+confirmed", the settings row of Section 13); the MCP server's new results in a live session (a running session keeps
+the server process it started with until `/mcp` or a resume; the hooks are new at once); a new extraction's candidate in any
+session but the lead's own (the lapses first seen were migrated ones; there one was seen made, named by the note and
+lapsed at its turn's end, and a second confirmed under its handle by a declaration of its text, on turns the session's
+older MCP server process did not gate); a confirm by `repeat_of`; the
+setting switched to "Not recorded"; the chips after the migration; what an older build does with an unconfirmed item.
 
 ## 13. Below the threshold: a setting
 
