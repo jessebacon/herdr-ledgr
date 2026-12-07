@@ -4,7 +4,25 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Herdr 0.1.19's layout: a bare panel, the host in the sheet tab bar, the chip's two looks (2026-12-03)
+### Asks, declared first (1 of 8): the regression corpus, failing first (2026-12-07)
+
+- One real session (2026-12-03 to 12-07) showed the ledger filling with asks the agent never declared,
+  declared asks rewritten by the extractor, a handle a tool had returned deleted, and a blocking ask the
+  panel hid while the chip counted it. The contract for the fix is `docs/design/Asks.md`; it is built in
+  eight small commits, and this one adds only the proof.
+- `mods/ledgr/fixtures/corpus/`: 23 cases, each a reply, the asks declared in and before its turn, the
+  extractor's output as scripted, and the ledger, the `open_asks` result and the panel's counts expected
+  after. The texts are invented (a recipe site); nothing in them is the session's own text.
+- `bin/tests/test_corpus.mjs` (with `corpus_extract.py` and `test-corpus.sh`) drives the real store, the
+  real MCP server over stdio and the real `extract()` with only the model call replaced, on a scratch
+  `ledgr-data`. `fixtures/corpus/at.json` says which commit of the plan the code is at: a case must fail
+  before its `green_from` commit and pass from it on.
+- On this commit's code: `corpus: 23 cases at 1: 0 passing, 23 failing as expected`. It joins
+  `tests/run-all.sh` with the last code commit.
+- `tests/run-extract-fixtures.py --corpus` sends the same replies through the extractor (with `--live`,
+  to the real model; on demand only), and its checks gain `count_max`.
+
+### e07b616: Herdr 0.1.19's layout, a bare panel, the host in the sheet tab bar, the chip's two looks
 
 - Jesse: "read the latest herdr release notes for layouts … See if there is anything you can take advantage of
   and make appropriate updates. Be precise as this is not an exploratory exercise". Herdr 0.1.19's `main` has no

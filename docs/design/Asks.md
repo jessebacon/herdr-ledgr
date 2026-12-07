@@ -1,0 +1,793 @@
+# ledgr asks: declared first, extracted only as a guess (build contract)
+
+Date: 2026-12-07. Status: a contract, not built. Branch `asks-declared-first`, on top of e07b616; every
+file and line number below is that commit's. Builds on `Herdr ledger mod design.md` (the store, the hooks),
+`Detail.md` (the list and the dialog), `Retention.md` (what leaves `store.json`) and
+`mods/ledgr/bin/mcp/README.md`. Builders implement it commit by commit (Section 11) and make no design
+decision of their own: where this text is silent, ask.
+
+The evidence is one real session, 2026-12-03 to 12-07. Its ledger showed the person ten asks the agent
+never declared, changed four the agent had declared, deleted one handle a tool had returned, and hid a
+blocking ask the chip still counted. The cause is one idea applied in too many places: the extractor (a
+model call at Stop) was treated as an author of the ledger. From here on the agent's declaration is the
+ledger, and the extractor only proposes.
+
+## 0. Decisions at a glance
+
+| | Topic | Decision | Why, in one line | Section |
+|---|---|---|---|---|
+| a | How a guess is stored | Status `unconfirmed`; the model's level in `levelHint`, no `level`, no `blocking` | Every reader of `status === "open"` ignores it unchanged; an older build neither shows nor counts it | 3.1, 3.7 |
+| b | The lapse | At a turn's own `asks` event (any source, `skip` and `error` too), every candidate recorded before that turn's prompt becomes `dismissed`, `dismissedBy: "lapse"` | It is the only event every ended turn has; a `!` reply keeps the turn number, so it never counts as later | 3.3.4 |
+| c | Promote on a guess | `open`, level = the hint when blocking or needed, else needed, `promoted: true` | A promoted ask counts whatever the threshold, as today | 3.4 |
+| d | The gate's mark | Every ledgr tool call upserts `mcp/<safe sid>/<turn>.json`; the Stop then emits `source: "tool"` with the unsettled entries (none: an empty list) | One file, one existing path: no model call, the settle and the lapse run | 4.1, 5.1 |
+| e | `repeat_of` from the model | Kept in the schema as "already recorded"; dropped in Python, refused again by the store; the model sees handles and texts, no state, no origin | A mark is a deterministic drop; state would invite "closed, so new" | 4.2 |
+| f | A model event in the store | Creates `unconfirmed` items only; never changes an item, never adds to `raised`, never surfaces the chip | One invariant covers R1 and R3 | 3.3.3 |
+| g | Several calls in a turn | The turn file is the union by handle and text; the Stop re-emits each entry once (`settled`); `resolve_asks` takes its handles out | A second Stop of the same turn (a `!` reply) must not drop a verified quote or bring an item back | 5.1 |
+| h | Closed handles | `snapshot.json` gains `asks[sid] = {next, closed}`; the archive only for a handle below `next` found nowhere else; a cold session from its file | The snapshot is the one file every Python reader already reads | 3.5, 5.5 |
+| i | Tool JSON | New fields beside the old ones; the text is rendered from the JSON alone | Then nothing can exist only in the text | 5.2 to 5.6 |
+| j | One definition | `store.js` `itemVerdict(it, threshold)`; `snapshot()` writes `state` and `counted` per item; age never moves a counted ask (old suggestions and, as today, old parked questions still fold) | The chip, the lane, the host and Python read one verdict | 3.2, 7.1 |
+| k | The note | The extractor marks the session; its next real prompt prints the handles once; `instruct_reinject` switches it; none in `prose` or an off space | Names the items, 95 words in place of 596 | 6 |
+| l | Wording | `extract-system.txt` whole; two edits in each instruction; seven in the server's texts | Only what R4 to R7 change, and the pointer clause | 8 |
+| m | Old items | `Store.migrateUnconfirmed` at every writer start; `store.pre-asks-<ms>.json` once, before the first change | Idempotent, so items an older build adds after a rollback convert too | 3.6 |
+| n | List and dialog | A fold `unconfirmed (N)` under ASKED OF YOU; state words "unconfirmed", "not confirmed"; Promote and Done; no Defer, no answer box | A guess gets the two acts that settle it and nothing that would open it by a side door | 7 |
+| o | Tests | Every pin by file and line, with what it asserts instead; no `test_no_keystrokes.py` rule changes; no new engine file | A builder changes a pin only where this says so | 9 |
+
+## 1. What went wrong
+
+1. The extractor made ten items from undeclared prose (offers, status lines, a third party's step, future
+   and conditional steps, "nothing needed yet", another session's approval quoted from a fenced hand-off
+   prompt, one live procedure split in two); two were stored blocking, four needed. `extract-system.txt`
+   asks for offers (:1-:3, :36-:38, :57-:58) and has no rule for the rest.
+2. A model ask marked `repeat_of` overwrote the item it named, whatever its origin, and reopened an answered
+   one (`store.js` :723-:739): a declared blocking ask became needed, three were reworded, and an audit table
+   that named handles re-raised them.
+3. Only `declare_asks` wrote the turn file that stops the model call (`ledgr_extract.py` :349-:358): seven of
+   the ten came from turns in which the agent called `resolve_asks`. A second `declare_asks` deleted the
+   first call's untouched asks (`store.js` :666-:671), and one ledgr turn was three replies: a `!` command
+   starts a reply and a Stop with no UserPromptSubmit.
+4. The agent received `structuredContent` alone (`ledgr_mcp.py` :506), so what only the text said never
+   arrived; and `resolve_asks` read `snapshot.json`, which holds no resolved item, so a closed handle was "unknown".
+5. The panel folded away an open ask older than a day (`panel.js` :1645-:1647, `listing.js` :301-:304) that
+   the chip and `open_asks` still counted. The reinjection reprinted the whole instruction and named no item.
+
+## 2. The rules
+
+- **R1** A declared ask (origin `tool` or `extract_block`) changes only by the agent's later declaration
+  that names it (`repeat_of`, or the same text) or by the person's acts. (3.3)
+- **R2** No extraction in a turn in which the agent called a ledgr tool or wrote a block ledgr could read. (4.1)
+- **R3** The extractor never re-raises: a candidate that matches a recorded ask is dropped. (3.3.3, 4.2)
+- **R4** Never extracted: offers, status, third-party and other-session steps, fenced or quoted text,
+  conditional or future steps, "nothing needed yet", mentions of recorded asks. One procedure, one candidate. (4.2, 8.1)
+- **R5** What extraction produces is `unconfirmed`: never counted; confirmed by the agent, promoted by the
+  person, closed by either, or lapsed at the next turn's end. (3.1 to 3.4, 6, 7)
+- **R6** A second `declare_asks` adds; a returned handle stays until someone closes it. (3.3.2, 5.1, 5.2)
+- **R7** `resolve_asks` answers per handle: resolved, already closed (how, turn), not recorded, unknown. (5.3)
+- **R8** Everything the agent must know is in `structuredContent`. (5.6)
+- **R9** One definition of "open and counted", written into the snapshot per item. (3.2, 3.5, 7.1)
+
+## 3. The store (`mods/ledgr/store.js`; no new module, `ENGINE_FILES` unchanged)
+
+### 3.1 Fields
+
+| Field | Where | Meaning |
+|---|---|---|
+| `status: "unconfirmed"` | an agent ask, `origin: "extract_model"` | A candidate: neither open nor closed (`counts` and `isClosed` are both false) |
+| `levelHint` | a candidate | The model's level, `blocking` or `needed`. The item has no `level` and no `blocking` key, so `levelOf` and `isBlocking` never read the guess |
+| `unconfirmedAt` | a candidate | ms: the `asks` event's `at`, or the migration's time (3.6) |
+| `dismissedBy: "lapse"` | with `status: "dismissed"` | Closed as not confirmed (3.3.4). `setStatus` clears it like `"clear"` |
+| `confirmedTurn`, `confirmedAt` | a confirmed candidate | When the agent's declaration took it over |
+| `d.unconfirmed` | the store's top level | `{v: 1, at, n}`: the migration ran (3.6) |
+
+`OPEN_STATES` (:96, what `snapshot()` keeps) gains `"unconfirmed"`. `isClosed`, `levelOf`, `isSuggestion`,
+`isBlocking` are unchanged.
+
+### 3.2 The one definition
+
+```js
+export function itemVerdict(it, threshold = DEFAULT_THRESHOLD)   // -> { state, counted, level }
+export function closedHow(it)   // -> "person" | "agent" | "answer" | "branch" | "dismissed" | "cleared" | "lapsed" | null
+```
+
+`itemVerdict`, first match: closed → `closed`; `deferred` → `deferred`; `answered` → `answered`;
+`rejoin_pending` → `rejoining`; `unconfirmed` → `unconfirmed`; `open` or no status → for an agent ask
+`suggestion` when `isSuggestion(it, threshold)`, else `open`; for a parked question `open`; anything else →
+the status as a string. `counted` is true for state `open` only. `level` is `levelOf(it)` for an agent ask
+that is not `unconfirmed`, else `null`.
+
+`closedHow`: resolved → `resolvedBy` `agent`, `answer` or `branch`, else `person`; dismissed → `dismissedBy`
+`lapse` → `lapsed`, `clear` → `cleared`, else `dismissed`; not closed → `null`.
+
+`Store.counts(it)` (:309) becomes `itemVerdict(it, this.threshold).counted`. `countsOf` (:1647) and
+`coldCounts` (:1622) count warm items through `itemVerdict` and gain `unconfirmed` (a stub's `n.unconfirmed`;
+absent reads as 0). `chips()` is unchanged (it calls `counts`), and so are `host.js` and `ledgr-pane`,
+which read the chips. Nothing else in the mod tests `status === "open"` to decide what counts: `panel.js`,
+`listing.js` and `detail.js` use `itemVerdict` or `listing.js` `placeOf` (7.1).
+
+### 3.3 `on_asks`, by source
+
+Unchanged up to the uuid lines (:642-:652). Then:
+
+1. `midTurn` as today (:656). Not mid-turn: clear `s.pending` as today, then `this.lapse(s, turn, at)` (3.3.4),
+   before any return, whatever `ev.source` is.
+2. `skip`, `error`, no `asks` array: as today (:659-:660).
+3. `ev.replaces_turn` is never read: :663-:672 go (R6). Nothing in `on_asks` deletes an item.
+4. Per ask, `text`, `quote`, `hash`, `key`, `fields`, `anchor` as today (:676-:702). For a model event
+   `fields` carries `levelHint: level` in place of `level` and `blocking`.
+5. `ev.source` `tool` or `block`: the declared path (3.3.1, 3.3.2). Anything else: the model path (3.3.3).
+6. After the loop, as today (:756-:757): `settleAnswered` when not mid-turn, then the surfacing.
+
+#### 3.3.1 The declared path
+
+`same` as today (:707-:708).
+
+- `same`, closed: a mid-turn tool event treats it as `prior` below; a settle (tool, not mid-turn) and a
+  block leave it untouched (no field, no `updatedAt`, not raised).
+- `same`, `unconfirmed`: confirm (3.3.2). `same`, otherwise: as today (:710-:716).
+- No `same`: `prior = repeat ?? byKey` as today (:719-:727). `unconfirmed` → confirm; open or deferred → as
+  today (:730-:733); answered → as today (:735-:740); closed or none → a new open item as today (:744-:753).
+
+#### 3.3.2 Confirm
+
+`Object.assign(it, fields)`; without a usable summary in the event, `delete it.summary` (a declared item
+never carries the extractor's words); `it.key = key`; `it.anchor = { ...it.anchor, ...anchor }`;
+`it.origin = origin`; `delete it.levelHint; delete it.unconfirmedAt`; `this.setStatus(it, "open", at)`;
+`it.confirmedTurn = turn; it.confirmedAt = at`; add to `raised`; not mid-turn and `counts(it)`: `created++`.
+The handle, `id`, `createdTurn` and `createdAt` stay.
+
+#### 3.3.3 The model path (R1, R3, R5)
+
+A model event creates candidates and does nothing else. `same` (:707), `byKey` (:719) and `repeat`
+(:723-:726) are not consulted for it: the steps below stand in for all three. Per ask, in this order:
+
+1. `a.repeat_of` or `a.repeat_of_handle` is set: drop.
+2. An agent ask of the session has `norm(it.text) === norm(text)` or `it.key === key`, and is not closed, or
+   was closed within `DISMISSED_DAYS` (7) of `at` by `resolvedAt ?? updatedAt`: drop.
+3. Else a new item as :745-:753 builds it, with `status: "unconfirmed"`, `levelHint`, `unconfirmedAt: at`,
+   `origin: "extract_model"`, the next `A` handle, no `level`, no `blocking`; `repeatOf` = the id of a
+   same-text ask closed longer ago, when there is one.
+
+A drop touches nothing: no field, no anchor, no `updatedAt`, no `lastSeenTurn`. A model event never adds to
+`raised` (so an answered ask the reply mentions settles as answered) and never increments `created`.
+`writer.js` :840 sets `newAsks` only for an event whose `source` is not `model`.
+
+#### 3.3.4 The lapse
+
+```js
+lapse(s, turn, at)   // from on_asks, not mid-turn, every source
+```
+
+When `turn >= s.turn`: every agent ask of the session with `status === "unconfirmed"`,
+`num(it.createdTurn) < turn` and `num(it.unconfirmedAt) < num(s.promptAt)` gets
+`setStatus(it, "dismissed", at)` and `dismissedBy = "lapse"`. An event of an older turn (a late extraction,
+a re-run) lapses nothing; the current turn's event does. A candidate recorded after the current turn's prompt
+(a slow extraction) waits one turn more, so it is named to the agent first (6). A `!` reply ends with the
+same turn number: nothing is "before" it, nothing lapses.
+
+### 3.4 Acts
+
+| Act | On an `unconfirmed` item |
+|---|---|
+| `promote` (`act`, :1291) | `setStatus(it, "open", at)`; `level` = `levelHint` when blocking or needed, else `needed`; `blocking = level === "blocking"`; `promoted = true`; `promotedAt = at`. `levelHint` stays as provenance |
+| `reopen` on an item with `levelHint` and no `level` (a lapsed or closed candidate; the archive's `restore` too) | The reopen as today, then the promote rule: the person's Reopen makes it an open ask |
+| `resolve`, `dismiss` (the person) | As today |
+| `resolve` with `actor: "agent"` (`on_act`, :802) | As today: resolved, `resolvedBy: "agent"` |
+| `defer`, `draft`, `btw` | Refused: `act` returns false |
+| An `[A9]` ref in a prompt (`on_prompt`, :586), an answer sheet (`on_answers_landed`, :1057) | The promote rule first, then as for an open ask: the person's answer is their confirmation |
+
+### 3.5 `snapshot()`
+
+```json
+{"v": 1, "updatedAt": 0, "threshold": "needed", "items": [], "cold": {},
+ "asks": {"<sid>": {"next": 23, "closed": [{"h": "A9", "how": "person", "turn": 11, "at": 0, "text": "…"}]}}}
+```
+
+- Each item copy gains `state` and `counted` (`itemVerdict(it, this.threshold)`), and `level` when the
+  verdict has one. `summary`, `draft`, `pins` stay out; the 200-character quote cut stays.
+- `items` keeps what it keeps today plus `unconfirmed` items (dismissed ones 7 days, lapsed among them).
+- `asks[sid]`, for every session whose `nextHandle.A` is over 1: `next` (that counter) and, for a warm
+  session, `closed`: every closed agent ask the store holds, newest first by `at` (`resolvedAt ??
+  updatedAt`), `how` from `closedHow`, `turn` = `answeredTurn` for `answer`, else `resolvedTurn`, `text` whole.
+  A cold session gets `next` only (its closed asks are in its file).
+- Growth, estimated (the live file was not read): about 30 bytes an item for the verdict and about 200 a
+  closed ask still in the store; with 800 kept items and 100 closed asks, about 45 KB. `snapshot.json` is
+  written by `writeWhole`, which has no cap.
+- A running MCP server from before the install reads this file unharmed: unknown keys are ignored, an
+  `unconfirmed` item is neither open nor dismissed to it, and it resolves one by handle correctly.
+
+### 3.6 The migration
+
+```js
+unconfirmedPlan()             // -> ids, mutates nothing
+migrateUnconfirmed(now)       // -> the number changed
+```
+
+An item converts when it is an agent ask with `status === "open"`, `origin === "extract_model"`,
+`promoted !== true`, no `answer`, an empty `draft`, and no parked question whose `parentId` is its id (the
+person never touched it). Converted:
+`levelHint = levelOf(it)` (`optional` stays `optional`), `delete it.level; delete it.blocking`,
+`status = "unconfirmed"`, `unconfirmedAt = now`; `updatedAt` unchanged. No path of the new build leaves an
+item in that shape, so the step is idempotent.
+
+`writer.js` `start()`, a named step `mark("asks migration")` between `applyConfig` (:488) and the save
+(:503), in `migrateAsks(gen)`: with a non-empty plan and `d.unconfirmed?.v !== 1`, first keep the store as
+read in `store.pre-asks-<ms>.json` (`writeLarge` of `this.storeText`, bounded as :483; `LARGE_TMP`, :103,
+gains `asks` beside `retention`); a copy not written converts nothing, sets a note and a `writer.log` line,
+and the next start tries again. Then `migrateUnconfirmed`, and `d.unconfirmed = {v: 1, at, n}` when it was
+missing. Later starts convert without a copy. Like every step of the start, it writes nothing once
+`live()` is false. `--check` (`setup/ledgr_setup.py` :2401) lists the copy.
+
+What happens next: each converted item waits in its session's fold (7.2); the agent is told at that
+session's first real prompt after the upgrade (6); it lapses when that turn ends, unless confirmed or
+promoted. A session that never runs again keeps its candidates until it goes cold with them.
+
+### 3.7 Older builds, retention, cold sessions, the archive
+
+- `store.json` stays `v: 1`. A build before this one keeps an `unconfirmed` item and never shows, counts,
+  snapshots, archives or lapses it (read from its code, not run): `counts` wants `open`, the lanes want
+  open, answered or rejoining, the folds want stale, deferred or closed. Its extractor may raise the same
+  text as a second, open item. After the re-upgrade every start's migration converts what it left.
+- A lapsed item is a dismissed item: `archivable` (:1390) takes it after `max(retention_days, 7)` days, the
+  CLOSED fold lists it, the archive's Reopen restores it (and promotes it, 3.4).
+- A candidate keeps no session warm. It goes cold in the session's file, comes back at the thaw, and lapses
+  at the next turn's end. `planFreeze`, `thaw`, `mergeCold`, `coldLacks` need no change.
+
+## 4. Extraction (`bin/lib/ledgr_extract.py`, `ledgr_asks.py`, `asks.schema.json`)
+
+### 4.1 The gate (R2)
+
+`extract()` (:328), in this order:
+
+1. `decl = tool_declaration(sid, turn)`: the turn file exists for this session and turn (5.1), with or
+   without asks. With `decl` and no valid non-empty block: `source: "tool"`, `gate: "tool"`,
+   `replaces_turn: False`, `asks` = the unsettled entries (5.1), which may be none. No model call, whatever
+   the reply's length or `extract.mode`.
+2. Under `MIN_CHARS`: `skip`, as today.
+3. A block that parses (`pb["found"] and pb["valid"]`): with items, `source: "block"`; an empty JSON array,
+   `source: "skip"`, `gate: "block"`. No model call. With `decl` too, the block's event is the turn's; the
+   tool's items stand as declared, their quotes unverified.
+4. `block-only`: `skip`. Otherwise the model (4.2). A block that does not parse does not gate: it declares
+   nothing, and losing every ask of that reply without a trace is worse than a guess (12).
+
+`extract.mode: "always-model"` is read as `block-first`: its one effect, the model beside a valid block, is
+what R2 ends. `extract.audit_rate` is unchanged: the audit logs and spools nothing.
+
+### 4.2 What the model is shown, and what is dropped (R3, R4)
+
+`session_asks(sid, snapshot_path=None, now_ms=None)` replaces `recorded_asks` (:197) and returns
+`{rows, closed, next, threshold, cold}`: `rows` are the session's agent asks from `session_items`, each with
+its verdict; `closed` and `next` are 5.5's. `MAX_OPEN` and `MAX_DISMISSED` go. `SNAPSHOT_STATES` (:56) and
+`snapshot_copy` keep `unconfirmed`.
+
+`verdict(it, threshold)` returns the item's `state`, `counted`, `level` as the snapshot wrote them. For an
+item without them (a snapshot from an older writer, a cold file's item, which the writer never rewrites) it
+computes `itemVerdict`'s rule; `threshold` is the snapshot's, else `config.json`'s. This mirror is the only
+place Python computes a verdict, and `test_seams.mjs` holds it equal to `store.js` (9).
+
+Recorded, for this section: every row that is not closed, and every `closed` entry with `at` within 7 days.
+
+`user_text` (:291) lists `RECORDED ASKS (already in ledgr for this session; never list one again):` then
+`<handle>: <text, 200 characters>` per line, live rows first (highest handle first), then closed ones
+(newest first), at most `MAX_SHOWN = 40`; none: `RECORDED ASKS: none`. No state, no origin, no second list.
+
+`model_asks` (:306) validates as today with `known` = every recorded handle, then `drop_recorded(asks,
+prose, rec)` removes, with a reason each (`res["dropped"]`, at most 10, and `dropped=N` in `hook.log`):
+
+| Order | Dropped when | Reason |
+|---|---|---|
+| 1 | `level == "optional"` | `optional` |
+| 2 | `repeat_of_handle` is set | `marked A5` |
+| 3 | `norm_key(text)` equals a recorded ask's | `same text as A5` |
+| 4 | the text holds a token `A<n>` (not inside a longer word) with `n < next`, or, without `next`, a recorded handle | `names A5` |
+| 5 | the verified quote is in the message but not in `outside_fences(prose)` | `fenced` |
+
+`outside_fences(prose)`: the message without its fenced blocks (a line of at most three spaces then three or
+more backticks or tildes, to the closing fence of the same character and at least that length, or to the end)
+and without block-quote lines (at most three spaces, then `>`). A candidate whose quote did not verify is kept.
+
+`asks.schema.json`: the `level` enum becomes `["blocking", "needed"]`; `repeat_of` stays. `ledgr_asks.py`
+is unchanged (blocks and tools still accept `optional`).
+
+## 5. The MCP server (`bin/mcp/ledgr_mcp.py`)
+
+### 5.1 The turn file, `mcp/<safe sid>/<turn>.json`
+
+```json
+{"v": 2, "session_id": "…", "terminal": "t12", "turn": 14, "calls": 2,
+ "tools": {"declare_asks": 2, "resolve_asks": 1, "open_asks": 0, "parked_questions": 0},
+ "event_ids": ["…"], "synthetic": false, "updated_at": 0, "pointer": "ledgr: 2 items for you, 1 blocking",
+ "asks": [{"text": "…", "level": "blocking", "…": "the ask as spooled", "handle": "A21", "call": 1, "settled": false}],
+ "withdrawn": ["A20"], "handles": ["A22"]}
+```
+
+- `mark_turn(sid, turn, tool)`: every tool call that resolved its session and is not off creates the file or
+  adds one to `tools[tool]`, under `C.Lock("mcp-" + sid)`. A `declare_asks` refused for a missing summary
+  or with every item rejected marks too. It prunes the folder as `declare_asks` does today (`KEEP_TURNS`).
+  This is R2's gate.
+- `declare_asks` merges its accepted asks into `asks`: an entry whose `handle` equals the ask's
+  `repeat_of_handle`, else one with the same `norm_key(text)`, is replaced in place (its `handle` kept,
+  `settled: false`); else the ask is appended. `calls` counts the declare calls that spooled an event;
+  `handles` is the last call's (older readers). After `wait_handles`, each entry gets its `handle`.
+- `resolve_asks` removes every entry whose `handle` it closes and lists the handle in `withdrawn`.
+- At Stop, `tool_asks` (:245) takes the entries with `settled` not true, validates each one by itself (the
+  limit of 20 is per call, not per turn) with `known` = every handle of `session_asks`, and after the
+  `asks` event is spooled `claude_extract.py` sets `settled: true` on them under the same lock. A second
+  Stop of the turn (after a `!` reply) re-emits nothing already settled: its turn text may hold only the
+  later reply, and a quote verified once is not checked again. A `v: 1` file (a server from before the
+  install) has no `settled`: every entry is re-emitted, as today.
+- No tool writes the file in an off session or for a refused identity, as today.
+
+### 5.2 `declare_asks` (R6)
+
+Every event carries `replaces_turn: false`. An empty `items` records nothing and spools nothing. `known`
+includes this turn's own asks and every closed handle of 5.5 (`{"id": None, "status": "closed"}`).
+
+Per accepted item, `effect`: `new`; `same_turn` (the text of an entry of this turn: its handle); `revised`
+(`repeat_of`, or the text, of an open or deferred ask); `confirmed` (of an `unconfirmed` one); `reopened`
+(of an answered one); `raised_again` (of a closed one: a new item, with `closed: {how, turn}` in R7's
+words). A `repeat_of` that names no recorded ask leaves `effect: "new"` and adds `repeat_result`:
+`not_recorded` or `unknown` (5.5).
+
+```json
+{"ok": true, "session_id": "…", "terminal": "t12", "turn": 14, "synthetic": false, "call": 2, "event_id": "…", "replaces_turn": false,
+ "items": [{"item": 1, "handle": "A22", "level": "blocking", "kind": "decide", "text": "Choose the retry limit for failed card payments", "state": "open", "counted": true, "suggestion": false, "effect": "new"},
+           {"item": 2, "handle": "A19", "level": "needed", "kind": "confirm", "text": "Confirm the refund email wording", "state": "open", "counted": true, "suggestion": false, "effect": "confirmed", "repeat_of": "A19", "repeat_status": "unconfirmed", "repeat_match": "handle"}],
+ "handles": ["A22", "A19"], "repeats": [{"item": 2, "of": "A19", "status": "unconfirmed", "match": "handle", "effect": "confirmed"}], "rejected": [], "notes": [],
+ "turn_declared": [{"handle": "A21", "level": "needed", "state": "open", "counted": true, "text": "Send the sandbox API key"},
+                   {"handle": "A22", "level": "blocking", "state": "open", "counted": true, "text": "Choose the retry limit for failed card payments"},
+                   {"handle": "A19", "level": "needed", "state": "open", "counted": true, "text": "Confirm the refund email wording"}],
+ "pointer": "ledgr: 3 items for you, 1 blocking", "pointer_counts": {"items": 3, "blocking": 1}, "handoff": "ledgr",
+ "do_next": "End your reply with the pointer line; do not list these items in prose or in a ledgr-asks block.",
+ "unconfirmed": [{"handle": "A20", "turn": 13, "origin": "extracted", "text": "Run the nightly export and paste the row count"}], "unconfirmed_more": 0,
+ "totals": {"counted": 5, "blocking": 2, "unconfirmed": 1}, "writer": "applied", "warnings": []}
+```
+
+`turn_declared`: the turn file's entries, withdrawn ones left out, that are not closed in the snapshot; each
+`state` and `counted` from the snapshot's item by handle; an entry whose handle is pending has
+`state: "pending"` and counts by its level against the snapshot's `threshold`. The pointer counts the
+counted rows of `turn_declared`, never only this call's (`pointer_line`, :487). `totals` are the session's,
+from `session_asks`. `unconfirmed` (here and in `resolve_asks`): at most 8, newest first, each with
+`origin: "extracted"`, the rest counted in `unconfirmed_more`.
+
+A refused call (a missing summary, :746) keeps its fields and adds `explain` (`SUMMARY_WORDS`) and
+`do_next: "Call declare_asks again with a summary on every item."`.
+
+### 5.3 `resolve_asks` (R7)
+
+```json
+{"ok": true, "session_id": "…", "turn": 14, "synthetic": false,
+ "results": [{"handle": "A12", "result": "resolved"}, {"handle": "A9", "result": "already_closed", "how": "person", "turn": 11},
+             {"handle": "A7", "result": "already_closed", "how": "agent", "turn": 9}, {"handle": "A5", "result": "already_closed", "how": "lapsed", "turn": 8},
+             {"handle": "A3", "result": "not_recorded"}, {"handle": "A40", "result": "unknown"}, {"handle": "Q2", "result": "not_an_ask"}],
+ "resolved": ["A12"], "already_closed": ["A9", "A7", "A5"], "not_recorded": ["A3"], "unknown": ["A40"], "not_asks": ["Q2"],
+ "event_ids": ["…"], "writer": "applied", "turn_declared": [], "unconfirmed": [], "unconfirmed_more": 0,
+ "totals": {"counted": 4, "blocking": 2, "unconfirmed": 0}, "warnings": [], "notes": []}
+```
+
+| `result` | When | In words (the text) |
+|---|---|---|
+| `resolved` | A row of the session that is not closed (open, suggestion, answered, deferred, unconfirmed): one `act` event, as today | "closed now" |
+| `already_closed` | In `closed` (5.5), with `how` and, when known, `turn` | `person`: "closed by the user"; `agent`: "closed by the agent at turn N"; `answer`: "answered at turn N"; `lapsed`: "not confirmed, lapsed at turn N"; `dismissed`: "dismissed by the user"; `cleared`: "cleared by the user"; `branch`: "resolved by a branch" |
+| `not_recorded` | An `A` handle below `next` found nowhere (5.5) | "issued once, no longer recorded" |
+| `unknown` | An `A` handle at or over `next`; without `next` (an older writer), any handle not found, with `reason` saying so | "never issued" |
+| `not_an_ask` | Not an `A` handle (a `Q` handle keeps its note) | "not an ask" |
+
+`unchecked` and `cold` keep their meaning (an unreadable cold file).
+
+### 5.4 `open_asks`, `parked_questions`
+
+```json
+{"ok": true, "session_id": "…", "turn": 14, "synthetic": false, "threshold": "needed",
+ "open": [{"handle": "A12", "state": "open", "status": "open", "counted": true, "level": "blocking", "kind": "decide", "text": "Choose the retry limit for failed card payments",
+           "origin": "declared", "turn": 9, "created_turn": 7, "options": ["3", "5"], "recommended": "3", "suggestion": false}],
+ "unconfirmed": [{"handle": "A20", "state": "unconfirmed", "counted": false, "level_hint": "blocking", "kind": "do", "text": "Run the nightly export and paste the row count",
+                  "origin": "extracted", "turn": 13, "created_turn": 13}],
+ "closed": [{"handle": "A9", "how": "person", "turn": 11, "text": "Approve the invoice template"}], "dismissed": [],
+ "totals": {"counted": 5, "blocking": 2, "suggestions": 3, "answered": 1, "deferred": 0, "unconfirmed": 1, "listed": 9, "omitted": 0}, "warnings": [], "notes": []}
+```
+
+- `open`: the rows with state `open`, `suggestion`, `answered`, `deferred`, in this order: counted first
+  (blocking, then the higher `created_turn`, then the higher handle), then answered, deferred, suggestions.
+  At most `MAX_LIST = 40`; counted rows are never the ones left out; `totals.omitted` says how many were.
+- `origin`: `declared` for `tool` and `extract_block`, `extracted` for `extract_model` (the owner's two
+  words; the same two everywhere a tool result or the corpus names an origin); `promoted: true`
+  when the person promoted it. `turn` is the anchor's (it moves with a declaration); `created_turn` never moves.
+- `unconfirmed`: at most 20, newest first. `closed`: entries of 5.5 within 7 days, newest first, at most 15.
+  `dismissed` (older callers): the closed ones whose `how` is `dismissed`, in today's row shape.
+- `parked_questions` keeps its fields and gains `warnings`: `{"ok": true, "session_id": "…", "synthetic":
+  false, "questions": [], "flag": "releasedToAgent", "note": "…", "warnings": []}`.
+
+Kept for older callers, everywhere: `handles`, `repeats`, `rejected`, `notes`, `pointer`, `handoff`, `writer`,
+`writer_status`, `call`, `event_id`, `replaces_turn` (always false), `items[].suggestion`; `resolved`,
+`unknown`, `already_closed`, `event_ids`, `unchecked`, `cold`, `note`; `open`, `dismissed` and their rows'
+`status`, `level`, `kind`, `text`, `turn`, `options`, `suggestion`, `recommended`, `answer`; `off: true`.
+
+### 5.5 Where a handle is looked up
+
+In this order, in `ledgr_extract.py` (`session_asks`, `closed_how`, `archive_lookup`), all read-only:
+
+1. The session's rows (`snapshot.json` `items`, or a cold session's file through `session_items`).
+2. `closed`: a warm session's `asks[sid].closed`; a cold session's, built from its file's closed agent asks
+   with `closed_how` (the mirror of `closedHow`); with an older snapshot, its dismissed items alone.
+3. `next`: `asks[sid].next`; absent with an older snapshot.
+4. For an `A` handle below `next` still not found, and only then: `archive/<safe sid>/items-*.jsonl`, the
+   newest file first, at most `ARCHIVE_LOOK_FILES = 24` files and `ARCHIVE_LOOK_BYTES = 4 MiB`; a line counts
+   when its `handle`, `anchor.sessionId` and agent direction match; the answer is `already_closed` with
+   `closed_how` of that line. Legacy month files and `handleWas` are not searched.
+5. Still nothing: `not_recorded`.
+
+### 5.6 Everything in the JSON (R8)
+
+`text_result(text, data)` (:506) becomes `result(name, data, error=False)`: the text is `render(name, data)`,
+a function of `data` alone. Every sentence today's text adds has a field:
+
+| Today only in the text | Field |
+|---|---|
+| The stalled writer's two lines, "writer is behind", "Handles are pending" | `warnings: [{"code", "text"}]`, codes `writer_stalled`, `writer_behind`, `handles_pending`; `text` holds the whole sentences, the instruction to tell the user among them |
+| The two cold lines (`cold_words`) | `warnings`, code `cold_unreadable` |
+| "went to the terminal's synthetic session … quotes cannot be checked" | `warnings`, code `synthetic_session` |
+| "could not be checked here" (resolve) | `warnings`, code `not_checked` |
+| The closing instruction around the pointer | `do_next` (one of four fixed sentences: 5.2's, "List these items in your reply as usual and end it with the pointer line." for `both`, "Nothing this turn counts as needing the user: end your reply without a pointer line.", and, with a stalled writer or an unreadable cold file, "Tell the user what the warnings say, list these items in your reply, then end it with the pointer line.") |
+| "Quotes are checked against your reply when the turn ends" | `notes` |
+| The refused summary's explanation | `explain`, `do_next` |
+| Each row's bracketed tail | `effect`, `closed`, `suggestion` |
+
+`warnings` is present on every result, empty or not.
+
+## 6. The hooks: the note at the next prompt (R5)
+
+| Part | File | Rule |
+|---|---|---|
+| The mark | `claude_extract.py` (:191, :195), `ledgr_map.py` (:468-:488) | `note_due(cfg, res)`: handoff is not `prose`, `instruct_reinject` is not false, `res["source"] == "model"` and it has at least one ask after the drops. Then `mark_unconfirmed(sid, turn)` sets `unconfirmed_pending` on the session record. `mark_reinject`, `take_reinject`, `reinject_due` and `reinject_pending` go (a record that still has the key loses it at its next write) |
+| Due | `claude_hook.py` `prompt_turn` (:163-:175) | A real prompt, the space on, the mode not `prose`, `instruct_reinject` not false, and either `take_unconfirmed(sid)` is true or the record's `asks_note` is not 1 (once per session, so candidates the migration made are named). The record then gets `asks_note: 1` |
+| The text | `ledgr_extract.py` `unconfirmed_note(sid)`, imported inside the due branch only; `bin/lib/asks-note-unconfirmed.txt` | The file's first paragraph, one line `- A14: <text, 140 characters>` per unconfirmed row of the session (newest first, at most 8, then `- and N more: open_asks lists them`), the file's second paragraph. No unconfirmed row: nothing is printed |
+| Order | `prompt_turn` | The landing first, as today; a changed handoff mode prints its wording as today; then the note |
+| Off, prose | | An off space drops the mark (`unconfirmed_pending=None` where `reinject_pending=None` stands). In `prose` the mark is taken and nothing printed: nobody tells the agent. The lane is then the person's alone: the fold, Promote, Done and the lapse |
+| SessionStart | `start_session` (:190) | Prints the instruction as today and leaves the mark for the next prompt |
+
+`asks-note-unconfirmed.txt` (95 words; the whole note at most about 1,800 characters):
+
+```
+ledgr: its extractor read your last reply and found what may be asks of the user that you did not declare. They are unconfirmed: not shown as open, not counted.
+{items}
+For each one that is a real ask of the user, call declare_asks with repeat_of set to its handle and your own level, text and summary (without the tool: declare it in your ledgr-asks block with the same text). For each that is not, call resolve_asks with its handle, or leave it: what is still unconfirmed when this turn ends is closed as not confirmed.
+```
+
+`instruct_reinject` keeps its name and default (true) and now switches the note; the whole instruction is
+printed at SessionStart and after a handoff change only. The hook's cost: one read of `snapshot.json` at a
+session's first real prompt and at each prompt that follows a marked turn; no other prompt reads it.
+
+## 7. The reading copies
+
+### 7.1 Where a row is drawn (`listing.js`, `panel.js`)
+
+```js
+export function placeOf(it, { threshold, now })   // listing.js: "closed" | "deferred" | "unconfirmed" | "older" | "asks" | "mine"
+```
+
+First match: closed; `deferred`; `unconfirmed`; state `suggestion` with `updatedAt` over a day old → `older`;
+an open parked question with `updatedAt` over a day old → `older` (as today); an agent ask → `asks`; a
+parked question → `mine`. `laneOf` (:287), `panel.js` `body` (:1645-:1648), `classOf` (:679), the fold picks
+(:1745) and `footer` (:1875) use it and hold no age rule of their own.
+
+So: a counted ask stays in ASKED OF YOU under its turn, however old. OLDER THAN A DAY keeps suggestions
+older than a day and, exactly as today, parked questions older than a day (the lead's decision, 12.8: the
+owner asked about asks, and his lanes of questions must not change under him). Its title, key and
+`olderAuto` are unchanged.
+
+### 7.2 The fold
+
+At the bottom of ASKED OF YOU, after the turn groups, when the session has candidates: one line
+`unconfirmed (N)`, closed by default (`this.uncOpen`, a set of session ids; the cursor key `unc`; the panel
+command `unconfirmed` toggles it), with the tooltip "Read by the extractor in the agent's prose, not declared:
+not counted. Promote makes one an open ask; the rest close as not confirmed when the next turn ends." Open:
+the rows, newest `createdTurn` first, then `seq`. `classOf` gives `"unc"`; a new candidate lights the line
+once, as a suggestion does; nothing else animates for it. The lane head's count is `counts`, as today.
+
+### 7.3 The row and the dialog (`listing.js`, `detail.js`, `views.js`, `words.js`, `adapters.js`)
+
+| | `unconfirmed` | lapsed (`dismissedBy: "lapse"`) |
+|---|---|---|
+| Glyph | `?`, dim | `✕`, dim (as dismissed) |
+| Pill | the kind, dim; never a level | the kind, dim (an item with `levelHint` and no `level` never shows a level) |
+| State word | `unconfirmed`, dim | `not confirmed`, dim |
+| Quick actions | Promote, Done | none |
+| Dialog, first section | UNCONFIRMED: "ledgr's extractor read this in the agent's reply; the agent did not declare it, so it does not count. Promote makes it an open ask (<needed or blocking>). It closes as not confirmed when the next turn ends." | RESULT: "Not confirmed at turn N; Reopen brings it back as an open ask." |
+| Dialog actions | Promote (primary), Done; under ⋯ Not needed, Ask about this. No Defer, no ANSWER section (a dim line, "Promote it to answer it") | Reopen |
+| `laneOf` | lane `unconfirmed`: the session's candidates in the fold's order | lane `closed` |
+
+`words.js` `dismissedByWords` gains `lapse: "not confirmed"`. `adapters.js` `asksMode` (:44, :47): "the
+extractor is the fallback for a reply without one" and "The extractor finds the asks in each reply" each end
+"; what it finds is unconfirmed until the agent declares it or you promote it".
+
+`fixtures.js` `demoData`: A13 becomes a candidate (`status: "unconfirmed"`, `levelHint: "needed"`,
+`unconfirmedAt`, no `level`; text "Confirm the reporting job may be paused during the cutover", quote "I
+assume the reporting job can be paused during the cutover; tell me if not."); A14 a lapsed one
+(`status: "dismissed"`, `dismissedBy: "lapse"`, `resolvedAt`, `resolvedTurn: 18`); A8 gains
+`promoted: true`; A3 (two days old, counted) is now drawn in its lane.
+
+## 8. Wording
+
+Word counts (`wc -w`, from drafts): `extract-system.txt` 1,084 → 1,218; `asks-instruction-ledgr.txt` 596 →
+688; `asks-instruction-both.txt` 534 → 626; the server's `INSTRUCTIONS` 381 → 443; the `declare_asks`
+description 225 → 238; `resolve_asks` 68 → 102; `open_asks` 44 → 68.
+
+### 8.1 `bin/lib/extract-system.txt`, whole
+
+Shown one paragraph or bullet a line; in the file, wrapped at 100 columns as today. The words are the contract.
+
+```
+You read one message that an AI coding agent has just written to its user, and list what it asks of the USER and leaves waiting on them: something the user must decide, confirm, provide, do or review. Reply with JSON only, matching the schema. Most messages ask nothing: return an empty asks array. What you return is shown to the user as an unconfirmed guess, so a wrong ask costs their attention and a missed one costs little: when unsure whether something is asked of the user at all, leave it out.
+
+An ask is one of:
+- decide: a decision the agent leaves to the user, with the options it offers and the one it recommends;
+- confirm: a yes or no the agent needs from the user before it acts ("Shall I delete X?", "OK to push?");
+- provide: information only the user has (a value, a credential, a location, a name, a preference);
+- do: an action outside the agent's reach (a portal step, a sign-in, an approval, contacting a person);
+- review: one specific thing the agent asks the user to check, test or verify (this file, this output, this behaviour on their machine).
+
+Never an ask:
+- an offer or a suggestion: something more the agent could do, or the user might like ("Want me to also ...?", "I can add ... if you like", "Consider ...", "You may want to ..."), a general invitation to look the work over, and a closing line that only offers to go on, waits for a go-ahead or invites a look ("ready when you are", "let me know", "your call", "have a look", "say the word"). It is an ask only when the message states that the agent stopped, or cannot proceed, without that answer;
+- a statement of what is done, pending, uncommitted, chosen or left open: that is status, not a request. Do not infer an ask from a status line;
+- work the agent says it will do itself, summaries of finished work, rhetorical questions, and generic closers ("let me know if you have questions", "happy to help with anything else");
+- a step for someone other than the user (a colleague, a reviewer, another team, a vendor) or for another session or agent, including an approval or an answer to be given there;
+- anything inside a code fence or a block quote, and any prompt, message or hand-off text the agent wrote for someone or something else to read: it is addressed to its reader, not to the user;
+- a conditional or future step: what the user will have to do later, after something else happens, or only if it happens ("once the review is in you will need to ...", "if the check fails, re-run it", "at some point we should ...");
+- anything the message itself says needs nothing from the user yet ("no action needed", "nothing for you to do yet", "I will come back to you when ...");
+- what the agent is waiting on from its own subagents, tools, builds, tests or processes, even when it writes "I need" or says nothing can proceed until it arrives.
+Example: "I need only the agent's fix report now, and nothing else can be requested until it lands" -> no ask (the agent waits on its own subagent). Contrast: "I need the domain name from you before I can configure DNS" -> provide, blocking.
+
+One procedure is one ask. When the message gives the user several steps toward one result ("run this, paste what it prints, then delete the file"), return one ask for the result and put the steps in its summary; never one ask per step.
+
+RECORDED ASKS, listed before the message, are already in ledgr for this session, each with an id such as A5. A message often mentions them again: it restates one, reports on it, or lists them in a table. That is not a new ask. When something you would return is the same request as a recorded ask, even if worded differently, set repeat_of to that id; ledgr then leaves it out. Never return a recorded ask without repeat_of, and never return an ask whose text names a recorded id.
+
+Every ask has exactly one level: how much the task depends on the user, never how the sentence sounds.
+- blocking: the agent stopped, or cannot complete the task, without this from the user: a decision it will not make itself, a credential or secret, a permission or approval, information only the user has. Example: "I can't publish the package until you add the NPM_TOKEN secret to the repository settings." -> do, blocking.
+- needed: the message itself says the user must do it for the work to be complete, and the agent carried on without it: verify one specific thing on their machine, confirm before a deploy, choose between options the agent has already shipped. Example: "Both date formats are in the build; pick the one you want as the default before we release." -> decide, needed.
+What is neither blocking nor needed is not an ask: leave it out. When the message itself says what it is blocked on ("I'm blocked on 1 and 2"), follow it. Polite or tentative wording never lowers a level. An offer that wraps something only the user can give, with the work waiting on it, is blocking: "Happy to finish the rollout as soon as you approve the app in the admin portal" -> do: approve the app in the admin portal, blocking. "No rush", "when you can" and "if you like" do not change that.
+
+For each ask:
+- text: one imperative sentence the user can act on without rereading the message, at most 140 characters, naming the thing concretely.
+- kind: decide, confirm, provide, do or review.
+- quote: the one or two sentences of the message that make the ask, at most 300 characters, copied exactly. Never the whole message, and never the summary of work around the ask.
+- level: blocking or needed, as above.
+- options and recommended: only for decide; recommended is null unless the message recommends one.
+- summary: what the user must do, precisely, so they can act on it without the message, written from the message alone. Begin with the request itself, addressed to the user, and the form of the answer (a yes or no, one of the options, a value, a step to take); then what the agent says it has already done, what it says it will do with the answer, its recommendation and reason if it gives them, and anything it says cannot be undone. When the ask points at a list or a table in the message ("confirm the changes in the table"), name each thing a yes approves. Never add a fact the message does not state; where the message leaves unclear what exactly is wanted, say what is unclear instead of guessing. Plain sentences, or a short markdown list for several things, at most 800 characters.
+- repeat_of: the id of the recorded ask this is the same request as, for example "A5"; else null. Use only ids listed under RECORDED ASKS.
+Keep the message's order. If the message asks nothing, return an empty asks array.
+```
+
+### 8.2 `asks-instruction-ledgr.txt` and `asks-instruction-both.txt`, two edits each
+
+1. The sentence ending "then end your reply with the pointer line it returns." ends instead "… the pointer
+   line it returns: write that line only when the tool returned it in this reply."
+2. After the last sentence ("… call resolve_asks with those handles before declaring anything new."), add:
+
+```
+A second declare_asks call in a reply adds to the first, and a handle stays open until you or the
+user closes it: repeat_of revises an item, resolve_asks withdraws it. What ledgr's extractor reads
+in your prose is kept unconfirmed, not counted. When ledgr names such items, declare each real one
+with repeat_of set to its handle (without the tool: in your block, with the same text) and leave or
+resolve the rest; they close when the turn ends.
+```
+
+### 8.3 The server's texts (`ledgr_mcp.py`)
+
+| Where | From | To |
+|---|---|---|
+| `INSTRUCTIONS` | "end the reply with the pointer line it returns, instead of a" | "end the reply with the pointer line it returns (only a line a call returned in this reply), instead of a" |
+| `INSTRUCTIONS` | after "call resolve_asks with its handle before declaring anything new." | add " A second declare_asks call adds to the first: repeat_of revises an item, resolve_asks withdraws it. Items marked unconfirmed were read from your prose by ledgr's extractor and do not count: declare each real one with repeat_of set to its handle, and leave or resolve the rest." |
+| `INSTRUCTIONS` | "When a ledgr tool says its writer is not applying events, or that ledgr cannot read this session's earlier items, the user" | "Act on every warning a tool result carries (warnings): when one says ledgr's writer is not applying events, or that ledgr cannot read this session's earlier items, the user" |
+| `declare_asks` description | "Call it once, when the reply's work is done; a second call in the turn replaces the first. Then end your reply with the pointer line it returns, and list nothing in prose." | "Call it when the reply's work is done; a second call in the turn adds to the first (repeat_of revises an item, resolve_asks withdraws one). Then end your reply with the pointer line this call returns, only when it returns one, and list nothing in prose." |
+| `ITEM_SCHEMA` `repeat_of` | "The handle (A7) of an ask from open_asks that this raises again." | "The handle (A7) of a recorded ask this item revises (an open one), confirms (an unconfirmed one) or raises again (a closed one)." |
+| `resolve_asks` description | whole | "Close asks the user has answered or made moot in their latest message, by handle (A4, as open_asks and declare_asks give them). Call it before declare_asks in the same reply. Never close an ask the user has not addressed; the user can reopen one in the panel. It also withdraws an item you declared and closes an unconfirmed one that is not a real ask. note: one line on how it was settled, only if it helps. Each handle gets a result, never an error: resolved, already_closed (with how and the turn), not_recorded (issued once, no longer found) or unknown (never issued)." |
+| `open_asks` description | whole | "This session's asks in ledgr, with handles (A7): each with its state (open and counted, suggestion, answered, deferred), its level and who recorded it (you, or ledgr's extractor); the unconfirmed ones the extractor read in your prose; and the ones closed recently, with how. Check it before declaring so you do not raise one again (pass repeat_of when you must), and refer to an ask by its handle." |
+
+`asks-instruction-off.txt` and `asks-instruction-space-off.txt` are unchanged.
+
+## 9. Tests that pin what changes
+
+| File, lines | Pins today | Must assert instead | Commit |
+|---|---|---|---|
+| `test_store.mjs` :82-:95 | A model ask moves an open ask's anchor, reopens an answered one, raises a closed one again | The same rules with `source: "block"`; with `source: "model"`: the same text, `repeat_of` or `repeat_of_handle` leaves every item byte for byte and creates none | 2 |
+| `test_store.mjs` :708-:712 | An answered ask raised again by the turn's (model) reply reopens | With a block it reopens; with a model event it settles `resolvedBy: "answer"` | 2 |
+| `test_store.mjs` :1532-:1535 | A model `repeat_of` of an archived id makes a new item | A model ask with any mark makes none; a tool ask keeps `repeatOf` as given | 2 |
+| `test_store.mjs` :2437-:2449, :2474-:2496, :2511 | A model re-run replaces a summary; a model re-raise rewrites text and summary | Those assertions on `block` and `tool` events; a model event changes neither (R1: level, kind, text, summary, options, quote, turn, `updatedAt`, status) | 2 |
+| `test_store.mjs` :183, :374, :426, :444-:447, :472, :486-:490, :828, :1519, :1528 | Model events as the way to make open asks | `source: "block"`; added: a model ask is `unconfirmed`, gives no chip, does not surface, lapses (3.3.4), confirms (3.3.2), promotes and reopens (3.4), migrates (3.6) | 4 |
+| `test_store.mjs` :621-:625, :630-:643, :2459-:2462 | `replaces_turn` drops the untouched ask; an empty later call clears the turn | A2 and A7 stay; an empty call changes nothing; the settle leaves a closed `same` untouched; "no duplicates" counts one more | 5 |
+| `test_list.mjs` :338-:344 | A9 (counted, two days old) is in no lane but `older` | The asks lane is `["A2","A3","A1","A5","A9","A8","A4","A6","A7"]` (threshold `optional`: `["A2","A3","A1","A4","A5","A9","A8","A6","A7"]`; `blocking`: unchanged, A9 is then an old suggestion); `lane("A9")` is `asks`; an old suggestion is `older`; an old parked question is `older`, as today | 7 |
+| `test_detail.mjs` :2089-:2092, `test_seams.mjs` :381 | A thawed session's open items sit under OLDER THAN A DAY | Its counted rows are in their lanes; the fold holds its old suggestions | 7 |
+| `test_mcp.py` :203-:252 (`FakeWriter`) | Keeps resolved items in `items`; drops on `replaces_turn` | Writes what `snapshot()` writes: resolved items leave `items` and enter `asks[sid].closed`, `next`, `state`, `counted`; drops nothing | 5, 6 |
+| `test_mcp.py` :505 | A resolved ask of a cold file is `unknown` | `already_closed` with its `how`; A99 `unknown` | 6 |
+| `test_mcp.py` :845-:853, :1063-:1067 | `replaces_turn` true; the dropped ask gone; an empty list clears | False; all three handles open and in `turn_declared`; an empty list spools nothing | 5 |
+| `test_mcp.py` :965-:975, :1079-:1082 | `repeat_of` A99 "ignored"; a second resolve is `already_closed` only because the fake kept the item | `repeat_result: "unknown"`; `already_closed`, `how: "agent"`, from `closed` | 6 |
+| `test_mcp.py`, every call | The text carries lines the JSON lacks | `text == render(name, structuredContent)`; `warnings` present | 6 |
+| `test-hooks.sh` :511-:592 | The whole instruction once after a model-found blocker | The note: a model-found ask of any level marks `unconfirmed_pending`; the next real prompt prints the note for the candidates in a scratch `snapshot.json`, once; `instruct_reinject` false: no mark; SessionStart prints the instruction and keeps the mark; `prose`: nothing | 4 |
+| `test-hooks.sh` :650, :656 | `.replaces_turn==true` at the settle; no `reinject_pending` | False; no `unconfirmed_pending`; added (commit 3): a turn file with no asks gives `source: "tool"`, no asks, and the fake provider receives no request | 3, 4, 5 |
+| `fixtures/extract/offer.json`, `closer.json` | Live: at least one `optional` ask | Live: `count: 0` | 3 |
+| `mixed.json`, `politeblocker.json`, `reask.json` | Live: `optional` asks; `repeat_of` ids | `levels_only: ["blocking", "needed"]` and `none_matching` for the offers; `reask`: `count: 0`, `dropped_min: 2` (a new check key in `run-extract-fixtures.py`) | 3 |
+| `test_seams.mjs` e | `snapshot_copy` agrees with `snapshot()` | Also: `verdict` (Python, on a snapshot stripped of `state` and `counted`, and on a cold file's items) equals `itemVerdict`; `closed_how` equals `closedHow` | 7 |
+| `test_writer.mjs` | (new) | The migration: the copy byte for byte, the marker, a second start writes no second copy, a copy that cannot be written converts nothing | 4 |
+
+`test_no_keystrokes.py`: no rule changes. Rule 15 reads every Python line that names `cold`: the new readers
+open cold files to read only, as today. The corpus files live under `tests/` and `fixtures/`, which its walk
+skips. No new JavaScript module, so the engine rule and `ENGINE_FILES` stand.
+
+The seam test of R9 (`test_seams.mjs`, a new section i): one store with a blocking declared ask two days
+old, a fresh needed one, a fresh and an old suggestion, a promoted one, an answered one, a deferred one, a
+candidate, a lapsed one, a resolved one and a parked question three days old; for thresholds `needed` and
+`blocking`, the real panel's drawn rows and lane count, `chips()`, and the MCP server's `open_asks` on the
+snapshot the real writer wrote must name the same counted handles with the same levels and states, the same
+candidates, and equal counts (`a`, `b`, `totals.counted`, `totals.blocking`).
+
+## 10. The regression corpus
+
+### 10.1 Deterministic layer
+
+Files: `mods/ledgr/fixtures/corpus/<case>.json`, `mods/ledgr/fixtures/corpus/at.json` (`{"at": 1}`: the
+number of the last commit of Section 11 built), `bin/tests/test_corpus.mjs` (the runner),
+`bin/tests/corpus_extract.py` (its Python helper), `bin/tests/test-corpus.sh` (one summary line, as the
+other wrappers).
+
+```json
+{"v": 1, "name": "declared-blocking-mentioned", "about": "one line", "green_from": 2, "threshold": "needed", "handoff": "ledgr",
+ "given": {"turn": 6, "next": {"A": 3}, "items": [], "archive": []},
+ "steps": [{"do": "prompt", "text": "…", "refs": []},
+           {"do": "declare", "items": [{"level": "blocking", "kind": "decide", "text": "…", "summary": "…"}], "expect": {"handles": ["A3"]}},
+           {"do": "reply", "text": "…", "extractor": null, "model_called": false},
+           {"do": "prompt", "text": "…"},
+           {"do": "reply", "text": "…", "model_called": true, "unchanged": ["A3"],
+            "extractor": [{"text": "…", "kind": "decide", "level": "needed", "quote": "…", "options": [], "recommended": null, "summary": "…", "repeat_of": "A3"}]}],
+ "expect": {"ledger": [{"handle": "A3", "origin": "declared", "level": "blocking", "state": "open", "counted": true, "turn": 7, "created_turn": 7}],
+            "open_asks": {"counted": ["A3"], "unconfirmed": [], "closed": []},
+            "panel": {"asks": ["A3"], "unconfirmed": [], "older": [], "count": 1, "blocking": 1}, "chip": {"a": 1, "b": 1}},
+ "live": {"reply": 4, "count": 0}}
+```
+
+| Step | What the runner does |
+|---|---|
+| `prompt` | Applies a `prompt` event (the turn plus one, `prompt_head`, `refs`) |
+| `reply` | Writes `turns/<sid>/<turn>.md` and `.json`; runs `corpus_extract.py`: the real `ledgr_extract.extract()` with `providers.call` replaced by a function that records the call and returns `extractor` (`null`: nothing to return); checks `model_called`; applies `pending`, `stop` and the `asks` event built from the result, as `claude_extract.py` does. `"bang": true`: no prompt before it, the same turn |
+| `declare`, `resolve`, `open_asks` | Calls the real MCP server over stdio (as `test_seams.mjs`'s client: a map record owned by the runner's pid); `expect` is a partial match on `structuredContent` |
+| `act` | Applies the person's `act` event: `{"handle", "action", "arg"}` |
+| `note` | `corpus_extract.py` returns `unconfirmed_note(sid)`; `expect`: the handles it names |
+| `clock` | `{"advance_h": 30}`: moves the runner's clock, which stamps events and is the `now` of `snapshot()` and `laneOf` |
+| any step | `"unchanged": [handles]`: each item's JSON in the store is byte for byte what it was before the step |
+
+The runner uses the real `store.js` (its own applier: spool files in name order, `apply`, then
+`store.json` and `snapshot.json` written from `toText()` and `snapshot()`, then the unlink, on a 10 ms
+timer so a tool call's wait ends), the real `listing.js`, the real MCP server and `extract()`, on a scratch
+`ledgr-data` of its own, with `test_seams.mjs`'s scratch folder and `herdr` stub. `given` seeds the store
+before the first step: the session's turn, its handle counter, store items as they would be saved, and
+archived items (written to one `archive/<safe sid>/items-*.jsonl`). Final expectations:
+`ledger` (the session's agent asks, exactly these handles; per row only the keys given: `origin` `declared`
+or `extracted`, `level`, `state`, `counted`, `text`, `summary`, `turn`, `created_turn`, `how`, `raised_from`,
+the handle its `repeatOf` names; the runner derives them from the raw item, `status`, `origin`, `resolvedBy`,
+`dismissedBy` and `store.counts(it)`, never from the functions this contract adds),
+`open_asks` (a row without `counted` counts when its `status` is `open` and `suggestion` is false; `closed`
+is the handles of `closed` and of `dismissed`; an array the result lacks reads as empty: so a case can turn
+green before the commit that adds a field),
+`panel` (each item's lane from `listing.js` `laneOf`, which exists at every commit; `count` and `blocking`
+as `panel.js` :1687 and :1705 compute them: the asks lane's items that `counts`, and the blocking ones),
+`chip` (`chips()` of the session's terminal). From `at` 7 every case also asserts that the panel's counted
+handles, the chip and `open_asks` agree.
+
+`node tests/test_corpus.mjs [--at N] [--verbose] [case…]`. A case with `green_from <= at` must pass; one with
+`green_from > at` must fail. The last line: `corpus: 23 cases at 3: 8 passing, 15 failing as expected`, or
+`corpus: FAILED at 3: <case>: <first difference>` and exit 1 when a case is on the wrong side. A case that
+turns green early has its `green_from` lowered in that commit, and the commit message says so. Each commit
+raises `at.json`.
+
+### 10.2 Live layer, on demand only, never in `run-all.sh`
+
+`python3 -I -B tests/run-extract-fixtures.py --live --corpus [case…]`: for each case with `live`, the text of
+the `reply` step `live.reply` names (an index into `steps`) goes through `extract.sh --dry-run` with a
+snapshot built from `given.items` and the items the earlier steps declared, and is checked with the fixtures'
+keys (`count`, `none_matching`, and `count_max`, which commit 1 adds to `check()`: e07b616 has no such key). Expected: `count: 0` for the offer, the status line, the future
+step, "no action needed", the fenced hand-off and every mention case; `count_max: 1` for both procedure cases.
+
+### 10.3 The cases
+
+The texts arrive separately, already in a neutral domain. In the session, most of the extractor's items
+came from turns in which the agent had called `resolve_asks`; `resolve-only-turn` keeps that call (the model
+is then never asked). The cases that expect a candidate leave the call out on purpose, to prove the second
+line: the same reply, extracted, is never counted and lapses. Each such case says so in its `about`.
+Expected outcomes:
+
+| Case | Green from | Expected |
+|---|---|---|
+| `reopened-and-rewritten` | 2 | Two returned asks marked as one declared ask (the first reopened it, the second rewrote it): the declared ask unchanged, no new item |
+| `third-party-step` | 4 | A step for someone else, returned as the user's to pass on: a candidate, then lapsed |
+| `declared-blocking-mentioned` | 2 | The declared blocking ask, mentioned in the next turn's prose and returned by the extractor as needed with `repeat_of`: unchanged (blocking, same text, summary, turn), counted |
+| `declared-reworded-by-mention` | 2 | A declared ask returned reworded with `repeat_of`: its text and summary unchanged |
+| `answered-mentioned-again` | 2 | An ask answered by an `[A1]` ref and mentioned in that turn's reply: closed, `how: "answer"`, not reopened |
+| `audit-table-loop` | 2 | A table naming three open handles, returned as three marked asks, twice: all three unchanged, no new item |
+| `one-line-offer` | 3 | The offer, returned `optional`: no item |
+| `fenced-handoff-approval` | 3 | An approval quoted from inside a fenced hand-off prompt: no item |
+| `resolve-only-turn` | 3 | A turn with `resolve_asks` and no declaration: the model is not called; the resolved ask closed; nothing new |
+| `live-step-split` | 4 | Two candidates after the reply (not counted, no chip, named by the note); after the next turn's end both closed, `how: "lapsed"` |
+| `procedure-cleanup-step` | 4 | The cleanup step: a candidate, then lapsed |
+| `status-line` | 4 | The status line ("your call"): a candidate, then lapsed |
+| `future-step-duplicates-declared` | 4 | The conditional step: a candidate, lapsed; the asks declared later are the only open ones |
+| `no-action-needed` | 4 | A candidate, then lapsed |
+| `unconfirmed-confirmed` | 4 | A candidate declared with `repeat_of`: the same handle, `origin: "declared"`, the agent's level, text and summary, counted; still open after the turn's end |
+| `unconfirmed-promoted` | 4 | A candidate the person promotes: open, counted, level from the hint, not lapsed at the next turn's end |
+| `unconfirmed-lapsed` | 4 | A candidate left alone: `how: "lapsed"`, in `closed`; the person's Reopen makes it open and counted |
+| `two-declares` | 5 | Two calls in a turn: all handles open, the second call's `turn_declared` and pointer count all |
+| `two-declares-bang` | 5 | A declare, a Stop, a `!` reply with a second declare, a Stop: both open; the first keeps its verified quote |
+| `resolve-person-closed` | 6 | Resolving a handle the person closed: `already_closed`, `how: "person"`, its turn |
+| `resolve-unrecorded-and-unissued` | 6 | A handle below `next` found nowhere: `not_recorded`; one at or over `next`: `unknown` |
+| `repeat-of-closed` | 6 | `repeat_of` naming a closed handle: a new open item, `effect: "raised_again"`, `closed.how` in R7's words |
+| `old-blocking-ask` | 7 | A declared blocking ask, the clock 30 hours on: in ASKED OF YOU, lane count 1, chip `a` 1 and `b` 1, counted in `open_asks` |
+
+## 11. The commit plan
+
+After each commit `tests/run-all.sh`, `setup/tests` and `herdr-app check` of both mods pass; the corpus runs
+outside `run-all.sh` until commit 7, with the count below.
+
+| # | Commit | Files | Tests added or changed | Corpus failing after | Beside |
+|---|---|---|---|---|---|
+| 1 | The corpus and its runner | `fixtures/corpus/*`, `bin/tests/test_corpus.mjs`, `corpus_extract.py`, `test-corpus.sh`, `run-extract-fixtures.py` (`--corpus`) | The runner itself | 23 of 23 (recorded in the commit message and `CHANGELOG.md`) | — |
+| 2 | The store: declared authority, the dedupe (3.3.3: steps 1 and 2, no change to any item, nothing added to `raised`; a candidate that survives is still made open, as today, until commit 4) | `store.js` | `test_store.mjs` rows of commit 2 | 18 | 3 |
+| 3 | The gate and the prompt (4, with `session_asks` on its older-snapshot fallbacks; 5.1 `mark_turn`; 8.1) | `ledgr_extract.py`, `asks.schema.json`, `extract-system.txt`, `ledgr_mcp.py` (`mark_turn` only), `fixtures/extract/*.json`, `run-extract-fixtures.py` | `test-hooks.sh` (the gated turn), `test_mcp.py` (the mark), the fixtures | 15 | 2 |
+| 4 | `unconfirmed`, the lapse, the note, the migration (3.1, 3.3.2 to 3.3.4, 3.4, 3.6, 6, 7.2, 7.3; `unconfirmed` in the three tool results and as a `known` handle; `snapshot()` keeps the status) | `store.js`, `writer.js` (the migration, :840); `ledgr_extract.py`, `claude_extract.py`, `claude_hook.py`, `ledgr_map.py`, `ledgr_mcp.py`, `asks-note-unconfirmed.txt`, comments in `user-prompt-submit.sh`, `ledgr_config.py` and `config.js`; `listing.js`, `panel.js`, `detail.js`, `views.js`, `words.js`, `adapters.js`, `fixtures.js`; `setup/ledgr_setup.py` | `test_store.mjs`, `test_writer.mjs`, `test-hooks.sh`, `test_mcp.py`, `test_list.mjs`, `test_detail.mjs`, `setup/tests` | 6 | — |
+| 5 | The additive declare (3.3 step 3, 3.3.1's closed `same`, 5.1, 5.2's `turn_declared` and pointer, 8.3's `declare_asks` row) | `store.js`, `ledgr_mcp.py`, `ledgr_extract.py`, `claude_extract.py` | `test_store.mjs`, `test_mcp.py`, `test-hooks.sh` | 4 | — |
+| 6 | Resolve results and the JSON (3.5 `asks`, 5.2's effects, 5.3, 5.4's `closed`, 5.5, 5.6, 8.2, the rest of 8.3) | `store.js` (`closedHow`, `snapshot()`), `ledgr_extract.py`, `ledgr_mcp.py`, the two instruction files | `test_mcp.py`, `test_store.mjs` | 1 | — |
+| 7 | The single definition, the panel, the seam test (3.2, 3.5 `state`, `counted` and `threshold`, 4.2 `verdict`, the rest of 5.4, 7.1); the corpus joins `run-all.sh` | `store.js`, `listing.js`, `panel.js`, `detail.js`, `ledgr_extract.py`, `ledgr_mcp.py`, `run-all.sh` | `test_list.mjs`, `test_detail.mjs`, `test_seams.mjs`, `test_store.mjs`, `test_mcp.py` | 0 | — |
+| 8 | Docs | `CLAUDE.md`, `CHANGELOG.md`, `bin/mcp/README.md`, `bin/adapters/README.md`, `docs/build-notes/BUILD-NOTES-hooks.md` and `-mod.md`, the design doc's Section 11, `RECIPE.md` | `setup/tests` `test_recipe` | 0 | 7 |
+
+- Only 2 and 3 share no file and can be built side by side; `at.json` is then raised once, by whoever
+  integrates. Commit 8 touches nothing under `mods/` but two READMEs and can be drafted beside 7.
+- Inside 4 and inside 7 the work splits three ways with no shared file: the store and the writer; the
+  Python side; the reading copies. Each group builds against this contract and one integrator commits.
+- 5, 6 and 7 each touch `store.js` and `ledgr_mcp.py`, so they run in order. The corpus joins `run-all.sh`
+  in 7, not 8: 7 is the last commit that changes code, and 8 must not change a suite.
+- `RECIPE.md` is 57,329 bytes; the guard warns from 57,344 and fails at 65,536. Commit 8 replaces its
+  sentences on offers, the reinjection, the snapshot and the extractor (:150-:169, :331, :393, :420, :515)
+  and adds nothing net.
+- The 2026-11-05 decision "offers are extracted as optional" and the 2026-11-06 "a second call in the turn
+  replaces the first" are superseded; `CLAUDE.md`'s log says so in commit 8.
+
+## 12. Where the code bent a rule, what is not settled, what was not checked
+
+Bent, each to the nearest thing that keeps the rule's intent:
+
+1. **R3, "closed within 7 days".** A resolved ask leaves `store.json` after `retention_days` (3 by default);
+   keeping resolved asks 7 days would give back part of what retention took out. So the text match covers
+   a closed ask while the store holds it and at most 7 days; the handle check (4.2, row 4) covers every
+   handle ever issued, through `next`, with no window. A miss costs one candidate that lapses.
+2. **R9, "Python never recomputes".** Impossible for a cold session's items (a file the writer wrote once,
+   before any threshold change) and for a snapshot from an older writer. Both use one mirror, `verdict`,
+   which the seam test holds equal to `itemVerdict`.
+3. **R2, "wrote a block".** Read as "a block ledgr could read": one that does not parse declares nothing and
+   does not gate. `extract.mode: "always-model"` loses its one effect and reads as `block-first`.
+4. **R5, "the next turn".** Counted from when the candidate was recorded against the turn's prompt, not by
+   turn number alone: a candidate from a slow extraction or from the migration gets one whole turn.
+5. **R5 in `prose`.** With no instruction and no note a candidate has the person alone, for one turn. A
+   `prose` session shows no open ask of its own making any more: R5 as written, and its most visible effect.
+6. **R6, the settle.** It re-emits an entry once; re-emitting all at every Stop, as today, could check a
+   quote against a later reply's text after a `!` reply and drop it.
+7. **R7, "found nowhere".** The archive search is bounded and skips legacy month files and `handleWas`:
+   past the bound an archived handle reads `not_recorded`.
+8. **R9 and parked questions.** The age rule also hides open parked questions the chip's `q` counts. That
+   is left exactly as it is (the lead's decision on review): the owner asked about asks, and showing every
+   old parked question would change his own lane unasked. The mismatch for questions is recorded here, not fixed.
+
+Not settled:
+
+- Whether a session with dozens of migrated candidates wants more than 8 named, or a "close all" on the
+  fold. Written as 8 and a count.
+- Whether Reopen on a lapsed candidate should promote (3.4) or return it to `unconfirmed`. Written as
+  promote: it is the person's act, and a second lapse of the same row would undo their click.
+- `declare_asks` keeps `"idempotentHint": true` (an additive call is still idempotent by text).
+
+Not checked:
+
+- No suite was run and nothing was built. Line numbers are e07b616's.
+- The live `ledgr-data` and every transcript were left unread: the snapshot's growth (3.5) and the number
+  of items the migration converts are estimates, and what `turns/<sid>/<turn>.md` holds after a `!`
+  reply's Stop was not observed.
+- What an older build does with `status: "unconfirmed"` (3.7) was read from its code, not run.
+- That the model receives `structuredContent` alone was taken as established, not observed again.
+- The new prompt (8.1) has not been sent to a model; the live layer (10.2) is its first test. The word
+  counts are those of drafts.
+- `herdr-app check`, and how the dialog and the fold draw, were not tried.

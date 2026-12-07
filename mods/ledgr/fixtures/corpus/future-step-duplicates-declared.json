@@ -1,0 +1,188 @@
+{
+ "v": 1,
+ "name": "future-step-duplicates-declared",
+ "about": "A conditional step for later (\"Then the live site: ... you run the import\") beside a third party's step, both returned by the extractor as blocking asks: candidates that lapse when the next turn ends, in which the agent declares the real step in its own words; that declared ask is the one open. The real turn also called resolve_asks; left out here on purpose so the model runs.",
+ "green_from": 4,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 8,
+  "next": {
+   "A": 6
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "turn": 2,
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way."
+   },
+   {
+    "handle": "A5",
+    "text": "Sign in as yourself and publish once more on the staging collections admin page to refresh the test cook's results",
+    "turn": 5,
+    "summary": "Sign in under your own moderator account, open the test cook's Collections admin page on staging, change nothing and click Publish once; that refreshes the search results the test cook sees."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "How did the dry runs go, and what's left before the live release?"
+  },
+  {
+   "do": "reply",
+   "text": "Both dry runs are finished on staging and undone, so staging is back as it was. One undo failed first because of a defect in the import tool, and I fixed it by hand.\n\n**The tag batch** behaved as predicted, and its undo compared clean.\n\n**The inactive-cooks batch:** the change applied cleanly, then **the undo failed**.\n- **Cause:** the undo removed rows in the wrong order and tripped a constraint.\n- **The live site is not affected.** Its batch never runs an undo.\n\n**What the release still waits on:**\n- **The moderator lead** has to sign off on the tag list in the tracker ticket and name who re-files the open reports.\n- **Then the live site:** I stage both batches as the read-only account. You run the import under your own account and do one unchanged publish in the admin. I then compare the state before and after.\n\nledgr: two open items for you (A3 the search-index session, A5 one re-publish to refresh the test cook's results)",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Get the moderator lead to sign off on the tag list in the tracker ticket and name who re-files the open reports",
+     "kind": "do",
+     "level": "blocking",
+     "quote": "**The moderator lead** has to sign off on the tag list in the tracker ticket and name who re-files the open reports.",
+     "options": [],
+     "recommended": null,
+     "summary": "Get the moderator lead to sign off on the tag list in the tracker ticket and to name who re-files the open reports; the release waits on it.",
+     "repeat_of": null
+    },
+    {
+     "text": "Run the live import under your own account and do one unchanged publish once the agent stages both batches under the read-only account",
+     "kind": "do",
+     "level": "blocking",
+     "quote": "You run the import under your own account and do one unchanged publish in the admin.",
+     "options": [],
+     "recommended": null,
+     "summary": "Once the moderator lead signs off and the agent has staged both batches as the read-only account, run the live import under your own account and do one unchanged publish in the admin; the agent then compares the state before and after.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "open_asks": {
+     "counted": [
+      "A3",
+      "A5"
+     ],
+     "unconfirmed": [
+      "A6",
+      "A7"
+     ]
+    },
+    "chip": {
+     "a": 2,
+     "b": 0
+    },
+    "panel": {
+     "asks": [
+      "A3",
+      "A5"
+     ],
+     "unconfirmed": [
+      "A6",
+      "A7"
+     ],
+     "count": 2,
+     "blocking": 0
+    }
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "The moderator lead signed off on the ticket this morning. Go ahead and stage the batches."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "do",
+     "text": "Run both live imports from your terminal under your own account, then do one unchanged publish in the live admin",
+     "summary": "Both batches are staged on the live site as the read-only account. Run them from your terminal under your own account, in this order:\n\n1. `recipectl apply --batch tags --host LIVEHOST --as me`\n2. `recipectl apply --batch inactive-cooks --host LIVEHOST --as me`\n\nThen open the live admin's Collections page, change nothing and click Publish once, and tell me when it is done; I compare the before and after exports then. A batch cannot be undone once it has applied on the live site."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A8"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Both batches are staged on the live site as the read-only account, and the before export is on the ticket. The two import commands and the publish step are in ledgr; I compare the state as soon as you tell me they are done.\n\nledgr: 3 items for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A5",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A6",
+    "origin": "extracted",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false
+   },
+   {
+    "handle": "A7",
+    "origin": "extracted",
+    "text": "Run the live import under your own account and do one unchanged publish once the agent stages both batches under the read-only account",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false
+   },
+   {
+    "handle": "A8",
+    "origin": "declared",
+    "level": "blocking",
+    "text": "Run both live imports from your terminal under your own account, then do one unchanged publish in the live admin",
+    "state": "open",
+    "counted": true,
+    "turn": 10,
+    "created_turn": 10
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3",
+    "A5",
+    "A8"
+   ],
+   "unconfirmed": [],
+   "closed": [
+    "A6",
+    "A7"
+   ]
+  },
+  "panel": {
+   "asks": [
+    "A3",
+    "A5",
+    "A8"
+   ],
+   "unconfirmed": [],
+   "count": 3,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 3,
+   "b": 1
+  }
+ },
+ "live": {
+  "reply": 1,
+  "count": 0
+ }
+}

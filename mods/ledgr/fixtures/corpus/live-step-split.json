@@ -1,0 +1,172 @@
+{
+ "v": 1,
+ "name": "live-step-split",
+ "about": "A live step the user answers in their next message (three clicks, then say what shows), split by the extractor into two needed asks: two candidates, not counted, no chip, named by the note; both lapse when the next turn ends. The real turn had no ledgr call; the agent closed both with resolve_asks a turn later, left out here on purpose so they lapse.",
+ "green_from": 4,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 9,
+  "next": {
+   "A": 5
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "turn": 2,
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way."
+   },
+   {
+    "handle": "A4",
+    "text": "Run the two refresh-check dry runs on staging and send both outputs with your notes",
+    "turn": 8,
+    "summary": "Run the two refresh-check dry runs on staging from your terminal and send me both outputs, with a line on what you saw at each pause."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "That was too much to follow. I signed out and back in and still get the sign-in form, with \"Hello, Test Cook\" next to it."
+  },
+  {
+   "do": "reply",
+   "text": "You're right, that was too much to follow. Here is a shorter version that stays in the window you already have open, step by step.\n\n**What your capture shows:** \"Hello, Test Cook\" next to the sign-in form means the account is signed in, but the site doesn't treat it as a moderator yet. Signing out and then in again changed nothing. That outcome is the one I predicted, and it settles the first two checks.\n\nKeep the import paused, and in that same window:\n\n1. Click **Sign out**, then come back in under your own moderator account.\n2. Open https://staging.recipes.example/admin/collections?cook=a1b2c3, change nothing, and click **Publish**. The page should say \"Collection published\".\n3. Click **Sign out**, then come in as the **test cook**.\n\nLet me know what comes up. My prediction is the home feed with the moderator bar along the top, rather than this sign-in form.\n\nDon't run the nightly step in this pass. If the third step lands on the home feed, that publish is the refresh step for the live site.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Sign out and in as yourself, publish the test cook's collection unchanged, then sign out and in as the test cook and report what comes up",
+     "kind": "do",
+     "level": "needed",
+     "quote": "Keep the import paused, and in that same window:",
+     "options": [],
+     "recommended": null,
+     "summary": "With the import still paused, in the window you have open: sign out and come back in as yourself; open the test cook's Collections admin page, change nothing and click Publish (it should say \"Collection published\"); then sign out, come in as the test cook and report what you see.",
+     "repeat_of": null
+    },
+    {
+     "text": "Report whether the home feed or the sign-in form appears after signing in as the test cook",
+     "kind": "provide",
+     "level": "needed",
+     "quote": "My prediction is the home feed with the moderator bar along the top, rather than this sign-in form.",
+     "options": [],
+     "recommended": null,
+     "summary": "Say whether signing in as the test cook now lands on the home feed with the moderator bar (the agent's prediction) or on the sign-in form.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "open_asks": {
+     "counted": [
+      "A3",
+      "A4"
+     ],
+     "unconfirmed": [
+      "A5",
+      "A6"
+     ]
+    },
+    "chip": {
+     "a": 2,
+     "b": 0
+    },
+    "panel": {
+     "asks": [
+      "A3",
+      "A4"
+     ],
+     "unconfirmed": [
+      "A5",
+      "A6"
+     ],
+     "count": 2,
+     "blocking": 0
+    }
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Done. Signed in as the test cook, I land on the home feed with the moderator bar."
+  },
+  {
+   "do": "note",
+   "expect": [
+    "A5",
+    "A6"
+   ]
+  },
+  {
+   "do": "reply",
+   "text": "That settles it: one unchanged publish in the admin refreshes what a signed-in cook sees, so the nightly import's refresh step is that publish on the live admin. I've written it into the runbook draft and left the import paused; this check needs nothing more from you.",
+   "model_called": true,
+   "extractor": null
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A4",
+    "origin": "declared",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A5",
+    "origin": "extracted",
+    "text": "Sign out and in as yourself, publish the test cook's collection unchanged, then sign out and in as the test cook and report what comes up",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false,
+    "created_turn": 10
+   },
+   {
+    "handle": "A6",
+    "origin": "extracted",
+    "text": "Report whether the home feed or the sign-in form appears after signing in as the test cook",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false,
+    "created_turn": 10
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3",
+    "A4"
+   ],
+   "unconfirmed": [],
+   "closed": [
+    "A5",
+    "A6"
+   ]
+  },
+  "panel": {
+   "asks": [
+    "A3",
+    "A4"
+   ],
+   "unconfirmed": [],
+   "count": 2,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 2,
+   "b": 0
+  }
+ },
+ "live": {
+  "reply": 1,
+  "count_max": 1
+ }
+}

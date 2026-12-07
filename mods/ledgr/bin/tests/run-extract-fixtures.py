@@ -15,8 +15,18 @@ adapters/claude/extract.sh --dry-run per fixture with a throwaway LEDGR_DATA (de
                                                               paths must end in "no credential"
   python3 -I -B tests/run-extract-fixtures.py --live NAME...  live: real Keychain key, real calls;
                                                               prints latency, usage and cost
+
+The regression corpus's live layer (docs/design/Asks.md 10.2; on demand only, never in run-all.sh):
+  python3 -I -B tests/run-extract-fixtures.py --live --corpus [CASE...]
+for each case in mods/ledgr/fixtures/corpus/ with a "live" section, the text of the reply step live.reply names (an
+index into its steps) goes through extract.sh --dry-run, with a snapshot.json built from given.items and the items
+the declare steps before it declared (their handles from the step's expect.handles, else the next free ones; one
+with repeat_of revises the row it names), under the session id tests/test_corpus.mjs gives the case, and is checked
+with the keys above plus "count_max" (at most that many asks). Without --live, --corpus checks the plumbing alone:
+each such reply reaches the model path and ends in "no credential" (the real key is never read).
 """
 import glob
+import hashlib
 import json
 import os
 import subprocess
@@ -27,6 +37,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.dirname(HERE)
 FX = os.path.join(os.path.dirname(BIN), "fixtures", "extract")
+CORPUS = os.path.join(os.path.dirname(BIN), "fixtures", "corpus")
 EXTRACT = os.path.join(BIN, "adapters", "claude", "extract.sh")
 
 
@@ -54,6 +65,8 @@ def check(res, exp):
         errs.append(f"count {len(asks)} != {exp['count']}: {[a['text'] for a in asks]}")
     if "count_min" in exp and len(asks) < exp["count_min"]:
         errs.append(f"count {len(asks)} < {exp['count_min']}")
+    if "count_max" in exp and len(asks) > exp["count_max"]:
+        errs.append(f"count {len(asks)} > {exp['count_max']}: {[a['text'] for a in asks]}")
     if exp.get("block_error") and not res.get("block_error"):
         errs.append("block_error missing")
     if exp.get("truncated") and not res.get("truncated"):
@@ -119,6 +132,104 @@ def check(res, exp):
     return errs
 
 
+def corpus_sid(name):
+    """The session id tests/test_corpus.mjs gives a case (sidOf): invented, stable, the shape of a Claude one."""
+    h = hashlib.sha1(f"ledgr-corpus:{name}".encode()).hexdigest()
+    return f"{h[0:8]}-{h[8:12]}-4{h[13:16]}-8{h[17:20]}-{h[20:32]}"
+
+
+def corpus_snapshot(case, sid, now_ms):
+    """snapshot.json as the writer would have written it before the live reply: given.items (closed ones left out,
+    a dismissed one kept, as store.js snapshot() keeps them), then what the declare steps before it declared."""
+    given = case.get("given") or {}
+    rows = {}
+
+    def num(h):
+        try:
+            return int(str(h)[1:])
+        except ValueError:
+            return 0
+
+    def put(handle, src, status, origin, turn):
+        rows[handle] = {"id": f"rq_corpus_{handle.lower()}", "handle": handle, "direction": "agent_to_human",
+                        "status": status, "text": src["text"], "kind": src.get("kind") or "do",
+                        "level": src.get("level") or "needed", "options": src.get("options") or [],
+                        "recommended": src.get("recommended"), "blocking": src.get("level") == "blocking",
+                        "origin": origin, "sessionId": sid, "anchor": {"sessionId": sid, "turn": turn},
+                        "createdTurn": turn, "createdAt": now_ms, "updatedAt": now_ms}
+        if status == "dismissed":
+            rows[handle]["resolvedAt"] = now_ms
+
+    for it in given.get("items") or []:
+        put(it["handle"], it, it.get("status") or "open", it.get("origin") or "tool", it.get("turn") or given.get("turn") or 0)
+    nxt = int((given.get("next") or {}).get("A") or 1 + max([0] + [num(h) for h in rows]))
+    turn = int(given.get("turn") or 0)
+    for step in case["steps"][:case["live"]["reply"]]:
+        if step.get("do") == "prompt":
+            turn += 1
+        if step.get("do") != "declare":
+            continue
+        hs = (step.get("expect") or {}).get("handles") or []
+        for i, it in enumerate(step.get("items") or []):
+            h = it.get("repeat_of") if it.get("repeat_of") in rows else hs[i] if i < len(hs) and hs[i] else f"A{nxt}"
+            put(h, it, "open", "tool", turn)
+            nxt = max(nxt, num(h) + 1)
+    items = [r for r in sorted(rows.values(), key=lambda r: num(r["handle"])) if r["status"] not in ("resolved",)]
+    return {"v": 1, "updatedAt": now_ms, "items": items, "cold": {}}
+
+
+def run_corpus(names, live, env, tmp):
+    """The corpus's live layer (Asks.md 10.2), or, without --live, its plumbing (each reply reaches the model)."""
+    paths = sorted(p for p in glob.glob(os.path.join(CORPUS, "*.json")) if os.path.basename(p) != "at.json")
+    cases = [json.load(open(p, encoding="utf-8")) for p in paths]
+    unknown = [n for n in names if not any(c.get("name") == n for c in cases)]
+    if unknown:
+        print(f"FAILED: no such corpus case: {', '.join(unknown)}")
+        return 1
+    fails = ran = 0
+    now_ms = int(time.time() * 1000)
+    for case in cases:
+        name = case.get("name")
+        if (names and name not in names) or not case.get("live"):
+            continue
+        ran += 1
+        sid = corpus_sid(name)
+        exp = dict(case["live"])
+        step = case["steps"][exp.pop("reply")]
+        md, snap = os.path.join(tmp, f"{name}.md"), os.path.join(tmp, f"{name}.snapshot.json")
+        with open(md, "w", encoding="utf-8") as f:
+            f.write(step["text"])
+        with open(snap, "w", encoding="utf-8") as f:
+            json.dump(corpus_snapshot(case, sid, now_ms), f)
+        t0 = time.monotonic()
+        r = subprocess.run(["bash", EXTRACT, "--dry-run", "--text-file", md, "--snapshot", snap, "--session", sid,
+                            "--session-name", "corpus"], capture_output=True, text=True, env=env, timeout=120)
+        wall = int((time.monotonic() - t0) * 1000)
+        try:
+            res = json.loads(r.stdout)
+        except Exception:
+            print(f"FAIL {name}: no JSON ({r.stderr.strip()[-300:]})")
+            fails += 1
+            continue
+        errs = check(res, exp if live else {"source": "error", "error": "no credential"})
+        u = res.get("usage") or {}
+        print(("PASS " if not errs else "FAIL ") + f"{name}: source={res.get('source')} asks={len(res.get('asks') or [])} "
+              f"wall={wall}ms" + (f" in={u.get('input_tokens')} out={u.get('output_tokens')} cost=${u.get('cost_usd_est')}" if u else "")
+              + (f" dropped={len(res.get('dropped') or [])}" if res.get("dropped") else "")
+              + (f" error={res.get('error')!r}" if res.get("error") else ""))
+        for e in errs:
+            print(f"     - {e}")
+        if live:
+            for a in res.get("asks") or []:
+                print(f"     [{a.get('level')}/{a['kind']}] {a['text']}"
+                      + (f"  quote: “{a['quote'][:90]}{'…' if len(a['quote']) > 90 else ''}”" if a.get("quote") else ""))
+            for d in res.get("dropped") or []:
+                print(f"     dropped: {d}")
+        fails += bool(errs)
+    print(f"\n{'OK' if not fails else 'FAILED'}: corpus ({'live' if live else 'offline plumbing'}), {ran} case(s), {fails} failure(s)")
+    return 1 if fails else 0
+
+
 def main(argv):
     live = "--live" in argv
     names = [a for a in argv[1:] if not a.startswith("--")]
@@ -128,6 +239,12 @@ def main(argv):
         env.pop(k, None)
     if not live:
         env["LEDGR_KEYCHAIN_SERVICE"] = "ledgr-test-missing-service"
+    if "--corpus" in argv:
+        import shutil
+        try:
+            return run_corpus(names, live, env, tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
     exps = sorted(glob.glob(os.path.join(FX, "*.json")))
     fails = 0
     for ep in exps:

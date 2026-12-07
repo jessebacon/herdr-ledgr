@@ -1,0 +1,82 @@
+{
+ "v": 1,
+ "name": "old-blocking-ask",
+ "about": "A declared blocking ask, the clock 30 hours on: still in ASKED OF YOU (not the older fold), lane count 1, chip a 1 and b 1, counted in open_asks.",
+ "green_from": 7,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Move the recipe search to the new index."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Choose whether search results rank by rating or by recency",
+     "options": [
+      "Rating",
+      "Recency"
+     ],
+     "recommended": "Rating",
+     "summary": "Pick how the new search index orders results: by rating (my recommendation: the best recipes first, which is what cooks search for) or by recency. I switch the search page over to the new index once you choose; the order can be changed later."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The new index is built on staging and the search page reads from it behind a flag. I've stopped before switching it on until the ranking order is chosen; it's in ledgr.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "clock",
+   "advance_h": 30
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "declared",
+    "level": "blocking",
+    "state": "open",
+    "counted": true
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A1"
+   ],
+   "older": [],
+   "count": 1,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

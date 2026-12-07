@@ -1,0 +1,104 @@
+{
+ "v": 1,
+ "name": "resolve-person-closed",
+ "about": "The agent resolves a handle the person already closed with Done: the result says already_closed, how person, and the turn it was closed.",
+ "green_from": 6,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 10,
+  "next": {
+   "A": 6
+  },
+  "items": [
+   {
+    "handle": "A4",
+    "text": "Approve the new photo-credit wording on the recipe pages",
+    "turn": 8,
+    "kind": "review",
+    "summary": "Read the new photo-credit line under a recipe photo on staging and approve it, or say what to change; it goes on every recipe page."
+   },
+   {
+    "handle": "A5",
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "turn": 9,
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "I approved the photo-credit wording myself in the admin this morning."
+  },
+  {
+   "do": "act",
+   "handle": "A4",
+   "action": "resolve"
+  },
+  {
+   "do": "resolve",
+   "handles": [
+    "A4"
+   ],
+   "note": "the user approved the wording in the admin",
+   "expect": {
+    "already_closed": [
+     "A4"
+    ],
+    "resolved": [],
+    "results": [
+     {
+      "handle": "A4",
+      "result": "already_closed",
+      "how": "person",
+      "turn": 11
+     }
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Thanks. The new photo-credit wording is live on every recipe page, and the search-index session is still yours to start whenever it suits you.",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A4",
+    "state": "closed",
+    "how": "person",
+    "counted": false
+   },
+   {
+    "handle": "A5",
+    "state": "open",
+    "counted": true
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A5"
+   ],
+   "unconfirmed": [],
+   "closed": [
+    "A4"
+   ]
+  },
+  "panel": {
+   "asks": [
+    "A5"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

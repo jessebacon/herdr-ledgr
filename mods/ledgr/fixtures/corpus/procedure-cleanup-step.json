@@ -1,0 +1,171 @@
+{
+ "v": 1,
+ "name": "procedure-cleanup-step",
+ "about": "A two-step procedure the agent really wanted done (undo now, then one cleanup publish), never declared and returned by the extractor as a blocking and a needed ask: both candidates, then lapsed; the cleanup step is the one that stayed counted for days. The real turn also called open_asks and resolve_asks; left out here on purpose so the model runs.",
+ "green_from": 4,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 11,
+  "next": {
+   "A": 7
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "turn": 2,
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way."
+   },
+   {
+    "handle": "A5",
+    "text": "Sign out and in as yourself, publish the test cook's collection unchanged, then sign out and in as the test cook and report what comes up",
+    "turn": 10,
+    "origin": "extract_model",
+    "status": "resolved",
+    "resolved_by": "agent",
+    "resolved_turn": 11
+   },
+   {
+    "handle": "A6",
+    "text": "Report whether the home feed or the sign-in form appears after signing in as the test cook",
+    "turn": 10,
+    "origin": "extract_model",
+    "kind": "provide",
+    "status": "resolved",
+    "resolved_by": "agent",
+    "resolved_turn": 11
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Here's the capture from the test cook's window: the new tag shows now."
+  },
+  {
+   "do": "reply",
+   "text": "That settles the question about the search index.\n\n**An edit made straight in the recipe data store does not show for someone already browsing, even once they have signed out and in again. It shows after any publish in the admin.** So the refresh step for each nightly import is the same unchanged publish you just did, on the live admin's Collections page for any cook. No service restart is needed.\n\nYour capture also confirms one point from the earlier review: a cook who has just the \"can tag\" right already gets the **Moderation** entry in the menu.\n\nThe nightly import is still paused; two more steps wrap it up:\n\n1. Hit **Enter** in the paused window. It undoes the import and should end with the line \"no changes left\". Send me that output.\n2. Come back in under your own account and click **Publish** once more on https://staging.recipes.example/admin/collections?cook=a1b2c3. This refreshes the search results the test cook sees.\n\nAfter that, only the tag clean-up run remains. I'll send that one as a brief list.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Hit Enter in the paused window to undo the import and paste its closing output",
+     "kind": "do",
+     "level": "blocking",
+     "quote": "Hit **Enter** in the paused window.",
+     "options": [],
+     "recommended": null,
+     "summary": "Press Enter in the paused import window; it undoes the import and should end with \"no changes left\". Send that output to the agent.",
+     "repeat_of": null
+    },
+    {
+     "text": "Sign in as yourself and publish once more on the staging collections admin page to refresh the test cook's results",
+     "kind": "do",
+     "level": "needed",
+     "quote": "Come back in under your own account and click **Publish** once more on https://staging.recipes.example/admin/collections?cook=a1b2c3.",
+     "options": [],
+     "recommended": null,
+     "summary": "Sign in under your own account and click Publish once more on the test cook's staging Collections admin page; this refreshes the search results the test cook sees.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "open_asks": {
+     "counted": [
+      "A3"
+     ],
+     "unconfirmed": [
+      "A7",
+      "A8"
+     ]
+    },
+    "chip": {
+     "a": 1,
+     "b": 0
+    },
+    "panel": {
+     "asks": [
+      "A3"
+     ],
+     "unconfirmed": [
+      "A7",
+      "A8"
+     ],
+     "count": 1,
+     "blocking": 0
+    }
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Pressed Enter; it ended with \"no changes left\". I published once more too."
+  },
+  {
+   "do": "reply",
+   "text": "Good: the import is undone and staging matches the live site again. The tag clean-up run is next; I'll send it as a brief list once the moderator lead has signed off.",
+   "model_called": true,
+   "extractor": null
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A5",
+    "state": "closed",
+    "how": "agent"
+   },
+   {
+    "handle": "A6",
+    "state": "closed",
+    "how": "agent"
+   },
+   {
+    "handle": "A7",
+    "origin": "extracted",
+    "text": "Hit Enter in the paused window to undo the import and paste its closing output",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false
+   },
+   {
+    "handle": "A8",
+    "origin": "extracted",
+    "text": "Sign in as yourself and publish once more on the staging collections admin page to refresh the test cook's results",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ },
+ "live": {
+  "reply": 1,
+  "count_max": 1
+ }
+}

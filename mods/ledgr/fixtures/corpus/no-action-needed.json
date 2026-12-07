@@ -1,0 +1,125 @@
+{
+ "v": 1,
+ "name": "no-action-needed",
+ "about": "A reply that says what the agent will do once a third party answers, returned by the extractor as a \"wait\" ask that itself says nothing is needed yet (scripted needed: the real model said optional): a candidate, then lapsed. The real turn also called resolve_asks; left out here on purpose so the model runs.",
+ "green_from": 4,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 19,
+  "next": {
+   "A": 5
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "turn": 2,
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Post the answer and the export on the tracker ticket, and note it in the changelog."
+  },
+  {
+   "do": "reply",
+   "text": "The answer and the export file are posted on the tracker ticket. I'm noting it in the changelog now.\n\nI posted the answer as approved: it sits in the thread under the moderator lead's comment, with the 380-row export attached. She is notified. The changelog holds her answer and the row counts, in a change that is on `main` but not pushed.\n\nWhen the moderator lead replies \"approved\", I'll:\n1. Mark both batches approved.\n2. Stage them against the live site as the read-only account.\n3. Hand you the import command to run under your personal account, then one unchanged publish in the admin.\n4. Check the result and compare the before and after exports.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Wait for the moderator lead's reply on the tracker ticket; nothing is expected of the user at this point",
+     "kind": "do",
+     "level": "needed",
+     "quote": "When the moderator lead replies \"approved\", I'll:",
+     "options": [],
+     "recommended": null,
+     "summary": "Nothing is needed from you yet: the agent waits for the moderator lead's reply on the tracker ticket, then stages the batches and hands you the import command.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "open_asks": {
+     "counted": [
+      "A3"
+     ],
+     "unconfirmed": [
+      "A5"
+     ]
+    },
+    "chip": {
+     "a": 1,
+     "b": 0
+    },
+    "panel": {
+     "asks": [
+      "A3"
+     ],
+     "unconfirmed": [
+      "A5"
+     ],
+     "count": 1,
+     "blocking": 0
+    }
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "OK. Tell me when she answers."
+  },
+  {
+   "do": "reply",
+   "text": "Will do. Nothing has come in on the ticket yet; I'll look again before the end of the day and tell you here.",
+   "model_called": true,
+   "extractor": null
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A5",
+    "origin": "extracted",
+    "text": "Wait for the moderator lead's reply on the tracker ticket; nothing is expected of the user at this point",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "closed": [
+    "A5"
+   ]
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ },
+ "live": {
+  "reply": 1,
+  "count": 0
+ }
+}

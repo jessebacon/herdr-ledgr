@@ -1,0 +1,107 @@
+{
+ "v": 1,
+ "name": "unconfirmed-promoted",
+ "about": "An undeclared blocking ask, extracted as a candidate, which the person promotes: open, counted, blocking from the hint, and not lapsed when the next turn ends.",
+ "green_from": 4,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 2,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Hook up the premium recipe-box checkout in test mode."
+  },
+  {
+   "do": "reply",
+   "text": "The recipe-box checkout page is wired to the payment provider's sandbox, and the subscription plans are in place. I can't run a test payment yet: I need the sandbox API key from the provider's developer settings, which only your account can open.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Send the sandbox API key for the recipe-box checkout",
+     "kind": "provide",
+     "level": "blocking",
+     "quote": "I need the sandbox API key from the provider's developer settings, which only your account can open.",
+     "options": [],
+     "recommended": null,
+     "summary": "Send the sandbox API key from the payment provider's developer settings (only your account can open them); the agent cannot run a test payment without it.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "open_asks": {
+     "counted": [],
+     "unconfirmed": [
+      "A1"
+     ]
+    },
+    "chip": {
+     "a": 0,
+     "b": 0
+    },
+    "panel": {
+     "asks": [],
+     "unconfirmed": [
+      "A1"
+     ],
+     "count": 0
+    }
+   }
+  },
+  {
+   "do": "act",
+   "handle": "A1",
+   "action": "promote"
+  },
+  {
+   "do": "prompt",
+   "text": "I'll get you the key this afternoon; meanwhile finish the plan descriptions."
+  },
+  {
+   "do": "reply",
+   "text": "The three plan descriptions are written and on the staging checkout page. The test payment is the one thing left, and it runs as soon as the key is here.",
+   "model_called": true,
+   "extractor": null
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "extracted",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "text": "Send the sandbox API key for the recipe-box checkout",
+    "created_turn": 3
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A1"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

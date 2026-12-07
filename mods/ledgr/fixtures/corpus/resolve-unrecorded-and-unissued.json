@@ -1,0 +1,131 @@
+{
+ "v": 1,
+ "name": "resolve-unrecorded-and-unissued",
+ "about": "The agent resolves stale handles: one issued once and found nowhere (not_recorded), one only in the session's archive (already_closed, by the agent), and one never issued (unknown).",
+ "green_from": 6,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 20,
+  "next": {
+   "A": 23
+  },
+  "items": [
+   {
+    "handle": "A21",
+    "text": "Send the image-CDN API key for the staging site",
+    "turn": 19,
+    "kind": "provide",
+    "summary": "Paste the image CDN's API key for the staging site (from the CDN dashboard, Settings, API keys, the one named staging). I keep it in the staging secrets only; without it uploads stay on the old path."
+   },
+   {
+    "handle": "A22",
+    "text": "Choose how many photos a recipe page may carry",
+    "turn": 19,
+    "kind": "decide",
+    "level": "blocking",
+    "options": [
+     "4",
+     "8",
+     "12"
+    ],
+    "recommended": "8",
+    "summary": "Pick 4, 8 or 12 photos per recipe page; it sets the thumbnail grid and the upload limit.\n\n- 4: one row, the fastest page.\n- 8 (my recommendation): two rows; covers the step-by-step recipes we have.\n- 12: three rows; the page gets noticeably heavier on phones.\n\nI can't finish the upload form until this is chosen."
+   }
+  ],
+  "archive": [
+   {
+    "handle": "A5",
+    "text": "Approve the new photo-credit wording on the recipe pages",
+    "turn": 7,
+    "kind": "review",
+    "status": "resolved",
+    "resolved_by": "agent",
+    "resolved_turn": 8
+   }
+  ]
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "The old photo-credit check and last week's export are both done, so clear anything left of them."
+  },
+  {
+   "do": "resolve",
+   "handles": [
+    "A3",
+    "A5",
+    "A40"
+   ],
+   "note": "the user says both are done",
+   "expect": {
+    "not_recorded": [
+     "A3"
+    ],
+    "already_closed": [
+     "A5"
+    ],
+    "unknown": [
+     "A40"
+    ],
+    "resolved": [],
+    "results": [
+     {
+      "handle": "A3",
+      "result": "not_recorded"
+     },
+     {
+      "handle": "A5",
+      "result": "already_closed",
+      "how": "agent",
+      "turn": 8
+     },
+     {
+      "handle": "A40",
+      "result": "unknown"
+     }
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Both are cleared on my side: nothing from the photo-credit check or last week's export is still open. The CDN key and the photo limit are the two items left for you.",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A21",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A22",
+    "state": "open",
+    "counted": true
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A21",
+    "A22"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A21",
+    "A22"
+   ],
+   "unconfirmed": [],
+   "count": 2,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 2,
+   "b": 1
+  }
+ }
+}

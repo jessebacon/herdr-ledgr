@@ -1,0 +1,107 @@
+{
+ "v": 1,
+ "name": "declared-blocking-mentioned",
+ "about": "A declared blocking ask, named by handle in the next turn's prose and returned by the extractor as needed with repeat_of and its own wording: it must stay as declared (blocking, text, summary, turn) and counted. The real turn also called resolve_asks for another item; left out here so the model runs.",
+ "green_from": 2,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 6,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "OK, set up the two nightly-import dry runs on staging and tell me what to run."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "do",
+     "text": "Run the two nightly-import dry runs in your terminal, look at the staging site at each stop, and send me both outputs",
+     "summary": "Run both dry runs from your own terminal, one after the other. Each pauses twice so you can look at staging before it undoes itself.\n\n1. `recipectl import --dry-run --batch tags --host staging`: at the first pause open the tag pages and check the renamed tags show; at the second pause check that nothing else moved, then press Enter.\n2. `recipectl import --dry-run --batch inactive-cooks --host staging`: at the first pause open the cooks list as a moderator and check the inactive accounts are hidden; at the second pause press Enter to undo.\n\nSend me both outputs whole, with one line on what you saw at each stop. Nothing is written to the live site, and each run undoes itself at the end. I cannot plan the live import without both outputs."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "I've set up both nightly-import dry runs on staging. Each one pauses twice so you can check the site before it undoes itself; the commands and what to look for at each stop are in ledgr.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "prompt",
+   "text": "The test cook account exists now, and I can restart the search service whenever you need it."
+  },
+  {
+   "do": "reply",
+   "text": "The test cook account exists and you can restart the search service, so I'm handing the check design to a helper agent. It will choose edits to the test cook's profile that are easy to spot, express them as small patches, and only simulate them; nothing gets written to staging.\n\nThe search-refresh check is being prepared. At most three patches are planned, on the test cook: a tag, a photo and an account lock. Each changes a thing that is visible on a staging page. Each is a dry run, which means staging stays untouched. When the helper reports back, I'll go over its work and hand you a short list per run: the command, which page to open as the test cook, and what to watch for at each stage.\n\nThe two import dry runs from my previous message are still open (A3), and neither needs that check first. You can kick them off from your terminal right away.\n\nledgr: one item for you, one blocking",
+   "model_called": true,
+   "unchanged": [
+    "A3"
+   ],
+   "extractor": [
+    {
+     "text": "Run the two staging import dry runs, look at the site at each stop, and send both outputs",
+     "kind": "do",
+     "level": "needed",
+     "quote": "The two import dry runs from my previous message are still open (A3), and neither needs that check first.",
+     "options": [],
+     "recommended": null,
+     "summary": "Run the two staging import dry runs and send both outputs; no other work depends on it.",
+     "repeat_of": "A3"
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "text": "Run the two nightly-import dry runs in your terminal, look at the staging site at each stop, and send me both outputs",
+    "summary": "Run both dry runs from your own terminal, one after the other. Each pauses twice so you can look at staging before it undoes itself.\n\n1. `recipectl import --dry-run --batch tags --host staging`: at the first pause open the tag pages and check the renamed tags show; at the second pause check that nothing else moved, then press Enter.\n2. `recipectl import --dry-run --batch inactive-cooks --host staging`: at the first pause open the cooks list as a moderator and check the inactive accounts are hidden; at the second pause press Enter to undo.\n\nSend me both outputs whole, with one line on what you saw at each stop. Nothing is written to the live site, and each run undoes itself at the end. I cannot plan the live import without both outputs.",
+    "turn": 7,
+    "created_turn": 7
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "older": [],
+   "count": 1,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ },
+ "live": {
+  "reply": 4,
+  "count": 0
+ }
+}
