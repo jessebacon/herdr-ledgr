@@ -183,9 +183,10 @@ export function manifestView(t, m, frozen = false) {
 }
 
 // A decide's options: a wrapped set of buttons; the chosen one (the draft) in accent, "(rec.)" on the
-// recommended one. A click makes it the answer (host.setDraft).
+// recommended one. A click makes it the answer (host.setDraft). An archived record's and a candidate's
+// (unconfirmed: no answer until promoted) are shown, never picked.
 export function optionChips(host, t, it) {
-  const closed = isClosed(it) || Boolean(it.archiveFile);   // an archived record's options are shown, never picked
+  const closed = isClosed(it) || Boolean(it.archiveFile) || it.status === "unconfirmed";
   return h_flex().id(`dt-opts-${it.id}`).flex_wrap().gap(6).children((it.options ?? []).map((o, i) => {
     const chosen = String(it.draft ?? "").trim() === o;
     return div().id(`dt-opt-${it.id}-${i}`).min_w(0).px(8).py(2).rounded(6).border_1().border_color(chosen ? t.accent : t.border)

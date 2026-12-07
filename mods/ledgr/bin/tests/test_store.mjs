@@ -111,7 +111,7 @@ g = guessOn(e4); A.deepEqual(g.changed, [], "a guess of an ask resolved within 7
 g = guessOn({ ...e4, at: byH("A2").resolvedAt + 8 * 86400e3 });   // (resolved by act's own clock)
 A.equal(g.made, 1, "...resolved more than 7 days before the guess: a new item");
 A.equal(g.c.byHandle(SID, "A3").parentId, byH("A2").id); A.equal(g.c.byHandle(SID, "A3").repeatOf, byH("A2").id, "...raised again from it");
-A.equal(g.c.byHandle(SID, "A3").status, "open", "(a guess that survives is open, until unconfirmed exists)");
+A.equal(g.c.byHandle(SID, "A3").status, "unconfirmed", "(a guess that survives is a candidate, Asks.md 3.3.3)");
 A.deepEqual(g.changed, ["A3"], "...the resolved A2 untouched");
 apply(e4);
 A.equal(byH("A3").parentId, byH("A2").id);
@@ -212,7 +212,7 @@ st.branchLaunched(BID, { terminal: "t99" });
 A.equal(br.status, "running", "a late launch result does not downgrade"); A.equal(br.terminal, "t21");
 // the branch's own asks belong to the branch session
 st.apply(pev("prompt", { turn: 1, prompt_id: "c1", local: false, prompt_head: br.preamble, refs: [] }, C, "t21"));
-st.apply(pev("asks", { turn: 1, source: "model", asks: [ask("Confirm the 8443 gateway route", "confirm")] }, C, "t21"));
+st.apply(pev("asks", { turn: 1, source: "block", asks: [ask("Confirm the 8443 gateway route", "confirm")] }, C, "t21"));
 A.equal(st.itemsOf(C).length, 1); A.ok(st.itemsOf(P).every((i) => i.anchor.sessionId === P), "child asks not in the trunk's lanes");
 A.equal(byH("A1", C).anchor.sessionId, C);
 
@@ -403,7 +403,7 @@ A.equal(B.liveStatus(cb, [], []), "closed"); A.equal(B.liveStatus({ ...cb, termi
 A.equal(Store.fromText(st.toText()).d.branches[CB].conclusion.text, EDITED, "survives a save");
 
 // the answer sheet: marker, line for the model, A-lines; answers_landed marks the asks answered
-st.apply(tev("asks", { turn: 2, source: "model", asks: [ask("Pick the pool mode", "decide", { options: ["a", "b"] }), ask("Run the load test", "do"), ask("Send the account name", "provide")] }));
+st.apply(tev("asks", { turn: 2, source: "block", asks: [ask("Pick the pool mode", "decide", { options: ["a", "b"] }), ask("Run the load test", "do"), ask("Send the account name", "provide")] }));
 const a1 = st.byHandle(TR, "A1"), a2 = st.byHandle(TR, "A2"), a3 = st.byHandle(TR, "A3");
 st.act(a1.id, "draft", "a, as you recommended."); st.act(a2.id, "draft", "  after the reboot  "); st.act(a3.id, "dismiss");
 const sheet = CF.answersSheet(TR, 2, [a1, a2, a3]);
@@ -475,7 +475,7 @@ A.equal(st.threshold, "needed", "default threshold");
 A.equal(thresholdOf({ extract: { threshold: "Optional " } }), "optional"); A.equal(thresholdOf({ extract: { threshold: "urgent" } }), "needed", "unknown threshold: default");
 A.equal(thresholdOf({}), "needed");
 // a message with all three levels
-st.apply(vev("asks", { turn: 1, source: "model", asks: [
+st.apply(vev("asks", { turn: 1, source: "block", asks: [
   ask("Add a digest later?", "confirm", { level: "optional" }),
   ask("Test the DM on your machine", "review", { level: "needed" }),
   ask("Grant the app permission", "do", { level: "blocking" }),
@@ -519,10 +519,10 @@ const wev = (type, p) => ({ v: 1, id: `w${++n}`, type, at: (at += 1000), termina
 st.apply(wev("session_start", { agent: "claude-code", source: "startup", cwd: "/w", session_name: "w", turn: 0 }));
 st.apply(wev("prompt", { turn: 1, prompt_id: "wp1", local: false, prompt_head: "go", refs: [] }));
 st.apply(wev("stop", { turn: 1, prompt_id: "wp1", text_path: null, text_head: "", passage_hash: "w1" }));
-st.apply(wev("asks", { turn: 1, source: "model", asks: [ask("Want me to also add a README section?", "confirm", { level: "optional" })] }));
+st.apply(wev("asks", { turn: 1, source: "block", asks: [ask("Want me to also add a README section?", "confirm", { level: "optional" })] }));
 A.equal(st.d.sessions[W].surfaced, false, "a new suggestion alone does not surface");
 A.equal(st.chips()[WT], undefined, "only suggestions: no chip");
-st.apply(wev("asks", { turn: 1, source: "model", asks: [ask("Send the tenant id", "provide", { level: "blocking" })] }));
+st.apply(wev("asks", { turn: 1, source: "block", asks: [ask("Send the tenant id", "provide", { level: "blocking" })] }));
 A.equal(st.d.sessions[W].surfaced, true, "a counted ask surfaces"); A.equal(st.chips()[WT].st, "blocking");
 // legacy store items (no level) read as needed, or blocking when `blocking` is true
 A.equal(levelOf({ direction: "agent_to_human" }), "needed"); A.equal(levelOf({ direction: "agent_to_human", blocking: true }), "blocking");
@@ -689,7 +689,7 @@ const gturn = (turn, asks, extra = {}) => {   // one whole turn: prompt, pending
   st.apply(gev("prompt", { turn, prompt_id: `gp${turn}`, local: false, prompt_head: extra.head ?? "go", refs: extra.refs ?? [] }));
   st.apply(gev("pending", { turn }));
   st.apply(gev("stop", { turn, prompt_id: `gp${turn}`, text_path: null, text_head: "", passage_hash: `g${turn}` }));
-  if (asks) st.apply(gev("asks", { turn, source: extra.source ?? "model", asks }));
+  if (asks) st.apply(gev("asks", { turn, source: extra.source ?? "block", asks }));
 };
 st.apply(gev("session_start", { agent: "claude-code", source: "startup", cwd: "/g", session_name: "settle", turn: 0 }));
 gturn(1, [ask("Grant the keychain access", "do", { level: "blocking" }), ask("Pick the log format", "decide", { level: "needed" }),
@@ -869,7 +869,7 @@ st.apply(cev("branch", { item: "rq_k6", branch_id: "br_00000000-dddd-4bbb-8ccc-0
 st.branchLaunched("br_00000000-dddd-4bbb-8ccc-000000000006", { error: "hc run exited 1" });
 const k4 = st.item("rq_k4"); k4.status = "rejoin_pending"; k4.rejoin = { branchId: "br_gone", at };
 st.setStatus(st.item("rq_k5"), "answered", at); st.act("rq_k7", "resolve");
-st.apply(cev("asks", { turn: 1, source: "model", asks: [ask("Pick a port", "decide", { level: "needed" })] }));
+st.apply(cev("asks", { turn: 1, source: "block", asks: [ask("Pick a port", "decide", { level: "needed" })] }));
 A.equal(st.isBranched(st.item("rq_k3")), true); A.equal(st.isBranched(st.item("rq_k4")), true, "rejoin_pending: branched");
 A.equal(st.isBranched(st.item("rq_k6")), false, "a failed launch is no branch"); A.equal(st.isBranched(st.item("rq_k1")), false);
 const cl = st.clearable(CQ);
@@ -1560,7 +1560,7 @@ let retSizes = "";
   const xv = (type, p) => ({ v: 1, id: `rx${++n}`, type, at: (at += 1000), terminal: "t74", session_id: RX, ...p });
   rx.apply(xv("session_start", { agent: "claude-code", source: "startup", cwd: "/rx", session_name: "reraise", turn: 0 }));
   rx.apply(xv("prompt", { turn: 1, prompt_id: "xp1", local: false, prompt_head: "go", refs: [] }));
-  rx.apply(xv("asks", { turn: 1, source: "model", asks: [ask("Run the load test", "do")] }));
+  rx.apply(xv("asks", { turn: 1, source: "block", asks: [ask("Run the load test", "do")] }));
   rx.apply(xv("capture", { turn: 1, request: req("rq_rxq1", "Why is the pool shared?", null, {}, RX, 1) }));
   rx.apply({ ...pinEv("The pool is shared.", { turn: 1 }, RX, "t74"), id: `rx${++n}` });
   const xa1 = rx.byHandle(RX, "A1");
@@ -1569,7 +1569,7 @@ let retSizes = "";
   A.deepEqual(rx.removeItems(rx.archivable(3, at + 30 * DAY)).map((x) => x.handle).sort(), ["A1", "Q1"]);
   A.equal(rx.d.sessions[RX].archived, 2); A.equal(JSON.stringify(rx.d.pins), xPins, "the pin stays, untouched");
   rx.apply(xv("prompt", { turn: 5, prompt_id: "xp5", local: false, prompt_head: "go", refs: [] }));
-  rx.apply(xv("asks", { turn: 5, source: "model", asks: [ask("Run the load test", "do")] }));
+  rx.apply(xv("asks", { turn: 5, source: "block", asks: [ask("Run the load test", "do")] }));
   const xa2 = rx.itemsOf(RX).find((x) => x.text === "Run the load test");
   A.equal(xa2.handle, "A2", "a new item, and A1 is never handed out again"); A.equal(xa2.status, "open");
   A.equal(xa2.parentId, undefined, "no parent (the original is archived)"); A.equal(xa2.repeatOf, undefined);
@@ -2558,6 +2558,7 @@ const coldChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
   const late2 = late6.c.itemsOf(MS).find((it) => it.repeatOf === sv("A2").id), late8 = late6.c.itemsOf(MS).find((it) => it.repeatOf === sv("A8").id);
   A.equal(late6.made, 2, "...more than 7 days after they closed: a new item each");
   A.ok(late2 && late2.parentId === sv("A2").id && late2.origin === "extract_model" && !Object.hasOwn(late2, "summary"), "(the resolved one: its parent, no summary carried)");
+  A.ok(late2.status === "unconfirmed" && late8.status === "unconfirmed", "(both candidates, Asks.md 3.3.3)");
   A.equal(late8?.summary, "Name the job's owner from Monday.", "(the dismissed one: the event's summary)");
   rerun(raise6, 6);
   const again2 = st.itemsOf(MS).find((it) => it.repeatOf === sv("A2").id), again8 = st.itemsOf(MS).find((it) => it.repeatOf === sv("A8").id);
@@ -2621,4 +2622,262 @@ const coldChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
 }
 const summaryChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks;
 
-console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary), 0 failure(s)`);
+// ── Asks declared first, commit 4 (docs/design/Asks.md 3.1 to 3.4, 3.6, 3.7): the extractor's candidate ─────
+// A model event makes `unconfirmed` items only (levelHint, no level or blocking, never counted, no chip, no
+// surfacing); the turn's own asks event lapses the ones recorded before its prompt; the agent's declaration
+// confirms one; the person's Promote, Reopen, [A3] ref and answer sheet adopt one; defer, draft and /btw are
+// refused; the migration; a lapsed one in the archive; a candidate in a cold file.
+{
+  const SM = await import(`${dir}/store.js`);
+  const DAYS = 86400e3;
+  st = Store.fromText(null);
+  const U = "a5a5a5a5-0000-4000-8000-000000000004", UT = "t80";
+  let un = 0, uat = 1795600000000;
+  const uev = (type, p) => ({ v: 1, id: `un${++un}`, type, at: (uat += 1000), terminal: UT, session_id: U, ...p });
+  const uh = (h) => st.byHandle(U, h);
+  const json = (h) => JSON.stringify(uh(h));
+  const uAsk = (text, level, extra = {}) => ({ text, kind: "do", level, options: [], recommended: null, quote: null, repeat_of: null, repeat_of_handle: null,
+    hash: passageHash(text), ...extra });
+  const tAsk = (text, level, extra = {}) => ({ ...uAsk(text, level), origin: "tool", quote_verified: null, ...extra });
+  const prompt = (turn, head = "go", refs = []) => st.apply(uev("prompt", { turn, prompt_id: `up${turn}`, local: false, prompt_head: head, refs }));
+  const stop = (turn) => st.apply(uev("stop", { turn, prompt_id: `up${turn}`, text_path: null, text_head: "", passage_hash: `u${turn}` }));
+  const asksOf = (turn, asks, source = "model", extra = {}) => { const e = uev("asks", { turn, prompt_id: `up${turn}`, source, asks, ...extra }); st.apply(e); return e; };
+  st.apply(uev("session_start", { agent: "claude-code", source: "startup", cwd: "/u", session_name: "unconfirmed", turn: 0 }));
+
+  // 1. a model event makes candidates and nothing else
+  prompt(1); stop(1);
+  const e1 = asksOf(1, [uAsk("Send the sandbox API key", "blocking", { summary: "The extractor's words." }), uAsk("Pick the deploy region", "needed", { summary: "Also the extractor's." }),
+    uAsk("Check the staging page", "needed"), uAsk("Want a README section too?", "optional")]);
+  const c1 = uh("A1");
+  A.equal(c1.status, "unconfirmed", "a model ask is a candidate"); A.equal(c1.levelHint, "blocking", "...the model's level its hint");
+  A.ok(!("level" in c1) && !("blocking" in c1), "...no level, no blocking key: levelOf and isBlocking never read the guess");
+  A.equal(isBlocking(c1), false); A.equal(c1.unconfirmedAt, e1.at, "unconfirmedAt: the event's at"); A.equal(c1.origin, "extract_model");
+  A.equal(c1.anchor.quoteSource, "model"); A.equal(c1.summary, "The extractor's words.", "(a candidate keeps the extractor's summary)");
+  A.equal(uh("A4").levelHint, "optional", "an optional hint kept as given");
+  A.equal(st.counts(c1), false, "never counted"); A.equal(SM.isClosed(c1), false, "...and not closed");
+  A.equal(st.chips()[UT], undefined, "no chip"); A.equal(st.d.sessions[U].surfaced, false, "...and the session not surfaced");
+  A.equal(st.countsOf(U).a, 0); A.equal(st.countsOf(U).b, 0); A.equal(st.d.sessions[U].nextHandle.A, 5, "each takes the next handle");
+  const sn = st.snapshot(uat).items.find((x) => x.id === c1.id);
+  A.equal(sn?.status, "unconfirmed", "snapshot.json keeps a candidate (OPEN_STATES)"); A.equal(sn.levelHint, "blocking"); A.equal("summary" in sn, false);
+  A.deepEqual(guessOn(uev("asks", { turn: 1, prompt_id: "up1", source: "model", asks: [uAsk("Send the sandbox API key", "needed")] })).changed, [],
+    "a guess of a candidate's text (a re-run): nothing made, nothing changed");
+
+  // 2. the agent's declaration confirms one (3.3.2): mid-turn by repeat_of_handle, then by its text (the key)
+  prompt(2);
+  const was1 = { id: c1.id, createdTurn: c1.createdTurn, createdAt: c1.createdAt };
+  const t1 = uev("asks", { turn: 2, prompt_id: "up2", source: "tool", provider: "mcp", tool_call: 1, replaces_turn: false,
+    asks: [tAsk("Paste the sandbox API key from the provider's settings", "needed", { repeat_of_handle: "A1", summary: "Paste the key; I run the test payment next." })] });
+  st.apply(t1);
+  const k1 = uh("A1");
+  A.equal(k1.id, was1.id, "confirmed: the same item under the same handle"); A.equal(k1.createdTurn, 1); A.equal(k1.createdAt, was1.createdAt);
+  A.equal(k1.status, "open"); A.equal(k1.origin, "tool", "origin: the declaration's"); A.equal(k1.level, "needed", "the agent's level, not the hint");
+  A.equal(k1.blocking, false); A.equal(k1.text, "Paste the sandbox API key from the provider's settings", "the agent's text");
+  A.equal(k1.summary, "Paste the key; I run the test payment next.", "the agent's summary");
+  A.ok(!("levelHint" in k1) && !("unconfirmedAt" in k1), "the hint and unconfirmedAt go");
+  A.equal(k1.confirmedTurn, 2); A.equal(k1.confirmedAt, t1.at); A.equal(k1.anchor.turn, 2, "the declaration's anchor");
+  A.equal(k1.key, `${U}|a|${norm(k1.text)}`, "the key follows the text"); A.equal(st.counts(k1), true, "counted");
+  A.equal(uh("A2").status, "unconfirmed", "a mid-turn call lapses nothing"); A.equal(uh("A3").status, "unconfirmed");
+  st.apply(uev("asks", { turn: 2, prompt_id: "up2", source: "tool", provider: "mcp", tool_call: 2, replaces_turn: false, asks: [tAsk("Pick the deploy region", "blocking")] }));
+  A.equal(uh("A2").status, "open", "confirmed by its text"); A.equal(uh("A2").level, "blocking"); A.equal(uh("A2").blocking, true);
+  A.equal("summary" in uh("A2"), false, "a declaration without a summary: the extractor's words go");
+  // The turn's end (the Stop's settle, not mid-turn): what was recorded before its prompt and not confirmed lapses.
+  st.apply(uev("pending", { turn: 2 })); stop(2);
+  const settle2 = asksOf(2, [tAsk("Paste the sandbox API key from the provider's settings", "needed", { quote_verified: true }), tAsk("Pick the deploy region", "blocking", { quote_verified: true })], "tool", { provider: "mcp" });
+  A.equal(uh("A3").status, "dismissed", "the turn's end: a candidate from before its prompt lapses"); A.equal(uh("A3").dismissedBy, "lapse");
+  A.equal(uh("A3").resolvedAt, settle2.at); A.equal(uh("A3").resolvedTurn, 2); A.equal(uh("A4").dismissedBy, "lapse", "...an optional one too");
+  A.equal(SM.isClosed(uh("A3")), true); A.equal(uh("A3").levelHint, "needed", "(the hint stays)"); A.ok(!("level" in uh("A3")));
+  A.equal(uh("A1").status, "open", "a confirmed one stays open"); A.equal(uh("A2").status, "open");
+  A.equal(st.d.sessions[U].surfaced, true, "the turn ended with confirmed asks: surfaced");
+  A.equal(st.chips()[UT].a, 2); A.equal(st.chips()[UT].b, 1);
+  A.ok(st.snapshot(uat).items.some((x) => x.id === uh("A3").id && x.dismissedBy === "lapse"), "a lapsed one stays in snapshot.json 7 days, as a dismissed one");
+
+  // 3. which events lapse: the current turn's own only (not a `!` reply's of the same turn, not an older turn's
+  // late one); skip and error do; a candidate recorded after the turn's prompt waits one turn more
+  prompt(3); stop(3);
+  asksOf(3, [uAsk("Approve the cache flush", "needed")]);   // A5
+  asksOf(3, []);                                              // a `!` reply: the same turn number
+  A.equal(uh("A5").status, "unconfirmed", "a `!` reply's asks event (the same turn) lapses nothing");
+  prompt(4);
+  asksOf(3, []);
+  A.equal(uh("A5").status, "unconfirmed", "an older turn's late asks event lapses nothing");
+  asksOf(3, [uAsk("Rotate the deploy token", "blocking")]);  // A6: turn 3's slow extraction, after turn 4's prompt
+  A.equal(uh("A6").createdTurn, 3); A.ok(uh("A6").unconfirmedAt > st.d.sessions[U].promptAt);
+  stop(4); asksOf(4, [], "skip");
+  A.equal(uh("A5").dismissedBy, "lapse", "a skip at the turn's end lapses");
+  A.equal(uh("A6").status, "unconfirmed", "...one recorded after this turn's prompt waits one turn more");
+  prompt(5); stop(5); asksOf(5, [], "error", { error: "no credential" });
+  A.equal(uh("A6").dismissedBy, "lapse", "an error at the next turn's end lapses it");
+  // A drop touches nothing: a guess of a lapsed candidate within 7 days; past them, a new candidate raised from it.
+  A.deepEqual(guessOn(uev("asks", { turn: 5, source: "model", asks: [uAsk("Approve the cache flush", "blocking")] })).changed, [], "a guess of a lapsed candidate within 7 days: nothing");
+  const late = guessOn({ ...uev("asks", { turn: 5, source: "model", asks: [uAsk("Approve the cache flush", "blocking")] }), at: uh("A5").resolvedAt + 8 * DAYS });
+  const lateC = late.c.itemsOf(U).find((x) => x.repeatOf === uh("A5").id);
+  A.equal(late.made, 1); A.ok(lateC && lateC.status === "unconfirmed" && !("parentId" in JSON.parse(JSON.stringify(lateC))), "...past 7 days: a new candidate raised from it");
+
+  // 4. Promote (3.4): open, the hint's level when blocking or needed (else needed), promoted; the hint stays
+  prompt(6); stop(6);
+  asksOf(6, ["Grant the deploy role|blocking", "Name the release|optional", "Confirm the window|needed", "Check the logs|needed", "Review the plan|needed",
+    "Read the diff|needed", "Book the slot|needed"].map((x) => uAsk(...x.split("|"))));   // A7 to A13
+  st.apply(uev("act", { item: uh("A7").id, action: "promote" }));
+  A.equal(uh("A7").status, "open"); A.equal(uh("A7").level, "blocking", "promoted: the hint's level"); A.equal(uh("A7").blocking, true);
+  A.equal(uh("A7").promoted, true); A.equal(typeof uh("A7").promotedAt, "number"); A.equal(uh("A7").levelHint, "blocking", "...the hint kept as provenance");
+  A.equal(st.counts(uh("A7")), true); A.equal(st.chips()[UT].b, 2, "a promoted blocking candidate counts as blocking");
+  A.equal(st.act(uh("A8").id, "promote", null, uat), true); A.equal(uh("A8").level, "needed", "an optional hint is promoted as needed");
+  st.threshold = "blocking"; A.equal(st.counts(uh("A8")), true, "a promoted candidate counts whatever the threshold"); st.threshold = "needed";
+  // 5. defer, draft and /btw refused; the person's Done and Not needed as for any item; the agent's resolve
+  const a9 = json("A9");
+  for (const [action, arg] of [["defer", "next_session"], ["draft", "an answer"], ["btw", null]]) {
+    A.equal(st.act(uh("A9").id, action, arg, uat), false, `${action} on a candidate: refused`);
+    st.apply(uev("act", { item: uh("A9").id, action, arg }));
+  }
+  A.equal(json("A9"), a9, "...the candidate byte for byte, by act and through the spool");
+  st.apply(uev("act", { item: uh("A10").id, action: "resolve" }));
+  A.equal(uh("A10").status, "resolved"); A.equal(uh("A10").resolvedBy, undefined, "the person's Done, as for any item");
+  st.apply(uev("act", { item: uh("A11").id, action: "dismiss" })); A.equal(uh("A11").status, "dismissed"); A.equal(uh("A11").dismissedBy, undefined);
+  st.apply(uev("act", { item: null, handle: "A12", action: "resolve", actor: "agent", turn: 6, note: "not an ask of the user" }));
+  A.equal(uh("A12").status, "resolved"); A.equal(uh("A12").resolvedBy, "agent", "the agent's resolve_asks closes a candidate");
+  // 6. Reopen of a lapsed, dismissed or resolved candidate (a hint, no level): open and adopted (the promote rule)
+  st.apply(uev("act", { item: uh("A6").id, action: "reopen" }));
+  A.equal(uh("A6").status, "open"); A.equal(uh("A6").level, "blocking", "the lapsed one's hint"); A.equal(uh("A6").promoted, true);
+  A.equal(uh("A6").dismissedBy, undefined, "setStatus clears the lapse's mark"); A.equal(uh("A6").resolvedAt, undefined); A.equal(st.counts(uh("A6")), true);
+  for (const h of ["A11", "A12"]) {
+    st.apply(uev("act", { item: uh(h).id, action: "reopen" }));
+    A.equal(uh(h).status, "open"); A.equal(uh(h).level, "needed"); A.equal(uh(h).promoted, true); A.equal(uh(h).resolvedBy, undefined);
+  }
+  st.act(uh("A1").id, "resolve", null, uat); st.act(uh("A1").id, "reopen", null, uat);
+  A.equal(uh("A1").promoted, undefined, "a confirmed ask (no hint) reopens as today: not promoted");
+  // 7. an [A13] ref and the answer sheet: the promote rule first, then answered; settled at the turn's asks event
+  prompt(7, "[A13] Thursday at nine", ["A13"]);
+  A.equal(uh("A13").status, "answered"); A.equal(uh("A13").promoted, true); A.equal(uh("A13").level, "needed");
+  A.equal(uh("A13").answeredTurn, 7); A.equal(uh("A13").answer, "[A13] Thursday at nine");
+  st.apply(uev("answers_landed", { turn: 7, for_session: U, handles: ["A9"], answers: { A9: "yes, the window holds" } }));
+  A.equal(uh("A9").status, "answered"); A.equal(uh("A9").promoted, true); A.equal(uh("A9").answer, "yes, the window holds"); A.equal(uh("A9").answeredBy, "sheet");
+  stop(7); asksOf(7, []);
+  A.equal(uh("A13").resolvedBy, "answer", "settled as an answered ask"); A.equal(uh("A9").resolvedBy, "answer");
+
+  // 8. a block confirms a candidate of its own turn (the same passage) and surfaces the chip; one at the next turn's
+  // end that names an earlier candidate confirms it too (the lapse runs after the loop and skips what the event's
+  // declarations named), and only the turn's other candidates lapse
+  prompt(8); stop(8);
+  asksOf(8, [uAsk("Upload the signing certificate", "needed", { summary: "The extractor's summary." }), uAsk("Send the support contact", "needed"),
+    uAsk("Renew the domain", "needed"), uAsk("Name the on-call person", "blocking")]);   // A14 to A17
+  st.markSeen(U, uat);
+  asksOf(8, [uAsk("Upload the signing certificate", "blocking", { origin: "extract_block" })], "block");
+  A.equal(uh("A14").status, "open"); A.equal(uh("A14").origin, "extract_block"); A.equal(uh("A14").level, "blocking"); A.equal(uh("A14").confirmedTurn, 8);
+  A.equal("summary" in uh("A14"), false); A.equal(uh("A18"), null, "(no new item)"); A.equal(st.d.sessions[U].surfaced, true, "a confirm at the turn's end surfaces the chip");
+  prompt(9); stop(9);
+  const a15 = { id: uh("A15").id, createdTurn: uh("A15").createdTurn };
+  asksOf(9, [uAsk("Send the support contact for the release", "needed", { repeat_of_handle: "A15", origin: "extract_block" }),
+    uAsk("Renew the domain", "blocking", { origin: "extract_block" })], "block");
+  A.equal(uh("A15").id, a15.id, "a block at the next turn's end naming an earlier candidate: the same item, the same handle");
+  A.equal(uh("A15").status, "open", "...confirmed, not lapsed"); A.equal(uh("A15").origin, "extract_block", "...origin the block's");
+  A.equal(uh("A15").text, "Send the support contact for the release"); A.equal(uh("A15").confirmedTurn, 9); A.equal(uh("A15").createdTurn, a15.createdTurn);
+  A.equal(uh("A16").status, "open", "one named by its text confirms too"); A.equal(uh("A16").level, "blocking");
+  A.equal(uh("A17").dismissedBy, "lapse", "the turn's other candidate lapses"); A.equal(uh("A18"), null, "(no new item)");
+
+  // 9. the archive (3.7): a lapsed candidate is a dismissed item (archivable after max(retention_days, 7) days);
+  // the archive's Reopen adopts it
+  const lapsed = uh("A17");
+  A.equal(st.archivable(3, lapsed.resolvedAt + 4 * DAYS).some((x) => x.id === lapsed.id), false, "a lapsed candidate stays 7 days at least");
+  const arch = st.archivable(3, lapsed.resolvedAt + 8 * DAYS).filter((x) => x.id === lapsed.id);
+  A.equal(arch.length, 1); A.equal(st.removeItems(arch).length, 1);
+  st.apply(uev("restore", { item: lapsed.id, file: "items-1796000000000-abc123.jsonl", reopen: true, record: arch[0] }));
+  A.equal(uh("A17").status, "open", "restored from the archive: open"); A.equal(uh("A17").level, "blocking", "...the hint's level"); A.equal(uh("A17").promoted, true, "...adopted (the promote rule)");
+
+  // 10. a cold session (3.7): a candidate keeps no session warm, goes cold whole, comes back whole, and lapses at
+  // the next turn's end
+  const cs = Store.fromText(null);
+  cs.d.retention = { v: 1, at: uat };
+  const CS = "a5a5a5a5-0000-4000-8000-0000000000c5";
+  const cv = (type, p) => ({ v: 1, id: `uc${++un}`, type, at: (uat += 1000), terminal: "t81", session_id: CS, ...p });
+  cs.apply(cv("session_start", { agent: "claude-code", source: "startup", cwd: "/c", turn: 0 }));
+  cs.apply(cv("prompt", { turn: 1, prompt_id: "c1", local: false, prompt_head: "go", refs: [] }));
+  cs.apply(cv("stop", { turn: 1, prompt_id: "c1", text_path: null, text_head: "", passage_hash: "c1" }));
+  cs.apply(cv("asks", { turn: 1, prompt_id: "c1", source: "model", asks: [uAsk("Approve the vendor contract", "blocking")] }));
+  const FN = uat + 10 * DAYS, fp = cs.planFreeze(7, FN).filter((p) => p.sid === CS);
+  A.equal(fp.length, 1, "a session whose one item is a candidate goes cold: a candidate keeps no session warm");
+  const cfile = CFG.coldName(CS, FN, "unc0nf"), cwas = JSON.stringify(cs.itemsOf(CS));
+  A.deepEqual(cs.commitFreeze([{ ...fp[0], file: cfile }], FN), [CS]);
+  const crec = JSON.parse(JSON.stringify(fp[0].record));
+  A.equal(crec.items[0].status, "unconfirmed", "the cold file holds the candidate"); A.equal(crec.n.items, 1); A.equal(cs.countsOf(CS).a, 0, "the stub counts it nowhere");
+  A.equal(cs.thaw(CS, crec, cfile, FN + 1).ok, true); A.equal(JSON.stringify(cs.itemsOf(CS)), cwas, "thawed whole: still a candidate");
+  cs.apply({ ...cv("prompt", { turn: 2, prompt_id: "c2", local: false, prompt_head: "back", refs: [] }), at: FN + 2 });
+  cs.apply({ ...cv("asks", { turn: 2, prompt_id: "c2", source: "skip", asks: [] }), at: FN + 3 });
+  A.equal(cs.itemsOf(CS)[0].dismissedBy, "lapse", "...and lapses at the next turn's end");
+  // A file frozen before the upgrade: its untouched open asks the extractor made are candidates in a reading copy's
+  // merge (never saved) and at the writer's thaw; a drafted one and a declared one stay as they were; the stub's
+  // counts by level stay as written (a limit: they counted those asks while the session was cold).
+  const CO = "a5a5a5a5-0000-4000-8000-0000000000c6", OT = uat + 1000;
+  cs.apply({ ...cv("session_start", { agent: "claude-code", source: "startup", cwd: "/o", turn: 0 }), session_id: CO, terminal: "t83" });
+  const old = (h, extra = {}) => {
+    const id = `rq_old-${h.toLowerCase()}`, text = `an older build's ask ${h}`;
+    cs.d.items[id] = { id, key: `${CO}|a|${norm(text)}`, handle: h, direction: "agent_to_human", text, kind: "do", level: "blocking", blocking: true, options: [], recommended: null,
+      status: "open", origin: "extract_model", terminal: "t83", anchor: { sessionId: CO, turn: 1, promptId: "o1", uuid: null, quote: null, quoteSource: "model", hash: passageHash(text), settled: true },
+      createdTurn: 1, createdAt: OT, updatedAt: OT, seq: 0, ...extra };
+    return id;
+  };
+  const oX = old("A1"), oD = old("A2", { draft: "half an answer" }), oT = old("A3", { origin: "tool" });
+  cs.d.sessions[CO].nextHandle = { A: 4, Q: 1, P: 1 };
+  const OF = OT + 10 * DAYS, ofp = cs.planFreeze(7, OF).filter((p) => p.sid === CO);
+  A.equal(ofp.length, 1, "(the older session goes cold)");
+  const ofile = CFG.coldName(CO, OF, "o1d4sk");
+  cs.commitFreeze([{ ...ofp[0], file: ofile }], OF);
+  const orec = JSON.parse(JSON.stringify(ofp[0].record)), n0 = JSON.stringify(cs.d.sessions[CO].cold.n), saved = cs.toText();
+  const rd = Store.fromText(saved);
+  A.equal(rd.mergeCold(CO, orec, ofile), true);
+  A.equal(rd.item(oX).status, "unconfirmed", "a reading copy's merge: the older file's model-made open ask shows as a candidate");
+  A.equal(rd.item(oX).levelHint, "blocking"); A.equal(rd.item(oD).status, "open", "...a drafted one as it was"); A.equal(rd.item(oT).level, "blocking", "...a declared one too");
+  A.equal(rd.toText(), saved, "...never saved"); A.equal(JSON.stringify(rd.d.sessions[CO].cold.n), n0, "the stub's counts stay as written");
+  A.equal(cs.thaw(CO, orec, ofile, OF + 5).ok, true);
+  A.equal(cs.item(oX).status, "unconfirmed", "the writer's thaw: a candidate as soon as the session is warm"); A.equal(cs.item(oX).unconfirmedAt, OF + 5, "...unconfirmedAt the thaw's time");
+  A.ok(!("level" in cs.item(oX))); A.equal(JSON.stringify(cs.item(oD)), JSON.stringify(orec.items.find((x) => x.id === oD)), "...a drafted one as it was");
+  A.equal(JSON.stringify(cs.item(oT)), JSON.stringify(orec.items.find((x) => x.id === oT)), "...a declared one too");
+  A.equal(cs.d.unconfirmed, undefined, "no marker, no copy: the file is the record until the sweep");
+
+  // 11. the migration (3.6): exactly the open asks an older build's extractor made that the person never touched
+  const mg = Store.fromText(null);
+  const M = "a5a5a5a5-0000-4000-8000-0000000000e6", MT0 = 1795700000000;
+  mg.apply({ v: 1, id: "mg0", type: "session_start", at: MT0 - 3000, terminal: "t82", session_id: M, agent: "claude-code", source: "startup", cwd: "/m", turn: 0 });
+  mg.apply({ v: 1, id: "mg1", type: "prompt", at: MT0 - 2000, terminal: "t82", session_id: M, turn: 1, prompt_id: "m1", local: false, prompt_head: "go", refs: [] });
+  mg.apply({ v: 1, id: "mg2", type: "stop", at: MT0 - 1500, terminal: "t82", session_id: M, turn: 1, prompt_id: "m1", text_path: null, text_head: "", passage_hash: "m1" });
+  mg.apply({ v: 1, id: "mg3", type: "prompt", at: MT0 - 1000, terminal: "t82", session_id: M, turn: 2, prompt_id: "m2", local: false, prompt_head: "go on", refs: [] });   // working at the upgrade
+  const mk = (h, extra = {}) => {
+    const id = `rq_mig-${h.toLowerCase()}`, text = `the old extractor's ask ${h}`;
+    mg.d.items[id] = { id, key: `${M}|a|${norm(text)}`, handle: h, direction: "agent_to_human", text, kind: "do", level: "needed", blocking: false, options: [], recommended: null,
+      status: "open", origin: "extract_model", terminal: "t82", anchor: { sessionId: M, turn: 1, promptId: "m1", uuid: null, quote: null, quoteSource: "model", hash: passageHash(text), settled: true },
+      createdTurn: 1, createdAt: MT0 - 1400, updatedAt: MT0 - 1400, seq: 0, ...extra };
+    return id;
+  };
+  const conv = { A1: mk("A1"), A2: mk("A2", { level: "optional" }), A3: mk("A3", { blocking: true }), A4: mk("A4", { draft: "" }) };
+  delete mg.d.items[conv.A3].level;   // a legacy item: `blocking: true` and no level
+  const kept = [mk("A5", { promoted: true, promotedAt: MT0 }), mk("A6", { answer: "yes" }), mk("A7", { draft: "the person typed this" }), mk("A8"),
+    mk("A9", { origin: "tool" }), mk("A10", { origin: "extract_block" }), mk("A11", { status: "answered", answer: "x" }), mk("A12", { status: "resolved", resolvedAt: MT0 }),
+    mk("A13", { status: "deferred", deferUntil: "next_session" })];
+  mg.d.items.rq_mig_q1 = { ...mg.d.items[kept[3]], id: "rq_mig_q1", handle: "Q1", direction: "human_to_agent", kind: "question", origin: "capture", parentId: kept[3] };   // asked about A8
+  mg.d.sessions[M].nextHandle = { A: 14, Q: 2, P: 1 };
+  const mtext = mg.toText(), keptText = kept.map((id) => JSON.stringify(mg.item(id)));
+  A.deepEqual(mg.unconfirmedPlan().sort(), Object.values(conv).sort(), "the plan: open, extract_model, not promoted, no answer, no draft, no question asked about it");
+  A.equal(mg.toText(), mtext, "...and it mutates nothing");
+  const NOWM = MT0 + 500;
+  A.equal(mg.migrateUnconfirmed(NOWM), 4, "the number changed");
+  for (const [h, hint] of [["A1", "needed"], ["A2", "optional"], ["A3", "blocking"], ["A4", "needed"]]) {
+    const it = mg.item(conv[h]);
+    A.equal(it.status, "unconfirmed", h); A.equal(it.levelHint, hint, `${h}: levelOf as the hint`); A.ok(!("level" in it) && !("blocking" in it), `${h}: no level, no blocking`);
+    A.equal(it.unconfirmedAt, NOWM, `${h}: unconfirmedAt now`); A.equal(it.updatedAt, MT0 - 1400, `${h}: updatedAt unchanged`);
+  }
+  A.deepEqual(kept.map((id) => JSON.stringify(mg.item(id))), keptText, "every other item byte for byte");
+  const after = mg.toText();
+  A.equal(mg.migrateUnconfirmed(NOWM + 1000), 0, "a second run changes nothing"); A.equal(mg.toText(), after, "...idempotent"); A.deepEqual(mg.unconfirmedPlan(), []);
+  A.equal(mg.d.unconfirmed, undefined, "(the marker is the writer's)");
+  // The session was working at the upgrade (its prompt before the migration): its own turn's end lapses nothing;
+  // the next turn's does.
+  mg.apply({ v: 1, id: "mg4", type: "asks", at: NOWM + 1000, terminal: "t82", session_id: M, turn: 2, prompt_id: "m2", source: "model", asks: [] });
+  A.equal(mg.item(conv.A1).status, "unconfirmed", "the turn in flight at the migration: its end lapses nothing");
+  mg.apply({ v: 1, id: "mg5", type: "prompt", at: NOWM + 2000, terminal: "t82", session_id: M, turn: 3, prompt_id: "m3", local: false, prompt_head: "next", refs: [] });
+  A.equal(mg.act(conv.A2, "promote", null, NOWM + 2500), true); A.equal(mg.item(conv.A2).level, "needed", "a migrated optional ask promoted: needed");
+  mg.apply({ v: 1, id: "mg6", type: "asks", at: NOWM + 3000, terminal: "t82", session_id: M, turn: 3, prompt_id: "m3", source: "skip", asks: [] });
+  A.deepEqual([conv.A1, conv.A3, conv.A4].map((id) => mg.item(id).dismissedBy), ["lapse", "lapse", "lapse"], "the next turn's end lapses them");
+  A.equal(mg.item(conv.A2).status, "open", "...not the promoted one");
+}
+const asksChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks;
+
+console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration), 0 failure(s)`);

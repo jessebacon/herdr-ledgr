@@ -46,8 +46,14 @@ more yet) or stalled (over WRITER_STALL_S, or the claim is gone, stale, stuck or
 stalled writer is said plainly: the items are queued, not shown, and the agent tells the user and lists
 them in its reply (writer_state, 2026-11-19). resolve_asks maps each
 handle to this session's agent ask in snapshot.json (the items open_asks lists) and drops one `act`
-event per ask still open, deferred or answered (action "resolve", actor "agent", the handle, the turn);
-it waits for the writer the same way.
+event per ask still open, deferred, answered or unconfirmed (action "resolve", actor "agent", the handle,
+the turn); it waits for the writer the same way.
+Unconfirmed asks (docs/design/Asks.md 3.1, commit 4): what the extractor's model read in the agent's prose
+is kept `unconfirmed`, never counted and never among `open`. Its handle is known: declare_asks with
+repeat_of naming it (or with its text) reaches the writer as a declaration of that item, which keeps its
+handle; resolve_asks closes it. declare_asks, resolve_asks and open_asks list the session's candidates as
+they stand after the call (`unconfirmed`, newest first: 8 rows {handle, turn, origin, text}, or open_asks'
+20 rows with state, counted, level_hint, kind and created_turn; `unconfirmed_more` counts the rest).
 
 Cold sessions (retention Phase 2): a session nobody touched for retention.coldDays has its items in
 ledgr-data/cold/<file>, named by snapshot.json's `cold` map, and its record in store.json. Every read here
@@ -152,6 +158,12 @@ OFF_WORDS = {
 
 MAX_RESOLVE = 30                     # handles per resolve_asks call (the extractor lists at most 30 open asks)
 CLOSED = ("resolved", "dismissed")   # store.js isClosed
+# Asks.md 5.2, 5.4: the unconfirmed asks (candidates the extractor's model found in the agent's prose) a result
+# lists, newest first; the rest are counted in `unconfirmed_more`.
+UNCONFIRMED_SHORT = 8                # declare_asks, resolve_asks
+UNCONFIRMED_LIST = 20                # open_asks
+# Who recorded an ask, in the two words every tool result and the corpus use (Asks.md 5.4).
+ORIGIN_WORDS = {"tool": "declared", "extract_block": "declared", "extract_model": "extracted"}
 
 ITEM_SCHEMA = {
     "type": "object",
@@ -506,6 +518,38 @@ def safe(name):
     return re.sub(r"[^A-Za-z0-9._-]", "_", name)
 
 
+def unconfirmed_of(sid, items, limit, full=False):
+    """(rows, more): this session's unconfirmed asks among `items` (session_items' list), newest first
+    (ledgr_extract.unconfirmed_rows), at most `limit`, and how many more there are. A row is 5.2's
+    {handle, turn, origin, text} (declare_asks, resolve_asks), or with `full` 5.4's {handle, state, counted,
+    level_hint, kind, text, origin, turn, created_turn} (open_asks). `turn` is the anchor's, `created_turn`
+    the item's own; origin "extracted" (a candidate is never declared)."""
+    rows = X.unconfirmed_rows(sid, items)
+    out = []
+    for it in rows[:limit]:
+        anc = it.get("anchor") if isinstance(it.get("anchor"), dict) else {}
+        turn = anc.get("turn") if anc.get("turn") is not None else it.get("createdTurn")
+        origin = ORIGIN_WORDS.get(it.get("origin"), "extracted")
+        if full:
+            r = {"handle": it["handle"], "state": "unconfirmed", "counted": False,
+                 "level_hint": it.get("levelHint") if it.get("levelHint") in A.LEVELS else None,
+                 "kind": it.get("kind") or "do", "text": it["text"], "origin": origin, "turn": turn,
+                 "created_turn": it.get("createdTurn")}
+        else:
+            r = {"handle": it["handle"], "turn": turn, "origin": origin, "text": it["text"]}
+        out.append(r)
+    return out, max(0, len(rows) - limit)
+
+
+def unconfirmed_words(rows, more):
+    """The text's line for the unconfirmed asks a declare_asks or resolve_asks result lists (its JSON has them
+    whole: unconfirmed, unconfirmed_more)."""
+    hs = ", ".join(r["handle"] for r in rows) + (f" and {more} more" if more else "")
+    return (f"Unconfirmed (read by ledgr's extractor in your prose; not shown as open, not counted): {hs}. Declare each "
+            "real one with repeat_of set to its handle; resolve or leave the rest: they close as not confirmed when "
+            "the turn ends.")
+
+
 def text_result(text, data, error=False):
     return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": bool(error)}
 
@@ -721,11 +765,12 @@ class Server:
         if name == "declare_asks":
             data.update(terminal=ctx["terminal"], turn=ctx["turn"], replaces_turn=False, call=0, event_id=None,
                         items=[], handles=[], repeats=[], rejected=[], notes=[], pointer=None, handoff=None,
-                        writer=None)
+                        writer=None, unconfirmed=[], unconfirmed_more=0)
         elif name == "resolve_asks":
-            data.update(turn=ctx["turn"], resolved=[], unknown=[], already_closed=[], event_ids=[], writer=None)
+            data.update(turn=ctx["turn"], resolved=[], unknown=[], already_closed=[], event_ids=[], writer=None,
+                        unconfirmed=[], unconfirmed_more=0)
         elif name == "open_asks":
-            data.update(turn=ctx["turn"], open=[], dismissed=[])
+            data.update(turn=ctx["turn"], open=[], unconfirmed=[], unconfirmed_more=0, dismissed=[])
         else:
             data.update(questions=[], flag="releasedToAgent")
         data["note"] = note
@@ -776,8 +821,11 @@ class Server:
         mine, cold = session_items(sid)
         _, _, known = X.recorded_asks(sid, items=mine)
         by_handle = {it.get("handle"): it for it in mine if it.get("direction") == "agent_to_human"}
-        # Asks created in this turn come from an earlier declare_asks of the same turn: not repeats.
-        known = {h: v for h, v in known.items() if (by_handle.get(h) or {}).get("createdTurn") != turn}
+        # Asks created in this turn come from an earlier declare_asks of the same turn: not repeats. An unconfirmed
+        # ask (Asks.md 3.1) never comes from one, so it stays known whatever its turn: repeat_of naming it, or its
+        # text, confirms it (the store makes it a declared ask under the same handle).
+        known = {h: v for h, v in known.items()
+                 if (by_handle.get(h) or {}).get("createdTurn") != turn or v.get("status") == "unconfirmed"}
         by_text = {}
         for h in sorted(known, key=handle_num):
             k = A.norm_key((by_handle.get(h) or {}).get("text") or "")
@@ -820,8 +868,8 @@ class Server:
             if isinstance(it.get("recommended"), str) and it["recommended"].strip() and a["recommended"] is None:
                 notes.append(f"item {n}: recommended is not one of its options, dropped")
             if isinstance(it.get("repeat_of"), str) and it["repeat_of"].strip() and not a["repeat_of_handle"]:
-                notes.append(f"item {n}: repeat_of {it['repeat_of'].strip()!r} is not an open or recently dismissed "
-                             "ask of this session, ignored")
+                notes.append(f"item {n}: repeat_of {it['repeat_of'].strip()!r} is not an open, unconfirmed or recently "
+                             "dismissed ask of this session, ignored")
             match = "handle" if a["repeat_of_handle"] else None
             if not match and k in by_text:
                 h = by_text[k]
@@ -883,6 +931,9 @@ class Server:
         log(f"declare {sid} turn={turn} call={calls} replaces={replaces} accepted={len(asks)} "
             f"rejected={len(rejected)} counted={len(counted)} blocking={blocking} handles={handles} "
             f"applied={applied} event={ev_id}")
+        # The session's unconfirmed asks as they stand now (Asks.md 5.2): after the wait, so one this call
+        # confirmed is no longer among them.
+        unc, unc_more = unconfirmed_of(sid, session_items(sid)[0] if ev_id else mine, UNCONFIRMED_SHORT)
 
         rows = []
         for (n, a), h in zip(accepted, handles):
@@ -897,7 +948,7 @@ class Server:
                 "repeats": [{"item": r["item"], "of": r["repeat_of"], "status": r["repeat_status"], "match": r["repeat_match"]}
                             for r in rows if r.get("repeat_of")],
                 "rejected": rejected, "notes": notes, "pointer": pointer, "handoff": mode,
-                "writer": applied}
+                "writer": applied, "unconfirmed": unc, "unconfirmed_more": unc_more}
         if wstat:
             data["writer_status"] = wstat
         if ctx.get("note"):
@@ -926,6 +977,7 @@ class Server:
                     st = r["repeat_status"]
                     tail = (f" [raises dismissed {r['repeat_of']} again]" if st == "dismissed" else
                             f" [re-opens answered {r['repeat_of']}]" if st == "answered" else
+                            f" [confirms unconfirmed {r['repeat_of']}: now declared, under the same handle]" if st == "unconfirmed" else
                             f" [same as {st} {r['repeat_of']}: updated, not duplicated]")
                 if r["suggestion"]:
                     tail += f" [below the {threshold} threshold: kept as a suggestion, not counted]"
@@ -955,6 +1007,8 @@ class Server:
                          "Handles are pending: ledgr's writer has not applied the event yet; they appear in the panel.")
         if any(a["quote"] for a in asks):
             lines.append("Quotes are checked against your reply when the turn ends, so keep them verbatim.")
+        if unc:
+            lines.append(unconfirmed_words(unc, unc_more))
         if pointer:
             lines.append("Then end your reply with this line:" if stalled or kept else
                          "List them in your reply as usual and end it with this line:" if mode == "both" else
@@ -1207,6 +1261,8 @@ class Server:
                                     turn=turn, note=note))
                 resolved.append(h)
         how, wstat = self.wait_applied("act", ev_ids) if ev_ids else (None, None)
+        # The session's unconfirmed asks as they stand now (Asks.md 5.2, 5.3): one this call closed is gone.
+        unc, unc_more = unconfirmed_of(sid, session_items(sid)[0] if ev_ids else items, UNCONFIRMED_SHORT)
         cold, kept, how = self.cold_now(sid, cold, how, bool(ev_ids))
         if unchecked and not kept:
             notes.append(f"{', '.join(unchecked)} could not be checked here (this session's earlier items could not be "
@@ -1238,10 +1294,13 @@ class Server:
         if kept:
             lines.append(cold_words(cold))
             lines.append("Tell the user in your reply, and list there the asks you closed.")
+        if unc:
+            lines.append(unconfirmed_words(unc, unc_more))
         if ctx.get("note"):
             lines.append(f"Note: {ctx['note']}; this is the terminal's synthetic session {sid}.")
         data = {"ok": True, "session_id": sid, "turn": turn, "synthetic": ctx["synthetic"], "resolved": resolved,
-                "unknown": unknown, "already_closed": already, "event_ids": ev_ids, "writer": how}
+                "unknown": unknown, "already_closed": already, "event_ids": ev_ids, "writer": how,
+                "unconfirmed": unc, "unconfirmed_more": unc_more}
         if wstat:
             data["writer_status"] = wstat
         if notes:
@@ -1279,6 +1338,8 @@ class Server:
 
         o = sorted((row(h) for h, _ in open_), key=lambda r: handle_num(r["handle"]))
         d = sorted((row(h) for h, _ in dismissed), key=lambda r: handle_num(r["handle"]))
+        # Asks.md 5.4: the candidates the extractor's model found in the agent's prose, never among `open`.
+        unc, unc_more = unconfirmed_of(sid, items, UNCONFIRMED_LIST, full=True)
 
         def line(r):
             s = f"- {r['handle']} {r['status']} {r['level']}/{r['kind']}: {r['text']}"
@@ -1288,12 +1349,21 @@ class Server:
                 s += f" (the user answered: {r['answer']})"
             if r["suggestion"]:
                 s += " (suggestion)"
+            if (by_handle.get(r["handle"]) or {}).get("dismissedBy") == "lapse":
+                s += " (unconfirmed, closed as not confirmed when its turn ended)"
             return s
 
         lines = []
         if o:
             lines.append(f"Open asks for this session (turn {ctx['turn']}):")
             lines += [line(r) for r in o]
+        if unc:
+            lines.append("Unconfirmed: read by ledgr's extractor in your prose, not shown as open, not counted (declare "
+                         "each real one with repeat_of set to its handle; resolve or leave the rest: they close as not "
+                         "confirmed when the turn ends):")
+            lines += [f"- {r['handle']} {r['kind']}: {r['text']} (turn {r['turn']})" for r in unc]
+            if unc_more:
+                lines.append(f"- and {unc_more} more")
         if d:
             lines.append("Dismissed by the user in the last 7 days (raise one again only if it truly blocks you, with repeat_of):")
             lines += [line(r) for r in d]
@@ -1310,7 +1380,7 @@ class Server:
         if ctx.get("note"):
             lines.append(f"Note: {ctx['note']}; this is the terminal's synthetic session {sid}.")
         data = {"ok": True, "session_id": sid, "turn": ctx["turn"], "synthetic": ctx["synthetic"], "open": o,
-                "dismissed": d}
+                "unconfirmed": unc, "unconfirmed_more": unc_more, "dismissed": d}
         if cold_broken(cold):
             data["cold"] = cold
         if ctx.get("note"):

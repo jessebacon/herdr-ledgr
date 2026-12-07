@@ -69,6 +69,11 @@
 // applies to the stub alone); the first other act on it does, at the writer. The header marks it with a dim
 // "older" pill; the status line names a session the writer cannot read, and its view names the session's other
 // files in cold/ (Reader coldOthers), one of which may hold what is missing.
+// Candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): what ledgr's extractor read in the agent's prose and
+// the agent did not declare is `unconfirmed`, never counted, and in no lane: one folded line at the bottom of
+// ASKED OF YOU, "unconfirmed (N)" (per session, closed by default: uncOpen; its cursor key `unc`; the command
+// `unconfirmed`), lit once when a new one arrives; open, its rows (listing.js candidatesOf), each with Promote
+// and Done. One that lapsed (closed as not confirmed when the next turn ended) is in CLOSED.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popup, ScrollHandle } from "gpui-base";
 import { theme, props, shared, setShared, focused, run, openOverlay, closeOverlay, agents, panes, spaces, home } from "herdr";
@@ -83,11 +88,11 @@ import { THRESHOLD_WORDS, itemWords as H, paneWords as P, sessionWords, stageLab
   pinsWords, PINS_EMPTY, pinsSearchEmpty, pinsSelectedWords, askAboutPinsWords, pinNameWords, pinLabel, writerHealthWords, NO_WRITER,
   archivedLineWords, ARCHIVED_LINE_TIP, ARCHIVE_READING, archiveEmptyWords, archiveFailedWords,
   olderSessionsWords, idleWords, olderPillTip, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY, COLD_RESET, coldResetConfirm, coldLostWords,
-  coldFaultsLine, coldWaitWords, coldUnreadWords } from "./words.js";
+  coldFaultsLine, coldWaitWords, coldUnreadWords, UNCONFIRMED_TIP, unconfirmedLineWords, unconfirmedPromoteTip, unconfirmedNoAnswerWords } from "./words.js";
 import { loadAdapters, adapterOf, asksMode } from "./adapters.js";
 import { thenRequest, thenStale } from "./pinning.js";
 import { Reader, ARCHIVE_RETRY_MS, COLD_ARM_MS } from "./reader.js";
-import { rowModel, entryKey, moveCursor, keepPlace, ROW, archivedCount, touchedOf } from "./listing.js";
+import { rowModel, entryKey, moveCursor, keepPlace, ROW, archivedCount, touchedOf, candidatesOf, promoteLevel } from "./listing.js";
 import { detailSpec, settingsSpec } from "./detailing.js";
 
 const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
@@ -127,6 +132,7 @@ export class Panel extends Reader {
     this.unfolded = new Set();
     this.folded = new Set();
     this.sugOpen = new Set();      // turn groups whose "below threshold (N)" line is open
+    this.uncOpen = new Set();      // sessions whose "unconfirmed (N)" line is open (closed by default)
     this.folds = { older: false, deferred: false, closed: false };
     // Lane folds are the person's alone: changed only by a click (or the fold-* commands), kept
     // across reloads. ui.foldAsksWhileWorking brings back the Phase 1 auto-fold (asksOpen).
@@ -440,6 +446,7 @@ export class Panel extends Reader {
       const it = s ? st.byHandle(sid, h) : null;
       if (!it || !isAgentAsk(it)) this.flash = `No ask ${h} in this session.`;
       else if (this.detailOn(it.id)) { /* the dialog does it */ }
+      else if (it.status === "unconfirmed") this.flash = unconfirmedNoAnswerWords(it);
       else if (c.startsWith("pick:")) { const o = (it.options ?? [])[Number(n)]; if (o === undefined) this.flash = `${h} has no option ${n}.`; else this.typeDraft(it.id, o, cx); }
       else this.copyAnswer(it, s, cx);
     }
@@ -499,18 +506,26 @@ export class Panel extends Reader {
     }
     // threshold:<blocking|needed|optional>: the lane head's menu choice (writes config.json).
     else if (c.startsWith("threshold:")) { const lv = c.slice("threshold:".length); if (LEVELS.includes(lv)) this.setThreshold(lv, cx); else this.flash = `No threshold ${lv}.`; }
+    // `unconfirmed`: the shown session's "unconfirmed (N)" line opened or closed, as its click.
+    else if (c === "unconfirmed") {
+      const st = this.viewStore(), sid = this.current(st);
+      if (!sid) this.flash = "No session shown.";
+      else if (this.uncOpen.has(sid)) this.uncOpen.delete(sid); else this.uncOpen.add(sid);
+    }
     else if (c === "suggestions" || c === "below-threshold") {
       const st = this.viewStore(), sid = this.current(st);
       const ks = [...new Set((sid ? st.itemsOf(sid) : []).filter((it) => isSuggestion(it, st.threshold)).map((it) => `${sid}:${it.anchor?.turn}`))];
       const open = ks.some((k) => !this.sugOpen.has(k));
       for (const k of ks) { if (open) this.sugOpen.add(k); else this.sugOpen.delete(k); }
     }
+    // demo-ask:<blocking|needed|optional> is declared (a block: an open ask at that level); demo-ask:unconfirmed
+    // is the extractor's guess (a candidate: the "unconfirmed (N)" line lights).
     else if (this.demo && c.startsWith("demo-ask:")) {
       const st = this.demoStore, s = st.d.sessions[DEMO_SESSION], level = c.slice("demo-ask:".length);
       const turn = Math.max(...st.itemsOf(DEMO_SESSION).filter(isAgentAsk).map((it) => it.anchor?.turn ?? 0));
       const n = s.nextHandle.A;
       const text = { blocking: `Send the staging database password (demo ask ${n})`, optional: `Decide whether the agent should also tidy the old migrations (demo ask ${n})` }[level] ?? `Confirm the maintenance window for the cutover (demo ask ${n})`;
-      st.apply({ v: 1, id: `demo-${n}`, type: "asks", at: Date.now(), terminal: s.terminal, session_id: DEMO_SESSION, turn, source: "model",
+      st.apply({ v: 1, id: `demo-${n}`, type: "asks", at: Date.now(), terminal: s.terminal, session_id: DEMO_SESSION, turn, source: level === "unconfirmed" ? "model" : "block",
         asks: [{ text, kind: level === "blocking" ? "provide" : "confirm", level: ["blocking", "needed", "optional"].includes(level) ? level : "needed", options: [], recommended: null, quote: null }] });
       this.bump();
     }
@@ -675,11 +690,13 @@ export class Panel extends Reader {
   // ── motion (ui.animations) ───────────────────────────────────────────
   animOn() { return this.cfg.ui?.animations !== false; }
 
-  // Where an item is drawn: in its lane, as a suggestion, answered, or out of the lanes. Staleness
-  // (older than a day) moves rows by the clock, not by a state change: it never animates.
+  // Where an item is drawn: in its lane, as a suggestion, answered, a candidate (the "unconfirmed (N)" line),
+  // or out of the lanes. Staleness (older than a day) moves rows by the clock, not by a state change: it never
+  // animates.
   classOf(st, it, now) {
     if (isClosed(it)) return "closed";
     if (it.status === "deferred") return "deferred";
+    if (isAgentAsk(it) && it.status === "unconfirmed") return "unc";
     if (it.status === "open" && now - (it.updatedAt ?? 0) > DAY) return "stale";
     if (isAgentAsk(it) && isSuggestion(it, st.threshold)) return "sug";
     if (it.status === "answered") return "answered";
@@ -704,13 +721,19 @@ export class Panel extends Reader {
       const p = prev.get(id);
       if (p && p.c === n.c) continue;
       if (n.c === "stale" || p?.c === "stale") continue;
-      if (n.c === "lane" && (!p || p.c === "sug" || p.c === "closed" || p.c === "deferred")) {
+      // A candidate promoted or confirmed enters its lane as a promoted suggestion does.
+      if (n.c === "lane" && (!p || p.c === "sug" || p.c === "unc" || p.c === "closed" || p.c === "deferred")) {
         if (k < 8) { this.fx.set(id, { kind: "enter", at: now, k: k++, phase: 0 }); phase = true; }
       } else if (n.c === "answered" && p?.c === "lane") {
         this.fx.set(id, { kind: "answered", at: now, k: 0, phase: 0 });
         phase = true;
       } else if (n.c === "sug" && !p) {
         this.fx.set(`sug:${n.sid}:${n.turn}`, { kind: "sug", at: now, k: 0, phase: 0 });
+        phase = true;
+      } else if (n.c === "unc" && !p) {
+        // A new candidate: its session's "unconfirmed (N)" line lights once, as a suggestion's does; nothing
+        // else moves for it (a lapse is no ghost: it never was in a lane).
+        this.fx.set(`unc:${n.sid}`, { kind: "sug", at: now, k: 0, phase: 0 });
         phase = true;
       } else if ((n.c === "closed" || n.c === "deferred") && (p?.c === "lane" || p?.c === "answered")) {
         const it = st.item(id), r = this.rowH.get(id);
@@ -1022,7 +1045,9 @@ export class Panel extends Reader {
     const cur = !inert && !o.dup && this.isCur(m.key), open = !inert && this.openKey === m.key, hov = !inert && this.hoverKey === m.key;
     const f = inert || !isItem ? null : this.fxOf(m.id);
     const closed = isItem && isClosed(x);
-    const sug = m.kind === "ask" && isSuggestion(x, st.threshold);
+    // A candidate (unconfirmed): muted as a suggestion is; its Promote names the level it would get.
+    const guess = m.kind === "ask" && x.status === "unconfirmed";
+    const sug = m.kind === "ask" && (guess || isSuggestion(x, st.threshold));
     const dimmed = m.kind === "ask" && x.origin === "extract_model" && this.cfg.extract?.mode === "always-model";
     const tone = (n) => t[n] ?? t.muted;
     const [ch, gt, icon] = m.glyph;
@@ -1033,7 +1058,8 @@ export class Panel extends Reader {
     if (!inert && isItem) {
       const L = stageLabels(this.pasteOn()), ses = st.d.sessions[x.anchor?.sessionId] ?? s;
       if (m.quick.done && (hov || cur)) quick.push(this.quickBtn(t, `qdone-${m.id}`, "Done", DONE_TIP, (cx) => this.act(m.id, "resolve", null, cx)));
-      if (m.quick.promote) quick.push(this.quickBtn(t, `promote-${m.id}`, "Promote", "Make it an open ask: it leaves the below-threshold line and counts on the chip",
+      if (m.quick.promote) quick.push(this.quickBtn(t, `promote-${m.id}`, "Promote",
+        guess ? unconfirmedPromoteTip(promoteLevel(x)) : "Make it an open ask: it leaves the below-threshold line and counts on the chip",
         (cx) => this.act(m.id, "promote", null, cx)));
       if (m.quick.paste) quick.push(this.quickBtn(t, `qpaste-${m.id}`, L.quick,
         `${H(x)}'s answer alone: ${this.pasteOn() ? `pasted into the prompt in ${P(ses?.terminal, "the pane")}, never sent` : `clipboard + focus ${P(ses?.terminal, "the pane")}`}`,
@@ -1638,7 +1664,7 @@ export class Panel extends Reader {
 
   // The lanes (docs/design/Detail.md 1.5): every line is a direct child of `ledgr-list`, and every line a
   // click acts on is an entry of the keyboard cursor (put): lane heads, rows, fold lines, turn group
-  // heads, a turn's sheet line, its error line and its "below threshold (N)" line.
+  // heads, a turn's sheet line, its error line and its "below threshold (N)" line, the "unconfirmed (N)" line.
   body(t, st, s) {
     const now = Date.now(), L = stageLabels(this.pasteOn());
     const items = st.itemsOf(s.sessionId);
@@ -1739,6 +1765,9 @@ export class Panel extends Reader {
         if (sug.length) this.suggestions(out, t, st, s, turn, sug);
       }
       if (!turns.length) put(div().px(6).py(3).text_size(t.ts(11.5)).text_color(t.dim).child("Nothing asked of you in this session."));
+      // The candidates (unconfirmed): after the turn groups, one folded line; in no turn group and no count.
+      const unc = candidatesOf(items);
+      if (unc.length) this.unconfirmedFold(out, t, st, s, unc);
     }
 
     for (const [key, title, pick] of [
@@ -1853,6 +1882,25 @@ export class Panel extends Reader {
       .child(svg(ICON(open ? "chevron-down" : "chevron-right")).size(10).flex_none().text_color(t.dim))
       .child(div().flex_1().text_size(t.ts(11)).text_color(t.dim).child(`below threshold (${n})`)), `sug:${turn}`, () => tog());
     if (open) for (const it of sug) { if (it.__ghost) this.put(out, this.ghostRow(t, st, s, it)); else this.rowEntry(out, t, st, s, "item", it); }
+  }
+
+  // The candidates (2026-12-07, docs/design/Asks.md 7.2): what the extractor read in the agent's prose and the
+  // agent did not declare. One line at the bottom of ASKED OF YOU, "unconfirmed (N)", closed by default (per
+  // session: uncOpen; its cursor key `unc`; the command `unconfirmed`), with its tooltip; lit once when a new
+  // candidate arrives (observe, as a suggestion's line). Open: the rows in listing.js candidatesOf's order
+  // (newest createdTurn first, then seq), each with Promote and Done. Never counted.
+  unconfirmedFold(out, t, st, s, list) {
+    const sid = s.sessionId, open = this.uncOpen.has(sid);
+    const f = this.fxOf(`unc:${sid}`);
+    const tog = () => { if (open) this.uncOpen.delete(sid); else this.uncOpen.add(sid); };
+    this.put(out, h_flex().id("unc-line").flex_none().h(t.ts(24)).px(6).gap(6).items_center().rounded(5).relative().cursor_pointer().hover((x) => x.bg(t.hover))
+      .when(this.isCur("unc"), (el) => el.bg(t.selected))
+      .tooltip(UNCONFIRMED_TIP)
+      .on_click((_e, cx) => { this.focusList(); tog(); cx.notify(); })
+      .when(Boolean(f), (el) => el.child(this.glow("unc-glow", t.accent + "26", f, 5)))
+      .child(svg(ICON(open ? "chevron-down" : "chevron-right")).size(10).flex_none().text_color(t.dim))
+      .child(div().flex_1().text_size(t.ts(11)).text_color(t.dim).child(unconfirmedLineWords(list.length))), "unc", () => tog());
+    if (open) for (const it of list) this.rowEntry(out, t, st, s, "item", it);
   }
 
   // A turn whose asks were not extracted: why, and Retry (Enter on the line retries too).

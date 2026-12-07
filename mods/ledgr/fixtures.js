@@ -6,9 +6,12 @@
 // branch of Q2 that rejoined (its confluence landed at turn 12, Q2 resolved by it, terminal closed).
 // Layout cases (nothing may clip at 280-360 px): a long decide with a long recommended option (A10),
 // a 600-character ask (A11), a single unbroken 120-character token (A12), a parked question with a
-// long URL (Q8). Severity: A6 blocking (sorted first, ◆, the chip's blocking state), A13 and A14
-// optional (the folded "suggestions (2)" line of turn 17, each with promote). A15 a blocking decide
-// with options, sorted after A6 (the staged preview expands it: docs/preview-recipe.md).
+// long URL (Q8). Severity: A6 blocking (sorted first, ◆, the chip's blocking state). A15 a blocking decide
+// with options, sorted after A6 (the staged preview expands it: docs/preview-recipe.md). Candidates
+// (2026-12-07, docs/design/Asks.md 7.3): A13 unconfirmed (the extractor's guess, its hint "needed", no level:
+// the folded "unconfirmed (1)" line at the bottom of ASKED OF YOU, Promote and Done), its passage in turn 17;
+// A14 lapsed (closed as not confirmed at turn 18: CLOSED, "not confirmed"); A8, found by the extractor too, was
+// promoted (an open ask that counts).
 // Pins (docs/design/Pins.md 4.10): three, Pin 1 and Pin 2 (with a note) of the demo session and Pin 1
 // of the release-notes session, and Q9, parked with two of them (one from each session), asked in the
 // trunk at turn 16 and answered, so the PINS lane, a usage line and a question with pins all show.
@@ -50,6 +53,8 @@ const T17 = `I checked the migration output against the staging database for sho
 3. OK to drop the \`orders_legacy\` view? It is a one-line change and reversible.
 4. Review the pool settings export I wrote to \`reports/pool-settings.md\` and tell me if any service is missing.
 5. Choose the cutover night for the pool change: tonight after the deploy, or Thursday. I cannot schedule it until you pick one.
+
+I assume the reporting job can be paused during the cutover; tell me if not.
 
 Want me to also script the settings export for next time? And you may want to move the reporting job off the primary at some point.`;
 
@@ -135,7 +140,7 @@ export function demoData(now = Date.now()) {
   ask({ handle: "A7", turn: 17, kind: "confirm", text: "OK to drop the orders_legacy view?", status: "answered", answer: "Yes, drop it.", seq: 2,
     quote: "OK to drop the `orders_legacy` view?", ago: 3 });
   ask({ handle: "A8", turn: 17, kind: "review", text: "Review the pool settings export in reports/pool-settings.md for missing services", origin: "extract_model", seq: 3,
-    summary: DEMO_SUMMARY_A8, quote: "Review the pool settings export I wrote to `reports/pool-settings.md`", ago: 3 });
+    promoted: true, summary: DEMO_SUMMARY_A8, quote: "Review the pool settings export I wrote to `reports/pool-settings.md`", ago: 3 });
   ask({ handle: "A10", turn: 17, kind: "decide", seq: 5, ago: 3,
     text: "Decide whether to run the whole cutover tonight (schema change and the 8443 gateway repointing together) or split it across two nights so the nightly reports can be checked in between",
     options: ["Tonight, all at once", "Split it across two nights so the nightly reports can be re-run and checked between the schema change and the gateway repointing"],
@@ -144,10 +149,13 @@ export function demoData(now = Date.now()) {
     text: "Review the cutover plan before tonight's window. Step one adds the pooler role and grants it read and write on the orders schema, then lowers the direct connection limit on the primary. Step two sets the pool mode to transaction pooling under pool.mode in /etc/pgbouncer/pgbouncer.ini. Step three repoints port 8443 to the new pool so the legacy gateway stops reading the old view. Step four restarts the API and re-runs the load test. If a step fails, the rollback is the dump in /backups/orders-2026-11-05.sql and the old pool config, which I left in place but disabled. Tell me if any step should wait." });
   ask({ handle: "A12", turn: 17, kind: "confirm", seq: 7, ago: 3,
     text: "Confirm the migration checksum: 95F8188C77C9FC12763685BA039867E6F60EAAFCF0BCA19C7231D4152CF02433F21E11EAB2886125C71970ED5D7A3A0D426383B325940EA956D0222A" });
-  ask({ handle: "A13", turn: 17, kind: "confirm", level: "optional", seq: 8, ago: 3, origin: "extract_model",
-    text: "Decide whether the agent should also script the settings export for next time",
-    quote: "Want me to also script the settings export for next time?" });
-  ask({ handle: "A14", turn: 17, kind: "do", level: "optional", seq: 9, ago: 3, origin: "extract_model",
+  // A13 a candidate (unconfirmed: the extractor's guess, no level of its own); A14 one that lapsed (closed as not
+  // confirmed when turn 18 ended), its hint kept and no level.
+  ask({ handle: "A13", turn: 17, kind: "confirm", status: "unconfirmed", levelHint: "needed", unconfirmedAt: now - 3 * min, seq: 8, ago: 3, origin: "extract_model",
+    text: "Confirm the reporting job may be paused during the cutover",
+    quote: "I assume the reporting job can be paused during the cutover; tell me if not." });
+  ask({ handle: "A14", turn: 17, kind: "do", levelHint: "needed", unconfirmedAt: now - 3 * min, seq: 9, ago: 3, origin: "extract_model",
+    status: "dismissed", dismissedBy: "lapse", resolvedAt: now - 2 * min, resolvedTurn: 18, updatedAt: now - 2 * min,
     text: "Consider moving the reporting job off the primary later",
     quote: "you may want to move the reporting job off the primary at some point" });
   ask({ handle: "A3", turn: 12, kind: "provide", text: "Send the staging database service account name", seq: 1,

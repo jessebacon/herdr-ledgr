@@ -99,8 +99,8 @@ export const WRITER_CHECK_MS = 15000;
 // ledgr-data/log/writer.log keeps its last this many bytes.
 export const WRITER_LOG_MAX = 65536;
 // The temporary copies writeLarge makes beside store.json and snapshot.json (and beside the one-time
-// store.pre-retention-<ms>.json, whose move, should it run late, would only fail).
-const LARGE_TMP = /^\.(store|snapshot)(\.pre-retention-\d+)?\.json\.large-/;
+// store.pre-retention-<ms>.json and store.pre-asks-<ms>.json, whose move, should it run late, would only fail).
+const LARGE_TMP = /^\.(store|snapshot)(\.pre-(retention|asks)-\d+)?\.json\.large-/;
 
 // Retention (2026-11-19). store.json had reached 1.76 MB, so every save went through writeLarge, the path
 // the writer stalled on. Housekeeping (housekeep) runs once a day, at the first start after the upgrade
@@ -490,6 +490,10 @@ export class Writer {
       for (const b of Object.values(this.live.d.branches)) {
         if (b.status === "launching" && Date.now() - (b.createdAt ?? 0) > 60000) this.live.branchLaunched(b.id, { error: "the writer restarted before the launch finished" });
       }
+      // The open asks an older build's extractor made become candidates (Asks.md 3.6), the first time after a copy.
+      this.mark("asks migration");
+      await this.migrateAsks(gen);
+      if (!live()) return;
       this.mark("identity map");
       const recs = await this.bounded(readMap(), "reading the identity map").catch(() => []);
       if (!live()) return;
@@ -556,6 +560,40 @@ export class Writer {
     }
     const left = await tmps();
     if (left.length) throw new Error(`a temporary copy could not be removed (${left.join(", ")}); its move might still replace store.json`);
+  }
+
+  // The asks migration (Asks.md 3.6, 2026-12-07), a named step of every start ("asks migration"): the open asks
+  // an older build's extractor made, which the person never touched, become candidates (store.js
+  // unconfirmedPlan, migrateUnconfirmed). The first time (`d.unconfirmed` missing) with anything to convert,
+  // store.json as this start read it is kept first in store.pre-asks-<ms>.json (writeLarge, bounded, its steps
+  // named); a copy not written converts nothing, says so (the note, writer.log), and the next start tries
+  // again. Then the conversion, and `d.unconfirmed = {v: 1, at, n}` when it was missing; later starts convert
+  // without a copy (what an older build added after a rollback). With nothing to convert nothing changes, the
+  // marker included (the copy and the marker go with the first change), so a start leaves an untouched store
+  // as it was. The start's save writes the result. Nothing is converted or recorded once generation gen is given up.
+  async migrateAsks(gen) {
+    const live = () => this.current(gen);
+    if (!live()) return;
+    const plan = this.live.unconfirmedPlan();
+    if (!plan.length) return;
+    let kept = null;
+    if (this.live.d.unconfirmed?.v !== 1) {
+      const name = `store.pre-asks-${Date.now()}.json`, text = this.storeText ?? this.live.toText();
+      const err = await this.bounded(writeLarge(`${dataDir()}/${name}`, text, { cx: this.cx, ms: this.saveTimeout, ok: live,
+        step: (s) => { if (live()) this.mark(`asks migration: keeping ${name}: ${s}`); } }), `keeping ${name}`)
+        .catch((e) => String(e?.message ?? e));
+      if (!live()) return;
+      if (err) {
+        this.note = `asks migration: ${name} not written (${err}); nothing converted, the next start tries again`;
+        this.log(`asks migration: ${name} not written (${err}); ${plan.length} open ask(s) the extractor made left as they were`);
+        return;
+      }
+      kept = name;
+    }
+    const at = Date.now();
+    const n = this.live.migrateUnconfirmed(at);
+    if (n && this.live.d.unconfirmed?.v !== 1) this.live.d.unconfirmed = { v: 1, at, n };
+    if (n) this.log(`asks migration: ${n} open ask(s) the extractor made are unconfirmed now${kept ? `; the store as it was kept in ${kept}` : ""}`);
   }
 
   // The config values the store applies itself (branch.maxDepth, extract.threshold, spaces.disabled),
@@ -836,8 +874,9 @@ export class Writer {
       decisions.push(...(r.decisions ?? []));
       closes.push(...(r.close ?? []));
       resumes.push(...(r.resume ?? []));
-      // A session in a space where ledgr is off does not open the panel (its asks are kept, hidden).
-      if (ev?.type === "asks" && Array.isArray(ev.asks) && ev.asks.length && !this.offEvent(ev)) newAsks = true;
+      // A session in a space where ledgr is off does not open the panel (its asks are kept, hidden), and nor does
+      // the extractor's model: what it finds is unconfirmed, never counted (Asks.md 3.3.3).
+      if (ev?.type === "asks" && ev.source !== "model" && Array.isArray(ev.asks) && ev.asks.length && !this.offEvent(ev)) newAsks = true;
       if (ev?.type === "pending") pending = true;
       if (r.restore && !r.restore.ok) this.note = `restore of ${String(r.restore.item ?? "?").slice(0, 60)}: ${r.restore.error ?? "not restored"}`;
       if (r.note) this.note = r.note;   // an act for an item no longer in the store (store.js on_act)

@@ -13,7 +13,7 @@ provider, usage, ms, error, block_error, extract_request_id, [error_detail], [tr
   1. the turn file exists (bin/mcp marks ledgr-data/mcp/<session>/<turn>.json at every ledgr tool call
      of the session: declare_asks, resolve_asks, open_asks, parked_questions; with asks or without) and
      the reply has no valid non-empty block (a block is the newer statement and wins): source "tool",
-     gate "tool", no model call, whatever the reply's length or extract.mode, no re-injection. The
+     gate "tool", no model call, whatever the reply's length or extract.mode, no note (Asks.md 6). The
      declared asks (none: an empty list) are validated again with their quotes checked against the whole
      turn's text (`turn_text`: every assistant text of the turn, since the agent may write the quoted
      sentence before the call: the adapter's turn file; msg is added only when the turn text lacks it,
@@ -73,8 +73,12 @@ QUOTE_LINE = re.compile(r"^ {0,3}>")
 # and what store.js snapshot() keeps of an item (OPEN_STATES there, plus dismissed within 7 days).
 COLD_NAME = re.compile(r"^(.+)\.(\d{13})-([0-9a-z]{6})\.json$")
 COLD_FORMAT = "ledgr-cold"
-SNAPSHOT_STATES = ("open", "answered", "deferred", "rejoin_pending")
+# Asks.md 3.1, 4.2: snapshot() keeps `unconfirmed` items (the model's candidates) too.
+SNAPSHOT_STATES = ("open", "answered", "deferred", "rejoin_pending", "unconfirmed")
 SNAPSHOT_QUOTE = 200
+# The note at the next prompt (Asks.md 6): at most this many candidates named, newest first, each text cut here.
+NOTE_MAX = 8
+NOTE_TEXT = 140
 
 
 def session_of(it):
@@ -95,7 +99,8 @@ def _num(v):
 
 def snapshot_copy(it, now_ms):
     """One store.json item as store.js snapshot() writes it, or None when the snapshot leaves it out: kept
-    are open, answered, deferred and rejoin_pending items, and dismissed ones within 7 days; the copy gets
+    are open, answered, deferred, rejoin_pending and unconfirmed items, and dismissed ones (a lapsed
+    candidate among them) within 7 days; the copy gets
     `sessionId` from its anchor, loses a quote over 200 characters (counted as JavaScript counts), and its
     draft, pins and summary (2026-11-23: the snapshot stays small; nothing that reads it needs one)."""
     st = it.get("status")
@@ -287,7 +292,10 @@ def recorded_of(rec, now_ms=None):
 def recorded_asks(sid, snapshot_path=None, now_ms=None, items=None):
     """This session's agent asks from the mod's snapshot.json (through session_items, so a cold session's
     come from its file; `items`: that list when the caller has read it already):
-    (open [(handle, text)], recently dismissed [(handle, text)], known {handle: {id, status}})."""
+    (open [(handle, text)], recently dismissed [(handle, text)], known {handle: {id, status}}).
+    An `unconfirmed` ask (Asks.md 3.1: a candidate the extractor's model found) is in neither list but is
+    a known handle, status "unconfirmed": declare_asks with repeat_of naming it confirms it, and
+    resolve_asks closes it by handle (unconfirmed_rows lists them)."""
     now_ms = now_ms or C.now_ms()
     if items is None:
         items = session_items(sid, snapshot_path, now_ms)[0]
@@ -301,7 +309,9 @@ def recorded_asks(sid, snapshot_path=None, now_ms=None, items=None):
         h, text, st = it.get("handle"), it.get("text"), it.get("status")
         if not (isinstance(h, str) and A.HANDLE.match(h) and isinstance(text, str)):
             continue
-        if st in OPEN_STATES and len(open_) < MAX_OPEN:
+        if st == "unconfirmed":
+            pass                                    # known, listed by neither (unconfirmed_rows)
+        elif st in OPEN_STATES and len(open_) < MAX_OPEN:
             open_.append((h, C.squash(text)[:200]))
         elif st == "dismissed" and len(dismissed) < MAX_DISMISSED:
             when = it.get("resolvedAt") or it.get("updatedAt")
@@ -312,6 +322,35 @@ def recorded_asks(sid, snapshot_path=None, now_ms=None, items=None):
             continue
         known[h] = {"id": it.get("id"), "status": st or "open"}
     return open_, dismissed, known
+
+
+def unconfirmed_rows(sid, items):
+    """This session's `unconfirmed` agent asks among `items` (session_items' list), newest first: the higher
+    createdTurn first, then the higher handle (Asks.md 6, 5.2, 5.4). Each has a handle and a text."""
+    rows = [it for it in items if isinstance(it, dict) and it.get("direction") == "agent_to_human"
+            and it.get("status") == "unconfirmed" and (not sid or session_of(it) == sid)
+            and isinstance(it.get("handle"), str) and A.HANDLE.match(it["handle"]) and isinstance(it.get("text"), str)]
+    rows.sort(key=lambda it: (_num(it.get("createdTurn")), _handle_num(it["handle"])), reverse=True)
+    return rows
+
+
+def unconfirmed_note(sid, snapshot_path=None):
+    """The note at the next prompt (Asks.md 6), or "" when there is nothing to name: lib/asks-note-unconfirmed.txt
+    with its {items} line replaced by one line `- A14: <text, 140 characters>` per unconfirmed ask of the session
+    (snapshot.json through session_items, so a cold session's from its file), newest first, at most NOTE_MAX, then
+    `- and N more: open_asks lists them`. A snapshot that is missing, unreadable or from a writer that keeps no
+    unconfirmed item names nothing. Read-only; the hook (claude_hook.prompt_turn) imports this module only when
+    the note is due."""
+    rows = unconfirmed_rows(sid, session_items(sid, snapshot_path)[0])
+    if not rows:
+        return ""
+    tpl = C.read_text(os.path.join(C.LIB, "asks-note-unconfirmed.txt"))
+    if not tpl or "{items}" not in tpl:
+        return ""
+    lines = [f"- {it['handle']}: {C.squash(it['text'])[:NOTE_TEXT]}" for it in rows[:NOTE_MAX]]
+    if len(rows) > NOTE_MAX:
+        lines.append(f"- and {len(rows) - NOTE_MAX} more: open_asks lists them")
+    return tpl.replace("{items}", "\n".join(lines), 1)
 
 
 def safe_name(name):

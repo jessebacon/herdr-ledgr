@@ -107,8 +107,11 @@ which read the chips. Nothing else in the mod tests `status === "open"` to decid
 
 Unchanged up to the uuid lines (:642-:652). Then:
 
-1. `midTurn` as today (:656). Not mid-turn: clear `s.pending` as today, then `this.lapse(s, turn, at)` (3.3.4),
-   before any return, whatever `ev.source` is.
+1. `midTurn` as today (:656). Not mid-turn: clear `s.pending` as today; the lapse (3.3.4) runs at every
+   not-mid-turn event, whatever `ev.source` is. An event with no asks to loop over (`skip`, `error`, no `asks`
+   array) lapses before its return in step 2; any other lapses after the loop, before `settleAnswered` (step 6),
+   as `this.lapse(s, turn, at, raised)`, so a declaration at that Stop that names a candidate confirms it first
+   and the lapse skips it.
 2. `skip`, `error`, no `asks` array: as today (:659-:660).
 3. `ev.replaces_turn` is never read: :663-:672 go (R6). Nothing in `on_asks` deletes an item.
 4. Per ask, `text`, `quote`, `hash`, `key`, `fields`, `anchor` as today (:676-:702). For a model event
@@ -153,12 +156,13 @@ A drop touches nothing: no field, no anchor, no `updatedAt`, no `lastSeenTurn`. 
 #### 3.3.4 The lapse
 
 ```js
-lapse(s, turn, at)   // from on_asks, not mid-turn, every source
+lapse(s, turn, at, raised = new Set())   // from on_asks, not mid-turn, every source; after the loop when it has one
 ```
 
-When `turn >= s.turn`: every agent ask of the session with `status === "unconfirmed"`,
-`num(it.createdTurn) < turn` and `num(it.unconfirmedAt) < num(s.promptAt)` gets
-`setStatus(it, "dismissed", at)` and `dismissedBy = "lapse"`. An event of an older turn (a late extraction,
+When `turn >= s.turn`: every agent ask of the session with `status === "unconfirmed"`, not in `raised` (what the
+event's declarations named, confirmed by then), `num(it.createdTurn) < turn` and `num(it.unconfirmedAt) <
+num(s.promptAt)` gets `setStatus(it, "dismissed", at)` and `dismissedBy = "lapse"`. So a block, or the Stop's
+tool event, that names a previous turn's candidate confirms it under its own handle. An event of an older turn (a late extraction,
 a re-run) lapses nothing; the current turn's event does. A candidate recorded after the current turn's prompt
 (a slow extraction) waits one turn more, so it is named to the agent first (6). A `!` reply ends with the
 same turn number: nothing is "before" it, nothing lapses.
@@ -197,8 +201,8 @@ same turn number: nothing is "before" it, nothing lapses.
 ### 3.6 The migration
 
 ```js
-unconfirmedPlan()             // -> ids, mutates nothing
-migrateUnconfirmed(now)       // -> the number changed
+unconfirmedPlan(sid = null)              // -> ids, mutates nothing; with sid, that session's items only
+migrateUnconfirmed(now, sid = null)      // -> the number changed; with sid, that session's (3.7)
 ```
 
 An item converts when it is an agent ask with `status === "open"`, `origin === "extract_model"`,
@@ -213,8 +217,10 @@ item in that shape, so the step is idempotent.
 read in `store.pre-asks-<ms>.json` (`writeLarge` of `this.storeText`, bounded as :483; `LARGE_TMP`, :103,
 gains `asks` beside `retention`); a copy not written converts nothing, sets a note and a `writer.log` line,
 and the next start tries again. Then `migrateUnconfirmed`, and `d.unconfirmed = {v: 1, at, n}` when it was
-missing. Later starts convert without a copy. Like every step of the start, it writes nothing once
-`live()` is false. `--check` (`setup/ledgr_setup.py` :2401) lists the copy.
+missing and something was converted. With an empty plan nothing changes, the marker included: the copy and the
+marker go with the first change, so a start leaves an untouched store byte for byte. Later starts convert
+without a copy. Like every step of the start, it writes nothing once `live()` is false. `--check`
+(`setup/ledgr_setup.py` :2401) lists the copy.
 
 What happens next: each converted item waits in its session's fold (7.2); the agent is told at that
 session's first real prompt after the upgrade (6); it lapses when that turn ends, unless confirmed or
@@ -229,7 +235,12 @@ promoted. A session that never runs again keeps its candidates until it goes col
 - A lapsed item is a dismissed item: `archivable` (:1390) takes it after `max(retention_days, 7)` days, the
   CLOSED fold lists it, the archive's Reopen restores it (and promotes it, 3.4).
 - A candidate keeps no session warm. It goes cold in the session's file, comes back at the thaw, and lapses
-  at the next turn's end. `planFreeze`, `thaw`, `mergeCold`, `coldLacks` need no change.
+  at the next turn's end. A file frozen before the upgrade holds open asks the extractor made: `thaw` ends with
+  `migrateUnconfirmed(thawedAt, sid)`, so they are candidates as soon as the session is warm (no copy: the file
+  is the record until the sweep; no marker), and `mergeCold` ends with `migrateUnconfirmed(Date.now(), sid)`, so a
+  reading copy draws them as candidates (its merge is never saved). Limit: the stub's counts by level (`cold.n`)
+  stay as written at the freeze, so while the session is cold such asks still count on its chip and in the
+  session menu. `planFreeze` and `coldLacks` need no change.
 
 ## 4. Extraction (`bin/lib/ledgr_extract.py`, `ledgr_asks.py`, `asks.schema.json`)
 

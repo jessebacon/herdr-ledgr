@@ -3,6 +3,8 @@
 // winning; rowModel's handle, pill, text, quick actions and tooltip; the drafted mark (draftPending, an
 // answer not sent: 2026-11-11); entryKey; moveCursor and keepPlace; laneOf and neighbors (the dialog's
 // previous and next, in the panel's order).
+// Candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): an `unconfirmed` ask and a lapsed one (glyph, state word,
+// pill, quick actions at every threshold), candidatesOf and the `unconfirmed` lane, the panel's fold as text.
 // Cold sessions (retention Phase 2, 2026-11-19): parseCold (a cold file checked as the writer's thaw checks
 // it), touchedOf (the idle clock the session menu says).
 // Then, as text: listing.js is pure (no herdr, no gpui), reader.js holds every Reader member of 5.2, and
@@ -269,9 +271,9 @@ try {
   A.deepEqual(LS.ROW, { stateMaxW: 104, textMinW: 48, stateChars: 20 });
   const words = new Set();
   const addW = (kind, x, c = ctx) => words.add(S(kind, x, c).word);
-  for (const status of ["open", "answered", "resolved", "dismissed", "deferred"]) {
+  for (const status of ["open", "answered", "resolved", "dismissed", "deferred", "unconfirmed"]) {
     for (const o of [{}, { draft: "x" }, { repeatOf: "rq_x" }, { level: "blocking" }, { level: "optional" }, { resolvedBy: "answer" }, { resolvedBy: "agent" },
-      { resolvedBy: "branch" }, { dismissedBy: "clear" }]) addW("ask", ask("A1", { status, ...o }));
+      { resolvedBy: "branch" }, { dismissedBy: "clear" }, { dismissedBy: "lapse" }]) addW("ask", ask("A1", { status, ...o }));
   }
   for (const status of ["open", "answered", "resolved", "dismissed", "deferred", "rejoin_pending"]) {
     for (const o of [{}, { askedAtTurn: 1234 }, { resolvedBy: "branch" }, { dismissedBy: "clear" }, { anchor: { sessionId: SID, turn: 7, settled: false } }]) addW("question", q("Q9", { status, ...o }));
@@ -354,6 +356,85 @@ try {
     A.deepEqual(LS.neighbors(ids, ids[0]), { at: 1, of: 8, prev: null, next: ids[1] }, "the first: no previous (no wrap)");
     A.deepEqual(LS.neighbors(ids, ids[7]), { at: 8, of: 8, prev: ids[6], next: null }, "the last: no next (no wrap)");
     A.deepEqual(LS.neighbors(ids, "rq_none"), { at: 0, of: 8, prev: null, next: null }, "not in the lane"); A.deepEqual(LS.neighbors(null, "x"), { at: 0, of: 0, prev: null, next: null });
+  }
+
+  // ── candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): an `unconfirmed` ask and a lapsed one ──
+  {
+    // As the store makes them (Asks.md 3.1): the model's level as levelHint, no level, no blocking key.
+    const cand = (h, o = {}) => { const it = ask(h, { status: "unconfirmed", levelHint: "needed", unconfirmedAt: NOW - 60e3, origin: "extract_model", ...o }); delete it.level; return it; };
+    const lapsed = (h, o = {}) => cand(h, { status: "dismissed", dismissedBy: "lapse", resolvedAt: NOW, resolvedTurn: 8, ...o });
+    for (const th of ["optional", "needed", "blocking"]) {
+      const c = { ...ctx, threshold: th };
+      A.equal(G(cand("A1")), "?|dim", "glyph: ?, dim"); A.equal(G(cand("A1"), true), "?|dim", "...whatever the suggestion flag");
+      A.equal(W("ask", cand("A1"), c), "unconfirmed|dim", `state word at threshold ${th}: unconfirmed, dim`);
+      A.equal(W("ask", cand("A1", { draft: "x", repeatOf: "rq_x" }), c), "unconfirmed|dim", `...a draft or a re-raise mark changes nothing (${th})`);
+      const m = M("ask", cand("A1", { kind: "confirm", levelHint: "blocking" }), c);
+      A.deepEqual(m.pill, { text: "confirm", tone: "dim" }, `the pill: its kind, dim, never a level, even a blocking hint (${th})`);
+      A.deepEqual(m.glyph, ["?", "dim", null]);
+      A.deepEqual(m.quick, { done: true, paste: false, promote: true }, `quick actions: Promote and Done (${th})`);
+      A.deepEqual(M("ask", cand("A1", { draft: "an answer" }), c).quick, { done: true, paste: false, promote: true }, `...never Paste, a draft or not (${th})`);
+      A.equal(M("ask", cand("A1", { draft: "an answer" }), c).drafted, false, "a candidate is never drafted");
+      A.equal(W("ask", lapsed("A2"), c), "not confirmed|dim", `a lapsed one: not confirmed, dim (${th})`);
+      const ml = M("ask", lapsed("A2", { kind: "do" }), c);
+      A.deepEqual(ml.pill, { text: "do", tone: "dim" }, `a lapsed one's pill: its kind, dim, no level (${th})`);
+      A.deepEqual(ml.glyph, ["✕", "dim", null], "...✕, dim, as dismissed"); A.deepEqual(ml.quick, { done: false, paste: false, promote: false }, "...no quick action");
+    }
+    A.equal(LS.ROW.stateChars >= "not confirmed".length, true);
+    // Promoted (the store's promote: level from the hint, levelHint kept as provenance): an ordinary open ask.
+    const prom = { ...cand("A3", { levelHint: "blocking" }), status: "open", level: "blocking", blocking: true, promoted: true };
+    A.deepEqual(M("ask", prom).pill, { text: "blocking", tone: "blocked" }, "promoted: its level shows (levelHint kept beside level)");
+    A.equal(W("ask", prom), "open|blocked"); A.equal(G(prom), "◆|blocked");
+    // A lapsed one the person reopened (the store's reopen promotes it): level needed, an open ask.
+    A.deepEqual(M("ask", { ...cand("A4"), status: "open", level: "needed", blocking: false, promoted: true }).quick, { done: true, paste: false, promote: false }, "reopened and promoted: Done, no Promote");
+    A.equal(W("item", cand("A1")), "unconfirmed|dim", "kind item resolves it by its direction");
+    // The helpers.
+    A.equal(LS.isUnconfirmed(cand("A1")), true); A.equal(LS.isUnconfirmed(lapsed("A1")), false); A.equal(LS.isUnconfirmed(q("Q1", { status: "unconfirmed" })), false, "a question never is");
+    A.equal(LS.hintOnly(cand("A1")), true); A.equal(LS.hintOnly(lapsed("A1")), true, "lapsed: its hint, no level");
+    A.equal(LS.hintOnly(prom), false, "promoted: a level of its own"); A.equal(LS.hintOnly(ask("A1")), false); A.equal(LS.hintOnly(ask("A1", { level: undefined })), false, "a legacy ask with no level and no hint: needed, shown");
+    A.equal(LS.shownLevel(cand("A1", { levelHint: "blocking" })), null); A.equal(LS.shownLevel(lapsed("A1")), null); A.equal(LS.shownLevel(prom), "blocking");
+    A.equal(LS.shownLevel(ask("A1", { level: "optional" })), "optional"); A.equal(LS.shownLevel(q("Q1")), null, "a question: none");
+    for (const [hint, lv] of [["blocking", "blocking"], ["needed", "needed"], ["optional", "needed"], [undefined, "needed"], ["weird", "needed"]])
+      A.equal(LS.promoteLevel(cand("A1", { levelHint: hint })), lv, `promoteLevel: hint ${hint} -> ${lv} (Asks.md 3.4)`);
+    // The fold's order and the lane: newest createdTurn first, then seq; only candidates.
+    const L3 = "cccccccc-1111-4222-8333-000000000003";
+    const at = (h, turn, seq, o = {}) => cand(h, { id: `rq_u${h.toLowerCase()}`, createdTurn: turn, seq, anchor: { sessionId: L3, turn, settled: true }, ...o });
+    const cs = [at("A1", 4, 1), at("A2", 6, 2), at("A3", 6, 0), at("A4", 5, 0), { ...at("A5", 7, 0), createdTurn: undefined },
+      lapsed("A6", { id: "rq_ua6", anchor: { sessionId: L3, turn: 7, settled: true } }), ask("A7", { id: "rq_ua7", anchor: { sessionId: L3, turn: 7, settled: true }, createdAt: NOW, updatedAt: NOW }),
+      ask("A8", { id: "rq_ua8", level: "optional", anchor: { sessionId: L3, turn: 7, settled: true }, createdAt: NOW, updatedAt: NOW })];
+    A.deepEqual(LS.candidatesOf(cs).map((it) => it.handle), ["A5", "A3", "A2", "A4", "A1"], "candidatesOf: newest createdTurn first (its anchor's turn without one), then seq; the lapsed and the asks left out");
+    A.deepEqual(LS.candidatesOf(null), []);
+    const us = new Store({ v: 1, items: Object.fromEntries(cs.map((it) => [it.id, it])), sessions: { [L3]: { sessionId: L3, turn: 8 } } });
+    const uh = (r) => r.ids.map((id) => us.item(id)?.handle);
+    for (const th of ["optional", "needed", "blocking"]) {
+      const c = { threshold: th, now: NOW };
+      A.deepEqual([LS.laneOf(us, "item", us.byHandle(L3, "A2"), c).lane, uh(LS.laneOf(us, "item", us.byHandle(L3, "A2"), c))], ["unconfirmed", ["A5", "A3", "A2", "A4", "A1"]], `laneOf: a candidate's lane is the fold, in its order (${th})`);
+      A.ok(!uh(LS.laneOf(us, "item", us.byHandle(L3, "A7"), c)).some((h) => ["A1", "A2", "A3", "A4", "A5"].includes(h)), `...and no candidate is in the asks lane (${th})`);
+      A.deepEqual([LS.laneOf(us, "item", us.byHandle(L3, "A6"), c).lane, uh(LS.laneOf(us, "item", us.byHandle(L3, "A6"), c))], ["closed", ["A6"]], `a lapsed one: CLOSED (${th})`);
+    }
+    A.deepEqual(uh(LS.laneOf(us, "item", us.byHandle(L3, "A7"), { threshold: "needed", now: NOW })), ["A7", "A8"], "the asks lane: the open ask, then its suggestion");
+    // The words (words.js), as the contract writes them.
+    const WD = await import(`${dir}/words.js`);
+    A.equal(WD.dismissedByWords("lapse"), "not confirmed"); A.equal(WD.dismissedByWords("clear"), "cleared"); A.equal(WD.dismissedByWords(undefined), null);
+    A.equal(WD.unconfirmedLineWords(3), "unconfirmed (3)");
+    A.equal(WD.UNCONFIRMED_TIP, "Read by the extractor in the agent's prose, not declared: not counted. Promote makes one an open ask; the rest close as not confirmed when the next turn ends.");
+    // The panel, as text: the fold at the bottom of ASKED OF YOU (after the turn groups and the empty line), its
+    // key, its tooltip, its per-session state closed by default, its command; classOf's "unc" and the light.
+    const ps = src("panel.js");
+    const methodOf = (sig) => (ps.match(new RegExp(`^  ${sig} \\{[\\s\\S]*?^  \\}$`, "m")) ?? [""])[0];
+    const bd = methodOf("body\\(t, st, s\\)"), uf = methodOf("unconfirmedFold\\(out, t, st, s, list\\)"), co = methodOf("classOf\\(st, it, now\\)"), ob = methodOf("observe\\(st, shown, fallback, cx\\)");
+    A.ok(bd.indexOf("const unc = candidatesOf(items);") > bd.indexOf('"Nothing asked of you in this session."') && bd.indexOf("if (unc.length) this.unconfirmedFold(out, t, st, s, unc);") > 0
+      && bd.indexOf("this.unconfirmedFold(") < bd.indexOf('["older", "OLDER THAN A DAY"'), "body: the fold after the turn groups, inside ASKED OF YOU, before the footer folds; only when there are candidates");
+    A.ok(/const asks = items\.filter\(\(it\) => isAgentAsk\(it\) && active\(it\)\);/.test(bd) && /\(it\.status === "open" \|\| it\.status === "answered" \|\| it\.status === "rejoin_pending"\) && !stale\(it\)/.test(bd),
+      "body: the asks lane takes open, answered and rejoining asks only (no candidate), and the age rule is as it was");
+    A.ok(/this\.put\(out, h_flex\(\)\.id\("unc-line"\)/.test(uf) && /\.tooltip\(UNCONFIRMED_TIP\)/.test(uf) && /, "unc", \(\) => tog\(\)\);/.test(uf), "unconfirmedFold: one line, its tooltip, the cursor key unc (Enter toggles it)");
+    A.ok(/const sid = s\.sessionId, open = this\.uncOpen\.has\(sid\);/.test(uf) && /if \(open\) for \(const it of list\) this\.rowEntry\(out, t, st, s, "item", it\);/.test(uf), "...per session, its rows only when open");
+    A.ok(/this\.fxOf\(`unc:\$\{sid\}`\)/.test(uf) && /unconfirmedLineWords\(list\.length\)/.test(uf), "...lit by unc:<session>, saying unconfirmed (N)");
+    A.ok(/^    this\.uncOpen = new Set\(\);/m.test(ps), "closed by default: an empty set");
+    A.ok(/else if \(c === "unconfirmed"\) \{/.test(ps), "the panel command `unconfirmed`");
+    A.ok(/if \(isAgentAsk\(it\) && it\.status === "unconfirmed"\) return "unc";/.test(co) && co.indexOf('return "unc"') < co.indexOf('return "stale"'), "classOf: unc");
+    A.ok(/else if \(n\.c === "unc" && !p\) \{\s*\/\/[^\n]*\n[^\n]*\n\s*this\.fx\.set\(`unc:\$\{n\.sid\}`, \{ kind: "sug"/.test(ob), "observe: a new candidate lights its line once, as a suggestion's");
+    const fo = methodOf("footer\\(t, st, s\\)");
+    A.ok(/older: items\.filter\(\(it\) => it\.status === "open" && now - \(it\.updatedAt \?\? 0\) > DAY\)\.length/.test(fo), "the footer's counts take no candidate");
   }
 
   // ── the archive (retention, 2026-11-19): the reading rule, the rows, the line's count, the lane ──
@@ -468,7 +549,8 @@ try {
   // ── the contract, as text (5.2) ──────────────────────────────────────────
   const lsrc = src("listing.js");
   A.ok(!/from "herdr"|from "gpui-|from "\.\/(nav|reader|panel|detail|views|fixtures|writer|spool)\.js"/.test(lsrc), "listing.js is pure: store.js and words.js only");
-  for (const e of ["BR_WORD", "firstLine", "glyphOf", "stateOf", "rowModel", "entryKey", "moveCursor", "keepPlace", "draftPending", "laneOf", "neighbors", "archiveRecords", "archivedCount", "closedAtOf", "parseCold", "touchedOf"]) A.ok(new RegExp(`^export (const|function) ${e}\\b`, "m").test(lsrc), `listing.js exports ${e}`);
+  for (const e of ["BR_WORD", "firstLine", "glyphOf", "stateOf", "rowModel", "entryKey", "moveCursor", "keepPlace", "draftPending", "laneOf", "neighbors", "archiveRecords", "archivedCount", "closedAtOf", "parseCold", "touchedOf",
+    "isUnconfirmed", "hintOnly", "promoteLevel", "shownLevel", "candidatesOf"]) A.ok(new RegExp(`^export (const|function) ${e}\\b`, "m").test(lsrc), `listing.js exports ${e}`);
   A.ok(!/ARCHIVE_ITEMS =|ARCHIVE_LEGACY =|safe_name.*=>|replace\(\/\[\^A-Za-z0-9\._-\]/.test(lsrc), "listing.js keeps no copy of the archive's names (spool.js's are passed in)");
   const rsrc = src("reader.js");
   A.ok(/^export class Reader \{/m.test(rsrc), "reader.js exports class Reader");
@@ -617,7 +699,7 @@ try {
     } else sheetNote = "; the layout-blocks.json width check skipped (not in the repo)";
   }
 
-  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, the row's widths at 280 px, entryKey, moveCursor, keepPlace, laneOf and neighbors; the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
+  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, the row's widths at 280 px, entryKey, moveCursor, keepPlace, laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
 } finally {
   if (own) fs.rmSync(dir, { recursive: true, force: true });
 }

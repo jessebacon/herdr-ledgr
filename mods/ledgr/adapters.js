@@ -42,9 +42,9 @@ export function asksMode(m, cfg) {
   if (text && m?.instruction && mode !== "prose") {
     return { word: "declares asks", tip: `The agent declares its asks in a ledgr-asks block (the instruction reaches it by ${m.instruction})`
       + `${mode === "ledgr" ? " and keeps them out of its prose: its reply ends with one pointer line (asks.handoff ledgr)" : ", and lists them in its reply as well (asks.handoff both)"}`
-      + `${extractor ? "; the extractor is the fallback for a reply without one" : ""}. extract.threshold applies to both.` };
+      + `${extractor ? "; the extractor is the fallback for a reply without one; what it finds is unconfirmed until the agent declares it or you promote it" : ""}. extract.threshold applies to both.` };
   }
-  if (extractor) return { word: "extractor only", tip: "The extractor finds the asks in each reply; the agent is not asked to declare them (asks.handoff prose or instruct_block off, or its adapter cannot inject the instruction)." };
+  if (extractor) return { word: "extractor only", tip: "The extractor finds the asks in each reply; what it finds is unconfirmed until the agent declares it or you promote it. The agent is not asked to declare them (asks.handoff prose or instruct_block off, or its adapter cannot inject the instruction)." };
   return { word: "no asks", tip: text ? "Neither declared nor extracted: asks.handoff is prose (or instruct_block off) and extract.mode is block-only."
     : "ledgr cannot read this agent's replies: questions you park work, the asks lane stays empty." };
 }

@@ -11,9 +11,11 @@ DEFAULT_CONFIG = {
     "instruct_block": True,           # the master switch: print the ledgr-asks instruction at
                                       # SessionStart (startup, resume, clear, compact); false is
                                       # asks.handoff "prose" whatever that says
-    "instruct_reinject": True,        # with instruct_block: after a turn whose blocking ask only the
-                                      # model found (no block in the message), print it once more
-                                      # at that session's next prompt
+    "instruct_reinject": True,        # the note (docs/design/Asks.md 6), not in prose: after a turn
+                                      # whose model call found asks (kept unconfirmed), and at a
+                                      # session's first real prompt, name them once at its next
+                                      # prompt (lib/asks-note-unconfirmed.txt); the whole instruction
+                                      # is no longer printed again there
     "asks": {
         "handoff": "ledgr",             # who owns the closing list the agent gives you (handoff()):
                                         # ledgr = blocking and needed items only in the ledgr-asks block,

@@ -247,6 +247,19 @@ class FakeWriter(threading.Thread):
         nxt = max([int(it["handle"][1:]) for it in mine] + [0]) + 1
         for a in ev["asks"]:
             k = A.norm_key(a["text"])
+            # Asks.md 3.3.2: a declaration naming an unconfirmed ask (repeat_of, else its text) confirms it: the
+            # same handle, the agent's text, level and kind, open, declared.
+            unc = [it for it in items if it in mine and it.get("status") == "unconfirmed"]
+            cand = [it for it in unc if a.get("repeat_of_handle") and it.get("handle") == a["repeat_of_handle"]] \
+                or [it for it in unc if A.norm_key(it["text"]) == k]
+            if cand:
+                it = cand[0]
+                it.update(text=a["text"], level=a["level"], kind=a["kind"], status="open", origin="tool", updatedAt=now,
+                          confirmedTurn=turn, confirmedAt=now)
+                it.pop("levelHint", None)
+                it.pop("unconfirmedAt", None)
+                it["anchor"]["turn"] = turn
+                continue
             same = [it for it in items if it in mine and A.norm_key(it["text"]) == k and it.get("status") in ("open", "deferred")]
             if same:
                 same[0].update(level=a["level"], kind=a["kind"], updatedAt=now)
@@ -642,6 +655,129 @@ def cold_section():
         wjson(os.path.join(DATA, "store.json"), saved_store)
     shutil.rmtree(cold_dir, ignore_errors=True)
     take_events()
+
+
+def unconfirmed_section():
+    """Asks.md commit 4: what the extractor's model finds is kept `unconfirmed` (3.1). Every reader keeps such an
+    item (snapshot_copy, 4.2), never lists it as open, and knows its handle: declare_asks with repeat_of naming it
+    (or its text) reaches the writer as a declaration of that item, resolve_asks closes it by handle, and the three
+    results list the session's candidates (unconfirmed, unconfirmed_more: 5.2's rows, 8 at most; 5.4's, 20)."""
+    import ledgr_extract as X
+    print("== unconfirmed asks (Asks.md 3.1, 4.2, 5.2 to 5.4)")
+    snap_path = os.path.join(DATA, "snapshot.json")
+    saved = rjson(snap_path)
+    now = int(time.time() * 1000)
+
+    def ask(h, text_, status, sid=SID, turn=8, **kw):
+        it = {"id": "rq_" + h.lower(), "handle": h, "direction": "agent_to_human", "text": text_, "status": status,
+              "kind": "do", "anchor": {"sessionId": sid, "turn": turn, "hash": "x"}, "sessionId": sid, "createdTurn": turn,
+              "createdAt": now - 3600e3, "updatedAt": now - 3600e3}
+        it.update(kw)
+        return it
+
+    def cand(h, text_, turn=8, hint="needed", sid=SID):
+        return ask(h, text_, "unconfirmed", sid=sid, turn=turn, levelHint=hint, origin="extract_model", unconfirmedAt=now - 60e3)
+
+    # The library.
+    c20 = cand("A20", "Run the nightly export and paste the row count", hint="blocking")
+    check("snapshot_copy keeps an unconfirmed item (a cold file's, filtered as snapshot() filters)",
+          (X.snapshot_copy(c20, now) or {}).get("status") == "unconfirmed" and "unconfirmed" in X.SNAPSHOT_STATES, X.SNAPSHOT_STATES)
+    items = [c20, cand("A21", "Send the sandbox API key"),
+             ask("A22", "Choose the retry limit", "open", level="needed", origin="tool"),
+             ask("A23", "Check the staging page", "dismissed", dismissedBy="lapse", resolvedAt=now - 3600e3, resolvedTurn=8,
+                 levelHint="needed", origin="extract_model"),
+             cand("A24", "Another session's candidate", sid=OTHER)]
+    o, d, known = X.recorded_asks(SID, items=items)
+    check("recorded_asks: an unconfirmed ask is a known handle (status unconfirmed), in neither the open nor the dismissed list",
+          [h for h, _ in o] == ["A22"] and [h for h, _ in d] == ["A23"] and known.get("A20") == {"id": "rq_a20", "status": "unconfirmed"}
+          and known.get("A21", {}).get("status") == "unconfirmed" and "A24" not in known, [o, d, known])
+    check("unconfirmed_rows: the session's candidates, newest first (turn, then handle)",
+          [it["handle"] for it in X.unconfirmed_rows(SID, items + [cand("A19", "Older", turn=7), cand("A25", "Newer", turn=9)])]
+          == ["A25", "A21", "A20", "A19"])
+
+    # The server, with a writer that confirms and resolves.
+    take_events()
+    wjson(snap_path, {"v": 1, "items": items})
+    fw = FakeWriter()
+    fw.start()
+    c = Client(wait_ms=3000)
+    c.init()
+    set_map("t99", SID, 9)
+    r = c.call("open_asks")
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    check("open_asks: candidates under unconfirmed (5.4's rows, newest first), never under open; the lapsed one among the dismissed",
+          [x["handle"] for x in sc.get("open", [])] == ["A22"] and [x["handle"] for x in sc.get("dismissed", [])] == ["A23"]
+          and sc.get("unconfirmed") == [
+              {"handle": "A21", "state": "unconfirmed", "counted": False, "level_hint": "needed", "kind": "do",
+               "text": "Send the sandbox API key", "origin": "extracted", "turn": 8, "created_turn": 8},
+              {"handle": "A20", "state": "unconfirmed", "counted": False, "level_hint": "blocking", "kind": "do",
+               "text": "Run the nightly export and paste the row count", "origin": "extracted", "turn": 8, "created_turn": 8}]
+          and sc.get("unconfirmed_more") == 0, sc)
+    check("open_asks text: the candidates in their own list, the lapsed one said as not confirmed, another session's not at all",
+          "Unconfirmed: read by ledgr's extractor in your prose" in tx and "- A20 do: Run the nightly export" in tx
+          and "A23 dismissed needed/do: Check the staging page (unconfirmed, closed as not confirmed" in tx and "A24" not in tx, tx)
+    r = c.call("declare_asks", {"items": [{"repeat_of": "A20", "level": "needed", "kind": "provide",
+                                           "text": "Paste the row count of tonight's export", "summary": "Run it, paste the count."}]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    a20 = next((it for it in rjson(snap_path, {}).get("items", []) if it.get("handle") == "A20"), {})
+    check("declare_asks, repeat_of a candidate: a known handle (repeat_status unconfirmed, match handle), the declaration "
+          "reaches the writer as that item's: the same handle A20, declared, open",
+          sc.get("handles") == ["A20"] and sc.get("items", [{}])[0].get("repeat_status") == "unconfirmed"
+          and sc.get("items", [{}])[0].get("repeat_match") == "handle"
+          and sc.get("repeats") == [{"item": 1, "of": "A20", "status": "unconfirmed", "match": "handle"}]
+          and a20.get("status") == "open" and a20.get("origin") == "tool" and a20.get("text") == "Paste the row count of tonight's export"
+          and "confirms unconfirmed A20" in tx and "is not an open" not in tx, [sc, a20, tx])
+    check("...the result lists the candidates left (5.2's rows: handle, turn, origin, text), A20 no longer among them",
+          sc.get("unconfirmed") == [{"handle": "A21", "turn": 8, "origin": "extracted", "text": "Send the sandbox API key"}]
+          and sc.get("unconfirmed_more") == 0 and "Unconfirmed (read by ledgr's extractor in your prose" in tx and ": A21." in tx, [sc, tx])
+    set_map("t99", SID, 10)
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "provide", "text": "send the sandbox API key."}]})
+    sc = r.get("structuredContent") or {}
+    check("declare_asks with a candidate's text and no repeat_of: matched by text (status unconfirmed), the same handle A21; none left",
+          sc.get("handles") == ["A21"] and sc.get("repeats") == [{"item": 1, "of": "A21", "status": "unconfirmed", "match": "text"}]
+          and sc.get("unconfirmed") == [] and sc.get("unconfirmed_more") == 0, sc)
+    # A candidate of this very turn (an extraction, then a `!` reply that declares): still known.
+    items = rjson(snap_path, {}).get("items", []) + [cand("A26", "Approve the vendor contract", turn=10)]
+    wjson(snap_path, {"v": 1, "items": items})
+    r = c.call("declare_asks", {"items": [{"repeat_of": "A26", "level": "blocking", "kind": "do", "text": "Approve the vendor contract in the portal"}]})
+    sc = r.get("structuredContent") or {}
+    check("a candidate created in this turn stays a known handle (it never comes from a declare_asks of the turn)",
+          sc.get("repeats") == [{"item": 1, "of": "A26", "status": "unconfirmed", "match": "handle"}] and sc.get("handles") == ["A26"], sc)
+    items = rjson(snap_path, {}).get("items", []) + [cand("A27", "Rename the export bucket", turn=10)]
+    wjson(snap_path, {"v": 1, "items": items})
+    n_acts = len(fw.acts)
+    r = c.call("resolve_asks", {"handles": ["A27"]})
+    sc = r.get("structuredContent") or {}
+    a27 = next((it for it in rjson(snap_path, {}).get("items", []) if it.get("handle") == "A27"), {})
+    check("resolve_asks closes a candidate by handle: one act event for its item, resolved by the agent; none left",
+          sc.get("resolved") == ["A27"] and len(fw.acts) == n_acts + 1 and fw.acts[-1].get("item") == "rq_a27"
+          and a27.get("status") == "resolved" and a27.get("resolvedBy") == "agent" and sc.get("unconfirmed") == []
+          and sc.get("unconfirmed_more") == 0, [sc, a27])
+    fw.stop = True
+    fw.join(2)
+    # Many candidates: 8 in declare_asks and resolve_asks, 20 in open_asks, newest first, the rest counted.
+    many = [cand(f"A{30 + i}", f"Candidate number {i}", turn=11 + i) for i in range(25)]
+    wjson(snap_path, {"v": 1, "items": many})
+    r = c.call("resolve_asks", {"handles": ["A99"]})
+    sc = r.get("structuredContent") or {}
+    check("resolve_asks with 25 candidates: the 8 newest (A54 down to A47), unconfirmed_more 17",
+          [x["handle"] for x in sc.get("unconfirmed", [])] == [f"A{n}" for n in range(54, 46, -1)] and sc.get("unconfirmed_more") == 17
+          and "and 17 more" in text(r), sc)
+    r = c.call("open_asks")
+    sc = r.get("structuredContent") or {}
+    check("open_asks with 25 candidates: the 20 newest (A54 down to A35), unconfirmed_more 5, none among open",
+          [x["handle"] for x in sc.get("unconfirmed", [])] == [f"A{n}" for n in range(54, 34, -1)] and sc.get("unconfirmed_more") == 5
+          and sc.get("open") == [] and "- and 5 more" in text(r), sc)
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Something new"}]})
+    sc = r.get("structuredContent") or {}
+    check("declare_asks with 25 candidates (no writer: handle pending): the 8 newest, unconfirmed_more 17",
+          [x["handle"] for x in sc.get("unconfirmed", [])] == [f"A{n}" for n in range(54, 46, -1)] and sc.get("unconfirmed_more") == 17, sc)
+    check("unconfirmed server exits 0", c.close() == 0)
+    take_events()
+    if saved is None:
+        os.unlink(snap_path)
+    else:
+        wjson(snap_path, saved)
 
 
 def main():
@@ -1148,6 +1284,7 @@ def main():
     fw.join(2)
     check("server 2 exits 0", c.close() == 0)
     take_events()
+    unconfirmed_section()
 
     print("== the writer not applying events (2026-11-19)")
     # The writer held a fresh claim and applied nothing for hours, and declare_asks still said the items
@@ -1406,15 +1543,18 @@ def main():
               not rd.get("isError") and sd.get("ok") is True and sd.get("off") is True and sd.get("pointer") is None
               and sd.get("items") == [] and sd.get("handles") == [] and sd.get("repeats") == [] and sd.get("rejected") == []
               and sd.get("event_id") is None and sd.get("call") == 0 and sd.get("session_id") == sid and sd.get("space") == space
+              and sd.get("unconfirmed") == [] and sd.get("unconfirmed_more") == 0
               and sd.get("note") == "ledgr is off in this space: declared nothing; list what you need from the user in your reply"
               and "end it without a pointer line" in text(rd), [sd, text(rd)])
         check(f"off ({why}): resolve_asks closes nothing (not even the open A5), ok and off, with a note",
               not rr.get("isError") and sr.get("ok") is True and sr.get("off") is True and sr.get("resolved") == []
               and sr.get("unknown") == [] and sr.get("already_closed") == [] and sr.get("event_ids") == []
+              and sr.get("unconfirmed") == [] and sr.get("unconfirmed_more") == 0
               and sr.get("note", "").startswith("ledgr is off in this space: closed nothing"), sr)
         check(f"off ({why}): open_asks and parked_questions are empty, ok and off",
               not ro.get("isError") and not rp.get("isError") and so.get("ok") is True and so.get("off") is True
-              and so.get("open") == [] and so.get("dismissed") == [] and sp.get("ok") is True and sp.get("off") is True
+              and so.get("open") == [] and so.get("dismissed") == [] and so.get("unconfirmed") == [] and so.get("unconfirmed_more") == 0
+              and sp.get("ok") is True and sp.get("off") is True
               and sp.get("questions") == [] and "A5" not in text(ro), [so, sp])
         new = off_lines()[n0:]
         check(f"off ({why}): nothing written (no spool event, no mcp/<session>/{turn}.json), one off line per call (by={by})",

@@ -510,10 +510,12 @@ S.pins_asked("t5", "sid-2", turn=1, for_session="sid-1", item_id="rq_y", at=1700
 t "ledgr_spool.pins_asked: the envelope and payload, named <at>-pins_asked-…" jq -e '(keys == (["v","id","type","at","terminal","session_id","turn","for_session","item_id","prompt_id"]|sort)) and .v==1 and (.id|length)==36 and .type=="pins_asked" and .at==1700000000123 and .terminal=="t5" and .session_id=="sid-1" and .turn==4 and .for_session=="sid-1" and .item_id=="rq_x" and .prompt_id=="p9"' "$SPP"/spool/1700000000123-pins_asked-*.json
 t "...prompt_id null when not given" jq -e '.prompt_id==null and .session_id=="sid-2" and .for_session=="sid-1"' "$SPP"/spool/1700000000124-pins_asked-*.json
 
-echo "== hybrid re-injection (instruct_reinject)"
+echo "== the note at the next prompt (Asks.md 6; instruct_reinject)"
 # A fake OpenAI-compatible server stands in for the model: a message with BLOCKER yields one blocking
-# ask, one with NEEDED one needed ask, anything else none.
-R="$ROOT/reinject"; RO="$ROOT/reinject-off"; mkdir -p "$R" "$RO"; PORTF="$ROOT/fake-port"; FAKEREQ="$ROOT/fake-requests"
+# ask, one with NEEDED one needed ask, anything else none. What the model finds is kept unconfirmed by the
+# writer; no writer runs here, so snapw writes the scratch snapshot.json the writer would (store.js
+# snapshot() keeps unconfirmed items), and the note names what it holds.
+R="$ROOT/reinject"; RO="$ROOT/reinject-off"; RP="$ROOT/note-prose"; mkdir -p "$R" "$RO" "$RP"; PORTF="$ROOT/fake-port"; FAKEREQ="$ROOT/fake-requests"
 : >"$FAKEREQ"
 $PYQ -I - "$PORTF" "$FAKEREQ" <<'PY' &
 import json, sys
@@ -544,6 +546,7 @@ for i in $(seq 50); do [ -s "$PORTF" ] && break; sleep 0.1; done
 CFG='{"instruct_block": true, "extract": {"provider": "openai-compatible", "base_url": "http://127.0.0.1:'"$(cat "$PORTF")"'/v1", "model": "fake", "timeout_s": 5}}'
 echo "$CFG" >"$R/config.json"
 $PYQ -I -c 'import json,sys; d=json.loads(sys.argv[1]); d["instruct_reinject"]=False; print(json.dumps(d))' "$CFG" >"$RO/config.json"
+$PYQ -I -c 'import json,sys; d=json.loads(sys.argv[1]); d["asks"]={"handoff": "prose"}; print(json.dumps(d))' "$CFG" >"$RP/config.json"
 INSTR="$(cat "$BIN/lib/asks-instruction-ledgr.txt")"
 rj() { printf '%s' "$4" | LEDGR_DATA="$1" HC_TERMINAL_ID="$2" bash "$(script "$3")"; }   # rj <data> <terminal> <event> <json>
 rstart() { rj "$1" "$2" SessionStart "{\"session_id\":\"$3\",\"cwd\":\"/tmp\",\"source\":\"${4:-startup}\"}"; }
@@ -551,47 +554,114 @@ rprompt() { rj "$1" "$2" UserPromptSubmit "{\"session_id\":\"$3\",\"cwd\":\"/tmp
 rstop() { rj "$1" "$2" Stop "$(J "$3" "$TP" "$4")"; }
 rev() { jq -s -c --arg s "$2" --arg ty "$3" 'map(select(.session_id==$s and .type==$ty))' "$1"/spool/*.json 2>/dev/null; }
 rwait() { local i; for i in $(seq 60); do [ "$(rev "$1" "$2" asks | jq length)" -ge 1 ] 2>/dev/null && return 0; sleep 0.25; done; return 1; }
-flag() { jq -r '.reinject_pending // "none"' "$1/sessions/$2.json"; }
+flag() { jq -r '.unconfirmed_pending // "none"' "$1/sessions/$2.json"; }
+anote() { jq -r '.asks_note // "none"' "$1/sessions/$2.json"; }
 flagwait() { local i; for i in $(seq 20); do [ "$(flag "$1" "$2")" != none ] && return 0; sleep 0.1; done; return 1; }
+setrec() { jq "$3" "$1/sessions/$2.json" >"$ROOT/rec.json" && mv "$ROOT/rec.json" "$1/sessions/$2.json"; }   # setrec <data> <sid> <jq filter>
+# snapw <data> <sid> <handle:turn:text>...: snapshot.json as the writer writes it, with these candidates of <sid>
+# (status unconfirmed, levelHint, no level), an open declared ask of <sid> (A90) and another session's candidate
+# (A91), which the note never names.
+snapw() { local d="$1" s="$2"; shift 2; $PYQ -I - "$d" "$s" "$@" <<'PY'
+import json, sys
+d, s, specs = sys.argv[1], sys.argv[2], sys.argv[3:]
+def ask(h, turn, text, sid, **kw):
+    return dict({"id": "rq_" + h + "_" + sid[-4:], "handle": h, "direction": "agent_to_human", "kind": "do", "text": text,
+                 "sessionId": sid, "createdTurn": turn, "anchor": {"sessionId": sid, "turn": turn, "hash": "x"}}, **kw)
+cand = dict(status="unconfirmed", levelHint="needed", origin="extract_model", unconfirmedAt=1)
+items = [ask("A90", 1, "An open declared ask, never in the note", s, status="open", level="needed", origin="tool"),
+         ask("A91", 1, "Another session's candidate, never in this note", "other-session-0000", **cand)]
+for sp in specs:
+    h, turn, text = sp.split(":", 2)
+    items.append(ask(h, int(turn), text, s, **cand))
+with open(d + "/snapshot.json", "w") as f:
+    json.dump({"v": 1, "updatedAt": 0, "threshold": "needed", "items": items}, f)
+PY
+}
+# notex <line>...: the note the hook must print, lib/asks-note-unconfirmed.txt with its {items} line replaced by these
+notex() { $PYQ -I -c 'import sys; t=open(sys.argv[1]).read(); print(t.replace("{items}", "\n".join(sys.argv[2:]), 1), end="")' "$BIN/lib/asks-note-unconfirmed.txt" "$@"; }
+t "the note's text: lib/asks-note-unconfirmed.txt, two paragraphs around one {items} line, 95 words" bash -c 'test "$(grep -c "^{items}$" "$1")" = 1 && test "$(sed "/^{items}$/d" "$1" | wc -w | tr -d " ")" = 95 && grep -q "call declare_asks with repeat_of set to its handle" "$1" && grep -q "closed as not confirmed\.$" "$1"' _ "$BIN/lib/asks-note-unconfirmed.txt"
 RB=99999999-0000-0000-0000-0000000000b1; RM=99999999-0000-0000-0000-0000000000b2
 RN=99999999-0000-0000-0000-0000000000b3; RX=99999999-0000-0000-0000-0000000000b4; RC=99999999-0000-0000-0000-0000000000b5
-# block present: the agent declared its blocker, nothing to remind
+R10=99999999-0000-0000-0000-0000000000b7; RQ=99999999-0000-0000-0000-0000000000b8
+# block present: the agent declared its asks; nothing is unconfirmed, nothing to name
 rstart "$R" t71 $RB >/dev/null; rprompt "$R" t71 $RB b1 "go" >/dev/null
+t "a session's first real prompt: the note is due once (asks_note 1); no candidate, so nothing printed" test "$(anote "$R" $RB)" = 1
 rstop "$R" t71 $RB "$(cat "$BIN/tests/fixtures/blocks/valid.md")"$'\n'"I need the production database password (BLOCKER)."; rwait "$R" $RB
 t "block present: source block (no model call)" jq -e '.[0].source=="block" and .[0].block_found==true' <<<"$(rev "$R" $RB asks)"
+setrec "$R" $RB '.reinject_pending = 3'
 sleep 0.3; out=$(rprompt "$R" t71 $RB b2 "next")
-t "block present: no reinject, the next prompt prints nothing" test -z "$out" -a "$(flag "$R" $RB)" = none
-# blocking ask found by the model, no block: one reminder on the next real prompt
+t "block present: no mark, the next prompt prints nothing" test -z "$out" -a "$(flag "$R" $RB)" = none
+t "a record that still has reinject_pending (the re-injection's mark) loses it at its next write" test "$(jq -r '.reinject_pending // "none"' "$R/sessions/$RB.json")" = none
+# a blocking ask found by the model, no block: the session is marked; the next real prompt names the candidate once
 rstart "$R" t72 $RM >/dev/null; rprompt "$R" t72 $RM m1 "go" >/dev/null
 rstop "$R" t72 $RM "I stopped here. I need the production database password (BLOCKER). Nothing else is left to do."; rwait "$R" $RM
 t "model-found blocking, no block: source model, one blocking ask, block_found false" jq -e '.[0] | .source=="model" and .block_found==false and (.asks|length)==1 and .asks[0].level=="blocking"' <<<"$(rev "$R" $RM asks)"
-flagwait "$R" $RM; t "...the session is marked for the turn (reinject_pending 1)" test "$(flag "$R" $RM)" = 1
+flagwait "$R" $RM; t "...the session is marked for the turn (unconfirmed_pending 1)" test "$(flag "$R" $RM)" = 1
+t "...hook.log: the extract line says dropped=0 (the model's result), then unconfirmed_pending" bash -c 'grep -q "t72 extract $1 turn=1 source=model asks=1 .* dropped=0" "$2" && grep -q "t72 unconfirmed_pending $1 turn=1" "$2"' _ $RM "$R/log/hook.log"
+snapw "$R" $RM "A1:1:Give me the production database password."
 out=$(rprompt "$R" t72 $RM m2 "/btw is it saved")
 t "...a local /btw prints nothing and keeps the mark" test -z "$out" -a "$(flag "$R" $RM)" = 1
 out=$(rprompt "$R" t72 $RM m3 "here it is")
-t "...the next real prompt prints exactly the instruction" test "$out" = "$INSTR"
+t "...the next real prompt prints exactly the note, naming the candidate (not the declared A90, not another session's A91)" test "$out" = "$(notex "- A1: Give me the production database password.")"
 t "...and clears the mark" test "$(flag "$R" $RM)" = none
 out=$(rprompt "$R" t72 $RM m4 "and again")
 t "...exactly once: the prompt after prints nothing" test -z "$out"
-t "...hook.log records reinject_pending and reinject" test "$(grep -c -E "t72 (reinject_pending|reinject) $RM" "$R/log/hook.log")" = 2
-# needed only, no block: no reminder
+t "...hook.log records the note (asks_note, the turn it follows, one item)" grep -q "t72 asks_note $RM turn=2 items=1 (after turn 1)" "$R/log/hook.log"
+# needed only, no block: marked too (any level); a snapshot with no candidate for the session prints nothing
 rstart "$R" t73 $RN >/dev/null; rprompt "$R" t73 $RN n1 "go" >/dev/null
 rstop "$R" t73 $RN "Done with the change. Please review the migration before release (NEEDED). The rest is merged."; rwait "$R" $RN
 t "needed only, no block: source model, one needed ask" jq -e '.[0] | .source=="model" and (.asks|length)==1 and .asks[0].level=="needed"' <<<"$(rev "$R" $RN asks)"
-sleep 0.3; out=$(rprompt "$R" t73 $RN n2 "next")
-t "needed only: no reinject, the next prompt prints nothing" test -z "$out" -a "$(flag "$R" $RN)" = none
-# instruct_reinject false: no mark
+flagwait "$R" $RN; t "...marked as well: a model-found ask of any level (unconfirmed_pending 1)" test "$(flag "$R" $RN)" = 1
+out=$(rprompt "$R" t73 $RN n2 "next")
+t "...the snapshot holds no candidate of it (a writer that keeps none): the next prompt prints nothing, the mark taken" test -z "$out" -a "$(flag "$R" $RN)" = none
+# nothing found by the model: no mark
+RZ=99999999-0000-0000-0000-0000000000b9
+rstart "$R" t79 $RZ >/dev/null; rprompt "$R" t79 $RZ z1 "go" >/dev/null
+rstop "$R" t79 $RZ "All the tests pass and the branch is merged; nothing is left for this task."; rwait "$R" $RZ
+sleep 0.3; t "the model found nothing: source model, no ask, no mark" test "$(rev "$R" $RZ asks | jq -c '[.[0].source, (.[0].asks|length)]')" = '["model",0]' -a "$(flag "$R" $RZ)" = none
+# instruct_reinject false: no mark, and the note is never due
 rstart "$RO" t74 $RX >/dev/null; rprompt "$RO" t74 $RX x1 "go" >/dev/null
 rstop "$RO" t74 $RX "I stopped here. I need the production database password (BLOCKER). Nothing else is left to do."; rwait "$RO" $RX
+snapw "$RO" $RX "A1:1:Give me the production database password."
 sleep 0.3; out=$(rprompt "$RO" t74 $RX x2 "next")
-t "instruct_reinject false: blocking found by the model, no reinject" test -z "$out" -a "$(flag "$RO" $RX)" = none
-# a SessionStart (compact) prints the instruction anyway and clears a pending mark
+t "instruct_reinject false: a model-found ask, no mark; the next prompt prints nothing though the snapshot holds a candidate" test -z "$out" -a "$(flag "$RO" $RX)" = none -a "$(anote "$RO" $RX)" = none
+# a SessionStart (compact) prints the instruction and keeps the mark for the next prompt
 rstart "$R" t75 $RC >/dev/null; rprompt "$R" t75 $RC c1 "go" >/dev/null
 rstop "$R" t75 $RC "I stopped here. I need the production database password (BLOCKER). Nothing else is left to do."; rwait "$R" $RC; flagwait "$R" $RC
+snapw "$R" $RC "A2:1:Give me the production database password."
 out=$(rstart "$R" t75 $RC compact)
-t "SessionStart (compact) with a mark: prints the instruction once and clears the mark" test "$out" = "$INSTR" -a "$(flag "$R" $RC)" = none
+t "SessionStart (compact) with a mark: prints exactly the instruction and keeps the mark" test "$out" = "$INSTR" -a "$(flag "$R" $RC)" = 1
 out=$(rprompt "$R" t75 $RC c2 "next")
-t "...so the next prompt prints nothing" test -z "$out"
+t "...so the next prompt prints the note" test "$out" = "$(notex "- A2: Give me the production database password.")" -a "$(flag "$R" $RC)" = none
+# candidates at a session's first real prompt (as the upgrade's migration leaves them): named once, newest first,
+# at most 8, then how many more; a text cut at 140 characters
+LONGT="Confirm the nightly export may run against the replica instead of the primary, the cost and the lag both shown in the table above it, for all three of the regions"
+rstart "$R" t77 $R10 >/dev/null
+snapw "$R" $R10 "A1:1:Ask one" "A2:2:Ask two" "A3:3:Ask three" "A4:4:Ask four" "A5:5:Ask five" "A6:6:Ask six" "A7:7:Ask seven" "A8:8:Ask eight" "A9:9:Ask nine" "A10:9:$LONGT"
+out=$(rprompt "$R" t77 $R10 a1 "go")
+t "first real prompt, ten candidates: eight named newest first (turn, then handle), then the count, the long text cut at 140" test "$out" = "$(notex "- A10: ${LONGT:0:140}" "- A9: Ask nine" "- A8: Ask eight" "- A7: Ask seven" "- A6: Ask six" "- A5: Ask five" "- A4: Ask four" "- A3: Ask three" "- and 2 more: open_asks lists them")"
+t "...asks_note 1, and hook.log says it was the first prompt" test "$(anote "$R" $R10)" = 1 -a "$(grep -c "t77 asks_note $R10 turn=1 items=8 (first prompt)" "$R/log/hook.log")" = 1
+out=$(rprompt "$R" t77 $R10 a2 "go on"); t "...once per session: the next prompt (no mark) prints nothing" test -z "$out"
+# prose: nobody tells the agent; no mark is made, and one left from before is taken with nothing printed
+rstart "$RP" t78 $RQ >/dev/null; rprompt "$RP" t78 $RQ q1 "go" >/dev/null
+rstop "$RP" t78 $RQ "I stopped here. I need the production database password (BLOCKER). Nothing else is left to do."; rwait "$RP" $RQ
+sleep 0.3; t "prose: a model-found ask (source model), no mark, no asks_note" test "$(rev "$RP" $RQ asks | jq -r '.[0].source')" = model -a "$(flag "$RP" $RQ)" = none -a "$(anote "$RP" $RQ)" = none
+snapw "$RP" $RQ "A1:1:Give me the production database password."; setrec "$RP" $RQ '.unconfirmed_pending = 1'
+out=$(rprompt "$RP" t78 $RQ q2 "next")
+t "prose: a mark from before is taken and nothing printed" test -z "$out" -a "$(flag "$RP" $RQ)" = none
+# the order (a handoff change prints its wording, then the note) and a snapshot that cannot be read
+NO="$ROOT/note-order"; mkdir -p "$NO"; printf '{"instruct_block": true, "extract": {"mode": "block-only"}}\n' >"$NO/config.json"
+RW=99999999-0000-0000-0000-0000000000ba
+rstart "$NO" t70 $RW >/dev/null; rprompt "$NO" t70 $RW w1 "go" >/dev/null
+snapw "$NO" $RW "A4:1:Send the sandbox API key"; setrec "$NO" $RW '.unconfirmed_pending = 1'
+printf '{"instruct_block": true, "asks": {"handoff": "both"}, "extract": {"mode": "block-only"}}\n' >"$NO/config.json"
+out=$(rprompt "$NO" t70 $RW w2 "next")
+t "a handoff change and a mark at one prompt: the new wording first, then the note" test "$out" = "$(cat "$BIN/lib/asks-instruction-both.txt")"$'\n'"$(notex "- A4: Send the sandbox API key")"
+printf '{broken' >"$NO/snapshot.json"; setrec "$NO" $RW '.unconfirmed_pending = 2'
+out=$(rprompt "$NO" t70 $RW w3 "again"); rc=$?
+t "an unreadable snapshot.json: nothing printed, the prompt goes on (exit 0), the mark taken, no hook error" test -z "$out" -a "$rc" = 0 -a "$(flag "$NO" $RW)" = none -a ! -s "$NO/log/hook.err"
+rm -f "$NO/snapshot.json"; setrec "$NO" $RW '.unconfirmed_pending = 3'
+out=$(rprompt "$NO" t70 $RW w4 "again"); t "no snapshot.json: nothing printed, the mark taken" test -z "$out" -a "$(flag "$NO" $RW)" = none
 # The gate (Asks.md 4.1, 5.1): a turn in which the agent called a ledgr tool (here resolve_asks alone: the server's
 # mark, a turn file with no asks) is never extracted, though its reply would give the model a blocker.
 RG=99999999-0000-0000-0000-0000000000b6
@@ -669,7 +739,7 @@ t "...an invented quote is dropped; options left out for the writer to keep" jq 
 t "...each declared summary carried through unchanged (line breaks, the list); none declared, no summary key" jq -e '.[0].asks[0].summary=="Paste the token from the staging Key Vault.\n\n- I stopped before the migration.\n- With it I run the migration, then the smoke tests." and (.[0].asks[1]|has("summary")|not)' <<<"$(rev "$TD" $K1 asks)"
 t "...settled with the final message's uuid" jq -e '.[0].message_uuid=="a3"' <<<"$(rev "$TD" $K1 asks)"
 sleep 0.3; out=$(rprompt "$TD" t85 $K1 k2 "next")
-t "...no reinject after a tool-declared turn" test -z "$out" -a "$(jq -r '.reinject_pending // "none"' "$TD/sessions/$K1.json")" = none
+t "...no note after a tool-declared turn: no unconfirmed_pending" test -z "$out" -a "$(jq -r '.unconfirmed_pending // "none"' "$TD/sessions/$K1.json")" = none
 t "hook.log counts it: source=tool" grep -q "t85 extract $K1 turn=1 source=tool asks=2" "$TD/log/hook.log"
 KH=$(printf 'Everything else is ready.\n\nledgr: 2 items for you, 1 blocking' | sha12)
 t "whole turn: the turn file holds the text before the tool call, then the final message, a blank line between" test "$(cat "$TD/turns/$K1/1.md")" = "$(printf 'I stopped before the migration because the staging token is missing.\n\nEverything else is ready.\n\nledgr: 2 items for you, 1 blocking')"
@@ -809,12 +879,16 @@ t "...that prompt makes its prompt event (turn 3: the /btw counted none)" jq -e 
 out=$(sprompt t91 $X2 o5 "next"); t "...once" test -z "$out"
 sstop t91 $X2 "Back on, this reply is extracted again: Please confirm the deploy."; wait_sp() { local i; for i in $(seq 40); do [ "$(sev "$1" asks)" -ge "$2" ] 2>/dev/null && return 0; sleep 0.25; done; return 1; }; wait_sp $X2 1
 t "...and its Stop makes pending and asks again" test "$(sev $X2 pending)" = 1 -a "$(sev $X2 asks)" = 1
+setrec "$SPD" $X2 '.unconfirmed_pending = 4'
 sset "\"$SPB\""; out=$(sprompt t91 $X2 o6 "now off again")
 t "on -> off at the next real prompt: prints exactly the space-off text, ledgr_off true, no prompt event" test "$out" = "$WSO" -a "$(srec $X2 .ledgr_off)" = true -a "$(rev "$SPD" $X2 prompt | jq 'map(select(.prompt_id=="o6")) | length')" = 0
+t "...and drops the note's mark (unconfirmed_pending)" test "$(srec $X2 '.unconfirmed_pending // "none"')" = none
 out=$(sprompt t91 $X2 o7 "still off"); t "...once" test -z "$out"
 t "space-off text: off in this space, no block, no pointer line, no ledgr tools" bash -c 'grep -q "ledgr is off in this space" "$1" && grep -q "no ledgr-asks" "$1" && grep -q "declare_asks, resolve_asks" "$1"' _ "$BIN/lib/asks-instruction-space-off.txt"
+setrec "$SPD" $X2 '.unconfirmed_pending = 5'
 out=$(sstart t91 $X2 resume)
 t "a resume while off, of a session that had a wording: the space-off text (its context may still carry it)" test "$out" = "$WSO"
+t "...a SessionStart while off drops the note's mark too" test "$(srec $X2 '.unconfirmed_pending // "none"')" = none
 out=$(sstart t91 $X2 clear); t "a clear while off: nothing" test -z "$out"
 out=$(sstart t90 $X1); sprompt t90 $X1 m1 "go" >/dev/null
 sset "\"$SPA\""; sstop t90 $X1 "The space was disabled while I worked. Please confirm the deploy to staging."; sleep 1

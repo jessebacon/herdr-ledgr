@@ -39,13 +39,18 @@ is disabled now or the turn began off, so a turn that started off ends off.
 The instruction is the wording for the session's handoff mode (ledgr_config.handoff: asks.handoff
 "ledgr" -> lib/asks-instruction-ledgr.txt, "both" -> lib/asks-instruction-both.txt, "prose" or
 instruct_block false -> nothing). It is printed at every SessionStart (startup, resume, clear,
-compact); once more at the next real prompt after a turn whose blocking ask only the extractor's
-model found, the message having no ledgr-asks block (config instruct_reinject, default on;
-claude_extract.py marks the session); and once at the next real prompt after the mode changed since
-the session last got its wording (the record's instruct_mode; a session from before the modes counts
-as "both"). A switch to "prose" prints lib/asks-instruction-off.txt once to a session that had a
-wording, so it stops; a session that starts in "prose" never gets anything. Nothing else is ever
-printed.
+compact) and once at the next real prompt after the mode changed since the session last got its
+wording (the record's instruct_mode; a session from before the modes counts as "both"). A switch to
+"prose" prints lib/asks-instruction-off.txt once to a session that had a wording, so it stops; a
+session that starts in "prose" never gets anything.
+The note (docs/design/Asks.md 6; config instruct_reinject, default on, switches it): what the
+extractor's model finds in a reply is kept `unconfirmed`, and claude_extract.py marks the session
+(unconfirmed_pending). At the session's next real prompt, the space on and the mode not "prose", after
+the landing and any wording, the note names those items (lib/asks-note-unconfirmed.txt filled by
+ledgr_extract.unconfirmed_note from snapshot.json), once per mark, and once at the session's first real
+prompt (the record's asks_note), so items the upgrade's migration made are named too; with no
+unconfirmed item nothing is printed. In "prose" the mark is taken and nothing printed; an off space
+drops it; SessionStart keeps it. Nothing else is ever printed.
 Exit status for the shell entry: 0 handled,
 10 ignored (stop.sh starts the extractor only on 0). Never raises.
 """
@@ -144,7 +149,8 @@ def recorded(sid):
 
 def prompt_turn(t, sid, rec, cfg, mode, off, prompt):
     """A real (not local) prompt: tell a change of the space's on/off state once, else as before:
-    landing, the reinject reminder, a change of handoff mode. One record write at most."""
+    landing, a change of handoff mode, then the note naming the unconfirmed asks (docs/design/Asks.md
+    6). One record write at most."""
     prev_off = rec.get("ledgr_off") is True
     turn = rec.get("turn")
     upd = {}
@@ -154,41 +160,68 @@ def prompt_turn(t, sid, rec, cfg, mode, off, prompt):
             had = not new and (rec.get("instruct_mode") or "both") != "prose"
             told = had and instruct("space-off")
             C.log(f"{t} space-off {sid} turn={turn} space={rec.get('space')}" + (" (told to stop)" if told else ""))
-            upd.update(ledgr_off=True, reinject_pending=None)
+            upd.update(ledgr_off=True, unconfirmed_pending=None)
     elif prev_off:                                   # off -> on: the prompt event was written; the wording
         landing(t, sid, rec, prompt)
         told = mode != "prose" and instruct(mode)
         C.log(f"{t} space-on {sid} turn={turn} space={rec.get('space')}" + (f" (wording {mode})" if told else ""))
-        upd.update(ledgr_off=False, off_skip_logged=None, reinject_pending=None, instruct_mode=mode)
+        upd.update(ledgr_off=False, off_skip_logged=None, unconfirmed_pending=None, instruct_mode=mode)
     else:
         landing(t, sid, rec, prompt)
-        due = rec.get("reinject_pending") is not None and M.take_reinject(sid) \
-            and mode != "prose" and cfg.get("instruct_reinject") is not False
         last = rec.get("instruct_mode")
         switched = (last or "both") != mode and not (last is None and mode == "prose")
-        if (due or switched) and instruct("off" if mode == "prose" else mode):
-            C.log(f"{t} {'reinject' if due else 'handoff ' + str(last) + '->' + mode} {sid} turn={turn}"
-                  + (f" (after turn {rec.get('reinject_pending')})" if due else ""))
+        if switched and instruct("off" if mode == "prose" else mode):
+            C.log(f"{t} handoff {last}->{mode} {sid} turn={turn}")
         if switched or last is None:
             upd["instruct_mode"] = mode
         if rec.get("ledgr_off") is None:
             upd["ledgr_off"] = False
+        marked = rec.get("unconfirmed_pending")
+        if mode == "prose":
+            if marked is not None:                   # prose: the mark is taken and nothing printed
+                M.take_unconfirmed(sid)
+        elif cfg.get("instruct_reinject") is not False:
+            took = marked is not None and M.take_unconfirmed(sid)
+            if took or rec.get("asks_note") != 1:    # after a marked turn, and once per session
+                n = print_note(sid)
+                C.log(f"{t} asks_note {sid} turn={turn} items={n}"
+                      + (f" (after turn {marked})" if took else " (first prompt)"))
+                if rec.get("asks_note") != 1:
+                    upd["asks_note"] = 1
     if upd:
         M.set_fields(sid, **upd)
 
 
+def print_note(sid):
+    """Print the note naming the session's unconfirmed asks (lib/ledgr_extract.unconfirmed_note, which
+    reads snapshot.json: imported here only, when the note is due). Nothing when there are none, or when
+    the snapshot is missing, old or unreadable. Returns how many items it named."""
+    try:
+        import ledgr_extract as X
+        txt = X.unconfirmed_note(sid)
+    except Exception as ex:                          # the note never fails a prompt
+        C.log(f"note {sid} failed: {ex!r}")
+        return 0
+    if not txt:
+        return 0
+    sys.stdout.write(txt)
+    sys.stdout.flush()
+    return len(re.findall(r"(?m)^- A\d+:", txt))
+
+
 def start_session(t, sid, rec, mode, off, src):
     """SessionStart: the mode's wording when on; when off nothing, except the off text at a resume
-    or compact of a session that had a wording. One record write at most."""
+    or compact of a session that had a wording. The note's mark (unconfirmed_pending) stays for the
+    session's next real prompt, unless the space is off. One record write at most."""
     upd = {}
     if off:
         told = src in ("resume", "compact") and rec.get("instruct_mode") in ("ledgr", "both") \
             and instruct("space-off")
         C.log(f"{t} space-off {sid} at {src} space={rec.get('space')}" + (" (told to stop)" if told else ""))
-        upd.update(ledgr_off=True, reinject_pending=None)
+        upd.update(ledgr_off=True, unconfirmed_pending=None)
     else:
-        if mode != "prose" and instruct(mode) and rec.get("reinject_pending") is not None:
-            upd["reinject_pending"] = None          # the instruction is in context again already
+        if mode != "prose":
+            instruct(mode)
         if rec.get("instruct_mode") != mode:
             upd["instruct_mode"] = mode
         if rec.get("ledgr_off") is not False:
