@@ -188,6 +188,11 @@ def text(res):
     return (res.get("content") or [{}])[0].get("text", "")
 
 
+def strip_entries(entries):
+    """A turn file's entries (Asks.md 5.1, v 2) less what the file adds to the ask as spooled: handle, call, settled."""
+    return [{k: v for k, v in e.items() if k not in ("handle", "call", "settled")} for e in entries or []]
+
+
 def modern_meta(version=MODERN, caps=True):
     m = {"io.modelcontextprotocol/protocolVersion": version,
          "io.modelcontextprotocol/clientInfo": {"name": "claude-code", "version": "test"}}
@@ -200,8 +205,9 @@ def modern_meta(version=MODERN, caps=True):
 
 class FakeWriter(threading.Thread):
     """Applies `asks` events with source "tool" to snapshot.json, then unlinks them (the real writer
-    saves store.json and snapshot.json before it unlinks). replaces_turn drops this turn's tool asks
-    that the new list no longer has; an ask with the text of an open one updates it in place."""
+    saves store.json and snapshot.json before it unlinks). It drops nothing (Asks.md 3.3 item 3: a second
+    call of the turn adds; replaces_turn is never read); an ask with the text of an open one updates it in
+    place."""
 
     def __init__(self):
         super().__init__(daemon=True)
@@ -240,10 +246,6 @@ class FakeWriter(threading.Thread):
         snap = rjson(path, {"v": 1, "items": []})
         items, sid, turn, now = snap["items"], ev["session_id"], ev["turn"], int(time.time() * 1000)
         mine = [it for it in items if it.get("direction") == "agent_to_human" and it["anchor"]["sessionId"] == sid]
-        keys = {A.norm_key(a["text"]) for a in ev["asks"]}
-        if ev.get("replaces_turn"):
-            items[:] = [it for it in items if not (it in mine and it.get("origin") == "tool" and it.get("createdTurn") == turn
-                                                   and it.get("status") == "open" and A.norm_key(it["text"]) not in keys)]
         nxt = max([int(it["handle"][1:]) for it in mine] + [0]) + 1
         for a in ev["asks"]:
             k = A.norm_key(a["text"])
@@ -562,10 +564,15 @@ def cold_section():
           "applied once that is fixed (the user's panel offers Try again)." in tx
           and "Tell the user in your reply, and list these items there." in tx and "Handles are pending" not in tx
           and "do not list these items in prose" not in tx
-          and tx.splitlines()[-2:] == ["Then end your reply with this line:", "ledgr: 2 items for you, 1 blocking"], tx)
+          and tx.splitlines()[-2:] == ["Then end your reply with this line:", "ledgr: 3 items for you, 2 blocking"], tx)
     st = rjson(os.path.join(DATA, "mcp", SC, "12.json"), {})
-    check("declare_asks, faulted: the turn's declaration is still kept (mcp/<session>/<turn>.json), for the Stop hook",
-          [a["text"] for a in st.get("asks") or []] == ["Pick the cold region", "Cold item A1"], st)
+    # Asks.md 5.1, 5.2: the turn's earlier declarations stand (the first call's ask replaced in place by its text, the
+    # thawed A13 kept). This session's items cannot be read, so A13 counts by its level ("pending"), as the new two.
+    check("declare_asks, faulted: the turn's declarations are still kept (mcp/<session>/<turn>.json), the earlier ones "
+          "with them, for the Stop hook; turn_declared counts all three by their levels",
+          [a["text"] for a in st.get("asks") or []] == ["Cold item A1", "Thaw and add this", "Pick the cold region"]
+          and [(x["handle"], x["state"], x["counted"]) for x in sc.get("turn_declared", [])]
+          == [(None, "pending", True), ("A13", "pending", True), (None, "pending", True)], [st, sc.get("turn_declared")])
     r = c.call("resolve_asks", {"handles": ["A1", "A4", "Q1"]})
     sc, tx = r.get("structuredContent") or {}, text(r)
     held = sorted(n for n in os.listdir(held_dir) if "-act-" in n)
@@ -840,7 +847,7 @@ def main():
               "that cannot be undone." in sp.get("description", "")
           and "Markdown" in sp.get("description", "") and "1,000 characters" in sp.get("description", ""), sp)
     check("descriptions are short and carry the rules (blocking, needed, one line, summary, verbatim, options, pointer, no prose list)",
-          len(d["description"]) < 1200 and all(len(t["description"]) < 700 for t in tl[1:]) and all(w in d["description"] for w in
+          len(d["description"]) < 1300 and all(len(t["description"]) < 700 for t in tl[1:]) and all(w in d["description"] for w in
                                                                 ("blocking", "needed", "one line", "summary: required on every item", "verbatim", "only for a choice", "pointer line", "list nothing in prose")),
           [len(t["description"]) for t in tl])
     check("declare_asks: only what only the user can give, the go-ahead for a step the task needs that cannot be undone "
@@ -854,6 +861,12 @@ def main():
           and "go-ahead for that" not in d["description"] and "such a step" not in d["description"]
           and "never work you could do yourself, never a request to look up, verify or summarise what you can" in d["description"]
           and "your own subagents" in d["description"] and "\"I need\"" in d["description"], d["description"])
+    check("declare_asks (Asks.md 8.3): a second call adds to the first, repeat_of revises, resolve_asks withdraws; the "
+          "pointer line this call returns, only when it returns one",
+          "Call it when the reply's work is done; a second call in the turn adds to the first (repeat_of revises an item, "
+          "resolve_asks withdraws one). Then end your reply with the pointer line this call returns, only when it returns "
+          "one, and list nothing in prose." in d["description"] and "replaces the first" not in d["description"]
+          and "Call it once" not in d["description"], d["description"])
     check("open_asks and parked_questions take no parameters",
           all(tool[n]["inputSchema"] == {"type": "object", "additionalProperties": False} for n in ("open_asks", "parked_questions")))
     ra = tool["resolve_asks"]
@@ -922,6 +935,11 @@ def main():
     check("valid: the pointer line, and it is the result's last line", sc.get("pointer") == "ledgr: 2 items for you, 1 blocking"
           and tx.splitlines()[-1] == sc["pointer"] and "do not list these items in prose" in tx, tx)
     check("valid: no writer, so handles are pending and said so", sc.get("handles") == [None, None] and "pending" in tx, tx)
+    check("valid: turn_declared, the two pending (no handle yet), each counted by its level against the threshold",
+          sc.get("turn_declared") == [
+              {"handle": None, "level": "blocking", "state": "pending", "counted": True, "text": "Choose the retry policy"},
+              {"handle": None, "level": "needed", "state": "pending", "counted": True, "text": "Rotate the staging key"}],
+          sc.get("turn_declared"))
     evs = take_events()
     ev = evs[0] if len(evs) == 1 else {}
     check("one asks event: source tool, turn 3, prompt p3, terminal t99, envelope",
@@ -937,11 +955,13 @@ def main():
     check("event asks: no quote, hash of the text", a1.get("level") == "needed" and a1.get("quote") is None
           and a1.get("quote_verified") is None and a1.get("hash") == sha12("Rotate the staging key"), a1)
     st = rjson(os.path.join(DATA, "mcp", SID, "3.json"), {})
-    check("state file mcp/<sid>/3.json: call 1, the event id, two asks, the pointer",
-          st.get("calls") == 1 and st.get("event_ids") == [ev.get("id")] and len(st.get("asks") or []) == 2
-          and st.get("pointer") == sc["pointer"], st)
-    check("state file keeps each ask whole, as the event sent it (options, recommended, every validator field)",
-          st.get("asks") == ev.get("asks") and st["asks"][0].get("options") == ["fast", "safe"]
+    check("state file mcp/<sid>/3.json (v 2): call 1, the event id, two asks, the pointer, nothing withdrawn",
+          st.get("v") == 2 and st.get("calls") == 1 and st.get("event_ids") == [ev.get("id")] and len(st.get("asks") or []) == 2
+          and st.get("pointer") == sc["pointer"] and st.get("withdrawn") == [], st)
+    check("state file keeps each ask whole, as the event sent it (options, recommended, every validator field), with its "
+          "handle (pending: none yet), its call and settled false",
+          strip_entries(st.get("asks")) == ev.get("asks") and st["asks"][0].get("options") == ["fast", "safe"]
+          and all(a.get("handle") is None and a.get("call") == 1 and a.get("settled") is False for a in st["asks"])
           and st["asks"][0].get("recommended") == "safe" and st["asks"][1].get("options") == []
           and st["asks"][1].get("recommended") is None
           and all(set(a) >= {"text", "kind", "level", "options", "recommended", "blocking", "quote", "repeat_of",
@@ -972,22 +992,43 @@ def main():
     r = c.call("declare_asks", {"items": "not a list"})
     check("items not an array: isError", r.get("isError") is True, text(r))
 
-    print("== declare_asks: a second call in the same turn")
+    print("== declare_asks: a second call in the same turn (Asks.md 5.1, 5.2: it adds)")
+    st_was = rjson(os.path.join(DATA, "mcp", SID, "4.json"), {})
     r = c.call("declare_asks", {"items": [{"level": "blocking", "kind": "provide", "text": "Paste the staging API key"},
                                           {"level": "needed", "kind": "review", "text": "Check the DM link on your phone"}]})
-    sc = r.get("structuredContent") or {}
+    sc, tx = r.get("structuredContent") or {}, text(r)
     evs = take_events()
     st = rjson(os.path.join(DATA, "mcp", SID, "4.json"), {})
-    check("same turn: replaces_turn true, tool_call 2, said in the result",
-          sc.get("replaces_turn") is True and sc.get("call") == 2 and len(evs) == 1 and evs[0].get("replaces_turn") is True
-          and evs[0].get("tool_call") == 2 and "replacing the 2 declared earlier" in text(r), [sc, evs])
-    check("same turn: the state counts two calls, two event ids, the new list",
-          st.get("calls") == 2 and len(st.get("event_ids") or []) == 2 and [a["text"] for a in st["asks"]][0] == "Paste the staging API key", st)
+    check("same turn: replaces_turn false on the result and the event, tool_call 2, this call's two asks only on the event",
+          sc.get("replaces_turn") is False and sc.get("call") == 2 and len(evs) == 1 and evs[0].get("replaces_turn") is False
+          and evs[0].get("tool_call") == 2 and [a["text"] for a in evs[0]["asks"]] == ["Paste the staging API key", "Check the DM link on your phone"]
+          and "added to the items declared earlier in this turn" in tx and "replacing" not in tx, [sc, evs, tx])
+    check("same turn: the state counts two calls, two event ids, and holds the union: the same text replaced in place "
+          "(call 2), the first call's other ask kept (call 1), the new one appended",
+          st.get("v") == 2 and st.get("calls") == 2 and len(st.get("event_ids") or []) == 2
+          and [(a["text"], a["call"], a["settled"]) for a in st["asks"]] == [
+              ("Check the DM link on your phone", 2, False), ("Consider a weekly digest", 1, False),
+              ("Paste the staging API key", 2, False)]
+          and st.get("tools", {}).get("declare_asks") == (st_was.get("tools") or {}).get("declare_asks", 0) + 1, st)
+    check("same turn: turn_declared holds the whole turn (pending: no writer), the pointer counts its counted rows, not "
+          "only this call's",
+          [(x["text"], x["state"], x["counted"]) for x in sc.get("turn_declared", [])] == [
+              ("Check the DM link on your phone", "pending", True), ("Consider a weekly digest", "pending", False),
+              ("Paste the staging API key", "pending", True)]
+          and sc.get("pointer") == "ledgr: 2 items for you, 1 blocking" == st.get("pointer")
+          and tx.splitlines()[-1] == sc["pointer"], [sc.get("turn_declared"), sc.get("pointer"), tx])
+    st_was = st
     r = c.call("declare_asks", {"items": []})
-    evs = take_events()
-    check("same turn, empty list: clears the turn (an event with no asks, replaces_turn)",
-          not r.get("isError") and len(evs) == 1 and evs[0]["asks"] == [] and evs[0]["replaces_turn"] is True
-          and "cleared" in text(r) and (r["structuredContent"].get("pointer") is None), [text(r), evs])
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    st = rjson(os.path.join(DATA, "mcp", SID, "4.json"), {})
+    check("same turn, empty list: records nothing and spools nothing; the earlier items stand, listed and counted",
+          not r.get("isError") and not spool_files() and sc.get("event_id") is None and sc.get("call") == 2
+          and [x["text"] for x in sc.get("turn_declared", [])] == [a["text"] for a in st_was["asks"]]
+          and sc.get("pointer") == "ledgr: 2 items for you, 1 blocking" and "the items declared earlier in this turn stand" in tx
+          and "cleared" not in tx and tx.splitlines()[-1] == sc["pointer"], [sc, tx])
+    check("...the state file's declaration unchanged (only the gate's mark counts the call)",
+          {k: st.get(k) for k in ("asks", "calls", "event_ids", "handles", "pointer", "withdrawn")}
+          == {k: st_was.get(k) for k in ("asks", "calls", "event_ids", "handles", "pointer", "withdrawn")}, [st, st_was])
     set_map("t99", SID, 5)
     r = c.call("declare_asks", {"items": []})
     check("new turn, empty list: nothing written, no pointer", not r.get("isError") and not spool_files()
@@ -1058,7 +1099,7 @@ def main():
     check("a summary over 1,000 characters: cut at 1,000 and recorded, with a note",
           ea[1].get("summary") == long_s[:1000].rstrip() and "Note: item 3: summary cut at 1,000 characters." in tx, [ea[1].get("summary"), tx])
     st = rjson(st40, {})
-    check("the state file keeps each summary as the event sent it", st.get("asks") == ea and st["asks"][0].get("summary") == want_md, st.get("asks"))
+    check("the state file keeps each summary as the event sent it", strip_entries(st.get("asks")) == ea and st["asks"][0].get("summary") == want_md, st.get("asks"))
     out = X.tool_asks(st, SID, 40, "Here is the table.\n\nWhat I'll change, once you confirm.")
     check("the Stop settle (ledgr_extract.tool_asks) carries each summary through unchanged",
           [a.get("summary") for a in out] == [want_md, long_s[:1000].rstrip()] and out[0].get("quote_verified") is True, out)
@@ -1263,12 +1304,38 @@ def main():
     snap = rjson(os.path.join(DATA, "snapshot.json"), {})
     open7 = sorted(it["handle"] for it in snap.get("items", []) if it.get("direction") == "agent_to_human"
                    and it["anchor"]["sessionId"] == SID and it.get("createdTurn") == 7)
-    check("same turn again: the kept ask keeps its handle (A10), the new one is A12, the dropped one is gone",
-          s2.get("handles") == ["A10", "A12"] and s2.get("replaces_turn") is True and open7 == ["A10", "A12"], [s2.get("handles"), open7])
+    check("same turn again (it adds): the re-declared ask keeps its handle (A10), the new one is A12, and A11, which the "
+          "second call does not name, stays open",
+          s2.get("handles") == ["A10", "A12"] and s2.get("replaces_turn") is False and open7 == ["A10", "A11", "A12"],
+          [s2.get("handles"), open7])
+    check("...turn_declared holds all three, open and counted, in the file's order; the pointer counts all three",
+          [(x["handle"], x["level"], x["state"], x["counted"]) for x in s2.get("turn_declared", [])]
+          == [("A10", "blocking", "open", True), ("A11", "needed", "open", True), ("A12", "needed", "open", True)]
+          and s2.get("pointer") == "ledgr: 3 items for you, 1 blocking" and text(r2).splitlines()[-1] == s2["pointer"]
+          and "Declared in this turn and still open: A10 blocking; A11 needed; A12 needed." in text(r2),
+          [s2.get("turn_declared"), s2.get("pointer"), text(r2)])
     st = rjson(os.path.join(DATA, "mcp", SID, "7.json"), {})
-    check("state file records the handles", st.get("handles") == ["A10", "A12"], st)
+    check("state file records the last call's handles, and each entry its own",
+          st.get("handles") == ["A10", "A12"] and [a.get("handle") for a in st.get("asks", [])] == ["A10", "A11", "A12"]
+          and [a.get("call") for a in st["asks"]] == [2, 1, 2] and st.get("pointer") == s2["pointer"], st)
+    # The person closes A11 in the panel (their own act, no actor): it leaves turn_declared, not the file.
+    S_ = __import__("ledgr_spool")
+    S_.act("t99", SID, item="rq_11", action="resolve", actor=None, handle=None)
+    deadline = time.monotonic() + 3
+    while spool_files() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    r3 = c.call("declare_asks", {"items": []})
+    s3 = r3.get("structuredContent") or {}
+    check("an ask of the turn the person closed is left out of turn_declared and the pointer (an empty call: nothing spooled)",
+          [x["handle"] for x in s3.get("turn_declared", [])] == ["A10", "A12"] and s3.get("pointer") == "ledgr: 2 items for you, 1 blocking"
+          and s3.get("event_id") is None and [a.get("handle") for a in rjson(os.path.join(DATA, "mcp", SID, "7.json"), {}).get("asks", [])]
+          == ["A10", "A11", "A12"], [s3, text(r3)])
+    fw.acts.clear()
     r = c.call("resolve_asks", {"handles": ["A10"]})
     sc = r.get("structuredContent") or {}
+    st = rjson(os.path.join(DATA, "mcp", SID, "7.json"), {})
+    check("resolve_asks withdraws the turn's entry it closes (Asks.md 5.1): out of the file's asks, into withdrawn",
+          [a.get("handle") for a in st.get("asks", [])] == ["A11", "A12"] and st.get("withdrawn") == ["A10"], st)
     a10 = next((it for it in rjson(os.path.join(DATA, "snapshot.json"), {}).get("items", []) if it.get("handle") == "A10"), {})
     ev = fw.acts[-1] if fw.acts else {}
     check("resolve with a writer: applied, said without the pending line; A10 resolved by the agent",
@@ -1280,6 +1347,79 @@ def main():
     sc = r.get("structuredContent") or {}
     check("resolve the same handle again: already closed, no event", sc.get("already_closed") == ["A10"]
           and sc.get("resolved") == [] and len(fw.acts) == 1, sc)
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Tag the release"}]})
+    s4 = r.get("structuredContent") or {}
+    check("a later call of the turn: the withdrawn A10 and the closed A11 are not in turn_declared, the rest is",
+          [x["handle"] for x in s4.get("turn_declared", [])] == ["A12", "A13"] and s4.get("pointer") == "ledgr: 2 items for you",
+          s4.get("turn_declared"))
+
+    print("== the Stop settles each declared entry once (Asks.md 5.1)")
+    import ledgr_extract as X
+    decl = X.tool_declaration(SID, 7)
+    out = X.tool_asks(decl, SID, 7, "")
+    check("the Stop re-emits every unsettled entry of the turn (A11 the person closed included: the store leaves a closed "
+          "one untouched), the withdrawn A10 not",
+          [a["text"] for a in out] == ["Enable billing alerts", "Send the invoice address", "Tag the release"], out)
+    check("settle_declared marks exactly the entries the Stop took", X.settle_declared(SID, 7, X.unsettled(decl)) == 3
+          and all(a.get("settled") is True for a in rjson(os.path.join(DATA, "mcp", SID, "7.json"), {}).get("asks", [])))
+    check("a second Stop of the turn (a `!` reply) re-emits nothing already settled",
+          X.unsettled(X.tool_declaration(SID, 7)) == [] and X.tool_asks(X.tool_declaration(SID, 7), SID, 7, "") == [])
+    r = c.call("declare_asks", {"items": [{"level": "blocking", "kind": "provide", "text": "Send the signing key"},
+                                          {"level": "needed", "kind": "provide", "text": "Send the invoice address", "quote": "x"}]})
+    st = rjson(os.path.join(DATA, "mcp", SID, "7.json"), {})
+    check("a declaration after the Stop: its entries unsettled again (a re-declared one too, in place), the rest settled",
+          [(a["text"], a["settled"]) for a in st.get("asks", [])] == [
+              ("Enable billing alerts", True), ("Send the invoice address", False), ("Tag the release", True),
+              ("Send the signing key", False)]
+          and [a["text"] for a in X.tool_asks(X.tool_declaration(SID, 7), SID, 7, "")] == ["Send the invoice address", "Send the signing key"], st)
+    taken = X.unsettled(X.tool_declaration(SID, 7))
+    c.call("declare_asks", {"items": [{"level": "needed", "kind": "provide", "text": "Send the signing key"}]})
+    check("settle_declared leaves an entry a later call replaced meanwhile unsettled",
+          X.settle_declared(SID, 7, taken) == 1
+          and [(a["text"], a["settled"]) for a in rjson(os.path.join(DATA, "mcp", SID, "7.json"), {}).get("asks", [])]
+          == [("Enable billing alerts", True), ("Send the invoice address", True), ("Tag the release", True),
+              ("Send the signing key", False)])
+    # A turn file from a server started before this build (v 1): every entry re-emitted at every Stop, never marked;
+    # a declaration into it reads its handles from `handles` and writes it as v 2.
+    set_map("t99", SID, 8)
+    v1 = {"v": 1, "session_id": SID, "terminal": "t99", "turn": 8, "calls": 1, "event_ids": ["e-old"], "synthetic": False,
+          "pointer": "ledgr: 1 item for you", "handles": ["A12"],
+          "asks": [{"text": "Send the invoice address", "level": "needed", "kind": "provide", "quote": None, "options": [],
+                    "recommended": None, "blocking": False, "repeat_of": None, "repeat_of_handle": None,
+                    "hash": sha12("Send the invoice address"), "origin": "tool", "quote_verified": None, "summary": "S."}]}
+    wjson(os.path.join(DATA, "mcp", SID, "8.json"), v1)
+    d8 = X.tool_declaration(SID, 8)
+    check("a v 1 turn file: every entry re-emitted, and settle_declared changes nothing",
+          [a["text"] for a in X.tool_asks(d8, SID, 8, "")] == ["Send the invoice address"]
+          and X.settle_declared(SID, 8, X.unsettled(d8)) == 0 and rjson(os.path.join(DATA, "mcp", SID, "8.json")) == v1)
+    r = c.call("declare_asks", {"items": [{"level": "blocking", "kind": "decide", "text": "Pick the invoice template"}]})
+    s8 = r.get("structuredContent") or {}
+    st = rjson(os.path.join(DATA, "mcp", SID, "8.json"), {})
+    check("...a declare_asks into it: v 2, the old entry with the handle its `handles` held (A12), unsettled; calls 2; "
+          "turn_declared and the pointer count both",
+          st.get("v") == 2 and [(a["text"], a.get("handle"), a.get("settled")) for a in st.get("asks", [])] == [
+              ("Send the invoice address", "A12", False), ("Pick the invoice template", "A15", False)]
+          and st.get("calls") == 2 and st.get("event_ids", [])[0] == "e-old" and st.get("withdrawn") == []
+          and [x["handle"] for x in s8.get("turn_declared", [])] == ["A12", "A15"]
+          and s8.get("pointer") == "ledgr: 2 items for you, 1 blocking", [st, s8])
+    # An entry whose handle stayed pending (the writer had not applied its call in time) gets it at a later call,
+    # from the session's ask with its text anchored at this turn; resolve_asks finds it the same way.
+    p8 = os.path.join(DATA, "mcp", SID, "8.json")
+    st = rjson(p8, {})
+    st["asks"][1]["handle"] = None
+    wjson(p8, st)
+    r = c.call("declare_asks", {"items": []})
+    s8 = r.get("structuredContent") or {}
+    check("a pending handle is filled at the next call (A15), and turn_declared names it",
+          [a.get("handle") for a in rjson(p8, {}).get("asks", [])] == ["A12", "A15"]
+          and [x["handle"] for x in s8.get("turn_declared", [])] == ["A12", "A15"], [rjson(p8), s8.get("turn_declared")])
+    st = rjson(p8, {})
+    st["asks"][1]["handle"] = None
+    wjson(p8, st)
+    c.call("resolve_asks", {"handles": ["A15"]})
+    st = rjson(p8, {})
+    check("...and resolve_asks withdraws an entry whose handle was pending",
+          [a.get("text") for a in st.get("asks", [])] == ["Send the invoice address"] and st.get("withdrawn") == ["A15"], st)
     fw.stop = True
     fw.join(2)
     check("server 2 exits 0", c.close() == 0)

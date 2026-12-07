@@ -653,17 +653,20 @@ A.equal(kv("A1").anchor.quoteSource, "tool_unverified", "a quote not yet checked
 A.equal(st.d.sessions[KS].surfaced, false, "mid-turn: the chip does not surface while the agent works");
 A.equal(st.chips()[KT].o, "tool", "the chip knows the asks were declared by tool");
 st.apply(kev("act", { item: kv("A3").id, action: "draft", arg: "maybe 'harbor'" }));
-// A second call of the same turn: the whole list. A2 is withdrawn (untouched: it goes), A3 is withdrawn but drafted (stays).
+// A second call of the same turn adds to the first (Asks.md 3.3 item 3, R6): A2 and A3, which it does not name,
+// stay (untouched or drafted alike). An event that still says replaces_turn (a server from before the change) is
+// not read: nothing in on_asks deletes an item.
+const kA2 = JSON.stringify(kv("A2"));
 st.apply(kev("asks", { turn: 1, prompt_id: "k1", source: "tool", provider: "mcp", replaces_turn: true, tool_call: 2, quotes: "unverified",
   asks: [kAsk("Choose the retry policy", "blocking", { options: ["fast", "safe"], recommended: "safe", quote: "I stopped here.", quote_verified: false, hash: passageHash("I stopped here.") }),
     kAsk("Confirm the cutover window", "needed", { kind: "confirm" })] }));
 A.equal(kv("A1").text, "Choose the retry policy", "a re-declared ask keeps its handle");
-A.equal(kv("A2"), null, "replaces_turn: an untouched ask the new list no longer has is dropped");
+A.equal(JSON.stringify(kv("A2")), kA2, "the additive declare: an untouched ask the second call does not name stays, byte for byte (replaces_turn is never read)");
 A.ok(kv("A3"), "...one the person drafted an answer for stays"); A.equal(kv("A4").text, "Confirm the cutover window", "a new one gets the next handle");
 // The turn ends: pending, then the Stop hook's re-emit (verified quotes, the message uuid, no options key: the item keeps its own).
 st.apply(kev("pending", { turn: 1, passage_hash: "pp" }));
 A.ok(st.d.sessions[KS].pending, "pending set at Stop");
-const kSettle = { turn: 1, prompt_id: "k1", message_uuid: "uuid-tool-1", passage_hash: "pp", source: "tool", provider: "mcp", replaces_turn: true, quotes: "verified",
+const kSettle = { turn: 1, prompt_id: "k1", message_uuid: "uuid-tool-1", passage_hash: "pp", source: "tool", provider: "mcp", replaces_turn: false, quotes: "verified",
   asks: [{ ...kAsk("Choose the retry policy", "blocking", { quote: "I stopped here.", quote_verified: true, hash: passageHash("I stopped here.") }) },
     { ...kAsk("Confirm the cutover window", "needed", { kind: "confirm" }) }] };
 delete kSettle.asks[0].options; delete kSettle.asks[0].recommended; delete kSettle.asks[1].options; delete kSettle.asks[1].recommended;
@@ -672,12 +675,30 @@ A.equal(kv("A1").anchor.quoteSource, "tool", "settled: the quote checked against
 A.equal(kv("A1").anchor.uuid, "uuid-tool-1", "settled: the message uuid"); A.deepEqual(kv("A1").options, ["fast", "safe"], "options kept when the re-emit has none");
 A.equal(kv("A1").recommended, "safe"); A.equal(st.d.sessions[KS].pending, undefined, "the turn's own asks event clears pending");
 A.equal(st.d.sessions[KS].surfaced, true, "the turn ended with tool asks: the chip surfaces");
-A.equal(Object.values(st.d.items).filter((it) => it.anchor?.sessionId === KS).length, 3, "no duplicates after the settle (A1, A3, A4)");
+A.equal(Object.values(st.d.items).filter((it) => it.anchor?.sessionId === KS).length, 4, "no duplicates after the settle (A1, A2, A3, A4)");
+A.equal(kv("A2").anchor.uuid, "uuid-tool-1", "an ask the settle does not name gets the message uuid all the same (the turn's own)");
 const kQuoteless = { ...kSettle, id: undefined, asks: [{ ...kSettle.asks[0], quote: null, quote_verified: null, hash: passageHash("Choose the retry policy") }, kSettle.asks[1]] };
 st.apply(kev("asks", kQuoteless));
-A.equal(Object.values(st.d.items).filter((it) => it.anchor?.sessionId === KS).length, 3, "a quote dropped at Stop (unverified) still matches its item");
-st.apply(kev("asks", { turn: 1, source: "tool", provider: "mcp", replaces_turn: true, tool_call: 3, asks: [] }));
-A.equal(kv("A1"), null, "an empty later declaration clears the turn's untouched tool asks"); A.ok(kv("A3"), "...the drafted one stays");
+A.equal(Object.values(st.d.items).filter((it) => it.anchor?.sessionId === KS).length, 4, "a quote dropped at Stop (unverified) still matches its item");
+const kBefore = JSON.stringify(Object.values(st.d.items).filter((it) => it.anchor?.sessionId === KS));
+st.apply(kev("asks", { turn: 1, source: "tool", provider: "mcp", replaces_turn: false, tool_call: 3, asks: [] }));
+A.equal(JSON.stringify(Object.values(st.d.items).filter((it) => it.anchor?.sessionId === KS)), kBefore,
+  "an empty later declaration changes nothing (the server spools none; one that arrives clears nothing)");
+// A closed `same` (Asks.md 3.3.1): the settle (a tool event at Stop) and a block leave it untouched; a mid-turn
+// tool event that declares it again treats it as `prior`: a new open item raised again from it.
+st.apply(kev("act", { item: kv("A2").id, action: "resolve" }));
+const kClosed = JSON.stringify(kv("A2"));
+st.apply(kev("asks", { ...kSettle, id: undefined, asks: [...kSettle.asks, { ...kAsk("Paste the staging token", "needed", { kind: "provide" }) }] }));
+A.equal(JSON.stringify(kv("A2")), kClosed, "the settle re-emits an ask the person closed in the turn: untouched (no field, no updatedAt)");
+A.equal(kv("A5"), null, "...and nothing new");
+st.apply(kev("asks", { turn: 1, source: "block", asks: [kAsk("Paste the staging token", "needed", { kind: "provide", origin: "extract_block" })] }));
+A.equal(JSON.stringify(kv("A2")), kClosed, "a block naming it at the same turn: untouched too"); A.equal(kv("A5"), null, "...nothing new");
+st.apply(kev("asks", { turn: 1, prompt_id: "k1", source: "tool", provider: "mcp", replaces_turn: false, tool_call: 4, asks: [kAsk("Paste the staging token", "needed", { kind: "provide" })] }));
+A.equal(JSON.stringify(kv("A2")), kClosed, "a mid-turn call declaring it again: the closed one untouched");
+A.equal(kv("A5")?.status, "open", "...a new open item"); A.equal(kv("A5").repeatOf, kv("A2").id, "...raised again from the closed one");
+st.apply(kev("asks", { ...kSettle, id: undefined, message_uuid: "uuid-tool-1b", asks: [{ ...kAsk("Paste the staging token", "needed", { kind: "provide", quote_verified: null }) }] }));
+A.equal(kv("A5").anchor.uuid, "uuid-tool-1b", "the next settle settles the new item, not the closed one of the same text");
+A.equal(JSON.stringify(kv("A2")), kClosed, "...which stays untouched"); A.equal(kv("A6"), null, "...and nothing new");
 const toolChecks = checks - phase1 - phase2 - phase3 - sev - prof;
 
 // ── Blocking while working, who closed an ask (the agent's resolve_asks), answered then settled ─
@@ -2500,19 +2521,19 @@ const coldChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
   rerun([mAsk(TABLE, { summary: "Approve the changes, or name the ones to leave out." })]);
   A.equal(st.itemsOf(MS).filter((it) => it.direction === "agent_to_human").length, 5, "(no duplicates)");
 
-  // 4. declared by tool: a mid-turn call, the same turn's replaces_turn call, the Stop settle without the key
+  // 4. declared by tool: a mid-turn call, the same turn's second call (additive), the Stop settle without the key
   st.apply(mev("prompt", { turn: 2, prompt_id: "s2", local: false, prompt_head: "next", refs: [] }));
   const tAsk = (text, extra = {}) => ({ ...mAsk(text), origin: "tool", quote_verified: null, ...extra });
   const PLAN = "Approve the migration plan";
   st.apply(mev("asks", { turn: 2, prompt_id: "s2", source: "tool", provider: "mcp", replaces_turn: false, tool_call: 1,
     asks: [tAsk(PLAN, { summary: "Say yes to run all four steps tonight." }), tAsk("Name the owner", { summary: "Who owns the job after the cutover?" })] }));
   A.equal(sv("A6").summary, "Say yes to run all four steps tonight.", "a mid-turn declaration");
-  st.apply(mev("asks", { turn: 2, prompt_id: "s2", source: "tool", provider: "mcp", replaces_turn: true, tool_call: 2,
+  st.apply(mev("asks", { turn: 2, prompt_id: "s2", source: "tool", provider: "mcp", replaces_turn: false, tool_call: 2,
     asks: [tAsk(PLAN, { summary: "Say yes to run steps 1 and 2 tonight; 3 and 4 wait for Thursday." }), tAsk("Name the new owner", { summary: "Name who owns the job." })] }));
-  A.equal(sv("A6").summary, "Say yes to run steps 1 and 2 tonight; 3 and 4 wait for Thursday.", "the same turn's replaces_turn call: its summary replaces (the handle kept)");
-  A.equal(sv("A7"), null, "(the withdrawn untouched ask went)");
+  A.equal(sv("A6").summary, "Say yes to run steps 1 and 2 tonight; 3 and 4 wait for Thursday.", "the same turn's second call: its summary replaces (the handle kept)");
+  A.equal(sv("A7")?.summary, "Who owns the job after the cutover?", "(the ask the second call does not name stays as it was: the declare adds)");
   A.equal(sv("A8").text, "Name the new owner"); A.equal(sv("A8").summary, "Name who owns the job.", "a changed text: a new item with its own summary");
-  const settle = { turn: 2, prompt_id: "s2", message_uuid: "u-s2", source: "tool", provider: "mcp", replaces_turn: true, quotes: "verified",
+  const settle = { turn: 2, prompt_id: "s2", message_uuid: "u-s2", source: "tool", provider: "mcp", replaces_turn: false, quotes: "verified",
     asks: [tAsk(PLAN, { quote_verified: true }), tAsk("Name the new owner", { summary: "Name who owns the job." })] };
   for (const a of settle.asks) { delete a.options; delete a.recommended; }
   delete settle.asks[0].summary;
@@ -2571,7 +2592,7 @@ const coldChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
   const snap = st.snapshot(at);
   A.ok(snap.items.some((it) => it.id === sv("A6").id), "(the open ask is in the snapshot)");
   A.equal(snap.items.some((it) => "summary" in it), false, "snapshot.json carries no summary");
-  A.equal(st.itemsOf(MS).filter((it) => typeof it.summary === "string").length, 5, "...the store keeps them (A1, A2, A6, A8 and the owner ask raised again)");
+  A.equal(st.itemsOf(MS).filter((it) => typeof it.summary === "string").length, 6, "...the store keeps them (A1, A2, A6, A7, A8 and the owner ask raised again)");
 
   // 7. the archive: the copy holds it; a summary changed between the plan and the removal keeps the item (as any
   // field); the line restored is the item as it was, summary included
@@ -2581,8 +2602,11 @@ const coldChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
   A.equal(plan.length, 1); A.equal(plan[0].summary, "Approve steps 1 and 2 only.", "the archive's copy holds the summary");
   const rerun4 = [mAsk("Approve steps 1 and 2 of the plan", { summary: "Changed while the file was written." })];
   A.deepEqual(guessed(rerun4, 4).changed, [], "(the model's re-run of its turn changes nothing)");
+  const closedA6 = JSON.stringify(sv("A6"));
   rerun(rerun4, 4);
-  A.equal(sv("A6").summary, "Changed while the file was written.", "(a declared re-run of its turn changed the closed item's summary)");
+  A.equal(JSON.stringify(sv("A6")), closedA6, "a declared re-run of its turn leaves the closed item untouched (Asks.md 3.3.1: a block and a closed `same`)");
+  // No event changes a closed item's summary any more: the change between the plan and the removal is made by hand.
+  sv("A6").summary = "Changed while the file was written.";
   A.deepEqual(st.removeItems(plan), [], "removeItems: a summary changed since the plan keeps the item for the next run");
   plan = st.archivable(3, later).filter((x) => x.id === A6);
   const line = JSON.stringify(plan[0]);

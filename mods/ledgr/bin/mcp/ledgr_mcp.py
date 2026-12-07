@@ -36,9 +36,13 @@ ledgr_asks.summary_of): a call with an item that has none is refused whole, with
 Every tool call of a resolved session that is not off first marks the turn (mark_turn,
 docs/design/Asks.md 5.1): it creates ledgr-data/mcp/<session>/<turn>.json or adds one to its `tools`
 counts, so the Stop hook makes no model call for a turn in which the agent called any ledgr tool.
-declare_asks writes the turn's declaration into that file (call count, event ids, asks, handles, the
-marks kept); a second declare_asks in the same turn (one that spooled before it: `calls`) sets
-`replaces_turn: true` on its event. After
+declare_asks merges its accepted asks into that file (v 2: the union of the turn's declarations by handle and
+text, each entry with its handle, call and `settled`; calls, event ids, `withdrawn`, the last call's handles, the
+marks kept): a second declare_asks in the same turn adds to the first (Asks.md 5.1, R6), every event carries
+`replaces_turn: false`, and an empty `items` records and spools nothing. The Stop hook re-emits each entry once
+and marks it settled (ledgr_extract.settle_declared). resolve_asks takes the entries whose handles it closes out
+of the file (`withdrawn`). The result's `turn_declared` lists every entry still open, and the pointer counts its
+counted rows, not only this call's. After
 emitting it waits up to LEDGR_MCP_WAIT_MS (default 2500) for the writer to ingest the event and reads
 the handles from snapshot.json; when an event waits (over 5 s with store.json not written since) it
 does not wait: the writer is behind (its claim in Herdr's shared.json shows it at work, or nothing says
@@ -211,9 +215,10 @@ TOOLS = [
             "request to look up, verify or summarise what you can, and never a wait on your own subagents, "
             "tools, builds or tests, even when you write \"I need\". text: one line. summary: required on every item, so it "
             "stands on its own (a call missing one records nothing). quote: the sentence of your "
-            "reply it comes from, verbatim. options: only for a choice. Call it once, when the reply's work is "
-            "done; a second call in the turn replaces the first. Then end your reply with the pointer "
-            "line it returns, and list nothing in prose."),
+            "reply it comes from, verbatim. options: only for a choice. Call it when the reply's work is done; "
+            "a second call in the turn adds to the first (repeat_of revises an item, resolve_asks withdraws "
+            "one). Then end your reply with the pointer line this call returns, only when it returns one, and "
+            "list nothing in prose."),
         "inputSchema": {"type": "object", "properties": {"items": {"type": "array", "items": ITEM_SCHEMA,
                                                                     "maxItems": A.MAX_ASKS}},
                         "required": ["items"], "additionalProperties": False},
@@ -550,6 +555,141 @@ def unconfirmed_words(rows, more):
             "the turn ends.")
 
 
+# ---------- the turn file (docs/design/Asks.md 5.1) ----------
+
+TOOL_NAMES = ("declare_asks", "resolve_asks", "open_asks", "parked_questions")
+# A recorded ask's state in turn_declared, from its status (store.js itemVerdict's words; open: "open" or
+# "suggestion" by the threshold).
+STATE_OF_STATUS = {"deferred": "deferred", "answered": "answered", "rejoin_pending": "rejoining",
+                   "unconfirmed": "unconfirmed"}
+
+
+def new_turn_state(sid, terminal, turn, synthetic):
+    """A turn file as this server first writes it (v 2): no declaration, no mark counted yet."""
+    return {"v": 2, "session_id": sid, "terminal": terminal, "turn": turn, "calls": 0,
+            "tools": dict.fromkeys(TOOL_NAMES, 0), "event_ids": [], "synthetic": bool(synthetic),
+            "updated_at": C.now_ms(), "pointer": None, "asks": [], "withdrawn": [], "handles": None}
+
+
+def turn_entries(st):
+    """The turn file's declared asks as v 2 keeps them, each with `handle`, `call` and `settled`. A v 1 file (a
+    server from before the additive declare) has the last call's asks with their handles in `handles` at the same
+    places: each gains that handle, unsettled. Copies; the file is not changed."""
+    if not isinstance(st, dict):
+        return []
+    asks = st.get("asks") if isinstance(st.get("asks"), list) else []
+    v2 = isinstance(st.get("v"), int) and not isinstance(st.get("v"), bool) and st["v"] >= 2
+    hs = st.get("handles") if isinstance(st.get("handles"), list) and len(st["handles"]) == len(asks) else None
+    out = []
+    for i, a in enumerate(asks):
+        if not isinstance(a, dict):
+            continue
+        e = dict(a)
+        if not v2:
+            e.setdefault("handle", hs[i] if hs and isinstance(hs[i], str) else None)
+            e.setdefault("settled", False)
+        out.append(e)
+    return out
+
+
+def turn_state(prev, sid, terminal, turn, synthetic):
+    """The turn file to write a declaration into: `prev` (this turn's, read under the lock; None for none) as
+    v 2, its marks, calls and event ids kept, or a new one."""
+    if not isinstance(prev, dict):
+        return new_turn_state(sid, terminal, turn, synthetic)
+    st = dict(prev, v=2, asks=turn_entries(prev))
+    st["withdrawn"] = [h for h in prev.get("withdrawn") or [] if isinstance(h, str)]
+    st["event_ids"] = [x for x in prev.get("event_ids") or [] if isinstance(x, str)]
+    if not isinstance(st.get("tools"), dict):
+        st["tools"] = dict.fromkeys(TOOL_NAMES, 0)
+    return st
+
+
+def merge_entries(entries, asks, call):
+    """Asks.md 5.1: each accepted ask of a declare_asks call joins the turn's entries. The entry whose `handle`
+    is the ask's repeat_of_handle, else the one with the same norm_key(text), is replaced in place (its handle
+    kept, unsettled again); else the ask is appended. Each entry is the ask as spooled, with `handle` (None until
+    the writer's handle is read), `call` (the call that last wrote it) and `settled` (false until the Stop
+    re-emits it). In place."""
+    for a in asks:
+        e = dict(a, handle=None, call=call, settled=False)
+        i = None
+        rh = a.get("repeat_of_handle")
+        if rh:
+            i = next((j for j, x in enumerate(entries) if x.get("handle") == rh), None)
+        if i is None:
+            k = A.norm_key(a.get("text") or "")
+            i = next((j for j, x in enumerate(entries) if A.norm_key(x.get("text") or "") == k), None)
+        if i is None:
+            entries.append(e)
+        else:
+            e["handle"] = entries[i].get("handle")
+            entries[i] = e
+
+
+def fill_handles(entries, rows, turn):
+    """An entry whose handle is still pending (the writer had not applied its call when that call returned) takes
+    the handle of the session's agent ask, not closed, with its text whose anchor is this turn (the item its
+    declaration made, or moved to this turn), the newest. `rows`: this session's items (session_asks' rows, or
+    session_items'). In place; returns how many were filled."""
+    n = 0
+    for e in entries:
+        if isinstance(e.get("handle"), str) and e["handle"]:
+            continue
+        k = A.norm_key(e.get("text") or "")
+        c = [it for it in rows or [] if it.get("direction") == "agent_to_human" and isinstance(it.get("handle"), str)
+             and it.get("status") not in CLOSED and A.norm_key(it.get("text") or "") == k
+             and ((it.get("anchor") or {}).get("turn")) == turn]
+        if c:
+            e["handle"] = max(c, key=lambda it: it.get("updatedAt") or 0)["handle"]
+            n += 1
+    return n
+
+
+def state_of(it, threshold):
+    """A recorded agent ask's state, from what snapshot.json holds today (store.js itemVerdict's rule; the
+    snapshot carries no verdict yet): open, or suggestion when below the threshold and not promoted; deferred,
+    answered, rejoining, unconfirmed; any other status as itself."""
+    st = it.get("status")
+    if st in (None, "open"):
+        below = A.LEVELS.index(level_of(it)) < A.LEVELS.index(threshold if threshold in A.LEVELS else "needed")
+        return "suggestion" if below and it.get("promoted") is not True else "open"
+    return STATE_OF_STATUS.get(st, str(st))
+
+
+def turn_declared(st, rows, threshold, readable=True):
+    """Asks.md 5.2: every entry of the turn's declarations (the turn file `st`) still open, in the file's order:
+    {handle, level, state, counted, text}, level and text as the entry holds them. Left out: an entry withdrawn by
+    resolve_asks, and one whose ask is closed: dismissed in snapshot.json, or not there at all (the snapshot keeps
+    no resolved ask). `state` and `counted` from the session's row with that handle (session_asks' `rows`; counted
+    only when open); an entry whose handle is pending (none yet: the writer has not applied it), or one not found
+    while this session's items could not be read (`readable` false), has state "pending" and counts by its level
+    against `threshold`."""
+    by_h = {}
+    for it in rows or []:
+        by_h.setdefault(it.get("handle"), it)
+    withdrawn = set(st.get("withdrawn") or []) if isinstance(st, dict) else set()
+    th = threshold if threshold in A.LEVELS else "needed"
+    out = []
+    for e in turn_entries(st):
+        h = e.get("handle") if isinstance(e.get("handle"), str) else None
+        if h and h in withdrawn:
+            continue
+        lv = e.get("level") if e.get("level") in A.LEVELS else ("blocking" if e.get("blocking") is True else "needed")
+        it = by_h.get(h) if h else None
+        if h and it is None and readable:
+            continue
+        if it is not None and it.get("status") in CLOSED:
+            continue
+        if it is None:
+            state, counted = "pending", A.LEVELS.index(lv) >= A.LEVELS.index(th)
+        else:
+            state = state_of(it, th)
+            counted = state == "open"
+        out.append({"handle": h, "level": lv, "state": state, "counted": counted, "text": e.get("text")})
+    return out
+
+
 def text_result(text, data, error=False):
     return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": bool(error)}
 
@@ -764,7 +904,7 @@ class Server:
                 "space": off["space"]}
         if name == "declare_asks":
             data.update(terminal=ctx["terminal"], turn=ctx["turn"], replaces_turn=False, call=0, event_id=None,
-                        items=[], handles=[], repeats=[], rejected=[], notes=[], pointer=None, handoff=None,
+                        items=[], handles=[], repeats=[], rejected=[], notes=[], turn_declared=[], pointer=None, handoff=None,
                         writer=None, unconfirmed=[], unconfirmed_more=0)
         elif name == "resolve_asks":
             data.update(turn=ctx["turn"], resolved=[], unknown=[], already_closed=[], event_ids=[], writer=None,
@@ -884,23 +1024,22 @@ class Server:
         threshold, mode = threshold_of(cfg), handoff_of(cfg)
         counted = [a for _, a in accepted if A.LEVELS.index(a["level"]) >= A.LEVELS.index(threshold)]
         counted_ids = {id(a) for a in counted}
-        blocking = sum(1 for a in counted if a["level"] == "blocking")
-        pointer = pointer_line(len(counted), blocking)
         asks = [a for _, a in accepted]
         state_path = C.path("mcp", safe(sid), f"{turn}.json")
-        ev_id, replaces, calls, prev_n = None, False, 0, 0
+        ev_id, calls, earlier = None, 0, 0
         with C.Lock("mcp-" + sid):
             prev = C.read_json(state_path)
             same = isinstance(prev, dict) and prev.get("turn") == turn and prev.get("session_id") == sid
-            # The turn's file may hold only the gate's mark (mark_turn, this call's own among them): a call
-            # replaces the turn's items only after a declare_asks of the turn spooled an event (calls).
-            replaces = same and int(prev.get("calls") or 0) > 0
-            prev_n = len(prev.get("asks") or []) if replaces else 0
-            calls = (int(prev.get("calls") or 0) if replaces else 0) + 1
-            if asks or (replaces and not items):
+            # Asks.md 5.1, R6: a second call adds to the first. `calls` counts the declare calls of the turn that
+            # spooled an event (the file may hold only the gate's mark); an empty `items`, or one whose every item
+            # was rejected, records nothing and spools nothing.
+            calls = int(prev.get("calls") or 0) if same else 0
+            earlier = len(turn_entries(prev)) if same else 0
+            if asks:
+                calls += 1
                 res = {"source": "tool", "asks": asks, "model": None, "provider": "mcp", "usage": None,
                        "ms": int((time.monotonic() - t0) * 1000), "error": None, "block_error": None,
-                       "extract_request_id": None, "replaces_turn": replaces, "tool_call": calls,
+                       "extract_request_id": None, "replaces_turn": False, "tool_call": calls,
                        "quotes": "unverified", "synthetic": ctx["synthetic"],
                        "client": {k: self.client.get(k) for k in ("name", "version") if isinstance(self.client.get(k), str)} or None}
                 if rejected:
@@ -909,31 +1048,55 @@ class Server:
                     res["agent"] = self.client.get("name") if isinstance(self.client.get("name"), str) else "other"
                 ev_id = S.asks(t, sid, turn=turn, prompt_id=ctx.get("prompt_id"), message_uuid=None,
                                api_message_id=None, passage_hash=None, result=res)
-                st = {"v": 1, "session_id": sid, "terminal": t, "turn": turn, "calls": calls,
-                      "event_ids": ((prev.get("event_ids") or []) if replaces else []) + [ev_id],
-                      "synthetic": ctx["synthetic"], "updated_at": C.now_ms(), "pointer": pointer,
-                      "asks": [dict(a) for a in asks],     # the event's asks, whole: the Stop hook re-emits them
-                      "handles": None}
-                if same and isinstance(prev.get("tools"), dict):
-                    st["tools"] = prev["tools"]           # the gate's counts (mark_turn), kept
+                st = turn_state(prev if same else None, sid, t, turn, ctx["synthetic"])
+                merge_entries(st["asks"], asks, calls)   # the union of the turn's declarations, by handle and text
+                st.update(calls=calls, event_ids=st["event_ids"] + [ev_id], updated_at=C.now_ms(), handles=None)
                 C.write_json(state_path, st)
                 self.prune(os.path.dirname(state_path))
-            else:
-                calls -= 1                         # nothing written: the turn's call count stands
         handles, applied, wstat = [None] * len(asks), None, None
-        if ev_id and asks:
+        if ev_id:
             handles, applied, wstat = self.wait_handles(sid, turn, asks, [ev_id])
-            if any(handles):
-                st = C.read_json(state_path)
-                if isinstance(st, dict) and ev_id in (st.get("event_ids") or []):
-                    st["handles"] = handles
-                    C.write_json(state_path, st)
-        log(f"declare {sid} turn={turn} call={calls} replaces={replaces} accepted={len(asks)} "
-            f"rejected={len(rejected)} counted={len(counted)} blocking={blocking} handles={handles} "
-            f"applied={applied} event={ev_id}")
+        # After the wait: the session's asks as the writer left them (Asks.md 5.2). Each entry of this call gets its
+        # handle; turn_declared is every entry of the turn's declarations still open, and the pointer counts its
+        # counted rows, never only this call's.
+        sa = X.session_asks(sid)
+        with C.Lock("mcp-" + sid):
+            st = C.read_json(state_path)
+            st = st if isinstance(st, dict) and st.get("turn") == turn and st.get("session_id") == sid else None
+            mine_now = ev_id is not None and st is not None and ev_id in (st.get("event_ids") or [])
+            filled = 0
+            if st is not None:
+                was = st.get("asks")
+                st["asks"] = turn_entries(st)
+                if mine_now:
+                    for a, h in zip(asks, handles):
+                        if h:
+                            k = A.norm_key(a["text"])
+                            for e in st["asks"]:
+                                if A.norm_key(e.get("text") or "") == k and e.get("handle") in (None, h):
+                                    e["handle"] = h
+                                    break
+                    st["handles"] = handles            # the last call's (older readers)
+                # An earlier call's entry whose handle was pending gets it now, when the writer has applied it.
+                filled = fill_handles(st["asks"], sa["rows"], turn)
+                if not mine_now and not filled:
+                    st["asks"] = was                   # an empty call changes nothing in the file
+            declared = turn_declared(st, sa["rows"], sa["threshold"], readable=not (sa["cold"] or {}).get("error"))
+            n_counted = sum(1 for r in declared if r["counted"])
+            blocking = sum(1 for r in declared if r["counted"] and r["level"] == "blocking")
+            pointer = pointer_line(n_counted, blocking)
+            if mine_now or filled:
+                if mine_now:
+                    st["pointer"] = pointer
+                st["v"] = 2
+                st.setdefault("withdrawn", [])
+                C.write_json(state_path, st)
+        log(f"declare {sid} turn={turn} call={calls} accepted={len(asks)} rejected={len(rejected)} "
+            f"counted={len(counted)} turn_declared={len(declared)} pointer_counted={n_counted} blocking={blocking} "
+            f"handles={handles} applied={applied} event={ev_id}")
         # The session's unconfirmed asks as they stand now (Asks.md 5.2): after the wait, so one this call
         # confirmed is no longer among them.
-        unc, unc_more = unconfirmed_of(sid, session_items(sid)[0] if ev_id else mine, UNCONFIRMED_SHORT)
+        unc, unc_more = unconfirmed_of(sid, sa["rows"], UNCONFIRMED_SHORT)
 
         rows = []
         for (n, a), h in zip(accepted, handles):
@@ -943,11 +1106,11 @@ class Server:
                 row.update(repeat_of=a["repeat_of_handle"], repeat_status=a["repeat_status"], repeat_match=a["repeat_match"])
             rows.append(row)
         data = {"ok": bool(asks) or not rejected, "session_id": sid, "terminal": t, "turn": turn,
-                "synthetic": ctx["synthetic"], "replaces_turn": replaces, "call": calls, "event_id": ev_id,
+                "synthetic": ctx["synthetic"], "replaces_turn": False, "call": calls, "event_id": ev_id,
                 "items": rows, "handles": handles,
                 "repeats": [{"item": r["item"], "of": r["repeat_of"], "status": r["repeat_status"], "match": r["repeat_match"]}
                             for r in rows if r.get("repeat_of")],
-                "rejected": rejected, "notes": notes, "pointer": pointer, "handoff": mode,
+                "rejected": rejected, "notes": notes, "turn_declared": declared, "pointer": pointer, "handoff": mode,
                 "writer": applied, "unconfirmed": unc, "unconfirmed_more": unc_more}
         if wstat:
             data["writer_status"] = wstat
@@ -964,13 +1127,13 @@ class Server:
 
         lines = []
         if items and not asks:
-            lines.append("ledgr recorded nothing" + (" (earlier items of this turn stand)." if replaces else "."))
+            lines.append("ledgr recorded nothing" + (" (earlier items of this turn stand)." if earlier else "."))
         elif not asks:
-            lines.append("ledgr: cleared the items declared earlier in this turn." if replaces
+            lines.append("ledgr: this call declared nothing; the items declared earlier in this turn stand." if declared
                          else "ledgr: nothing declared. When nothing needs the user, end your reply without a pointer line.")
         else:
             lines.append(f"ledgr recorded {len(asks)} item{'' if len(asks) == 1 else 's'} for the user (turn {turn})"
-                         + (f", replacing the {prev_n} declared earlier in this turn." if replaces else "."))
+                         + (", added to the items declared earlier in this turn." if earlier else "."))
             for r in rows:
                 tail = ""
                 if r.get("repeat_of"):
@@ -985,7 +1148,7 @@ class Server:
         if rejected:
             lines.append("Not recorded:")
             lines += [f"- item {r['item']}: {r['reason']}" for r in rejected]
-            lines.append("To fix one, call declare_asks again with the full list; it replaces this turn's items.")
+            lines.append("To record one, call declare_asks again with it fixed; it adds to this turn's items.")
         lines += [f"Note: {x}." for x in notes]
         if ctx.get("note"):
             lines.append(f"Note: {ctx['note']}, so these went to the terminal's synthetic session {sid} "
@@ -1007,6 +1170,10 @@ class Server:
                          "Handles are pending: ledgr's writer has not applied the event yet; they appear in the panel.")
         if any(a["quote"] for a in asks):
             lines.append("Quotes are checked against your reply when the turn ends, so keep them verbatim.")
+        if declared and (earlier or not asks):
+            lines.append("Declared in this turn and still open: " + "; ".join(
+                f"{r['handle'] or '(handle pending)'} {r['level']}" + ("" if r["counted"] else f" ({r['state']}, not counted)")
+                for r in declared) + ".")
         if unc:
             lines.append(unconfirmed_words(unc, unc_more))
         if pointer:
@@ -1014,7 +1181,7 @@ class Server:
                          "List them in your reply as usual and end it with this line:" if mode == "both" else
                          "End your reply with this line; do not list these items in prose or in a ledgr-asks block:")
             lines.append(pointer)
-        elif asks:
+        elif asks or declared:
             lines.append("Nothing here counts as needing the user, so end your reply without a pointer line.")
         return text_result("\n".join(lines), data, error=bool(items) and not asks)
 
@@ -1181,10 +1348,8 @@ class Server:
         with C.Lock("mcp-" + sid):
             prev = C.read_json(path)
             same = isinstance(prev, dict) and prev.get("turn") == turn and prev.get("session_id") == sid
-            st = dict(prev) if same else {"v": 1, "session_id": sid, "terminal": terminal, "turn": turn, "calls": 0,
-                                           "event_ids": [], "synthetic": bool(synthetic), "pointer": None,
-                                           "asks": [], "handles": None}
-            tools = dict.fromkeys(("declare_asks", "resolve_asks", "open_asks", "parked_questions"), 0)
+            st = dict(prev) if same else new_turn_state(sid, terminal, turn, synthetic)
+            tools = dict.fromkeys(TOOL_NAMES, 0)
             if isinstance(st.get("tools"), dict):
                 tools.update({k: v for k, v in st["tools"].items() if isinstance(v, int) and not isinstance(v, bool)})
             tools[tool] = tools.get(tool, 0) + 1
@@ -1206,6 +1371,32 @@ class Server:
                     os.unlink(p)
                 except OSError:
                     pass
+
+    def withdraw(self, sid, turn, handles, rows=()):
+        """Asks.md 5.1: resolve_asks takes every entry of the turn's declarations whose handle it closes out of
+        the turn file (the Stop then re-emits none of them) and lists the handle in `withdrawn`, under the lock
+        declare_asks writes it under. A v 1 file (an older server's) is read as v 2 first (turn_entries), so its
+        entries have their handles, and an entry whose handle was still pending takes it from `rows` (the
+        session's items as this call read them: fill_handles). Returns the handles taken out."""
+        want = set(h for h in handles or [] if isinstance(h, str))
+        if not want:
+            return []
+        path = C.path("mcp", safe(sid), f"{turn}.json")
+        with C.Lock("mcp-" + sid):
+            st = C.read_json(path)
+            if not (isinstance(st, dict) and st.get("turn") == turn and st.get("session_id") == sid):
+                return []
+            entries = turn_entries(st)
+            fill_handles(entries, rows, turn)         # an entry whose handle was pending when it was declared
+            gone = [e["handle"] for e in entries if e.get("handle") in want]
+            if not gone:
+                return []
+            st = turn_state(st, sid, st.get("terminal"), turn, st.get("synthetic"))
+            st["asks"] = [e for e in entries if e.get("handle") not in want]
+            st["withdrawn"] += [h for h in dict.fromkeys(gone) if h not in st["withdrawn"]]
+            st["updated_at"] = C.now_ms()
+            C.write_json(path, st)
+        return gone
 
     def t_resolve(self, args, ctx=None):
         hs, note = args.get("handles"), args.get("note")
@@ -1260,6 +1451,8 @@ class Server:
                 ev_ids.append(S.act(t, sid, item=live[0]["id"], action="resolve", actor="agent", handle=h,
                                     turn=turn, note=note))
                 resolved.append(h)
+        # Asks.md 5.1: an ask this turn declared that this call closes is withdrawn from the turn's declarations.
+        withdrawn = self.withdraw(sid, ctx["turn"], resolved, mine) if resolved else []
         how, wstat = self.wait_applied("act", ev_ids) if ev_ids else (None, None)
         # The session's unconfirmed asks as they stand now (Asks.md 5.2, 5.3): one this call closed is gone.
         unc, unc_more = unconfirmed_of(sid, session_items(sid)[0] if ev_ids else items, UNCONFIRMED_SHORT)
@@ -1268,7 +1461,7 @@ class Server:
             notes.append(f"{', '.join(unchecked)} could not be checked here (this session's earlier items could not be "
                          "read); the writer closes each one that is an open ask of this session")
         log(f"resolve {sid} turn={turn} resolved={resolved} already_closed={already} unknown={unknown} "
-            f"note={'yes' if note else 'no'} events={len(ev_ids)} writer={how}"
+            f"withdrawn={withdrawn} note={'yes' if note else 'no'} events={len(ev_ids)} writer={how}"
             + (f" cold={cold.get('file')} kept unchecked={unchecked}" if kept else ""))
 
         tn = f" (turn {turn})" if turn is not None else ""

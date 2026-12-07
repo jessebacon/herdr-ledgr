@@ -669,8 +669,8 @@ export class Store {
     // ...and on the session's settled pins of that turn (an unsettled screen pin waits for its Stop).
     if (uuid) for (const p of this.pinsOfSession(s.sessionId)) if (p.anchor && p.anchor.settled !== false && num(p.anchor.turn) === turn && !p.anchor.uuid) p.anchor.uuid = uuid;
     // A declare_asks call (source "tool", bin/mcp) arrives mid-turn with its call number; the turn's
-    // own asks event (the Stop hook's, which re-emits the declaration with verified quotes and the
-    // message uuid) has none and settles the turn like a block's.
+    // own asks event (the Stop hook's, which re-emits each declared ask not yet settled, once, with verified
+    // quotes and the message uuid: Asks.md 5.1) has none and settles the turn like a block's.
     const midTurn = ev.source === "tool" && num(ev.tool_call, 0) > 0;
     if (!midTurn && s.pending && num(s.pending.turn) <= turn) delete s.pending;
     // The turn's own asks event, whatever its source (skip and error too), lapses the candidates recorded before
@@ -686,16 +686,9 @@ export class Store {
     // a guess never changes a recorded ask (docs/design/Asks.md 3.3.3, R1 and R3).
     const declared = tool || ev.source === "block";
     const origin = tool ? "tool" : ev.source === "block" ? "extract_block" : "extract_model";
-    // replaces_turn: a later declaration of the same turn is the turn's whole list. This turn's tool
-    // asks it no longer names go, unless the person has touched them (not open, promoted, answered
-    // or drafted); one it still names keeps its handle (matched below by turn and text, then key).
-    if (tool && ev.replaces_turn === true) {
-      const keep = new Set(ev.asks.map((a) => norm(squash(a?.text))));
-      for (const it of this.itemsOf(s.sessionId)) {
-        if (isAgentAsk(it) && it.origin === "tool" && num(it.createdTurn) === turn && it.status === "open" && it.promoted !== true
-          && !it.answer && !it.draft && !keep.has(norm(it.text))) delete this.d.items[it.id];
-      }
-    }
+    // A later declare_asks of the same turn adds to the earlier ones (Asks.md 3.3 item 3, R6): `replaces_turn`
+    // is never read, and nothing in on_asks deletes an item. A handle the tool has returned stays until someone
+    // closes it (the agent's resolve_asks withdraws one).
     let created = 0;
     const raised = new Set();   // items this turn's asks named again (settleAnswered leaves them)
     ev.asks.forEach((a, i) => {
@@ -764,8 +757,16 @@ export class Store {
       // (R1; the person's acts aside). Same turn and passage: the same item (a replayed or re-run event).
       // A tool ask declared again (or settled at Stop) keeps its item whatever its quote became.
       // Either way `fields` lands on it: a usable summary replaces the stored one, none keeps it.
-      const same = mine.find((it) => num(it.anchor?.turn) === turn && norm(it.text) === norm(text)
-        && (it.anchor?.hash === hash || (tool && it.origin === "tool")));
+      // An item not closed is the one meant before a closed one of the same turn and text (an ask withdrawn by
+      // resolve_asks and declared again in the turn: the Stop settles the new item, not the withdrawn one).
+      const isSame = (it) => num(it.anchor?.turn) === turn && norm(it.text) === norm(text)
+        && (it.anchor?.hash === hash || (tool && it.origin === "tool"));
+      const same = mine.find((it) => isSame(it) && !isClosed(it)) ?? mine.find(isSame) ?? null;
+      // A closed `same` (Asks.md 3.3.1): the turn's settle (a tool event at Stop) and a block leave it untouched (no
+      // field, no updatedAt, not raised: the person or the agent closed it, and a re-emit is not a new declaration);
+      // a mid-turn tool event (the agent declares it again in the turn) treats it as `prior` below.
+      if (same && isClosed(same) && !midTurn) return;
+      const closedSame = same && isClosed(same) ? same : null;
       // A candidate the agent declares is confirmed (Asks.md 3.3.2): the agent's item from here on, under the
       // candidate's handle, id and creation. Without a usable summary in the event the extractor's goes (a
       // declared item never carries the extractor's words).
@@ -782,7 +783,7 @@ export class Store {
         if (!midTurn && this.counts(it)) created++;
       };
       if (same?.status === "unconfirmed") { confirm(same); return; }
-      if (same) {
+      if (same && !closedSame) {
         raised.add(same.id);
         Object.assign(same, fields); same.updatedAt = at;
         if (tool) {
@@ -801,7 +802,7 @@ export class Store {
       let repeat = rid ? this.item(rid) : null;
       if (repeat && repeat.anchor?.sessionId !== s.sessionId) repeat = null;
       if (!repeat && rh) repeat = this.byHandle(s.sessionId, rh);
-      const prior = repeat ?? byKey;
+      const prior = repeat ?? closedSame ?? byKey;
       if (prior && isAgentAsk(prior) && prior.status === "unconfirmed") { confirm(prior); return; }
       if (prior && isAgentAsk(prior)) {
         raised.add(prior.id);

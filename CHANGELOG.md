@@ -4,7 +4,28 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks, declared first (4 of 8): what the extractor finds is unconfirmed, for one turn (2026-12-07)
+### Asks, declared first (5 of 8): a second declare adds (2026-12-07)
+
+- A handle `declare_asks` has returned stays until the agent or the person closes it. `store.js` `on_asks`
+  no longer reads `replaces_turn`, and the block that deleted a turn's untouched tool asks is gone:
+  nothing in `on_asks` deletes an item. In the session a second call in one ledgr turn deleted an ask the
+  first had returned, with no trace, and that "one turn" was three replies, because a `!` command starts a
+  reply without a new prompt.
+- The turn file (`mcp/<safe sid>/<turn>.json`, now `v: 2`) is the union of the turn's declared asks by
+  handle and text. `declare_asks` merges into it; `resolve_asks` takes its handles out (`withdrawn`); the
+  Stop re-emits each entry once and marks it `settled`, so a second Stop of the same turn re-emits nothing
+  and a quote verified once is not checked against a later reply. A `v: 1` file still settles as before.
+- The result gains `turn_declared`: every ask this turn's declarations still hold open, with its level,
+  state and whether it counts. The pointer line counts those, not only this call's. An empty `items`
+  records nothing.
+- A settle or a block leaves a closed ask of the same turn and text untouched; a mid-turn declaration
+  raises it again.
+- The `declare_asks` description says "a second call in the turn adds to the first (repeat_of revises an
+  item, resolve_asks withdraws one)". This supersedes 2026-11-06's "a later call replaces".
+- Suites: store 2,127 to 2,137, hooks 255 to 259, MCP 203 to 220. Corpus: `23 cases at 5: 19 passing, 4
+  failing as expected`.
+
+### 7ebd731: asks, declared first (4 of 8), what the extractor finds is unconfirmed, for one turn
 
 - A model-made ask is stored `unconfirmed` (`status: "unconfirmed"`, the model's level only as
   `levelHint`): not open, not counted on the chip, the host button, the lane or the pointer line, and it

@@ -17,8 +17,11 @@ provider, usage, ms, error, block_error, extract_request_id, [error_detail], [tr
      declared asks (none: an empty list) are validated again with their quotes checked against the whole
      turn's text (`turn_text`: every assistant text of the turn, since the agent may write the quoted
      sentence before the call: the adapter's turn file; msg is added only when the turn text lacks it,
-     whole_text), and go out with replaces_turn true, so the writer settles them with the turn's
-     message uuid;
+     whole_text), and go out with replaces_turn false, so the writer settles them with the turn's
+     message uuid. Only the entries not yet settled go (Asks.md 5.1: a v 2 file; a v 1 file, every one), each
+     validated by itself, and `settle` lists them: the adapter takes that key out of the result before it
+     spools the event, then marks them settled (settle_declared), so a second Stop of the turn (after a `!`
+     reply) re-emits none of them;
   2. under 40 characters: source "skip";
   3. a block that parses (parse_block: found and valid): with items, source "block"; an empty JSON array,
      source "skip", gate "block". No model call. A block that does not parse declares nothing and does
@@ -359,7 +362,8 @@ def safe_name(name):
 
 
 def tool_declaration(sid, turn):
-    """The turn's declare_asks state (bin/mcp writes ledgr-data/mcp/<session>/<turn>.json), or None."""
+    """The turn's file bin/mcp writes (ledgr-data/mcp/<session>/<turn>.json: the gate's mark and the turn's
+    declarations), or None."""
     if turn is None or not sid:
         return None
     try:
@@ -371,41 +375,79 @@ def tool_declaration(sid, turn):
     return None
 
 
+def declared_v2(decl):
+    """A turn file in the shape of Asks.md 5.1 (v 2: entries settled once). A v 1 file (a server started before
+    the additive declare) has no `settled`: every entry is re-emitted at every Stop, as before."""
+    v = decl.get("v") if isinstance(decl, dict) else None
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 2
+
+
+def unsettled(decl):
+    """The entries of a turn's declarations the Stop re-emits (Asks.md 5.1): in a v 2 file those whose `settled`
+    is not true, in a v 1 file every one. The file's own dicts, in its order."""
+    asks = [a for a in (decl or {}).get("asks") or [] if isinstance(a, dict)]
+    return [a for a in asks if a.get("settled") is not True] if declared_v2(decl) else asks
+
+
 def tool_asks(decl, sid, turn, text, snapshot_path=None):
-    """A turn's declared asks, validated again at Stop: quotes against the turn's text, repeat_of
-    against the session's recorded asks (this turn's own left out: they are the declaration itself).
-    Options and the recommendation come from the declaration, else from the writer's item in
-    snapshot.json (a cold session's from its file, session_items); when neither has them the key is left
-    out, so the writer keeps the item's own. The summary comes from the declaration alone, unchanged (the
-    snapshot carries none); a declaration without one (an older server) leaves the key out, and the writer
-    keeps the item's own."""
-    items = session_items(sid, snapshot_path)[0]
+    """A turn's declared asks, validated again at Stop (Asks.md 5.1): the entries not yet settled (unsettled),
+    each by itself (MAX_ASKS is per call, not per turn), quotes against the turn's text, repeat_of against every
+    handle of the session (session_asks: its rows, then its closed entries). Options and the recommendation come
+    from the declaration, else from the writer's item in snapshot.json (a cold session's from its file); when
+    neither has them the key is left out, so the writer keeps the item's own. The summary comes from the
+    declaration alone, unchanged (the snapshot carries none); a declaration without one (an older server) leaves
+    the key out, and the writer keeps the item's own."""
+    sa = session_asks(sid, snapshot_path)
     mine = {}
-    for it in items:
-        anc = it.get("anchor") if isinstance(it, dict) and isinstance(it.get("anchor"), dict) else {}
-        if anc.get("sessionId") == sid and it.get("direction") == "agent_to_human" and it.get("origin") == "tool" \
-                and turn in (it.get("createdTurn"), anc.get("turn")) and isinstance(it.get("text"), str):
+    for it in sa["rows"]:
+        anc = it.get("anchor") if isinstance(it.get("anchor"), dict) else {}
+        if it.get("origin") == "tool" and turn in (it.get("createdTurn"), anc.get("turn")):
             mine[A.norm_key(it["text"])] = it
-    _, _, known = recorded_asks(sid, snapshot_path, items=items)
-    known = {h: v for h, v in known.items() if not any(x.get("handle") == h for x in mine.values())}
-    raw, keep_opts = [], set()
-    for a in decl.get("asks") or []:
-        if not isinstance(a, dict):
-            continue
+    known = {it["handle"]: {"id": it.get("id"), "status": it.get("status") or "open"} for it in sa["rows"]}
+    for c in sa["closed"]:
+        if isinstance(c, dict) and isinstance(c.get("h"), str) and c["h"] not in known:
+            known[c["h"]] = {"id": None, "status": "closed"}
+    out = []
+    for a in unsettled(decl):
         r = {k: a.get(k) for k in ("text", "level", "kind", "quote", "summary")}
         r["repeat_of"] = a.get("repeat_of_handle") or a.get("repeat_of")
         src = a if isinstance(a.get("options"), list) else mine.get(A.norm_key(a.get("text") or ""))
-        if isinstance(src, dict) and isinstance(src.get("options"), list):
+        keep_opts = isinstance(src, dict) and isinstance(src.get("options"), list)
+        if keep_opts:
             r["options"], r["recommended"] = src.get("options"), src.get("recommended")
-            keep_opts.add(A.norm_key(a.get("text") or ""))
-        raw.append(r)
-    out = A.validate(raw, text, "tool", known)
-    for v in out:
-        v["quote_verified"] = True if v["quote"] else None
-        if A.norm_key(v["text"]) not in keep_opts:
-            v.pop("options", None)
-            v.pop("recommended", None)
+        for v in A.validate([r], text, "tool", known):
+            v["quote_verified"] = True if v["quote"] else None
+            if not keep_opts:
+                v.pop("options", None)
+                v.pop("recommended", None)
+            out.append(v)
     return out
+
+
+def settle_declared(sid, turn, taken):
+    """After the asks event that re-emitted them is spooled (the adapter's Stop, Asks.md 5.1): each entry of the
+    turn's v 2 file that is still exactly one of `taken` (unsettled() as extract() read them) gets `settled: true`,
+    under the lock bin/mcp writes the file under. An entry a later call replaced meanwhile is left unsettled; a v 1
+    file is never changed. Returns how many were marked."""
+    if not taken or turn is None or not sid:
+        return 0
+    try:
+        path = C.path("mcp", safe_name(sid), f"{int(turn)}.json")
+    except (TypeError, ValueError):
+        return 0
+    with C.Lock("mcp-" + sid):
+        d = C.read_json(path)
+        if not (isinstance(d, dict) and d.get("session_id") == sid and d.get("turn") == int(turn)
+                and isinstance(d.get("asks"), list) and declared_v2(d)):
+            return 0
+        n = 0
+        for e in d["asks"]:
+            if isinstance(e, dict) and e.get("settled") is not True and e in taken:
+                e["settled"] = True
+                n += 1
+        if n:
+            C.write_json(path, d)
+    return n
 
 
 def whole_text(turn_text, msg):
@@ -564,9 +606,14 @@ def extract(msg, cfg, rec, sid, snapshot_path=None, turn=None, turn_text=None):
     # 1. The gate: the agent called a ledgr tool this turn (its turn file, asks or none) and wrote no valid
     # non-empty block. No model call, whatever the reply's length or extract.mode.
     if decl is not None and not block_ok:
-        res.update(source="tool", gate="tool", provider="mcp", replaces_turn=True, quotes="verified",
+        res.update(source="tool", gate="tool", provider="mcp", replaces_turn=False, quotes="verified",
                    tool_calls=decl.get("calls"))
         res["asks"] = tool_asks(decl, sid, turn, whole_text(turn_text, msg), snapshot_path)
+        # The entries re-emitted here, for the adapter to mark settled once the event is spooled (settle_declared;
+        # it takes the key out of the result first). A v 1 file is re-emitted whole at every Stop: none.
+        taken = unsettled(decl) if declared_v2(decl) else []
+        if taken:
+            res["settle"] = taken
         if pb.get("pointer"):
             res["pointer"] = pb["pointer"]
         if pb["found"]:
