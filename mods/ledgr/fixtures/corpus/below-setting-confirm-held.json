@@ -1,0 +1,121 @@
+{
+ "v": 1,
+ "name": "below-setting-confirm-held",
+ "about": "Asks.md 13: at threshold blocking with drop, the agent declares an unconfirmed candidate (repeat_of) at level needed: below the setting, so the declaration is not recorded and the candidate is left as it is, byte for byte; it lapses when that turn ends.",
+ "green_from": 9,
+ "threshold": "blocking",
+ "handoff": "ledgr",
+ "below_threshold": "drop",
+ "given": {
+  "turn": 2,
+  "next": {
+   "A": 4
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Add allergen labels to the dessert recipes."
+  },
+  {
+   "do": "reply",
+   "model_called": true,
+   "text": "The allergen labels are on every dessert recipe on staging. Nothing ships until the allergen labels on the dessert recipes are approved.",
+   "extractor": [
+    {
+     "text": "Approve the allergen labels on the dessert recipes",
+     "kind": "review",
+     "level": "blocking",
+     "quote": "Nothing ships until the allergen labels on the dessert recipes are approved.",
+     "options": [],
+     "recommended": null,
+     "summary": "Approve the allergen labels on the dessert recipes on staging; shipping waits on it.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "prompt",
+   "text": "They can ship; I will look at the labels later."
+  },
+  {
+   "do": "declare",
+   "unchanged": [
+    "A4"
+   ],
+   "items": [
+    {
+     "repeat_of": "A4",
+     "level": "needed",
+     "kind": "review",
+     "text": "Look over the allergen labels on the dessert recipes when you have time",
+     "summary": "Read the labels on staging when convenient; the release went ahead without waiting."
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "item": 1,
+      "handle": null,
+      "effect": "below_setting",
+      "repeat_of": "A4",
+      "counted": false
+     }
+    ],
+    "handles": [
+     null
+    ],
+    "below_setting": [
+     {
+      "item": 1,
+      "level": "needed",
+      "kind": "review"
+     }
+    ],
+    "setting": {
+     "threshold": "blocking",
+     "below": "drop"
+    },
+    "pointer": null,
+    "turn_declared": [],
+    "do_next": "The user's setting keeps only blocking asks in ledgr: say each item listed in below_setting in one line of prose, and do not call it an ask. Nothing this turn counts as needing the user: end your reply without a pointer line."
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Shipped the dessert recipes with their allergen labels. When you have time, the labels are worth a look on staging.",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A4",
+    "origin": "extracted",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false,
+    "text": "Approve the allergen labels on the dessert recipes"
+   }
+  ],
+  "open_asks": {
+   "counted": [],
+   "unconfirmed": [],
+   "closed": [
+    "A4"
+   ]
+  },
+  "panel": {
+   "unconfirmed": [],
+   "count": 0,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 0,
+   "b": 0
+  }
+ }
+}

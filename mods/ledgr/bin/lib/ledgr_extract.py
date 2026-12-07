@@ -25,13 +25,16 @@ provider, usage, ms, error, block_error, extract_request_id, [error_detail], [tr
   2. under 40 characters: source "skip";
   3. a block that parses (parse_block: found and valid): with items, source "block"; an empty JSON array,
      source "skip", gate "block". No model call. A block that does not parse declares nothing and does
-     not gate;
+     not gate. With extract.belowThreshold "drop" (Asks.md 13) its items below the verdict's threshold
+     (verdict_threshold) are dropped, each said in `dropped` ("below setting"); none left: source "skip",
+     gate "block";
   4. block-only: "skip". Otherwise the configured provider (bin/providers) on the message with the block
      removed, with the session's recorded asks listed (session_asks, user_text: RECORDED ASKS). Every
      result goes through ledgr_asks.validate (quotes checked against the message, repeat_of checked
-     against the recorded handles), then drop_recorded (R3, R4): an optional ask, one marked repeat_of,
-     one with a recorded ask's text, one whose text names a recorded handle, one whose quote stands only
-     inside a code fence or a block quote; `dropped` says each, at most MAX_DROPPED.
+     against the recorded handles), then drop_recorded (R3, R4): an optional ask, with belowThreshold
+     "drop" one below the threshold (Asks.md 13), one marked repeat_of, one with a recorded ask's text, one
+     whose text names a recorded handle, one whose quote stands only inside a code fence or a block quote;
+     `dropped` says each, at most MAX_DROPPED.
   extract.mode "always-model" reads as "block-first": its one effect, the model beside a valid block, is
   what R2 ends. extract.audit_rate is unchanged (the audit logs and spools nothing).
 Adapters add the agent-specific parts (message ids, emitting the events).
@@ -55,6 +58,7 @@ _LIB = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [p for p in (_LIB, os.path.dirname(_LIB)) if p not in sys.path]
 import ledgr_core as C  # noqa: E402
 import ledgr_asks as A  # noqa: E402
+import ledgr_config as K  # noqa: E402
 import parse_block  # noqa: E402
 import providers  # noqa: E402
 
@@ -338,13 +342,22 @@ def session_asks(sid, snapshot_path=None, now_ms=None):
                 and isinstance(it.get("handle"), str) and A.HANDLE.match(it["handle"]):
             take(closed_entry(it))
     closed.sort(key=lambda c: c["at"], reverse=True)
-    th = snap.get("threshold")
-    if not (isinstance(th, str) and th in A.LEVELS):
-        cfg = C.read_json(C.path("config.json"), {})
-        ex = cfg.get("extract") if isinstance(cfg, dict) and isinstance(cfg.get("extract"), dict) else {}
-        th = str(ex.get("threshold") or "").strip().lower()
-        th = th if th in A.LEVELS else "needed"
-    return {"rows": rows, "closed": closed, "next": nxt, "threshold": th, "cold": cold}
+    return {"rows": rows, "closed": closed, "next": nxt, "threshold": threshold_of(snap), "cold": cold}
+
+
+def threshold_of(snap):
+    """The threshold every verdict is read at (Asks.md 4.2, 13): snapshot.json's (`snap`, as read: the writer's),
+    else config.json's extract.threshold (ledgr_config.threshold), else needed."""
+    th = snap.get("threshold") if isinstance(snap, dict) else None
+    if isinstance(th, str) and th in A.LEVELS:
+        return th
+    return K.threshold(C.read_json(C.path("config.json"), {}))
+
+
+def verdict_threshold(snapshot_path=None):
+    """threshold_of() of snapshot.json as it is now (one read): the threshold a block's items are held against when
+    extract.belowThreshold is "drop" (Asks.md 13)."""
+    return threshold_of(C.read_json(snapshot_path or C.path("snapshot.json"), {}))
 
 
 ARCHIVE_LOOK_FILES = 24                    # Asks.md 5.5: the archive files a handle lookup reads at most
@@ -622,12 +635,16 @@ def _names_handle(text, nxt, handles):
     return None
 
 
-def drop_recorded(asks, prose, rec, now_ms=None):
+BELOW_REASON = "below setting"           # Asks.md 13: a drop's reason, a block's or the extractor's
+
+
+def drop_recorded(asks, prose, rec, now_ms=None, below="fold"):
     """-> (kept, dropped). The extractor never re-raises (R3) and never returns what R4 rules out: an ask
-    is dropped, first match, when (1) its level is optional, (2) it is marked repeat_of a recorded handle,
-    (3) its norm_key(text) equals a recorded ask's, (4) its text names an issued handle (_names_handle), or
-    (5) its verified quote is in the message but not in outside_fences(prose). A candidate whose quote did
-    not verify is kept. `rec` is session_asks' result; each drop is {text, reason}."""
+    is dropped, first match, when (1) its level is optional, (2) `below` is "drop" (extract.belowThreshold,
+    Asks.md 13) and its level is below the threshold (rec's, the verdict's), (3) it is marked repeat_of a
+    recorded handle, (4) its norm_key(text) equals a recorded ask's, (5) its text names an issued handle
+    (_names_handle), or (6) its verified quote is in the message but not in outside_fences(prose). A candidate
+    whose quote did not verify is kept. `rec` is session_asks' result; each drop is {text, reason}."""
     recd = recorded_of(rec, now_ms)
     by_key = {}
     for r in recd:
@@ -641,6 +658,8 @@ def drop_recorded(asks, prose, rec, now_ms=None):
         why, key = None, A.norm_key(a.get("text") or "")
         if a.get("level") == "optional":
             why = "optional"
+        elif below == "drop" and K.below(a.get("level"), rec.get("threshold")):
+            why = BELOW_REASON
         elif a.get("repeat_of_handle"):
             why = f"marked {a['repeat_of_handle']}"
         elif key in by_key:
@@ -685,7 +704,7 @@ def model_asks(prose, cfg, rec, sid, snapshot_path=None):
     asks = A.validate(items, prose, "extract_model", known, rejected=rejected)
     if rejected:
         r["rejected"] = rejected
-    asks, dropped = drop_recorded(asks, prose, recd, now_ms)
+    asks, dropped = drop_recorded(asks, prose, recd, now_ms, below=K.below_threshold(cfg))
     r["dropped"] = dropped[:MAX_DROPPED]
     return asks, r
 
@@ -752,7 +771,19 @@ def extract(msg, cfg, rec, sid, snapshot_path=None, turn=None, turn_text=None):
         if not block_ok:
             res.update(source="skip", gate="block")
             return done()
-        res["source"], res["asks"] = "block", pb["asks"]
+        kept = pb["asks"]
+        if K.below_threshold(cfg) == "drop":
+            # Asks.md 13: with extract.belowThreshold "drop", a block's items below the verdict's threshold are not
+            # recorded (each said in `dropped`); none left is a block that declared nothing.
+            th = verdict_threshold(snapshot_path)
+            kept = [a for a in pb["asks"] if not K.below(a.get("level"), th)]
+            gone = [{"text": a.get("text"), "reason": BELOW_REASON} for a in pb["asks"] if K.below(a.get("level"), th)]
+            if gone:
+                res["dropped"] = gone[:MAX_DROPPED]
+            if not kept:
+                res.update(source="skip", gate="block")
+                return done()
+        res["source"], res["asks"] = "block", kept
         rate = float(ex.get("audit_rate") or 0)
         if mode != "block-only" and rate > 0 and random.random() < rate:
             asks, r = model_asks(pb["prose"], cfg, rec, sid, snapshot_path)

@@ -50,7 +50,13 @@ the landing and any wording, the note names those items (lib/asks-note-unconfirm
 ledgr_extract.unconfirmed_note from snapshot.json), once per mark, and once at the session's first real
 prompt (the record's asks_note), so items the upgrade's migration made are named too; with no
 unconfirmed item nothing is printed. In "prose" the mark is taken and nothing printed; an off space
-drops it; SessionStart keeps it. Nothing else is ever printed.
+drops it; SessionStart keeps it.
+Blocking only (docs/design/Asks.md 13): when config extract.belowThreshold is "drop" and extract.threshold is
+blocking (ledgr_config.blocking_only), SessionStart prints lib/asks-instruction-blocking-only.txt after the mode's
+wording (never in "prose" or an off space). A running session learns of a change once, at its next real prompt,
+as it learns of a handoff change: the record's instruct_blocking_only (true, or absent) is what it was last told;
+turned on, that file (again after a wording printed at the same prompt); turned off, the one line of
+lib/asks-instruction-blocking-only-off.txt. Nothing else is ever printed.
 Exit status for the shell entry: 0 handled,
 10 ignored (stop.sh starts the extractor only on 0). Never raises.
 """
@@ -166,14 +172,17 @@ def prompt_turn(t, sid, rec, cfg, mode, off, prompt):
         told = mode != "prose" and instruct(mode)
         C.log(f"{t} space-on {sid} turn={turn} space={rec.get('space')}" + (f" (wording {mode})" if told else ""))
         upd.update(ledgr_off=False, off_skip_logged=None, unconfirmed_pending=None, instruct_mode=mode)
+        upd.update(blocking_only_told(t, sid, rec, cfg, mode, fresh=told))
     else:
         landing(t, sid, rec, prompt)
         last = rec.get("instruct_mode")
         switched = (last or "both") != mode and not (last is None and mode == "prose")
-        if switched and instruct("off" if mode == "prose" else mode):
+        worded = switched and instruct("off" if mode == "prose" else mode)
+        if worded:
             C.log(f"{t} handoff {last}->{mode} {sid} turn={turn}")
         if switched or last is None:
             upd["instruct_mode"] = mode
+        upd.update(blocking_only_told(t, sid, rec, cfg, mode, fresh=worded and mode != "prose"))
         if rec.get("ledgr_off") is None:
             upd["ledgr_off"] = False
         marked = rec.get("unconfirmed_pending")
@@ -195,6 +204,26 @@ def prompt_turn(t, sid, rec, cfg, mode, off, prompt):
                     upd["asks_note"] = 1
     if upd:
         M.set_fields(sid, **upd)
+
+
+def blocking_only_told(t, sid, rec, cfg, mode, fresh=False):
+    """At a real prompt, the space on (docs/design/Asks.md 13): tell the session once that the user's setting keeps
+    only blocking asks (config extract.belowThreshold "drop" with extract.threshold blocking: ledgr_config
+    blocking_only), or that it no longer does. The record's `instruct_blocking_only` (true, or absent) is what the
+    session was last told, beside `instruct_mode`. Not in prose (nothing printed; the mark goes). On: the file
+    lib/asks-instruction-blocking-only.txt, when the session was not told yet, or after a wording printed at this
+    prompt (`fresh`). Off again: lib/asks-instruction-blocking-only-off.txt, one line. Returns the record's update."""
+    want = mode != "prose" and K.blocking_only(cfg)
+    had = rec.get("instruct_blocking_only") is True
+    if want and (fresh or not had):
+        if instruct("blocking-only"):
+            C.log(f"{t} blocking-only {sid} turn={rec.get('turn')}: told")
+    elif had and not want and mode != "prose":
+        if instruct("blocking-only-off"):
+            C.log(f"{t} blocking-only {sid} turn={rec.get('turn')}: off, told")
+    if want == had:
+        return {}
+    return {"instruct_blocking_only": True if want else None}
 
 
 def snapshot_readable():
@@ -219,10 +248,12 @@ def print_note(sid):
     return len(re.findall(r"(?m)^- A\d+:", txt))
 
 
-def start_session(t, sid, rec, mode, off, src):
-    """SessionStart: the mode's wording when on; when off nothing, except the off text at a resume
+def start_session(t, sid, rec, mode, off, src, cfg=None):
+    """SessionStart: the mode's wording when on, then, when the user's setting keeps only blocking asks
+    (Asks.md 13), lib/asks-instruction-blocking-only.txt; when off nothing, except the off text at a resume
     or compact of a session that had a wording. The note's mark (unconfirmed_pending) stays for the
-    session's next real prompt, unless the space is off. One record write at most."""
+    session's next real prompt, unless the space is off; so does a blocking-only state the setting no longer
+    has (its next real prompt says so, blocking_only_told). One record write at most."""
     upd = {}
     if off:
         told = src in ("resume", "compact") and rec.get("instruct_mode") in ("ledgr", "both") \
@@ -232,6 +263,10 @@ def start_session(t, sid, rec, mode, off, src):
     else:
         if mode != "prose":
             instruct(mode)
+            if K.blocking_only(cfg or {}):
+                instruct("blocking-only")
+                if rec.get("instruct_blocking_only") is not True:
+                    upd["instruct_blocking_only"] = True
         if rec.get("instruct_mode") != mode:
             upd["instruct_mode"] = mode
         if rec.get("ledgr_off") is not False:
@@ -297,7 +332,7 @@ def run(event, agent):
         M.prune(C.path("spool"), SPOOL_DAYS * 86400)
         M.prune(C.path("tmp"), 86400)
         M.prune(C.path("locks"), SPOOL_DAYS * 86400)
-        start_session(t, sid, rec, mode, off, rec.get("last_source"))
+        start_session(t, sid, rec, mode, off, rec.get("last_source"), cfg)
     return not (off and event == "Stop")            # an off Stop starts no extractor (stop.sh)
 
 

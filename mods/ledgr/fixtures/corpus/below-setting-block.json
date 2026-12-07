@@ -1,0 +1,59 @@
+{
+ "v": 1,
+ "name": "below-setting-block",
+ "about": "Asks.md 13: at threshold blocking with drop, a ledgr-asks block with a blocking and a needed item: the needed one is dropped before spooling (below setting), so only the blocking one is recorded.",
+ "green_from": 9,
+ "threshold": "blocking",
+ "handoff": "ledgr",
+ "below_threshold": "drop",
+ "given": {
+  "turn": 9,
+  "next": {
+   "A": 7
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Wire the newsletter signup."
+  },
+  {
+   "do": "reply",
+   "text": "The newsletter signup is wired to staging. It sends nothing until the sender address is chosen.\n\n```ledgr-asks\n- blocking · provide · Send the sender address for the recipe newsletter · \"It sends nothing until the sender address is chosen.\" · summary: Give the address the newsletter is sent from; nothing goes out until then.\n- needed · review · Read the welcome email on staging · summary: Open the welcome email on staging and say whether it reads right.\n```\n\nledgr: 2 items for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A7",
+    "origin": "declared",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "text": "Send the sender address for the recipe newsletter"
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A7"
+   ],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A7"
+   ],
+   "count": 1,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

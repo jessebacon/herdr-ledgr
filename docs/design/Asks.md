@@ -3,7 +3,8 @@
 Date: 2026-12-07. Status: built 2026-12-07 on branch `asks-declared-first`, on top of e07b616, in the
 commits of Section 11: 7cfc8a1 (1), 88d0c29 (2), 1028145 (3), a530f56 (the prompt after its first live
 runs, 8.1), 7ebd731 (4), ddfca98 (5), bca658a (6), 2efc0ec (7), 2e7e032 (the outside review's findings),
-then the documents (8); not installed, the live check pending. The text below is the contract the builders
+then the documents (8: 40a6b7b), then the setting of Section 13 (asks below the threshold, the corpus's 9);
+not installed, the live check pending. The text below is the contract the builders
 followed, with the places where the build changed it brought in line with the code: 3.3.4's order and 3.7's
 thaw (commit 4), 8.1's tuned prompt (a530f56), and 3.3.1, 3.3.4, 3.4, 3.6, 3.7, 5.1, 6, 8, 10, 11 and 12 after
 the review (2e7e032). File and line numbers are e07b616's, and Section 12's "Not checked" is the contract's
@@ -790,6 +791,7 @@ outside `run-all.sh` until commit 7, with the count below.
 | 8 | Docs | `CLAUDE.md`, `CHANGELOG.md`, `bin/mcp/README.md`, `bin/adapters/README.md`, `docs/build-notes/BUILD-NOTES-hooks.md` and `-mod.md`, the design doc's Section 11, `RECIPE.md` | `setup/tests` `test_recipe` | 0 | 7 |
 | 9 | Not planned: the extractor's prompt after its first live runs (a530f56, between 3 and 4; 8.1 holds its text) | `extract-system.txt`, `fixtures/extract/reask.json` | the live fixtures | 15 | — |
 | 10 | Not planned: the outside review's findings (2e7e032, after 7; its cases have `green_from` 8 and it raised `at.json` to 8, so the corpus's 8 is this commit, not the documents) | `store.js`, `writer.js`, `claude_extract.py`, `claude_hook.py`, `ledgr_mcp.py`, 9 corpus cases | `test_store.mjs`, `test_writer.mjs`, `test_seams.mjs`, `test-hooks.sh`, `test_mcp.py` | 0 of 32 | — |
+| 11 | Not planned: asks below the threshold, a setting (Section 13, after the documents; its cases have `green_from` 9 and it raises `at.json` to 9) | `ledgr_config.py`, `ledgr_extract.py`, `ledgr_mcp.py`, `claude_hook.py`, `asks-instruction-blocking-only.txt` and `-off.txt` (new), 6 corpus cases, `test_corpus.mjs` (`below_threshold`); the settings row, built beside it by a second builder: `settings.js`, `config.js`, `words.js` | `test_mcp.py`, `test-hooks.sh`, `test_settings.mjs` | 0 of 38 | — |
 
 - Only 2 and 3 share no file and can be built side by side; `at.json` is then raised once, by whoever
   integrates. Commit 8 touches nothing under `mods/` but two READMEs and can be drafted beside 7.
@@ -864,3 +866,143 @@ Not checked:
 - The new prompt (8.1) has not been sent to a model; the live layer (10.2) is its first test. The word
   counts are those of drafts.
 - `herdr-app check`, and how the dialog and the fold draw, were not tried.
+
+## 13. Below the threshold: a setting
+
+Date: 2026-12-07, after the documents (Section 11, row 11). The owner: "I see a TON of asks that fall below the
+threshold of my current setting. All that's doing is cluttering the view and those will _never_ get reviewed", and
+on how to solve it, "make it a setting maybe?". An ask below `extract.threshold` is recorded and shown folded as a
+suggestion (3.2); with his threshold `blocking`, every needed ask lands there. The setting decides whether such an
+ask is recorded at all. Nothing already recorded changes.
+
+### 13.1 The key
+
+| | |
+|---|---|
+| Key | `config.json` `extract.belowThreshold`: `"fold"` (the default, today's behaviour) or `"drop"`. Exactly `"drop"` is drop; anything else, a missing key included, reads as fold |
+| Python | `bin/lib/ledgr_config.py`: `below_threshold(cfg)` (the one accessor), `threshold(cfg)` (`extract.threshold` as `store.js` `thresholdOf` reads it), `below(level, threshold)`, `blocking_only(cfg)` (drop with the threshold `blocking`) |
+| JavaScript | `config.js` `belowThresholdOf`, the same reading; the settings dialog's row "Asks below the threshold", directly under Threshold, writes it through `editConfig` (`settings.js`, the second builder's part of this commit). The writer, the store and the panel never read it |
+| Defaults | Not among the defaults the hooks write into a new `config.json`: a missing key is fold, so a new file behaves as an old one, and a default written into every new file would stay there if the default ever changed (the `retention_days` lesson) |
+| The threshold it is held against | The verdict's (4.2): `snapshot.json`'s `threshold`, else `config.json`'s (`ledgr_extract.threshold_of`; `verdict_threshold()` reads the snapshot once). The hooks read `config.json`'s (13.4) |
+
+### 13.2 With `"drop"`, nothing new below the threshold is recorded
+
+| Producer | What is not recorded | What is still applied | Where |
+|---|---|---|---|
+| `declare_asks` | An accepted item below the threshold whose effect (5.2) would make a new ask (`new`, `raised_again`) or confirm an unconfirmed one (`confirmed`): not spooled, not written to the turn file. A candidate it named is left as it is and lapses (3.3.4) | An item that revises a recorded ask (`revised`: open or deferred; `reopened`: answered; `same_turn`: an item this turn already declared), whatever its level: the ask exists, its level is the agent's to state | `ledgr_mcp.py` `t_declare`, `BELOW_EFFECTS` |
+| A `ledgr-asks` block at Stop | Each item below the threshold, dropped before spooling, `{"text", "reason": "below setting"}` in `res["dropped"]` (and `dropped=N` in `hook.log`); none left: `source: "skip"`, `gate: "block"` (the block still gates: no model call) | The items at or above it | `ledgr_extract.extract`, step 3 |
+| The extractor | A candidate below the threshold: `drop_recorded` row 2, reason `below setting`, right after the `optional` row | Candidates at or above it, as 4.2 | `ledgr_extract.drop_recorded`, `model_asks` |
+
+The tool's rule and the block's differ on purpose (13.6, 3): the block has no revise exemption.
+
+### 13.3 What `declare_asks` returns
+
+Every `declare_asks` result carries `below_setting` (empty when none) and `setting: {"threshold", "below"}`:
+the ordinary result, a refusal (no summary, `items` not an array, the identity check, an internal error) and an off
+space's (`result()` fills both; with no session read, `setting_now()` takes the snapshot's threshold, else
+`config.json`'s). An item the setting kept out:
+
+- in `items`, in its place: `{"item", "handle": null, "level", "kind", "text", "state": "below_setting", "counted":
+  false, "suggestion": false, "effect": "below_setting"}`, with `repeat_of`, `repeat_status`, `repeat_match` or
+  `repeat_result` when the item named a handle (`repeats` then lists it with that effect); `handles` stays aligned
+  with `items` (null there);
+- in `below_setting`: `{"item", "level", "kind", "text"}`;
+- never in `turn_declared`, the pointer, `pointer_counts` or `totals`;
+- `do_next` begins with the fixed sentence "The user's setting keeps only <threshold> asks in ledgr: say each item
+  listed in below_setting in one line of prose, and do not call it an ask." and goes on with the sentence of 5.6 it
+  would otherwise be;
+- the text (rendered from the JSON, 5.6) counts only what was recorded and lists the others under "Not recorded,
+  below the user's setting (ledgr keeps only <threshold> asks):", one line each, `- item N level/kind: text`.
+
+A call whose every item is below the setting spools nothing (`call` 0, `event_id` null, the turn file only marked,
+4.1) and returns no pointer: `turn_declared` holds nothing of it. When an earlier call of the same turn declared a
+counted item, that turn's pointer stands, as for an empty call (13.6, 2). Such a call is `ok` and not an error:
+`isError` only when every item was rejected.
+
+From `test_mcp.py` (threshold `blocking`, `drop`; a blocking and a needed item in one call; keys trimmed):
+
+```json
+{"ok": true, "turn": 2, "threshold": "blocking",
+ "items": [{"item": 1, "handle": "A22", "level": "blocking", "kind": "decide", "text": "Choose the payment provider", "state": "open", "counted": true, "suggestion": false, "effect": "new"},
+           {"item": 2, "handle": null, "level": "needed", "kind": "review", "text": "Review the recipe card footer", "state": "below_setting", "counted": false, "suggestion": false, "effect": "below_setting"}],
+ "handles": ["A22", null],
+ "below_setting": [{"item": 2, "level": "needed", "kind": "review", "text": "Review the recipe card footer"}],
+ "setting": {"threshold": "blocking", "below": "drop"},
+ "turn_declared": [{"handle": "A22", "level": "blocking", "state": "open", "counted": true, "text": "Choose the payment provider"}],
+ "pointer": "ledgr: 1 item for you, 1 blocking", "pointer_counts": {"items": 1, "blocking": 1},
+ "do_next": "The user's setting keeps only blocking asks in ledgr: say each item listed in below_setting in one line of prose, and do not call it an ask. End your reply with the pointer line; do not list these items in prose or in a ledgr-asks block.",
+ "writer": "applied", "warnings": []}
+```
+
+The server's `INSTRUCTIONS` and the tool descriptions are unchanged: the result's JSON carries the rule.
+
+### 13.4 The session is told (drop at threshold `blocking`)
+
+| When | What is printed (model context) | Record |
+|---|---|---|
+| SessionStart, on, `ledgr` or `both` | The mode's wording, then `bin/lib/asks-instruction-blocking-only.txt` (32 words): "The user's ledgr setting keeps only what blocks you. Declare only blocking items. Anything else the user should do or decide, say in one line of prose and do not declare it." | `instruct_blocking_only: true` |
+| A real prompt, the setting turned on since the session was last told (a running session; one from before this build) | That file, once | `instruct_blocking_only: true` |
+| A real prompt that prints a mode's wording (a handoff change, off to on, a session first seen at a prompt) while on | The wording, then that file again | kept |
+| A real prompt, the setting turned off since the session was told | `asks-instruction-blocking-only-off.txt` (12 words): "ledgr: the user's setting keeps needed items again. Declare them as before." | the key removed |
+| SessionStart (a resume) after it turned off | The mode's wording alone; the next real prompt prints the off line | kept until then |
+| `prose`; an off space; a threshold of `needed` or `optional` in a session never told | Nothing (no producer makes an ask below `needed` any more); in `prose` a mark left from before goes, unprinted | the key removed (`prose`), else untouched |
+
+It is the mechanism of a handoff change (the record's `instruct_mode`), with its own key beside it
+(`claude_hook.py` `blocking_only_told`, `start_session`): a record never told carries no key, so with the default
+setting no record is written that was not written before. The hooks read the threshold from `config.json`
+(`ledgr_config.blocking_only`), not from the snapshot: no read of `snapshot.json` at SessionStart. Order at a prompt:
+the landing, a changed mode's wording, the blocking-only text or the off line, then the note (6).
+
+### 13.5 What does not change
+
+Nothing already recorded: no migration, no change to the store, the writer, `snapshot.json`, the panel's fold for
+items below the threshold, `open_asks` or `resolve_asks`. A needed ask recorded before the switch stays a folded
+suggestion until someone closes it. With `"fold"` every `declare_asks` result carries `below_setting: []` and
+`setting`, and nothing else differs from 40a6b7b: no item held, the same events, the same `handles`, `ok`, `isError`,
+`do_next` and text; a block keeps every item and gets no `dropped` key; `drop_recorded` drops as 4.2 did; no hook
+prints anything new.
+
+### 13.6 Where the rule was silent: the plainest reading taken
+
+1. **The kept-out row's `state`.** The rule names `handle`, `effect` and `counted`; the row's other keys keep their
+   meaning, so `state` is `"below_setting"` (not a verdict: the item has none) and `suggestion` false.
+2. **An all-below call after a counted call of the same turn.** "Returns no pointer" read for the call's own items:
+   the turn's pointer (the earlier call's counted items) stands, as an empty call's does at 40a6b7b, because
+   `do_next`'s "Nothing this turn counts as needing the user: end your reply without a pointer line." would be false
+   there. With nothing else declared in the turn there is no pointer.
+3. **A block's revisions.** The rule drops a block's items below the threshold with no revise exemption: a block item
+   that restates or revises a recorded ask below the threshold is dropped too, and the recorded ask is left as it is
+   (a block event never touches an ask it does not name, 3.3).
+4. **`same_turn` and `reopened`.** Read as revisions of a recorded ask (applied), not as new asks; a kept-out item
+   never enters the turn file, so `same_turn` always names one that was recorded.
+5. **The hooks' threshold.** `config.json`'s, not the snapshot's (the writer's snapshot follows the same file).
+6. **Telling a resumed session.** The rule names the prompt for a change; SessionStart prints the blocking-only text
+   when on and otherwise leaves the record, so a session resumed after the setting turned off learns it at its next
+   real prompt.
+7. **The defaults.** The key is not written into a new `config.json` (13.1).
+
+### 13.7 Tests and the corpus
+
+- `test_mcp.py` `below_setting_section` (24 checks): the accessors; `drop_recorded`; a block through `extract()` with
+  drop, with fold, and at the snapshot's threshold; the server with a recording fake writer: a mixed call, an
+  all-below call, one after a counted call, a confirm and a raise-again held beside a revise applied, a refusal, and
+  fold. One hygiene check more holds that every `declare_asks` result of the whole suite carries both fields (266
+  checks to 291).
+- `test-hooks.sh`, section "blocking only" (21 checks): both texts word for word; SessionStart in `ledgr`, `both`,
+  `prose`, an off space, at `needed`, and with no key (no record key written); a running session turned on, off, on;
+  a handoff change while on; a switch to `prose` and back; a resume after it turned off; a session first seen at a
+  prompt (264 to 285).
+- The corpus (`below_threshold` in a case sets the key; `test_corpus.mjs` writes it only when given):
+
+| Case | Green from | Expected |
+|---|---|---|
+| `below-setting-dropped` | 9 | Blocking and needed declared in one call at `blocking` with drop: only the blocking one recorded and counted; `below_setting` names the other; the pointer counts one; `do_next` begins with the setting's sentence |
+| `below-setting-fold` | 9 | The same call with the key unset: both recorded, the needed one a suggestion, as before; `below_setting` empty, `setting` fold |
+| `below-setting-candidate` | 9 | The extractor returns a candidate hinted needed and one hinted blocking: the needed one is no item and the note never names it; the blocking one is unconfirmed as before |
+| `below-setting-revise` | 9 | `repeat_of` naming a recorded open blocking ask, at needed: revised under the same handle, now a suggestion; nothing in `below_setting` |
+| `below-setting-confirm-held` | 9 | `repeat_of` naming a candidate, at needed: not recorded, the candidate unchanged byte for byte, lapsed at the turn's end |
+| `below-setting-block` | 9 | A block with a blocking and a needed item: only the blocking one recorded |
+
+`node tests/test_corpus.mjs --at 9`: `corpus: 38 cases at 9: 38 passing, 0 failing as expected`. The six run against
+40a6b7b's code (`--at 8`): `corpus: 38 cases at 8: 32 passing, 6 failing as expected`, each for the behaviour it names
+(the fold and revise cases on the two new fields alone, their behaviour being unchanged).

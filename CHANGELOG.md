@@ -4,7 +4,30 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks, declared first (8 of 8): the documents (2026-12-07)
+### Asks below the threshold: a setting (2026-12-07)
+
+- Jesse, on the asks his panel folds away: "I see a TON of asks that fall below the threshold of my current
+  setting. All that's doing is cluttering the view and those will _never_ get reviewed"; and on a rule that
+  nothing below the threshold be recorded: "make it a setting maybe?". So it is one: `config.json`
+  `extract.belowThreshold`, `"fold"` (the default: an ask below the threshold is kept and shown folded, as
+  before) or `"drop"`. The settings dialog's row "Asks below the threshold" (Kept, folded / Not recorded)
+  sits under Threshold and writes it. `docs/design/Asks.md` 13.
+- With `"drop"`, nothing new below the threshold is recorded. `declare_asks` holds back an item that would
+  make a new ask or confirm a candidate, and its result says so in the JSON (`below_setting`, `setting`, the
+  item's `effect: "below_setting"` with no handle, and a first sentence in `do_next` telling the agent to
+  say it in one line of prose); an item that revises a recorded ask is applied whatever its level. A block's
+  items below the threshold and the extractor's guesses below it are dropped (`below setting`). Nothing
+  already recorded is touched.
+- With `"drop"` and the threshold `blocking`, the session is told: 32 words after the instruction at
+  SessionStart (`asks-instruction-blocking-only.txt`), once at the next prompt when the state turns on, and
+  one line when it turns off. Never in `prose` or an off space, and nothing at `needed`, where no producer
+  makes an ask below the threshold any more.
+- The key is not written into a new `config.json`, so a later change of default is not frozen in old files.
+- Suites: hooks 264 to 285, MCP 266 to 291, settings 876 to 956. The corpus gains six cases, each failing
+  on 40a6b7b's code: `38 cases at 9: 38 passing`.
+- Not seen by eye: the row in the dialog.
+
+### 40a6b7b: asks, declared first (8 of 8), the documents
 
 - The documents brought up to what the code commits do, the review's fixes (2e7e032) included; no code or test
   changed but one sentence of the installer's question on the closing list (`setup/ledgr_setup.py`), which

@@ -1,0 +1,132 @@
+{
+ "v": 1,
+ "name": "below-setting-dropped",
+ "about": "Asks.md 13: at threshold blocking with extract.belowThreshold drop, a blocking and a needed item declared in one call: only the blocking one is recorded and counted; the needed one is in below_setting (handle null, effect below_setting, not counted), the pointer counts one, and do_next begins with the setting's sentence.",
+ "green_from": 9,
+ "threshold": "blocking",
+ "handoff": "ledgr",
+ "below_threshold": "drop",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Add a checkout for premium recipe subscriptions."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Choose the payment provider for premium recipe subscriptions",
+     "options": [
+      "Provider North",
+      "Provider South"
+     ],
+     "recommended": "Provider North",
+     "summary": "Pick one of the two providers; I stopped before the checkout page because the two need different webhooks. I recommend Provider North: it already handles the shop's gift cards."
+    },
+    {
+     "level": "needed",
+     "kind": "review",
+     "text": "Review the new wording on the recipe card footer",
+     "summary": "Read the footer text on any recipe card on staging and say whether it reads right; the change is live on staging only."
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "item": 1,
+      "handle": "A3",
+      "effect": "new",
+      "state": "open",
+      "counted": true
+     },
+     {
+      "item": 2,
+      "handle": null,
+      "level": "needed",
+      "effect": "below_setting",
+      "counted": false
+     }
+    ],
+    "handles": [
+     "A3",
+     null
+    ],
+    "below_setting": [
+     {
+      "item": 2,
+      "level": "needed",
+      "kind": "review",
+      "text": "Review the new wording on the recipe card footer"
+     }
+    ],
+    "setting": {
+     "threshold": "blocking",
+     "below": "drop"
+    },
+    "turn_declared": [
+     {
+      "handle": "A3",
+      "level": "blocking",
+      "counted": true
+     }
+    ],
+    "pointer": "ledgr: 1 item for you, 1 blocking",
+    "pointer_counts": {
+     "items": 1,
+     "blocking": 1
+    },
+    "do_next": "The user's setting keeps only blocking asks in ledgr: say each item listed in below_setting in one line of prose, and do not call it an ask. End your reply with the pointer line; do not list these items in prose or in a ledgr-asks block.",
+    "ok": true
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The checkout page is built up to the payment step, which waits for the provider choice. The new recipe card footer is on staging if you want to read it.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "text": "Choose the payment provider for premium recipe subscriptions",
+    "turn": 5,
+    "created_turn": 5
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

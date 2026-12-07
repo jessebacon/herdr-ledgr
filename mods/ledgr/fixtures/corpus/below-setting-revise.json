@@ -1,0 +1,106 @@
+{
+ "v": 1,
+ "name": "below-setting-revise",
+ "about": "Asks.md 13: at threshold blocking with drop, a declaration with repeat_of naming a recorded open blocking ask and a lower level (needed) revises it: applied as declared under the same handle (the ask exists, its level is the agent's), now a suggestion; nothing goes to below_setting.",
+ "green_from": 9,
+ "threshold": "blocking",
+ "handoff": "ledgr",
+ "below_threshold": "drop",
+ "given": {
+  "turn": 3,
+  "next": {
+   "A": 3
+  },
+  "items": [
+   {
+    "handle": "A2",
+    "text": "Choose whether recipe ratings show on the search results page",
+    "turn": 3,
+    "kind": "decide",
+    "level": "blocking",
+    "summary": "Say yes or no; the ratings widget is built and switched off."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "The search page is fine without ratings for now; carry on with the category pages."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A2",
+     "level": "needed",
+     "kind": "decide",
+     "text": "Choose whether recipe ratings show on the search results page and the category pages",
+     "options": [
+      "show",
+      "hide"
+     ],
+     "summary": "Say show or hide for both pages; the category pages are built with the widget switched off, so nothing waits on it."
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "item": 1,
+      "handle": "A2",
+      "effect": "revised",
+      "repeat_of": "A2",
+      "state": "suggestion",
+      "counted": false
+     }
+    ],
+    "handles": [
+     "A2"
+    ],
+    "below_setting": [],
+    "setting": {
+     "threshold": "blocking",
+     "below": "drop"
+    },
+    "pointer": null,
+    "do_next": "Nothing this turn counts as needing the user: end your reply without a pointer line."
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The category pages are built; the ratings widget stays switched off on both pages until you choose.",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A2",
+    "origin": "declared",
+    "level": "needed",
+    "state": "suggestion",
+    "counted": false,
+    "text": "Choose whether recipe ratings show on the search results page and the category pages",
+    "turn": 4,
+    "created_turn": 3
+   }
+  ],
+  "open_asks": {
+   "counted": [],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A2"
+   ],
+   "count": 0,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 0,
+   "b": 0
+  }
+ }
+}

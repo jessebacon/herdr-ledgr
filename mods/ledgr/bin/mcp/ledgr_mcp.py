@@ -61,6 +61,12 @@ text}: writer_stalled, writer_behind, handles_pending, cold_unreadable, syntheti
 item its `effect` (new, same_turn, revised, confirmed, reopened, raised_again with `closed`) and `repeat_result`
 for a repeat_of that names no recorded ask; open_asks lists the open rows (counted first, at most MAX_LIST) with
 their state, the unconfirmed ones and the ones closed in the last 7 days, with `totals`.
+Below the threshold (docs/design/Asks.md 13): with config.json extract.belowThreshold "drop", an item of a
+declare_asks call whose level is below the verdict's threshold and that would make a new ask (effect new or
+raised_again) or confirm an unconfirmed one is not spooled and not written to the turn file; it appears in `items`
+with handle null, effect "below_setting", counted false, and in `below_setting` ({item, level, kind, text}), and
+do_next begins with DO_NEXT_BELOW. One that revises a recorded ask is applied as declared. Every declare_asks
+result carries `below_setting` (empty when none) and `setting` ({threshold, below}).
 Unconfirmed asks (docs/design/Asks.md 3.1, commit 4): what the extractor's model read in the agent's prose
 is kept `unconfirmed`, never counted and never among `open`. Its handle is known: declare_asks with
 repeat_of naming it (or with its text) reaches the writer as a declaration of that item, which keeps its
@@ -711,6 +717,12 @@ DO_NEXT = {
     "warned": "Tell the user what the warnings say, list these items in your reply, then end it with the pointer line.",
 }
 DO_NEXT_SUMMARY = "Call declare_asks again with a summary on every item."
+# Asks.md 13: extract.belowThreshold "drop". An item below the threshold whose effect would make a new ask (new, raised
+# again from a closed one) or confirm an unconfirmed one is not recorded; one that revises a recorded ask is.
+BELOW_EFFECTS = ("new", "raised_again", "confirmed")
+# ...and the sentence do_next then begins with, before the one it would otherwise be.
+DO_NEXT_BELOW = ("The user's setting keeps only {threshold} asks in ledgr: say each item listed in below_setting in one "
+                 "line of prose, and do not call it an ask.")
 RECENT_CLOSED_MS = 7 * 86400_000        # open_asks lists the closed asks of the last 7 days
 MAX_CLOSED = 15                         # ...at most this many
 MAX_LIST = 40                           # open_asks' open rows at most (counted ones are never left out)
@@ -728,9 +740,29 @@ def warning(code, text):
 
 def result(name, data, error=False):
     """A tool's answer: `data` is the structured content, whole, and the text is rendered from it alone
-    (render), so nothing exists only in the text (Asks.md 5.6, R8)."""
+    (render), so nothing exists only in the text (Asks.md 5.6, R8). Every declare_asks result carries
+    `below_setting` (empty when none) and `setting` (Asks.md 13)."""
     data.setdefault("warnings", [])
+    if name == "declare_asks":
+        data.setdefault("below_setting", [])
+        if "setting" not in data:
+            data["setting"] = setting_now()
     return text_result(render(name, data), data, error)
+
+
+def setting_of(threshold, cfg):
+    """declare_asks' `setting` (Asks.md 13): {threshold: the one the verdicts are read at, below: config.json's
+    extract.belowThreshold, fold or drop}."""
+    return {"threshold": threshold, "below": K.below_threshold(cfg)}
+
+
+def setting_now():
+    """`setting` for a declare_asks result that read no session (a refusal, an off space, an error): the threshold
+    snapshot.json says, else config.json's."""
+    try:
+        return setting_of(X.verdict_threshold(), K.load(create=False))
+    except Exception:                          # never fails a result
+        return {"threshold": "needed", "below": "fold"}
 
 
 def render(name, data):
@@ -785,9 +817,12 @@ def effect_tail(r, threshold):
 
 def render_declare(data):
     items, rejected, td = data.get("items") or [], data.get("rejected") or [], data.get("turn_declared") or []
+    below = data.get("below_setting") or []
+    # Asks.md 13: an item the user's setting kept out is in `items` (effect below_setting) and in below_setting.
+    items = [r for r in items if r.get("effect") != "below_setting"]
     stand = bool(data.get("earlier_items_stand"))
     lines = []
-    if not items and rejected:
+    if not items and (rejected or below):
         lines.append("ledgr recorded nothing" + (" (earlier items of this turn stand)." if stand else "."))
     elif not items:
         lines.append("ledgr: this call declared nothing; the items declared earlier in this turn stand." if td
@@ -799,6 +834,10 @@ def render_declare(data):
         for r in items:
             lines.append(f"- {r.get('handle') or '(handle pending)'} {r.get('level')}/{r.get('kind')}: {r.get('text')}"
                          f"{effect_tail(r, data.get('threshold'))}")
+    if below:
+        th = (data.get("setting") or {}).get("threshold") or data.get("threshold")
+        lines.append(f"Not recorded, below the user's setting (ledgr keeps only {th} asks):")
+        lines += [f"- item {r.get('item')} {r.get('level')}/{r.get('kind')}: {r.get('text')}" for r in below]
     if rejected:
         lines.append("Not recorded:")
         lines += [f"- item {r['item']}: {r['reason']}" for r in rejected]
@@ -1302,7 +1341,15 @@ class Server:
         cfg = K.load(create=False)
         # The threshold every verdict here is read at: snapshot.json's (the writer's), else config.json's.
         threshold, mode = sa0["threshold"], handoff_of(cfg)
-        asks = [a for _, a in accepted]
+        setting = setting_of(threshold, cfg)
+        # Asks.md 13: with extract.belowThreshold "drop", an accepted item below that threshold that would make a new ask
+        # or confirm an unconfirmed one is neither spooled nor written to the turn file (a candidate it named is left
+        # to lapse); one that revises a recorded ask (open, deferred, answered, or this turn's) is applied as declared.
+        held = {id(a) for _, a in accepted if setting["below"] == "drop" and extra[id(a)]["effect"] in BELOW_EFFECTS
+                and K.below(a["level"], threshold)}
+        below_rows = [{"item": n, "level": a["level"], "kind": a["kind"], "text": a["text"]}
+                      for n, a in accepted if id(a) in held]
+        asks = [a for _, a in accepted if id(a) not in held]
         ev_id, calls, earlier = None, 0, 0
         with C.Lock("mcp-" + sid):
             prev = C.read_json(state_path)
@@ -1374,17 +1421,30 @@ class Server:
                 C.write_json(state_path, st)
         log(f"declare {sid} turn={turn} call={calls} accepted={len(asks)} rejected={len(rejected)} "
             f"turn_declared={len(declared)} pointer_counted={n_counted} blocking={blocking} "
-            f"handles={handles} applied={applied} event={ev_id}")
+            f"handles={handles} applied={applied} event={ev_id}"
+            + (f" below_setting={[r['item'] for r in below_rows]} (threshold {threshold})" if below_rows else ""))
         # The session's unconfirmed asks as they stand now (Asks.md 5.2): after the wait, so one this call
         # confirmed is no longer among them.
         unc, unc_more = unconfirmed_of(sid, sa["rows"], UNCONFIRMED_SHORT)
         by_h = rows_by_handle(sa["rows"])
+        hmap = {id(a): h for a, h in zip(asks, handles)}
         rows = []
-        for (n, a), h in zip(accepted, handles):
+        for n, a in accepted:
+            x = extra[id(a)]
+            if id(a) in held:
+                # Asks.md 13: kept out by the user's setting: no handle, never counted.
+                row = {"item": n, "handle": None, "level": a["level"], "kind": a["kind"], "text": a["text"],
+                       "state": "below_setting", "counted": False, "suggestion": False, "effect": "below_setting"}
+                if a.get("repeat_of_handle"):
+                    row.update(repeat_of=a["repeat_of_handle"], repeat_status=a["repeat_status"], repeat_match=a["repeat_match"])
+                if "repeat_result" in x:
+                    row["repeat_result"] = x["repeat_result"]
+                rows.append(row)
+                continue
+            h = hmap.get(id(a))
             v = declared_verdict(h, a, by_h, sa["threshold"], readable)
             row = {"item": n, "handle": h, "level": a["level"], "kind": a["kind"], "text": a["text"],
                    "state": v["state"], "counted": v["counted"], "suggestion": v["suggestion"]}
-            x = extra[id(a)]
             row["effect"] = x["effect"]
             if a.get("repeat_of_handle"):
                 row.update(repeat_of=a["repeat_of_handle"], repeat_status=a["repeat_status"], repeat_match=a["repeat_match"])
@@ -1427,22 +1487,26 @@ class Server:
             notes.append("quotes are checked against your reply when the turn ends, so keep them verbatim")
         do_next = (DO_NEXT["none"] if not pointer else DO_NEXT["warned"] if stalled or kept
                    else DO_NEXT["both"] if mode == "both" else DO_NEXT["ledgr"])
-        data = {"ok": bool(asks) or not rejected, "session_id": sid, "terminal": t, "turn": turn,
+        if below_rows:
+            do_next = DO_NEXT_BELOW.format(threshold=threshold) + " " + do_next
+        data = {"ok": bool(accepted) or not rejected, "session_id": sid, "terminal": t, "turn": turn,
                 "synthetic": ctx["synthetic"], "call": calls, "event_id": ev_id, "replaces_turn": False,
-                "threshold": threshold, "items": rows, "handles": handles,
+                "threshold": threshold, "items": rows, "handles": [r["handle"] for r in rows],
                 "repeats": [{"item": r["item"], "of": r["repeat_of"], "status": r["repeat_status"], "match": r["repeat_match"],
                              "effect": r["effect"]} for r in rows if r.get("repeat_of")],
                 "rejected": rejected, "notes": notes, "earlier_items_stand": earlier > 0, "turn_declared": declared,
                 "pointer": pointer, "pointer_counts": {"items": n_counted, "blocking": blocking}, "handoff": mode,
                 "do_next": do_next, "unconfirmed": unc, "unconfirmed_more": unc_more,
-                "totals": totals_of(sa["rows"], sa["threshold"]), "writer": applied, "warnings": warnings}
+                "totals": totals_of(sa["rows"], sa["threshold"]), "writer": applied, "warnings": warnings,
+                "below_setting": below_rows, "setting": setting}
         if wstat:
             data["writer_status"] = wstat
         if ctx.get("note"):
             data["note"] = ctx["note"]
         if kept:
             data["cold"] = cold
-        return result("declare_asks", data, error=bool(items) and not asks)
+        # An error only when every item was rejected: one the user's setting kept out was accepted (Asks.md 13).
+        return result("declare_asks", data, error=bool(items) and not accepted)
 
     def wait_handles(self, sid, turn, asks, ev_ids=None):
         """(handles, how, status) once the writer has ingested our spool file(s); how is applied, held (the

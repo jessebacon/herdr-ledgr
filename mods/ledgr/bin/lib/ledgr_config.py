@@ -37,6 +37,9 @@ DEFAULT_CONFIG = {
         "threshold": "needed",          # the mod's: asks at or above this level (optional < needed <
                                         # blocking) are open rows and count on the chip; lower ones
                                         # are kept as suggestions. Read again when the file changes
+        # "belowThreshold" (docs/design/Asks.md 13): "fold" (missing reads so) or "drop"; below_threshold().
+        # Not among the defaults written: a missing key is fold, so a new file behaves as an old one, and a
+        # default written into every new file would stay there if the default ever changed (retention_days).
     },
     "surface": {"openPanelOnAsks": False},
     "branch": {"maxDepth": 2},
@@ -76,6 +79,42 @@ def handoff(cfg):
     m = (cfg.get("asks") or {}).get("handoff") if isinstance(cfg.get("asks"), dict) else None
     m = m.strip().lower() if isinstance(m, str) else ""
     return m if m in HANDOFF_MODES else "ledgr"
+
+
+LEVELS = ("optional", "needed", "blocking")     # lowest to highest (ledgr_asks.LEVELS, store.js LEVELS)
+BELOW_MODES = ("fold", "drop")
+
+
+def threshold(cfg):
+    """extract.threshold, as store.js thresholdOf reads it: optional, needed or blocking, trimmed and in any case;
+    anything else is needed."""
+    ex = cfg.get("extract") if isinstance(cfg, dict) and isinstance(cfg.get("extract"), dict) else {}
+    v = ex.get("threshold")
+    v = str(v).strip().lower() if v is not None else ""
+    return v if v in LEVELS else "needed"
+
+
+def below_threshold(cfg):
+    """extract.belowThreshold (docs/design/Asks.md 13): what becomes of an ask below the threshold that nobody
+    recorded yet. "fold" (the default: recorded, shown folded as a suggestion) or "drop" (not recorded, by the
+    MCP server, a block at Stop or the extractor). Exactly "drop" is drop (config.js belowThresholdOf); anything
+    else, a missing key included, reads as fold."""
+    ex = cfg.get("extract") if isinstance(cfg, dict) and isinstance(cfg.get("extract"), dict) else {}
+    return "drop" if ex.get("belowThreshold") == "drop" else "fold"
+
+
+def below(level, th):
+    """True when `level` is below the threshold `th` (an unknown threshold reads as needed, an unknown level as
+    needed)."""
+    th = th if th in LEVELS else "needed"
+    level = level if level in LEVELS else "needed"
+    return LEVELS.index(level) < LEVELS.index(th)
+
+
+def blocking_only(cfg):
+    """The user keeps only what blocks the agent (Asks.md 13): belowThreshold "drop" with the threshold blocking.
+    The hooks then tell the session (lib/asks-instruction-blocking-only.txt)."""
+    return below_threshold(cfg) == "drop" and threshold(cfg) == "blocking"
 
 
 def defaults():

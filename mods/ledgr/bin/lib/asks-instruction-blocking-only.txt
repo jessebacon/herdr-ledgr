@@ -1,0 +1,1 @@
+The user's ledgr setting keeps only what blocks you. Declare only blocking items. Anything else the user should do or decide, say in one line of prose and do not declare it.

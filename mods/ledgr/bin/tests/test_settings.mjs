@@ -4,7 +4,9 @@
 //   the scale: config.js textScaleOf (the clamp to 0.8-1.6 and the 0.05 step), stepScale, scaleText (half
 //     pixels), withScale (Herdr's theme left as it is), the default in config.js and ledgr_config.py;
 //   the rows: settings.js settingRows (order, labels, values), spaceRows (Herdr's spaces by name, then an
-//     off id Herdr no longer has), editFor (each row's change to config.json, bad values refused; Open files
+//     off id Herdr no longer has), editFor (each row's change to config.json, bad values refused; Asks below the
+//     threshold, extract.belowThreshold, 2026-12-07: config.js belowThresholdOf, its place under Threshold, its two
+//     values and their lines, the click that writes it and nothing else, a stale file refused; Open files
 //     with, links.editor, 2026-11-10: the presets, a command of your own, a shell or a terminal refused; Idle
 //     sessions move out of store.json, retention.coldDays, retention Phase 2: 0 "never" to 60, retention.turns
 //     kept, its words, its − and +);
@@ -238,18 +240,33 @@ try {
   A.match(fs.readFileSync(path.join(MOD, "bin/lib/ledgr_config.py"), "utf8"), /"links": \{"editor": "open"\}/, "ledgr_config.py mirrors links.editor: open");
 
   // ── the rows ───────────────────────────────────────────────────────────
-  A.deepEqual(S.SETTING_KEYS, ["textScale", "threshold", "handoff", "pasteIntoPrompt", "animations", "foldAsksWhileWorking", "openPanelOnAsks", "retentionDays", "coldDays", "maxDepth", "editor", "spaces"], "the rows in the dialog's order (Closed items stay in the list with the list's rows, 2026-11-19; Idle sessions move out of store.json after it, Phase 2)");
+  A.deepEqual(S.SETTING_KEYS, ["textScale", "threshold", "belowThreshold", "handoff", "pasteIntoPrompt", "animations", "foldAsksWhileWorking", "openPanelOnAsks", "retentionDays", "coldDays", "maxDepth", "editor", "spaces"], "the rows in the dialog's order (Closed items stay in the list with the list's rows, 2026-11-19; Idle sessions move out of store.json after it, Phase 2; Asks below the threshold directly under Threshold, 2026-12-07)");
   for (const k of S.SETTING_KEYS) { A.ok(Array.isArray(W.SETTING_WORDS[k]) && W.SETTING_WORDS[k][0] && W.SETTING_WORDS[k][1].length > 20, `${k}: a label and a line in words.js`); A.ok(S.SETTING_PATHS[k], `${k}: its config.json path`); }
   const rows0 = S.settingRows(C.DEFAULTS, []);
+  const row0 = (k) => rows0.find((r) => r.key === k);
   A.deepEqual(rows0.map((r) => r.key), S.SETTING_KEYS);
-  A.deepEqual(Object.fromEntries(rows0.map((r) => [r.key, r.value])), { textScale: 1, threshold: "needed", handoff: "ledgr", pasteIntoPrompt: true, animations: true,
+  A.deepEqual(Object.fromEntries(rows0.map((r) => [r.key, r.value])), { textScale: 1, threshold: "needed", belowThreshold: "fold", handoff: "ledgr", pasteIntoPrompt: true, animations: true,
     foldAsksWhileWorking: false, openPanelOnAsks: false, retentionDays: S.clampDays(C.DEFAULTS.retention_days), coldDays: 7, maxDepth: 2, editor: "open", spaces: [] }, "the defaults' values");
-  A.equal(rows0[0].label, "Text scale"); A.equal(rows0[2].label, "Who owns the closing list"); A.equal(rows0[10].label, "Open files with"); A.equal(rows0[10].path, "links.editor");
-  A.equal(rows0[11].path, "spaces.disabled");
+  A.equal(rows0[0].label, "Text scale"); A.equal(row0("handoff").label, "Who owns the closing list"); A.equal(row0("editor").label, "Open files with"); A.equal(row0("editor").path, "links.editor");
+  A.equal(row0("spaces").path, "spaces.disabled");
+  // Asks below the threshold (extract.belowThreshold, 2026-12-07): directly under Threshold, two values, a line
+  // in words for each; config.js belowThresholdOf is the one reading (only exactly "drop" is drop).
+  A.equal(rows0.findIndex((r) => r.key === "belowThreshold"), rows0.findIndex((r) => r.key === "threshold") + 1, "directly under Threshold");
+  A.equal(row0("belowThreshold").label, "Asks below the threshold"); A.equal(row0("belowThreshold").path, "extract.belowThreshold");
+  A.deepEqual(C.BELOW_THRESHOLD_MODES, ["fold", "drop"]); A.deepEqual(W.BELOW_THRESHOLD_WORDS, { fold: "Kept, folded", drop: "Not recorded" }, "the two values as the row names them");
+  A.equal(row0("belowThreshold").words, "An ask below the threshold is kept and shown folded.", "fold: its line");
+  A.equal(S.settingRows({ extract: { belowThreshold: "drop" } }, []).find((r) => r.key === "belowThreshold").words,
+    "An ask below the threshold is not kept: the agent is told and says it in a line of prose. What is already recorded stays.", "drop: its line");
+  A.equal(W.SETTING_WORDS.belowThreshold[1], W.BELOW_THRESHOLD_LINES.fold, "words.js SETTING_WORDS carries the fold line (the default)");
+  A.equal(C.belowThresholdOf({ extract: { belowThreshold: "drop" } }), "drop"); A.equal(C.belowThresholdOf({ extract: { belowThreshold: "fold" } }), "fold");
+  A.equal(C.belowThresholdOf({ extract: { threshold: "needed" } }), "fold", "a missing key: fold"); A.equal(C.belowThresholdOf({}), "fold"); A.equal(C.belowThresholdOf(null), "fold"); A.equal(C.belowThresholdOf(undefined), "fold");
+  A.equal(C.belowThresholdOf({ extract: null }), "fold"); A.equal(C.belowThresholdOf({ extract: "drop" }), "fold", "extract that is not an object");
+  for (const bad of ["DROP", " drop", "drop ", "Drop", "dropped", "keep", "", "none", true, 1, null, {}, ["drop"]]) A.equal(C.belowThresholdOf({ extract: { belowThreshold: bad } }), "fold", `${JSON.stringify(bad)}: fold`);
+  A.equal(C.belowThresholdOf(C.DEFAULTS), "fold", "the defaults: fold");
   // Idle sessions move out of store.json (retention.coldDays, retention Phase 2): 0 "never" to 60 here, the
   // reading the writer uses (config.js coldDaysOf), its line in words.
-  A.equal(rows0[8].key, "coldDays"); A.equal(rows0[8].label, "Idle sessions move out of store.json"); A.equal(rows0[8].path, "retention.coldDays");
-  A.ok(/ledgr-data\/cold\//.test(rows0[8].words) && /Set to never, every one comes back/.test(rows0[8].words), "its line: where they go, and that never brings every one back");
+  A.equal(row0("coldDays").label, "Idle sessions move out of store.json"); A.equal(row0("coldDays").path, "retention.coldDays");
+  A.ok(/ledgr-data\/cold\//.test(row0("coldDays").words) && /Set to never, every one comes back/.test(row0("coldDays").words), "its line: where they go, and that never brings every one back");
   A.equal(C.DEFAULTS.retention.coldDays, 7, "the default: 7 days"); A.equal(C.DEFAULTS.retention.turns, 12, "beside retention.turns");
   A.deepEqual(S.COLD_RANGE, { min: 0, max: 60 }, "the row's range (config.js reads up to 365)");
   A.equal(S.coldDaysOf, C.coldDaysOf, "one reading of retention.coldDays (config.js)");
@@ -260,8 +277,8 @@ try {
   A.equal(S.clampColdDays(-3), 0); A.equal(S.clampColdDays(61), 60); A.equal(S.clampColdDays(6.6), 7); A.equal(S.clampColdDays("x"), 0);
   A.equal(S.clampColdDays(0.4), 1, "a part of a day is a day (as config.js coldDaysOf reads it), only 0 is never"); A.equal(S.coldDaysOf({ retention: { coldDays: 0.4 } }), 1);
   // Closed items stay in the list (retention_days, 2026-11-19): 1 to 30 days, its one line in words.
-  A.equal(rows0[7].label, "Closed items stay in the list"); A.equal(rows0[7].path, "retention_days");
-  A.ok(rows0[7].words.startsWith("After that they move under Closed, archived, where they can still be read and reopened"), "its line: where they go and that they can be read and reopened");
+  A.equal(row0("retentionDays").label, "Closed items stay in the list"); A.equal(row0("retentionDays").path, "retention_days");
+  A.ok(row0("retentionDays").words.startsWith("After that they move under Closed, archived, where they can still be read and reopened"), "its line: where they go and that they can be read and reopened");
   A.deepEqual(S.RETENTION, { min: 1, max: 30 });
   A.equal(S.retentionDaysOf({ retention_days: 5 }), 5); A.equal(S.retentionDaysOf({ retention_days: "7" }), 7, "a numeric string");
   A.equal(S.retentionDaysOf({ retention_days: 45 }), 30, "a hand-written 45 reads as 30, as the store and the writer read it (config.js retentionDays)");
@@ -270,9 +287,9 @@ try {
   for (const low of [0, -3, 0.4, 0.5]) A.equal(S.retentionDaysOf({ retention_days: low }), 1, `${low}: one day, never "archive at once"`);
   for (const bad of ["x", null, undefined, {}, true, false, ""]) A.equal(S.retentionDaysOf({ retention_days: bad }), S.clampDays(C.DEFAULTS.retention_days), `${JSON.stringify(bad)}: the default`);
   A.equal(S.clampDays(0), 1); A.equal(S.clampDays(31), 30); A.equal(S.clampDays(12.4), 12); A.equal(S.clampDays("x"), 1);
-  const cfgX = { ...C.DEFAULTS, instruct_block: false, extract: { threshold: "BLOCKING" }, ui: { textScale: 7, pasteIntoPrompt: false, animations: false, foldAsksWhileWorking: true },
+  const cfgX = { ...C.DEFAULTS, instruct_block: false, extract: { threshold: "BLOCKING", belowThreshold: "drop" }, ui: { textScale: 7, pasteIntoPrompt: false, animations: false, foldAsksWhileWorking: true },
     surface: { openPanelOnAsks: true }, branch: { maxDepth: 6 }, links: { editor: "  ZED " }, retention_days: 9, retention: { turns: 12, coldDays: "0" } };
-  A.deepEqual(Object.fromEntries(S.settingRows(cfgX, []).filter((r) => r.key !== "spaces").map((r) => [r.key, r.value])), { textScale: 1.6, threshold: "blocking", handoff: "prose",
+  A.deepEqual(Object.fromEntries(S.settingRows(cfgX, []).filter((r) => r.key !== "spaces").map((r) => [r.key, r.value])), { textScale: 1.6, threshold: "blocking", belowThreshold: "drop", handoff: "prose",
     pasteIntoPrompt: false, animations: false, foldAsksWhileWorking: true, openPanelOnAsks: true, retentionDays: 9, coldDays: 0, maxDepth: 6, editor: "zed" }, "values read as the mod and the hooks read them (instruct_block false is prose)");
   A.equal(S.settingRows({ links: { editor: "subl {path}:{line}" } }, []).find((r) => r.key === "editor").value, "subl {path}:{line}", "a command of your own, as written");
   A.equal(S.settingRows({ links: { editor: 7 } }, []).find((r) => r.key === "editor").value, "open", "anything else is the default");
@@ -292,6 +309,14 @@ try {
   A.deepEqual(ed("textScale", 1.2), { ui: { textScale: 1.2 } }); A.deepEqual(ed("textScale", 9), { ui: { textScale: 1.6 } }, "written clamped"); A.equal(S.editFor("textScale", "x"), null);
   A.deepEqual(ed("textScale", 1.1, { ui: { panel: { column: "c" }, animations: false }, btw: { autoSend: false } }), { ui: { panel: { column: "c" }, animations: false, textScale: 1.1 }, btw: { autoSend: false } }, "other keys kept");
   A.deepEqual(ed("threshold", "blocking", { extract: { model: "m" } }), { extract: { model: "m", threshold: "blocking" } }); A.equal(S.editFor("threshold", "loud"), null);
+  // Asks below the threshold: "fold" or "drop" inside `extract`, every other key of `extract` kept, nothing outside it touched.
+  A.deepEqual(ed("belowThreshold", "drop", { extract: { model: "m", threshold: "blocking" }, ui: { textScale: 1.1 } }), { extract: { model: "m", threshold: "blocking", belowThreshold: "drop" }, ui: { textScale: 1.1 } }, "written inside extract, the rest kept");
+  A.deepEqual(ed("belowThreshold", "fold", { extract: { threshold: "blocking", belowThreshold: "drop" } }), { extract: { threshold: "blocking", belowThreshold: "fold" } }, "back to fold");
+  A.deepEqual(ed("belowThreshold", "drop"), { extract: { belowThreshold: "drop" } }, "no extract yet: made");
+  A.deepEqual(ed("belowThreshold", "drop", { extract: "x" }), { extract: { belowThreshold: "drop" } }, "an extract that is not an object is replaced by one");
+  for (const bad of ["DROP", "Fold", "off", "", null, true, 0, {}, ["drop"], undefined]) A.equal(S.editFor("belowThreshold", bad), null, `refused: ${JSON.stringify(bad)}`);
+  A.match(S.savedLine("belowThreshold", "drop"), /^Asks below the threshold: Not recorded \(extract\.belowThreshold in ledgr-data\/config\.json\)\.$/);
+  A.match(S.savedLine("belowThreshold", "fold"), /^Asks below the threshold: Kept, folded \(extract\.belowThreshold in ledgr-data\/config\.json\)\.$/);
   A.deepEqual(ed("handoff", "prose"), { asks: { handoff: "prose" }, instruct_block: false }, "prose turns the instruction off, as the installer writes it");
   A.deepEqual(ed("handoff", "both", { instruct_block: false }), { asks: { handoff: "both" }, instruct_block: true }, "ledgr and both turn it on");
   A.equal(S.editFor("handoff", "loud"), null);
@@ -389,6 +414,8 @@ try {
     A.ok(r.all.includes("this space"), "the focused pane's space named");
     A.ok(r.all.includes(W.settingsFootWords(`${APP}/ledgr-data/config.json`)), "the footer: the path, edit anything else there");
     A.equal(UI().ids.get("st-threshold-blocking")._size, C.scaleText(11, 1.1), "the dialog draws at the file's scale (a choice's 11 at 110 %: 12)");
+    A.equal(UI().ids.get("st-belowThreshold-drop")._size, C.scaleText(11, 1.1), "Asks below the threshold: its choices at the file's scale too");
+    A.ok(r.all.includes("Kept, folded") && r.all.includes("Not recorded"), "both of its values named");
 
     // Text scale: + twice quickly (queued, both written, no stale), then −, then the reset.
     click("st-scale-up", cx); r = draw(v, cx); click("st-scale-up", cx);
@@ -401,6 +428,21 @@ try {
     r = draw(v, cx); A.ok(r.all.includes("100 %"));
     // The others, each through its own control.
     click("st-threshold-optional", cx); await drain(cx); A.equal(cfgFile().extract.threshold, "optional");
+    // Asks below the threshold: a click writes extract.belowThreshold and nothing else in the file.
+    { const before = cfgFile(), n0 = H().writes.length;
+      r = draw(v, cx); A.ok(r.all.includes(W.BELOW_THRESHOLD_LINES.fold) && !r.all.includes(W.BELOW_THRESHOLD_LINES.drop), "fold: its line shown, not drop's");
+      A.ok(UI().ids.has("st-ctl-belowThreshold") && UI().ids.has("st-belowThreshold-fold") && UI().ids.has("st-belowThreshold-drop"), "its control: one choice per value");
+      click("st-belowThreshold-fold", cx); await drain(cx); A.equal(H().writes.length, n0, "the value already shown: nothing written");
+      draw(v, cx); click("st-belowThreshold-drop", cx);
+      A.equal(S.settingRows(v.cfg, []).find((x) => x.key === "belowThreshold").value, "drop", "shown at once");
+      await drain(cx);
+      A.deepEqual(cfgFile(), { ...before, extract: { ...before.extract, belowThreshold: "drop" } }, "only extract.belowThreshold added; every other key as it was");
+      A.equal(cfgFile().extract.threshold, "optional", "Threshold untouched"); A.equal(H().writes.length, n0 + 1, "one write");
+      A.equal(v.flash, S.savedLine("belowThreshold", "drop"));
+      r = draw(v, cx); A.ok(r.all.includes(W.BELOW_THRESHOLD_LINES.drop) && !r.all.includes(W.BELOW_THRESHOLD_LINES.fold), "drop: its line shown instead");
+      click("st-belowThreshold-fold", cx); await drain(cx);
+      A.deepEqual(cfgFile(), { ...before, extract: { ...before.extract, belowThreshold: "fold" } }, "back to fold: written as fold");
+      A.ok(H().writes.slice(n0).every(([p]) => p === CFG_PATH), "only config.json written"); }
     draw(v, cx); click("st-handoff-prose", cx); await drain(cx); A.equal(cfgFile().asks.handoff, "prose"); A.equal(cfgFile().instruct_block, false); A.match(v.flash, /next prompt/);
     draw(v, cx); click("st-handoff-ledgr", cx); await drain(cx); A.equal(cfgFile().instruct_block, true);
     for (const k of ["pasteIntoPrompt", "animations", "foldAsksWhileWorking", "openPanelOnAsks"]) {
@@ -474,6 +516,14 @@ try {
     draw(v, cx); click("st-scale-up", cx); await drain(cx);
     A.ok(v.flash.startsWith("Text scale not saved: ") && v.flash.includes(R.CONFIG_STALE), "a stale write says so");
     A.equal(v.cfg.ui.textScale, 0.9, "and the file is read again (the other writer's value shows)"); A.equal(cfgFile().ui.textScale, 0.9, "nothing written over it");
+    // Asks below the threshold, a stale file: refused as the other rows' writes are; it shows the click at once,
+    // then the file as the other writer left it; nothing written over that.
+    { const theirs = JSON.stringify({ v: 1, extract: { threshold: "needed" } });
+      H().beforeWrite = (p) => { if (p === CFG_PATH) { H().files[p] = theirs; H().beforeWrite = null; } };
+      draw(v, cx); click("st-belowThreshold-drop", cx); await drain(cx);
+      A.ok(v.flash.startsWith("Asks below the threshold not saved: ") && v.flash.includes(R.CONFIG_STALE), "a stale write says so");
+      A.equal(H().files[CFG_PATH], theirs, "nothing written over the other writer's file");
+      A.equal(S.settingRows(v.cfg, []).find((x) => x.key === "belowThreshold").value, "fold", "and the file is read again: its value shows"); }
     // Never staged, copied or run; only config.json written.
     A.equal(cx.clip, null, "nothing on the clipboard"); A.deepEqual(H().runs, [], "no command run");
     A.ok(H().writes.every(([p]) => p === CFG_PATH), "config.json is the only file written"); A.deepEqual(H().overlays, [], "nothing opened");
@@ -676,6 +726,13 @@ try {
     H().props = { view: "detail", session: FX.DEMO_SESSION, kind: "ask", id: "rq_demo_15", demo: true, overlay: "ov-1" };
     const cx = mkcx(), v = new DT.Detail({}, cx); v.width = 900; await drain(cx); return { v, cx }; });
   await same("the settings dialog", async () => { H().props = { view: "settings", overlay: "ov-1" }; H().spaces = [{ id: SA, index: 0, name: "billing" }]; const cx = mkcx(), v = new S.Settings({}, cx); await drain(cx); return { v, cx }; });
+  // Asks below the threshold at 160 %: its choices are Threshold's, at the scale (11 at 1.6: 17.5).
+  for (const scale of [1, 1.6]) {
+    reset({ files: { ...AGENTS, [CFG_PATH]: JSON.stringify({ v: 1, ui: { textScale: scale } }) } });
+    H().props = { view: "settings", overlay: "ov-1" }; const cx = mkcx(), v = new S.Settings({}, cx); await drain(cx); draw(v, cx);
+    for (const id of ["st-belowThreshold-fold", "st-belowThreshold-drop"]) A.equal(UI().ids.get(id)._size, C.scaleText(11, scale), `${id} at ${scale * 100} %: its 11 scaled`);
+    A.equal(UI().ids.get("st-belowThreshold-fold")._size, UI().ids.get("st-threshold-needed")._size, `at ${scale * 100} %: the same size as Threshold's choices`);
+  }
 
   // The ⌘J box (2026-11-10): its popup has a fixed size, so its scale stops at BOX_SCALE_MAX (125 %); the
   // title and key rows keep their height and the middle scrolls.
