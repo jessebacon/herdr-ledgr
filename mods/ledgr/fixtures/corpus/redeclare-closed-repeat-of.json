@@ -1,0 +1,114 @@
+{
+ "v": 1,
+ "name": "redeclare-closed-repeat-of",
+ "about": "The agent declares an ask, the person marks it Done while the turn runs, and the agent declares a reworded one with repeat_of naming the closed handle: a new counted ask raised again from it, under its new handle in the result's items and turn_declared, with the pointer counting it; the closed one stays closed.",
+ "green_from": 8,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 2,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Regenerate the recipe-card thumbnails."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "review",
+     "text": "Approve the new recipe-card thumbnails on staging",
+     "summary": "Open three recipes on staging and check the new thumbnails are sharp and centred. Approve, or name the ones that look wrong."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ]
+   }
+  },
+  {
+   "do": "act",
+   "handle": "A1",
+   "action": "resolve"
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A1",
+     "level": "needed",
+     "kind": "review",
+     "text": "Approve the recropped recipe-card thumbnails on staging",
+     "summary": "I recropped them to the dish after your Done: open three recipes on staging and check the new crops. Approve, or name the ones that look wrong."
+    }
+   ],
+   "unchanged": [
+    "A1"
+   ],
+   "expect": {
+    "items": [
+     {
+      "handle": "A2",
+      "effect": "raised_again",
+      "repeat_of": "A1",
+      "closed": {
+       "how": "person",
+       "turn": 3
+      }
+     }
+    ],
+    "turn_declared": [
+     {
+      "handle": "A2",
+      "counted": true
+     }
+    ],
+    "pointer": "ledgr: 1 item for you",
+    "do_next": "End your reply with the pointer line; do not list these items in prose or in a ledgr-asks block."
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The thumbnails are recropped to the dish on staging.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "state": "closed",
+    "how": "person",
+    "text": "Approve the new recipe-card thumbnails on staging"
+   },
+   {
+    "handle": "A2",
+    "state": "open",
+    "counted": true,
+    "text": "Approve the recropped recipe-card thumbnails on staging",
+    "raised_from": "A1"
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A2"
+   ],
+   "closed": [
+    "A1"
+   ]
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

@@ -1,0 +1,62 @@
+{
+ "v": 1,
+ "handoff": "ledgr",
+ "name": "legacy-guess-reopened",
+ "green_from": 8,
+ "threshold": "blocking",
+ "about": "A closed ask an older build's extractor made (needed), which the person reopens at threshold blocking: the promote rule makes it theirs, open and counted.",
+ "given": {
+  "turn": 3,
+  "next": {
+   "A": 2
+  },
+  "items": [
+   {
+    "handle": "A1",
+    "text": "Check the substitution list for the gluten-free recipes",
+    "kind": "review",
+    "level": "needed",
+    "origin": "extract_model",
+    "turn": 3,
+    "status": "resolved",
+    "resolved_turn": 3
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "act",
+   "handle": "A1",
+   "action": "reopen"
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "extracted",
+    "level": "needed",
+    "state": "open",
+    "counted": true
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A1"
+   ],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

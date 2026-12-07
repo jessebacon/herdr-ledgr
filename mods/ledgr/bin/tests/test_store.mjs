@@ -105,8 +105,9 @@ g = guessOn(e3); A.deepEqual(g.changed, [], "a guess marked repeat_of_handle: ev
 apply(e3);
 A.equal(st.itemsOf(SID).filter((i) => i.direction === "agent_to_human").length, 2, "repeat_of_handle matched");
 A.equal(byH("A2").text, "Please run the load test", "...and a declaration rewrites the open ask it names");
+A.equal(byH("A2").key, `${SID}|a|please run the load test`, "...its key following the text (an older wording is then another ask)");
 st.act(byH("A2").id, "resolve"); A.equal(byH("A2").resolvedTurn, 2);
-const e4 = ev("asks", { turn: 4, source: "block", asks: [ask("Run the load test", "do")] });
+const e4 = ev("asks", { turn: 4, source: "block", asks: [ask("Please run the load test.", "do")] });   // A2's wording
 g = guessOn(e4); A.deepEqual(g.changed, [], "a guess of an ask resolved within 7 days: nothing");
 g = guessOn({ ...e4, at: byH("A2").resolvedAt + 8 * 86400e3 });   // (resolved by act's own clock)
 A.equal(g.made, 1, "...resolved more than 7 days before the guess: a new item");
@@ -2849,7 +2850,14 @@ const summaryChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolCheck
   A.equal(ofp.length, 1, "(the older session goes cold)");
   const ofile = CFG.coldName(CO, OF, "o1d4sk");
   cs.commitFreeze([{ ...ofp[0], file: ofile }], OF);
-  const orec = JSON.parse(JSON.stringify(ofp[0].record)), n0 = JSON.stringify(cs.d.sessions[CO].cold.n), saved = cs.toText();
+  const orec = JSON.parse(JSON.stringify(ofp[0].record)), n0 = JSON.stringify(cs.d.sessions[CO].cold.n);
+  // Only a file frozen before the store's asks migration (`cold.at` before `d.unconfirmed.at`): no marker, nothing;
+  // a marker from before the freeze (the file holds what this build made), nothing.
+  const merged = (marker) => { const r = Store.fromText(cs.toText()); if (marker) r.d.unconfirmed = marker; r.mergeCold(CO, orec, ofile); return r.item(oX).status; };
+  A.equal(merged(null), "open", "no asks migration recorded: a merge converts nothing");
+  A.equal(merged({ v: 1, at: OF - 1, n: 0 }), "open", "a file frozen after the migration: nothing");
+  cs.d.unconfirmed = { v: 1, at: OF + 1, n: 0 };
+  const saved = cs.toText();
   const rd = Store.fromText(saved);
   A.equal(rd.mergeCold(CO, orec, ofile), true);
   A.equal(rd.item(oX).status, "unconfirmed", "a reading copy's merge: the older file's model-made open ask shows as a candidate");
@@ -2859,7 +2867,12 @@ const summaryChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolCheck
   A.equal(cs.item(oX).status, "unconfirmed", "the writer's thaw: a candidate as soon as the session is warm"); A.equal(cs.item(oX).unconfirmedAt, OF + 5, "...unconfirmedAt the thaw's time");
   A.ok(!("level" in cs.item(oX))); A.equal(JSON.stringify(cs.item(oD)), JSON.stringify(orec.items.find((x) => x.id === oD)), "...a drafted one as it was");
   A.equal(JSON.stringify(cs.item(oT)), JSON.stringify(orec.items.find((x) => x.id === oT)), "...a declared one too");
-  A.equal(cs.d.unconfirmed, undefined, "no marker, no copy: the file is the record until the sweep");
+  A.deepEqual(cs.d.unconfirmed, { v: 1, at: OF + 1, n: 0 }, "the marker as it was: no copy, the file is the record until the sweep");
+  // A thaw of a file frozen after the migration converts nothing.
+  const frozeLate = Store.fromText(JSON.stringify({ ...JSON.parse(saved), unconfirmed: { v: 1, at: OF - 1, n: 0 } }));
+  A.equal(frozeLate.thaw(CO, orec, ofile, OF + 5).ok, true); A.equal(frozeLate.item(oX).status, "open", "a thaw of a file frozen after the migration: nothing converted");
+  const none = Store.fromText(JSON.stringify({ ...JSON.parse(saved), unconfirmed: undefined }));
+  A.equal(none.thaw(CO, orec, ofile, OF + 5).ok, true); A.equal(none.item(oX).status, "open", "...nor with no marker");
 
   // 11. the migration (3.6): exactly the open asks an older build's extractor made that the person never touched
   const mg = Store.fromText(null);
@@ -3017,6 +3030,98 @@ const summaryChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolCheck
   A.equal(sv.coldCounts(VS).unconfirmed, 1, "coldCounts: the candidate counted as unconfirmed");
 }
 const asksChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks;
+
+// ── The branch review (2026-12-07): what the migration takes (only an older build's extractor ask no declaration took
+// over and the person never touched), the person's acts on such an ask (Reopen, the archive's restore, a deferred one
+// waking: adopted), a declaration's `origin` and `key` on the item it revises, reopens or settles onto, and a candidate
+// with a question about it that is not closed (no lapse) ──
+{
+  const R = "a5a5a5a5-0000-4000-8000-0000000000f7", RT = "t85";
+  let rn = 0, rat = 1795900000000;
+  const rv = (type, p, sid = R) => ({ v: 1, id: `rv${++rn}`, type, at: (rat += 1000), terminal: RT, session_id: sid, ...p });
+  const rs = Store.fromText(null);
+  rs.apply(rv("session_start", { agent: "claude-code", source: "startup", cwd: "/r", turn: 0 }));
+  rs.apply(rv("prompt", { turn: 1, prompt_id: "r1", local: false, prompt_head: "go", refs: [] }));
+  // An ask as an older build's extractor left it: open, origin extract_model, a level, its quote source the model's.
+  const old = (h, extra = {}, anchor = {}) => {
+    const id = `rq_rv-${h.toLowerCase()}`, text = `an older build's extractor ask ${h}`;
+    rs.d.items[id] = { id, key: `${R}|a|${norm(text)}`, handle: h, direction: "agent_to_human", text, kind: "do", level: "blocking", blocking: true, options: [], recommended: null,
+      status: "open", origin: "extract_model", terminal: RT, anchor: { sessionId: R, turn: 1, promptId: "r1", uuid: null, quote: null, quoteSource: "model", hash: passageHash(text), settled: true, ...anchor },
+      createdTurn: 1, createdAt: rat, updatedAt: rat, seq: 0, ...extra };
+    rs.d.sessions[R].nextHandle.A = Math.max(rs.d.sessions[R].nextHandle.A, Number(h.slice(1)) + 1);
+    return id;
+  };
+  const ri = (id) => rs.item(id);
+  // 1. the plan takes only the untouched guess
+  const plain = old("A1");
+  const takenOver = old("A2", { lastSeenTurn: 3 }, { quoteSource: "tool", turn: 3 });   // an older build's declaration revised it
+  const traces = [old("A3", { btwStagedAt: rat }), old("A4", { answeredTurn: 2, answeredBy: "sheet" }), old("A5", { note: "asked again at turn 3" }),
+    old("A6", { handleWas: "A2" }), old("A7", { promotedAt: rat }), old("A8", { draft: "typing" })];
+  const askedAbout = old("A9");
+  rs.apply(rv("capture", { turn: 1, agent: "claude-code", request: req("rq_rv_q1", "is A9 real?", null, { parentId: askedAbout }, R, 1) }));
+  A.deepEqual(rs.unconfirmedPlan(), [plain], "the plan: only the untouched guess (not one a declaration took over, nor one with a trace of the person, nor one asked about)");
+  A.equal(ri(takenOver).origin, "extract_model", "(its origin as the older build left it: the quote source says the declaration took it)");
+  A.equal(rs.unconfirmedPlan().includes(traces[0]), false, "a /btw staged: the person's");
+  // 2. the person's acts on such an ask make it theirs: Reopen, the archive's restore, a deferred one waking (by time,
+  // and a next_session one when a session starts in its folder)
+  const closedOld = old("A10", { status: "dismissed", resolvedAt: rat, resolvedTurn: 1 });
+  rs.apply(rv("act", { item: closedOld, action: "reopen" }));
+  A.equal(ri(closedOld).status, "open"); A.equal(ri(closedOld).promoted, true, "Reopen of an older build's extractor ask: adopted"); A.equal(ri(closedOld).level, "blocking", "...its own level as the hint");
+  const deferredOld = old("A11", { status: "deferred", deferUntil: rat + 5000, level: "needed", blocking: false });
+  A.equal(rs.wake(rat + 10000), true);
+  A.equal(ri(deferredOld).status, "open"); A.equal(ri(deferredOld).promoted, true, "a deferred one waking: adopted"); A.equal(ri(deferredOld).level, "needed");
+  const nextOld = old("A12", { status: "deferred", deferUntil: "next_session" });
+  rs.apply(rv("session_start", { agent: "claude-code", source: "startup", cwd: "/r", turn: 0 }, "a5a5a5a5-0000-4000-8000-0000000000f8"));
+  A.equal(ri(nextOld).status, "open"); A.equal(ri(nextOld).promoted, true, "a next_session one waking in its folder: adopted");
+  const rec = { ...JSON.parse(JSON.stringify(ri(plain))), id: "rq_rv-arch", handle: "A13", key: "k13", status: "resolved", resolvedAt: rat, level: "needed", blocking: false };
+  rs.d.sessions[R].nextHandle.A = 14;
+  rs.apply(rv("restore", { item: rec.id, file: "items-1796000000000-abc123.jsonl", reopen: true, record: rec }));
+  A.equal(ri(rec.id).status, "open"); A.equal(ri(rec.id).promoted, true, "the archive's restore: adopted"); A.equal(ri(rec.id).level, "needed");
+  A.deepEqual(rs.unconfirmedPlan(), [plain], "none of them is planned after the person's act");
+  rs.act(plain, "resolve", null, rat); rs.act(plain, "reopen", null, rat);
+  A.equal(ri(plain).promoted, true, "(a plain one closed and reopened: adopted too)"); A.deepEqual(rs.unconfirmedPlan(), []);
+  // 3. a declaration that revises, reopens or settles onto an item makes it the declaration's: origin and key
+  rs.apply(rv("prompt", { turn: 2, prompt_id: "r2", local: false, prompt_head: "on", refs: [] }));
+  const dAsk = (text, extra = {}) => ({ text, kind: "do", level: "needed", options: [], recommended: null, quote: null, repeat_of: null, repeat_of_handle: null, hash: passageHash(text), ...extra });
+  rs.apply(rv("asks", { turn: 2, prompt_id: "r2", source: "block", asks: [dAsk("Send the staging token, please", { repeat_of_handle: "A8" })] }));   // A8: open, drafted
+  A.equal(ri(traces[5]).origin, "extract_block", "a block revising an older build's extractor ask: origin the block's");
+  A.equal(ri(traces[5]).key, `${R}|a|send the staging token, please`, "...its key the new text's"); A.equal(ri(traces[5]).anchor.quoteSource, "block");
+  const answeredOld = old("A14", { status: "answered", answer: "yes", answeredTurn: 2 });
+  rs.apply(rv("asks", { turn: 2, prompt_id: "r2", source: "tool", provider: "mcp", tool_call: 1, asks: [dAsk("x", { repeat_of_handle: "A14" })] }));
+  A.equal(ri(answeredOld).status, "open", "an answered one the agent declares again: reopened"); A.equal(ri(answeredOld).origin, "tool", "...origin the tool's");
+  const sameOld = old("A15", { draft: "kept" }, { turn: 2 });
+  rs.apply(rv("asks", { turn: 2, prompt_id: "r2", source: "block", asks: [dAsk(ri(sameOld).text, { hash: ri(sameOld).anchor.hash })] }));
+  A.equal(ri(sameOld).origin, "extract_block", "a block of the same turn and passage settling onto it: origin the block's");
+  // 4. the key follows a declared revise: a later declaration of the older wording is a new ask, the revised one untouched
+  const K = "a5a5a5a5-0000-4000-8000-0000000000f9";
+  const kv = (type, p) => rv(type, p, K);
+  rs.apply(kv("session_start", { agent: "claude-code", source: "startup", cwd: "/k", turn: 0 }));
+  const decl = (turn, text, extra = {}) => { rs.apply(kv("asks", { turn, prompt_id: `k${turn}`, source: "tool", provider: "mcp", tool_call: 1, asks: [dAsk(text, extra)] }));
+    rs.apply(kv("asks", { turn, prompt_id: `k${turn}`, source: "tool", provider: "mcp", asks: [dAsk(text, extra)] })); };
+  rs.apply(kv("prompt", { turn: 1, prompt_id: "k1", local: false, prompt_head: "go", refs: [] })); decl(1, "Approve the deploy");
+  rs.apply(kv("prompt", { turn: 2, prompt_id: "k2", local: false, prompt_head: "go", refs: [] })); decl(2, "Approve the deploy to staging", { level: "blocking", repeat_of_handle: "A1" });
+  const k1 = rs.byHandle(K, "A1");
+  A.equal(k1.text, "Approve the deploy to staging"); A.equal(k1.key, `${K}|a|approve the deploy to staging`, "a declared revise: the key follows the text");
+  rs.apply(kv("prompt", { turn: 3, prompt_id: "k3", local: false, prompt_head: "go", refs: [] })); decl(3, "Approve the deploy");
+  A.equal(rs.byHandle(K, "A1").text, "Approve the deploy to staging", "the older wording declared again (no repeat_of): the revised ask is not rewritten back");
+  A.equal(rs.byHandle(K, "A1").level, "blocking"); A.equal(rs.byHandle(K, "A2")?.text, "Approve the deploy", "...it is a new ask");
+  // 5. a candidate with a question about it that is not closed ("Ask about this") does not lapse; once the question is closed, it does
+  const Q = "a5a5a5a5-0000-4000-8000-0000000000fa";
+  const qv = (type, p) => rv(type, p, Q);
+  rs.apply(qv("session_start", { agent: "claude-code", source: "startup", cwd: "/q", turn: 0 }));
+  rs.apply(qv("prompt", { turn: 1, prompt_id: "q1", local: false, prompt_head: "go", refs: [] }));
+  rs.apply(qv("asks", { turn: 1, prompt_id: "q1", source: "model", asks: [dAsk("Check the cache size"), dAsk("Check the log level")] }));
+  const cq = rs.byHandle(Q, "A1"), cl = rs.byHandle(Q, "A2");
+  rs.apply(qv("capture", { turn: 1, agent: "claude-code", request: req("rq_rv_q2", "why this size?", null, { parentId: cq.id }, Q, 1) }));
+  rs.apply(qv("prompt", { turn: 2, prompt_id: "q2", local: false, prompt_head: "next", refs: [] }));
+  rs.apply(qv("asks", { turn: 2, prompt_id: "q2", source: "skip", asks: [] }));
+  A.equal(cq.status, "unconfirmed", "a candidate with an open question about it: no lapse"); A.equal(cl.dismissedBy, "lapse", "...the other one lapses");
+  rs.act("rq_rv_q2", "resolve", null, rat);
+  rs.apply(qv("prompt", { turn: 3, prompt_id: "q3", local: false, prompt_head: "more", refs: [] }));
+  rs.apply(qv("asks", { turn: 3, prompt_id: "q3", source: "model", asks: [] }));
+  A.equal(cq.dismissedBy, "lapse", "its question closed: it lapses at the next turn's end");
+}
+const reviewChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks - asksChecks;
 const asksMapSizes = asksSizes.length ? `; the snapshot's asks map: ${asksSizes.join(", ")}` : "";
 
-console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}, itemVerdict), 0 failure(s)`);
+console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}, itemVerdict, ${reviewChecks} the review's: the migration's plan, the person's acts, a declaration's origin and key, a candidate asked about), 0 failure(s)`);

@@ -1,0 +1,91 @@
+{
+ "v": 1,
+ "name": "effect-reopened",
+ "about": "A declaration with repeat_of naming an ask the person answered reopens it: effect reopened, the same handle, open and counted, the pointer counting it; the turn's end does not settle it as answered.",
+ "green_from": 7,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [
+   {
+    "handle": "A2",
+    "text": "Name the staging bucket for recipe photos",
+    "turn": 3,
+    "kind": "provide",
+    "status": "answered",
+    "answer": "recipes-staging",
+    "answered_turn": 4,
+    "summary": "Name the bucket."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Upload the photos."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A2",
+     "level": "needed",
+     "kind": "provide",
+     "text": "Name the staging bucket for recipe photos",
+     "summary": "The bucket recipes-staging does not exist in the staging account: name an existing one, or say I should create recipes-staging."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A2"
+    ],
+    "items": [
+     {
+      "handle": "A2",
+      "effect": "reopened",
+      "repeat_of": "A2",
+      "state": "open",
+      "counted": true
+     }
+    ],
+    "turn_declared": [
+     {
+      "handle": "A2",
+      "counted": true
+     }
+    ],
+    "pointer": "ledgr: 1 item for you"
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The bucket you named does not exist on staging.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A2",
+    "state": "open",
+    "counted": true,
+    "created_turn": 3
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A2"
+   ]
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

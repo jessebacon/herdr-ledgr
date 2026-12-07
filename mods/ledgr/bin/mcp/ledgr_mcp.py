@@ -607,12 +607,16 @@ def turn_state(prev, sid, terminal, turn, synthetic):
     return st
 
 
-def merge_entries(entries, asks, call):
+def merge_entries(entries, asks, call, fresh=()):
     """Asks.md 5.1: each accepted ask of a declare_asks call joins the turn's entries. The entry whose `handle`
     is the ask's repeat_of_handle, else the one with the same norm_key(text), is replaced in place (its handle
     kept, unsettled again); else the ask is appended. Each entry is the ask as spooled, with `handle` (None until
     the writer's handle is read), `call` (the call that last wrote it) and `settled` (false until the Stop
-    re-emits it). In place."""
+    re-emits it). An ask in `fresh` (ids of asks whose effect is raised_again: the ask it names is closed, so the
+    writer makes a new item) is appended with its handle unset, for the fill after the wait to give it the new
+    item's, and the entry that held the closed handle goes as a withdrawn one does (out of the entries; its
+    handle is returned for `withdrawn`). In place; returns the handles taken out."""
+    gone = []
     for a in asks:
         e = dict(a, handle=None, call=call, settled=False)
         i = None
@@ -622,11 +626,18 @@ def merge_entries(entries, asks, call):
         if i is None:
             k = A.norm_key(a.get("text") or "")
             i = next((j for j, x in enumerate(entries) if A.norm_key(x.get("text") or "") == k), None)
-        if i is None:
+        if id(a) in fresh:
+            if i is not None and (entries[i].get("handle") == rh or not entries[i].get("handle")):
+                old = entries.pop(i)
+                if old.get("handle"):
+                    gone.append(old["handle"])
+            entries.append(e)
+        elif i is None:
             entries.append(e)
         else:
             e["handle"] = entries[i].get("handle")
             entries[i] = e
+    return gone
 
 
 def fill_handles(entries, rows, turn):
@@ -1315,7 +1326,10 @@ class Server:
                 ev_id = S.asks(t, sid, turn=turn, prompt_id=ctx.get("prompt_id"), message_uuid=None,
                                api_message_id=None, passage_hash=None, result=res)
                 st = turn_state(prev if same else None, sid, t, turn, ctx["synthetic"])
-                merge_entries(st["asks"], asks, calls)   # the union of the turn's declarations, by handle and text
+                # The union of the turn's declarations, by handle and text; one raised again from a closed ask is a new
+                # entry, and the closed one's entry goes as a withdrawn one does.
+                gone = merge_entries(st["asks"], asks, calls, {id(a) for a in asks if extra[id(a)]["effect"] == "raised_again"})
+                st["withdrawn"] += [h for h in gone if h not in st["withdrawn"]]
                 st.update(calls=calls, event_ids=st["event_ids"] + [ev_id], updated_at=C.now_ms(), handles=None)
                 C.write_json(state_path, st)
                 self.prune(os.path.dirname(state_path))

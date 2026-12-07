@@ -490,7 +490,7 @@ export class Writer {
       for (const b of Object.values(this.live.d.branches)) {
         if (b.status === "launching" && Date.now() - (b.createdAt ?? 0) > 60000) this.live.branchLaunched(b.id, { error: "the writer restarted before the launch finished" });
       }
-      // The open asks an older build's extractor made become candidates (Asks.md 3.6), the first time after a copy.
+      // The open asks an older build's extractor made become candidates (Asks.md 3.6), once per store (d.unconfirmed).
       this.mark("asks migration");
       await this.migrateAsks(gen);
       if (!live()) return;
@@ -562,22 +562,20 @@ export class Writer {
     if (left.length) throw new Error(`a temporary copy could not be removed (${left.join(", ")}); its move might still replace store.json`);
   }
 
-  // The asks migration (Asks.md 3.6, 2026-12-07), a named step of every start ("asks migration"): the open asks
-  // an older build's extractor made, which the person never touched, become candidates (store.js
-  // unconfirmedPlan, migrateUnconfirmed). The first time (`d.unconfirmed` missing) with anything to convert,
+  // The asks migration (Asks.md 3.6, 2026-12-07), a named step of the start ("asks migration"), once per store: only
+  // while `d.unconfirmed` is missing. The open asks an older build's extractor made, which neither the agent nor the
+  // person took over, become candidates (store.js unconfirmedPlan, migrateUnconfirmed). With anything to convert,
   // store.json as this start read it is kept first in store.pre-asks-<ms>.json (writeLarge, bounded, its steps
-  // named); a copy not written converts nothing, says so (the note, writer.log), and the next start tries
-  // again. Then the conversion, and `d.unconfirmed = {v: 1, at, n}` when it was missing; later starts convert
-  // without a copy (what an older build added after a rollback). With nothing to convert nothing changes, the
-  // marker included (the copy and the marker go with the first change), so a start leaves an untouched store
-  // as it was. The start's save writes the result. Nothing is converted or recorded once generation gen is given up.
+  // named); a copy not written converts nothing, sets no marker, says so (the note, writer.log), and the next start
+  // tries again. Then the conversion, and `d.unconfirmed = {v: 1, at, n}`, n 0 included, so no later start converts
+  // anything (what this build's own acts reopen or wake stays as the person left it; a cold file frozen before `at` is
+  // converted at its thaw). The start's save writes it. Nothing is converted or recorded once generation gen is given up.
   async migrateAsks(gen) {
     const live = () => this.current(gen);
-    if (!live()) return;
+    if (!live() || this.live.d.unconfirmed?.v === 1) return;
     const plan = this.live.unconfirmedPlan();
-    if (!plan.length) return;
     let kept = null;
-    if (this.live.d.unconfirmed?.v !== 1) {
+    if (plan.length) {
       const name = `store.pre-asks-${Date.now()}.json`, text = this.storeText ?? this.live.toText();
       const err = await this.bounded(writeLarge(`${dataDir()}/${name}`, text, { cx: this.cx, ms: this.saveTimeout, ok: live,
         step: (s) => { if (live()) this.mark(`asks migration: keeping ${name}: ${s}`); } }), `keeping ${name}`)
@@ -592,7 +590,7 @@ export class Writer {
     }
     const at = Date.now();
     const n = this.live.migrateUnconfirmed(at);
-    if (n && this.live.d.unconfirmed?.v !== 1) this.live.d.unconfirmed = { v: 1, at, n };
+    this.live.d.unconfirmed = { v: 1, at, n };
     if (n) this.log(`asks migration: ${n} open ask(s) the extractor made are unconfirmed now${kept ? `; the store as it was kept in ${kept}` : ""}`);
   }
 
@@ -656,6 +654,8 @@ export class Writer {
             this.applyConfig(cfg);
             if (this.chipKey() !== before) republish = true;
           }
+          // A new threshold: snapshot.json follows (snapshotAgain), as the chips do.
+          if (republish) this.snapshotAgain();
           if ((all || maps.length) && (await this.refreshSpaces(maps, gen))) { this.commit(cx); continue; }
           if (republish) { this.publish(); cx.notify(); }
         }
@@ -694,7 +694,8 @@ export class Writer {
     const go = async () => {
       if (!this.current(gen)) return false;
       const text = this.live.toText();
-      if (text === this.storeText) return true;
+      // The store as saved; snapshot.json may still be behind it (snapBehind: the threshold changed).
+      if (text === this.storeText) return this.snapBehind() ? this.writeSnap(gen) : true;
       this.saving("ledgr-data");
       await this.bounded(fs.mkdir(dataDir(), { recursive: true }), "making ledgr-data").catch(() => {});
       if (!this.current(gen)) return false;
@@ -705,13 +706,35 @@ export class Writer {
       this.storeText = text;
       this.setFault(null);
       // snapshot.json follows every store change (the extractor reads it at each Stop).
-      this.saving("snapshot.json");
-      const ok = () => this.current(gen);
-      const snap = await writeWhole(`${dataDir()}/snapshot.json`, JSON.stringify(this.live.snapshot()),
-        { cx: this.cx, ms: this.saveTimeout, ok, step: (s) => { if (ok()) this.saving(`snapshot.json ${s}`); } }).catch(() => false);
-      if (gen === this.gen) { this.saveStep = null; this.snapOk = snap === true; }
-      return this.current(gen);
+      return this.writeSnap(gen);
     };
+    this.writeChain = this.writeChain.then(go, go);
+    return this.writeChain;
+  }
+
+  // snapshot.json from the store in memory, within the save chain (limited, its steps named; nothing recorded for a
+  // given-up generation). `snapTh`: the threshold of the last one written, which snapBehind compares.
+  async writeSnap(gen) {
+    this.saving("snapshot.json");
+    const ok = () => this.current(gen);
+    const th = this.live.threshold;
+    const snap = await writeWhole(`${dataDir()}/snapshot.json`, JSON.stringify(this.live.snapshot()),
+      { cx: this.cx, ms: this.saveTimeout, ok, step: (s) => { if (ok()) this.saving(`snapshot.json ${s}`); } }).catch(() => false);
+    if (gen === this.gen) { this.saveStep = null; this.snapOk = snap === true; if (snap === true) this.snapTh = th; }
+    return this.current(gen);
+  }
+
+  // snapshot.json is behind what snapshot() would write with the store unchanged: the threshold it was written at is
+  // not the store's now (Settings, the threshold menu, config.json by hand), and with it each item's state, counted and
+  // level, and the file's own `threshold` (Asks.md 3.5). Unknown (this copy has written none yet): behind only when
+  // `unknown` says so (snapshotAgain, after a config change), never for a save of an unchanged store.
+  snapBehind(unknown = false) { return this.snapTh === undefined ? unknown : this.snapTh !== this.live.threshold; }
+
+  // After a config change (watchConfig, the tick): snapshot.json written again when it is behind or not known, in the
+  // save chain, without a store write, so open_asks and the extractor read the verdicts the chip shows.
+  snapshotAgain() {
+    const gen = this.gen;
+    const go = async () => (this.current(gen) && this.snapBehind(true) ? this.writeSnap(gen) : this.current(gen));
     this.writeChain = this.writeChain.then(go, go);
     return this.writeChain;
   }
@@ -1392,7 +1415,9 @@ export class Writer {
     cx.spawn(async () => {
       if (!this.current(gen) || !(await this.bounded(fs.exists(dataDir()), "ledgr-data").catch(() => false))) return;
       const ok = () => this.current(gen);
-      await writeWhole(`${dataDir()}/snapshot.json`, JSON.stringify(this.live.snapshot()), { cx: this.cx, ms: this.saveTimeout, ok });
+      const th = this.live.threshold;
+      const r = await writeWhole(`${dataDir()}/snapshot.json`, JSON.stringify(this.live.snapshot()), { cx: this.cx, ms: this.saveTimeout, ok });
+      if (r === true && ok()) this.snapTh = th;
     });
   }
 
@@ -2009,7 +2034,7 @@ export class Writer {
       const cfg = await this.bounded(loadConfig(), "reading config.json").catch(() => this.cfg);
       if (!this.current(gen)) return;
       this.applyConfig(cfg);
-      if (this.chipKey() !== before) this.publish();
+      if (this.chipKey() !== before) { this.publish(); this.snapshotAgain(); }
       const spaces = await this.refreshSpaces(null, gen);
       if (!this.current(gen)) return;
       if (changed || spaces) this.commit(cx); else this.publish();
