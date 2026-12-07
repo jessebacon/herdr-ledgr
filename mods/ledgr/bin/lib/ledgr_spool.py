@@ -11,8 +11,10 @@ session_start   session starts, resumes, clears       agent, source, model, cwd,
                                                       profile|null
 prompt          a prompt is submitted                 turn, prompt_id, local, prompt_head (2,000
                                                       chars), refs ["A5", "Q3"], config_dir|null,
-                                                      profile|null
-pending         at once when a turn ends              turn, passage_hash
+                                                      profile|null; a real prompt also noted ["A14"]
+                                                      (the candidates the note read, Asks.md 6) and
+                                                      notes: true when candidates are named here
+pending        at once when a turn ends              turn, passage_hash
 stop            when the turn's message id is known   turn, prompt_id, text_path, text_head (400
                 (or the lookup gave up)               chars), passage_hash, message_uuid|null,
                                                       api_message_id|null
@@ -91,10 +93,19 @@ def session_start(t, sid, *, agent, source, model, cwd, transcript_path, session
                                           "profile": profile}, at)
 
 
-def prompt(t, sid, *, turn, prompt_id, local, prompt_head, refs, config_dir=None, profile=None, at=None):
-    return emit("prompt", t, sid, {"turn": turn, "prompt_id": prompt_id, "local": local,
-                                   "prompt_head": prompt_head[:2000], "refs": refs,
-                                   "config_dir": config_dir, "profile": profile}, at)
+def prompt(t, sid, *, turn, prompt_id, local, prompt_head, refs, config_dir=None, profile=None, at=None,
+           notes=None, noted=None):
+    """`notes` (docs/design/Asks.md 6): true when the session is in a mode where its unconfirmed asks are named at a
+    prompt (the space on, the mode not prose, instruct_reinject not false); else the key is left out. `noted`: the
+    handles of every unconfirmed ask of the session the adapter read for the note at this prompt ([] when it read
+    none); left out when the adapter gives none (a local prompt)."""
+    p = {"turn": turn, "prompt_id": prompt_id, "local": local, "prompt_head": prompt_head[:2000], "refs": refs,
+         "config_dir": config_dir, "profile": profile}
+    if notes is True:
+        p["notes"] = True
+    if isinstance(noted, list):
+        p["noted"] = [h for h in noted if isinstance(h, str)]
+    return emit("prompt", t, sid, p, at)
 
 
 def pending(t, sid, *, turn, passage_hash, at=None):

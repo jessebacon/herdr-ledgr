@@ -3121,6 +3121,79 @@ const asksChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
   rs.apply(qv("asks", { turn: 3, prompt_id: "q3", source: "model", asks: [] }));
   A.equal(cq.dismissedBy, "lapse", "its question closed: it lapses at the next turn's end");
 }
+// ── The second review (2026-12-07): a candidate lapses only once a note named it, where the prompt says notes are
+// given (`notes`, `noted`: s.promptNotes, notedTurn); a question about it spares it only while that question is open
+// (an answered one does not); the extractor does not propose an older wording of a revised ask again (keysWas) ──
+{
+  const N = "a5a5a5a5-0000-4000-8000-0000000000fb", NT = "t86";
+  let nn = 0, nat = 1796000000000;
+  const nv = (type, p, sid = N) => ({ v: 1, id: `nv${++nn}`, type, at: (nat += 1000), terminal: NT, session_id: sid, ...p });
+  const ns = Store.fromText(null);
+  const nAsk = (text, extra = {}) => ({ text, kind: "do", level: "needed", options: [], recommended: null, quote: null, repeat_of: null, repeat_of_handle: null, hash: passageHash(text), ...extra });
+  const start = (sid) => ns.apply(nv("session_start", { agent: "claude-code", source: "startup", cwd: "/n", turn: 0 }, sid));
+  const prompt = (sid, turn, extra = {}) => ns.apply(nv("prompt", { turn, prompt_id: `n${turn}`, local: false, prompt_head: "go", refs: [], ...extra }, sid));
+  const end = (sid, turn, asks = [], source = "model") => ns.apply(nv("asks", { turn, prompt_id: `n${turn}`, source, asks }, sid));
+  // 1. notes: the hook names candidates at a prompt. Not named: no lapse at that turn's end; named: it lapses then.
+  start(N); prompt(N, 1); end(N, 1, [nAsk("Check the cache size"), nAsk("Check the log level")]);
+  const n1 = ns.byHandle(N, "A1"), n2 = ns.byHandle(N, "A2");
+  prompt(N, 2, { notes: true, noted: [] });                   // the note read a snapshot still behind: it named neither
+  A.equal(ns.d.sessions[N].promptNotes, true, "the prompt's notes, on the session");
+  end(N, 2);
+  A.equal(n1.status, "unconfirmed", "notes given, the candidate not named: it does not lapse at that turn's end"); A.equal(n2.status, "unconfirmed");
+  prompt(N, 3, { notes: true, noted: ["A1", "[a2]", "A9", 7] });
+  A.equal(n1.notedTurn, 3, "a noted handle: notedTurn"); A.equal(n2.notedTurn, 3, "...its spelling as the hooks' refs read it");
+  end(N, 3);
+  A.equal(n1.dismissedBy, "lapse", "named at this prompt: it lapses when this turn ends"); A.equal(n2.dismissedBy, "lapse");
+  // A candidate named, then confirmed by the agent or adopted by the person: notedTurn goes; a noted handle that is
+  // not a candidate gets none.
+  prompt(N, 4); end(N, 4, [nAsk("Rotate the token"), nAsk("Name the owner")]);   // A3, A4
+  prompt(N, 5, { notes: true, noted: ["A3", "A4", "A1"] });
+  A.equal(ns.byHandle(N, "A1").notedTurn, 3, "a closed one is not stamped again");
+  ns.apply(nv("asks", { turn: 5, prompt_id: "n5", source: "tool", provider: "mcp", tool_call: 1, asks: [nAsk("Rotate the API token", { repeat_of_handle: "A3" })] }));
+  A.equal(ns.byHandle(N, "A3").status, "open"); A.equal("notedTurn" in ns.byHandle(N, "A3"), false, "confirmed: notedTurn goes");
+  ns.act(ns.byHandle(N, "A4").id, "promote", null, nat);
+  A.equal("notedTurn" in ns.byHandle(N, "A4"), false, "adopted: notedTurn goes");
+  // 2. no notes (an older hook, prose, instruct_reinject off): the time rule, as before; the flag is overwritten per prompt
+  end(N, 5); prompt(N, 6); end(N, 6, [nAsk("Check the queue depth")]);   // A5
+  prompt(N, 7);
+  A.equal(ns.d.sessions[N].promptNotes, false, "a prompt without notes: the flag goes");
+  end(N, 7);
+  A.equal(ns.byHandle(N, "A5").dismissedBy, "lapse", "without notes: it lapses by time, unnamed");
+  // 3. a question about a candidate spares it only while the question is open: answered (the agent replied), it lapses
+  const P = "a5a5a5a5-0000-4000-8000-0000000000fc";
+  start(P); prompt(P, 1); end(P, 1, [nAsk("Check the staging page")]);
+  const pc = ns.byHandle(P, "A1");
+  ns.apply(nv("capture", { turn: 1, agent: "claude-code", request: req("rq_nv_q1", "which page exactly?", null, { parentId: pc.id }, P, 1) }, P));
+  ns.apply(nv("prompt", { turn: 2, prompt_id: "n2", local: false, prompt_head: "which page exactly?", refs: [] }, P));   // the question asked
+  ns.apply(nv("stop", { turn: 2, prompt_id: "n2", text_path: null, text_head: "", passage_hash: "p2" }, P));
+  A.equal(ns.item("rq_nv_q1").status, "answered", "(the agent answered the question)");
+  end(P, 2);
+  A.equal(pc.dismissedBy, "lapse", "its question answered, not open: the candidate lapses at that turn's end");
+  // 4. a revised ask keeps its earlier keys (keysWas, the newest five) for the model path's duplicate check only
+  const K = "a5a5a5a5-0000-4000-8000-0000000000fd";
+  start(K); prompt(K, 1);
+  const decl = (turn, text, extra = {}) => { ns.apply(nv("asks", { turn, prompt_id: `n${turn}`, source: "tool", provider: "mcp", tool_call: 1, asks: [nAsk(text, extra)] }, K));
+    ns.apply(nv("asks", { turn, prompt_id: `n${turn}`, source: "tool", provider: "mcp", asks: [nAsk(text, extra)] }, K)); };
+  decl(1, "Approve the deploy");
+  prompt(K, 2); decl(2, "Approve the deploy to staging", { repeat_of_handle: "A1" });
+  const k1 = ns.byHandle(K, "A1");
+  A.deepEqual(k1.keysWas, [`${K}|a|approve the deploy`], "a declaration changed the text: the earlier key kept");
+  prompt(K, 3); end(K, 3, [nAsk("Approve the deploy")]);
+  A.deepEqual(ns.itemsOf(K).map((x) => x.handle), ["A1"], "the model guessing the older wording: dropped, no candidate");
+  prompt(K, 4); decl(4, "Approve the deploy");
+  A.equal(ns.byHandle(K, "A2")?.text, "Approve the deploy", "a declaration of the older wording is still a new ask");
+  A.equal(ns.byHandle(K, "A1").text, "Approve the deploy to staging");
+  for (let i = 1; i <= 6; i++) decl(4, `Approve the deploy, version ${i}`, { repeat_of_handle: "A1" });
+  A.equal(k1.keysWas.length, 5, "at most five earlier keys"); A.equal(k1.keysWas[4], `${K}|a|approve the deploy, version 5`, "...the newest last");
+  A.equal(k1.keysWas.includes(`${K}|a|approve the deploy`), false, "...the oldest dropped");
+  // A confirmed candidate keeps the extractor's wording as an earlier key too.
+  prompt(K, 5); end(K, 5, [nAsk("Send the release notes")]);
+  const kc = ns.byHandle(K, "A3");
+  prompt(K, 6); decl(6, "Paste the release notes for 2.4", { repeat_of_handle: "A3" });
+  A.deepEqual(kc.keysWas, [`${K}|a|send the release notes`], "confirmed: the extractor's wording kept as an earlier key");
+  prompt(K, 7); end(K, 7, [nAsk("Send the release notes")]);
+  A.equal(ns.byHandle(K, "A4"), null, "...and the model's guess of it is dropped");
+}
 const reviewChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks - asksChecks;
 const asksMapSizes = asksSizes.length ? `; the snapshot's asks map: ${asksSizes.join(", ")}` : "";
 

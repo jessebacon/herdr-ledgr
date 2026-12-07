@@ -427,8 +427,11 @@ def handle(event, sid, t, agent, fields):
                 rec["state"] = "working"
             refs = prompt_refs(p, fields.get("paste_wrapper"))
             if not quiet:
+                # Asks.md 6: what the note named at this prompt (the adapter read it before this event, so the
+                # store knows which candidates the agent was told of), when the adapter says.
                 S.prompt(t, sid, turn=turn, prompt_id=pid_, local=local, prompt_head=p, refs=refs,
-                         config_dir=rec.get("config_dir"), profile=rec.get("profile"), at=now)
+                         config_dir=rec.get("config_dir"), profile=rec.get("profile"), at=now,
+                         notes=fields.get("notes"), noted=fields.get("noted"))
 
         elif event == "Stop" and quiet:              # ledgr is off here: no turn text, no pending
             rec.update(state="idle", last_stop_at=now)
@@ -463,10 +466,12 @@ def handle(event, sid, t, agent, fields):
 
 
 # The note at the next prompt (docs/design/Asks.md 6; config instruct_reinject switches it). The
-# extractor marks the session (unconfirmed_pending: the turn) after a turn whose model call left at
-# least one candidate, an `unconfirmed` ask; the session's next real prompt takes the mark and prints
-# the note naming the session's candidates (claude_hook.prompt_turn, ledgr_extract.unconfirmed_note).
-# SessionStart keeps the mark for that prompt; an off space drops it. The re-injection of the whole
+# extractor marks the session (unconfirmed_pending: {"turn", "at"}, the turn and the ms the mark was made,
+# after the turn's asks event was spooled) after a turn whose model call left at least one candidate, an
+# `unconfirmed` ask; the session's next real prompt prints the note naming the session's candidates
+# (claude_hook.prompt_turn, ledgr_extract.note_read) and takes the mark once snapshot.json was written at or
+# after its time (the writer had then applied the asks event): an older snapshot leaves the mark for the next
+# prompt. SessionStart keeps the mark for that prompt; an off space drops it. The re-injection of the whole
 # instruction it replaces (reinject_pending) is gone: handle() drops that key at the record's next write.
 def mark_unconfirmed(sid, turn):
     with C.Lock("session-" + sid):
@@ -474,17 +479,31 @@ def mark_unconfirmed(sid, turn):
         rec = C.read_json(sf)
         if not isinstance(rec, dict):
             return False
-        rec["unconfirmed_pending"] = int(turn or 0)
+        rec["unconfirmed_pending"] = {"turn": int(turn or 0), "at": C.now_ms()}
         C.write_json(sf, rec)
     return True
 
 
-def take_unconfirmed(sid):
-    """True once after mark_unconfirmed: clears the mark."""
+def mark_of(v):
+    """The note's mark as a record holds it: {"turn", "at"}, or None for no mark. An older build's mark (the turn
+    as a number, or true) reads as made at time 0, so any readable snapshot.json is new enough for it."""
+    if v is None or v is False:
+        return None
+    if isinstance(v, dict):
+        return {"turn": _int(v.get("turn")), "at": _int(v.get("at"), 0)}
+    return {"turn": v if isinstance(v, int) and not isinstance(v, bool) else None, "at": 0}
+
+
+def take_unconfirmed(sid, upto=None):
+    """Clears the mark: True once after mark_unconfirmed. With `upto` (a snapshot.json's updatedAt), only a mark made
+    at or before that time is taken, so one made after the snapshot was read is kept."""
     with C.Lock("session-" + sid):
         sf = C.path("sessions", sid + ".json")
         rec = C.read_json(sf)
         if not isinstance(rec, dict) or rec.get("unconfirmed_pending") is None:
+            return False
+        m = mark_of(rec.get("unconfirmed_pending"))
+        if upto is not None and m is not None and m["at"] > upto:
             return False
         rec.pop("unconfirmed_pending", None)
         C.write_json(sf, rec)

@@ -554,15 +554,17 @@ rprompt() { rj "$1" "$2" UserPromptSubmit "{\"session_id\":\"$3\",\"cwd\":\"/tmp
 rstop() { rj "$1" "$2" Stop "$(J "$3" "$TP" "$4")"; }
 rev() { jq -s -c --arg s "$2" --arg ty "$3" 'map(select(.session_id==$s and .type==$ty))' "$1"/spool/*.json 2>/dev/null; }
 rwait() { local i; for i in $(seq 60); do [ "$(rev "$1" "$2" asks | jq length)" -ge 1 ] 2>/dev/null && return 0; sleep 0.25; done; return 1; }
-flag() { jq -r '.unconfirmed_pending // "none"' "$1/sessions/$2.json"; }
+flag() { jq -r '(.unconfirmed_pending | if type == "object" then .turn else . end) // "none"' "$1/sessions/$2.json"; }   # the mark's turn
+mark_at() { jq -r '.unconfirmed_pending.at // "none"' "$1/sessions/$2.json"; }                                                 # the mark's ms
 anote() { jq -r '.asks_note // "none"' "$1/sessions/$2.json"; }
 flagwait() { local i; for i in $(seq 20); do [ "$(flag "$1" "$2")" != none ] && return 0; sleep 0.1; done; return 1; }
 setrec() { jq "$3" "$1/sessions/$2.json" >"$ROOT/rec.json" && mv "$ROOT/rec.json" "$1/sessions/$2.json"; }   # setrec <data> <sid> <jq filter>
 # snapw <data> <sid> <handle:turn:text>...: snapshot.json as the writer writes it, with these candidates of <sid>
 # (status unconfirmed, levelHint, no level), an open declared ask of <sid> (A90) and another session's candidate
-# (A91), which the note never names.
-snapw() { local d="$1" s="$2"; shift 2; $PYQ -I - "$d" "$s" "$@" <<'PY'
-import json, sys
+# (A91), which the note never names. updatedAt is the time of writing, as the writer's (SNAP_AT=<ms> sets another:
+# a snapshot written before a mark).
+snapw() { local d="$1" s="$2"; shift 2; SNAP_AT="${SNAP_AT:-}" $PYQ -I - "$d" "$s" "$@" <<'PY'
+import json, os, sys, time
 d, s, specs = sys.argv[1], sys.argv[2], sys.argv[3:]
 def ask(h, turn, text, sid, **kw):
     return dict({"id": "rq_" + h + "_" + sid[-4:], "handle": h, "direction": "agent_to_human", "kind": "do", "text": text,
@@ -574,7 +576,7 @@ for sp in specs:
     h, turn, text = sp.split(":", 2)
     items.append(ask(h, int(turn), text, s, **cand))
 with open(d + "/snapshot.json", "w") as f:
-    json.dump({"v": 1, "updatedAt": 0, "threshold": "needed", "items": items}, f)
+    json.dump({"v": 1, "updatedAt": int(os.environ.get("SNAP_AT") or time.time() * 1000), "threshold": "needed", "items": items}, f)
 PY
 }
 # notex <line>...: the note the hook must print, lib/asks-note-unconfirmed.txt with its {items} line replaced by these
@@ -617,6 +619,7 @@ rstart "$R" t73 $RN >/dev/null; rprompt "$R" t73 $RN n1 "go" >/dev/null
 rstop "$R" t73 $RN "Done with the change. Please review the migration before release (NEEDED). The rest is merged."; rwait "$R" $RN
 t "needed only, no block: source model, one needed ask" jq -e '.[0] | .source=="model" and (.asks|length)==1 and .asks[0].level=="needed"' <<<"$(rev "$R" $RN asks)"
 flagwait "$R" $RN; t "...marked as well: a model-found ask of any level (unconfirmed_pending 1)" test "$(flag "$R" $RN)" = 1
+snapw "$R" $RN          # written after the mark, by a writer that keeps no candidate
 out=$(rprompt "$R" t73 $RN n2 "next")
 t "...the snapshot holds no candidate of it (a writer that keeps none): the next prompt prints nothing, the mark taken" test -z "$out" -a "$(flag "$R" $RN)" = none
 # nothing found by the model: no mark
@@ -675,6 +678,69 @@ t "...the next prompt with a readable snapshot.json names the candidate and take
 snapw "$NO" $RW; setrec "$NO" $RW '.unconfirmed_pending = 5'
 out=$(rprompt "$NO" t70 $RW w6 "once more")
 t "...a readable snapshot.json with no candidate of the session: nothing printed, the mark taken" test -z "$out" -a "$(flag "$NO" $RW)" = none
+# The mark's time, and a snapshot.json the writer wrote before the mark (the review of 75e9bba): the turn's asks
+# event not applied yet, so the candidates are not in it. The note names what it holds and the mark waits.
+RT=99999999-0000-0000-0000-0000000000bb
+rstart "$R" t69 $RT >/dev/null; rprompt "$R" t69 $RT t1 "go" >/dev/null
+T0=$($PYQ -I -c 'import time; print(int(time.time() * 1000))')
+rstop "$R" t69 $RT "I stopped here. I need the production database password (BLOCKER). Nothing else is left to do."; rwait "$R" $RT; flagwait "$R" $RT
+t "the mark carries its turn and the ms it was made: unconfirmed_pending {turn, at}" bash -c 'test "$1" = 1 && test "$2" -ge "$3" && jq -e ".unconfirmed_pending | type == \"object\" and (keys == [\"at\", \"turn\"])" "$4"' _ "$(flag "$R" $RT)" "$(mark_at "$R" $RT)" "$T0" "$R/sessions/$RT.json"
+SNAP_AT=1 snapw "$R" $RT
+out=$(rprompt "$R" t69 $RT t2 "next")
+t "a readable snapshot.json written before the mark, no candidate in it: nothing printed, the mark kept; hook.log says so" test -z "$out" -a "$(flag "$R" $RT)" = 1 -a "$(grep -c "t69 asks_note $RT turn=2 items=0 (snapshot.json written at 1, before the mark of turn 1 at " "$R/log/hook.log")" = 1
+SNAP_AT=1 snapw "$R" $RT "A3:1:Give me the production database password."
+out=$(rprompt "$R" t69 $RT t3 "again")
+t "...one written before the mark that holds a candidate: the note names it, the mark still kept" test "$out" = "$(notex "- A3: Give me the production database password.")" -a "$(flag "$R" $RT)" = 1
+snapw "$R" $RT "A3:1:Give me the production database password." "A4:1:Rotate the staging token."
+out=$(rprompt "$R" t69 $RT t4 "and now")
+t "...a snapshot.json written at or after the mark: the note, and the mark taken" test "$out" = "$(notex "- A4: Rotate the staging token." "- A3: Give me the production database password.")" -a "$(flag "$R" $RT)" = none
+out=$(rprompt "$R" t69 $RT t5 "go on"); t "...once: the prompt after prints nothing" test -z "$out"
+setrec "$R" $RT '.unconfirmed_pending = true'; SNAP_AT=1 snapw "$R" $RT "A3:1:Give me the production database password."
+out=$(rprompt "$R" t69 $RT t6 "an old mark")
+t "an older build's mark (true, or a turn number) reads as made at time 0: any readable snapshot takes it" test "$out" = "$(notex "- A3: Give me the production database password.")" -a "$(flag "$R" $RT)" = none
+# What the note named, in the prompt event (the store keeps an un-named candidate from lapsing): notes true where the
+# session names its candidates at a prompt, else left out; noted every candidate the note read, [] when it read none.
+pev() { jq -s -c --arg s "$2" --arg p "$3" 'map(select(.session_id==$s and .type=="prompt" and .prompt_id==$p))[0] | [(.notes // "absent"), (.noted // "absent")]' "$1"/spool/*.json; }
+t "prompt event, the note due, nothing in a snapshot written before the mark: notes true, noted []" test "$(pev "$R" $RT t2)" = '[true,[]]'
+t "prompt event, the note due: noted the candidates it read" test "$(pev "$R" $RT t3)" = '[true,["A3"]]' -a "$(pev "$R" $RT t4)" = '[true,["A4","A3"]]'
+t "prompt event, no note due: notes true, noted [] (no read)" test "$(pev "$R" $RT t5)" = '[true,[]]'
+t "prompt event, ten candidates: noted all ten, newest first, though the note prints eight" test "$(pev "$R" $R10 a1)" = '[true,["A10","A9","A8","A7","A6","A5","A4","A3","A2","A1"]]'
+t "prompt event in prose: no notes key, noted []" test "$(pev "$RP" $RQ q2)" = '["absent",[]]'
+t "prompt event with instruct_reinject false: no notes key, noted []" test "$(pev "$RO" $RX x2)" = '["absent",[]]'
+t "prompt event of a local /btw: neither key" test "$(pev "$R" $RM m2)" = '["absent","absent"]'
+t "prompt event when snapshot.json could not be read: notes true, noted []" test "$(pev "$NO" $RW w3)" = '[true,[]]'
+# No note due: no snapshot.json read and ledgr_extract never imported (the prompt hook costs what it did); a note due:
+# one read. The real entry (run) in this process, its reads counted.
+NR="$ROOT/note-read"; mkdir -p "$NR/sessions"
+nr=$($PYQ -I -B - "$BIN" "$NR" <<'PY'
+import io, json, os, sys
+bin_, data = sys.argv[1], sys.argv[2]
+os.environ["LEDGR_DATA"] = data
+sys.path[:0] = [os.path.join(bin_, "adapters", "claude"), os.path.join(bin_, "lib"), bin_]
+import ledgr_core as C  # noqa: E402
+import claude_hook as H  # noqa: E402
+sid = "99999999-0000-0000-0000-0000000000bc"
+json.dump({"v": 1, "updatedAt": 1, "threshold": "needed", "items": []}, open(os.path.join(data, "snapshot.json"), "w"))
+reads, real = [], C.read_json
+C.read_json = lambda p, *a, **k: (reads.append(os.path.basename(p)), real(p, *a, **k))[1]
+def prompt(pid, rec):
+    json.dump(rec, open(os.path.join(data, "sessions", sid + ".json"), "w"))
+    del reads[:]
+    sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps({"session_id": sid, "cwd": "/tmp", "prompt_id": pid, "prompt": "go"}).encode()))
+    out, sys.stdout = sys.stdout, io.StringIO()
+    try:
+        H.run("UserPromptSubmit", None)
+    finally:
+        sys.stdout = out
+    return reads.count("snapshot.json"), "ledgr_extract" in sys.modules
+base = {"v": 1, "session_id": sid, "turn": 3, "instruct_mode": "ledgr", "ledgr_off": False, "asks_note": 1}
+a = prompt("n1", base)
+b = prompt("n2", dict(base, unconfirmed_pending={"turn": 3, "at": 5}))
+print(json.dumps([list(a), list(b)]))
+PY
+)
+t "no note due: the prompt hook reads no snapshot.json and imports no ledgr_extract; a note due: one read" test "$nr" = '[[0, false], [1, true]]'
+t "...and its prompt events: notes true with noted [] both times (the snapshot held no candidate)" test "$(jq -s -c 'map(select(.type=="prompt")) | sort_by(.prompt_id) | map([.prompt_id, .notes, .noted])' "$NR"/spool/*.json)" = '[["n1",true,[]],["n2",true,[]]]'
 # The gate (Asks.md 4.1, 5.1): a turn in which the agent called a ledgr tool (here resolve_asks alone: the server's
 # mark, a turn file with no asks) is never extracted, though its reply would give the model a blocker.
 RG=99999999-0000-0000-0000-0000000000b6

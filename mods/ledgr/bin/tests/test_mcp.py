@@ -1153,22 +1153,27 @@ def below_setting_section():
     # The extractor's drops (Asks.md 13, 4.2): below setting right after optional, only with drop.
     cands = [{"text": "Offer one", "level": "optional"}, {"text": "Check the menu page", "level": "needed"},
              {"text": "Approve the bill", "level": "blocking"}]
-    rec = {"rows": [], "closed": [], "next": 1, "threshold": "blocking", "cold": None}
-    kept, dropped = X.drop_recorded(cands, "", rec, now, below="drop")
-    check("drop_recorded with drop at blocking: optional first, then the needed one \"below setting\"; the blocking one kept",
+    rec = {"rows": [], "closed": [], "next": 1, "threshold": "needed", "cold": None}
+    kept, dropped = X.drop_recorded(cands, "", rec, now, hold="blocking")
+    check("drop_recorded holding at blocking: optional first, then the needed one \"below setting\"; the blocking one kept "
+          "(the hold is config.json's threshold, not the snapshot's needed in rec)",
           [a["text"] for a in kept] == ["Approve the bill"]
           and dropped == [{"text": "Offer one", "reason": "optional"}, {"text": "Check the menu page", "reason": "below setting"}], dropped)
     kept, dropped = X.drop_recorded(cands, "", rec, now)
     check("drop_recorded without the setting (fold): the needed one kept, as before",
           [a["text"] for a in kept] == ["Check the menu page", "Approve the bill"] and dropped == [{"text": "Offer one", "reason": "optional"}])
+    check("hold_threshold: config.json's threshold with drop, None with fold",
+          X.hold_threshold({"extract": {"belowThreshold": "drop", "threshold": "blocking"}}) == "blocking"
+          and X.hold_threshold({"extract": {"belowThreshold": "drop"}}) == "needed"
+          and X.hold_threshold({"extract": {"threshold": "blocking"}}) is None)
 
-    # A block at Stop (extract(), no turn file): its items below the verdict's threshold are dropped with drop.
+    # A block at Stop (extract(), no turn file): its items below config.json's threshold are dropped with drop.
     blk = ("Wired the signup.\n\n```ledgr-asks\n- blocking · provide · Send the sender address for the newsletter\n"
            "- needed · review · Read the welcome email on staging\n```\n")
     only_needed = "Wired the signup.\n\n```ledgr-asks\n- needed · review · Read the welcome email on staging\n```\n"
     sp = os.path.join(ROOT, "below-snapshot.json")
     wjson(sp, {"v": 1, "threshold": "blocking", "items": []})
-    drop_cfg = {"extract": {"mode": "block-first", "belowThreshold": "drop"}}
+    drop_cfg = {"extract": {"mode": "block-first", "belowThreshold": "drop", "threshold": "blocking"}}
     r = X.extract(blk, drop_cfg, {}, S4, snapshot_path=sp, turn=None)
     check("a block with drop at blocking: source block, the blocking item alone, the needed one in dropped (below setting)",
           r["source"] == "block" and [a["text"] for a in r["asks"]] == ["Send the sender address for the newsletter"]
@@ -1177,13 +1182,37 @@ def below_setting_section():
     check("a block whose every item is below: source skip, gate block, no asks, the drop said",
           r["source"] == "skip" and r.get("gate") == "block" and r["asks"] == []
           and r.get("dropped") == [{"text": "Read the welcome email on staging", "reason": "below setting"}], r)
-    r = X.extract(blk, {"extract": {"mode": "block-first"}}, {}, S4, snapshot_path=sp, turn=None)
+    r = X.extract(blk, {"extract": {"mode": "block-first", "threshold": "blocking"}}, {}, S4, snapshot_path=sp, turn=None)
     check("a block with fold (the default): both items, no dropped key (as before)",
           r["source"] == "block" and len(r["asks"]) == 2 and "dropped" not in r, r)
+    # The hold reads config.json's threshold, never the snapshot's, which lags a change while the writer is behind.
+    r = X.extract(blk, dict(drop_cfg, extract=dict(drop_cfg["extract"], threshold="needed")), {}, S4, snapshot_path=sp, turn=None)
+    check("a block, config.json at needed, the snapshot still at blocking: a needed item kept", r["source"] == "block"
+          and len(r["asks"]) == 2 and "dropped" not in r, r)
     wjson(sp, {"v": 1, "threshold": "needed", "items": []})
     r = X.extract(blk, drop_cfg, {}, S4, snapshot_path=sp, turn=None)
-    check("...the threshold is the snapshot's: at needed, drop keeps a needed item", r["source"] == "block" and len(r["asks"]) == 2
-          and "dropped" not in r, r)
+    check("...config.json at blocking, the snapshot still at needed: the needed item dropped", r["source"] == "block"
+          and len(r["asks"]) == 1 and r.get("dropped") == [{"text": "Read the welcome email on staging", "reason": "below setting"}], r)
+
+    # A block item below the hold that revises a recorded ask (its text, of one neither closed nor unconfirmed) is not
+    # dropped: the tool's revise exemption (Asks.md 13.2).
+    def rec_ask(status, **kw):
+        return dict({"id": "rq_bw", "handle": "A30", "direction": "agent_to_human", "text": "Read the welcome email on staging",
+                     "status": status, "level": "needed", "kind": "review", "origin": "tool",
+                     "anchor": {"sessionId": S4, "turn": 2, "hash": "w"}, "sessionId": S4, "createdTurn": 2,
+                     "createdAt": now - 3600e3, "updatedAt": now - 3600e3}, **kw)
+    kept_by = {}
+    for st, kw in (("open", {}), ("answered", {"answer": "later"}), ("deferred", {}),
+                   ("unconfirmed", {"levelHint": "needed", "origin": "extract_model"}),
+                   ("dismissed", {"resolvedAt": now - 600e3}), ("resolved", {"resolvedAt": now - 600e3})):
+        wjson(sp, {"v": 1, "threshold": "blocking", "items": [rec_ask(st, **kw)]})
+        r = X.extract(blk, drop_cfg, {}, S4, snapshot_path=sp, turn=None)
+        kept_by[st] = [a["text"] for a in r["asks"]] == ["Send the sender address for the newsletter", "Read the welcome email on staging"] \
+            and "dropped" not in r
+    check("a block's needed item with the text of a recorded ask: kept when that ask is open, answered or deferred; dropped "
+          "when it is unconfirmed (a confirm, as the tool holds it) or closed",
+          kept_by == {"open": True, "answered": True, "deferred": True, "unconfirmed": False, "dismissed": False, "resolved": False},
+          kept_by)
     os.unlink(sp)
 
     # The server: threshold blocking, drop.
@@ -1303,10 +1332,26 @@ def below_setting_section():
           and evs[0]["asks"][0]["level"] == "needed" and evs[0]["asks"][0].get("repeat_of_handle") == "A21"
           and (sc.get("items") or [{}, {}, {}])[2].get("effect") == "revised" and sc["items"][2].get("handle") == "A21"
           and sc["items"][2].get("state") == "suggestion" and a21.get("level") == "needed", [evs, sc["items"], a21])
+    # A handle with leading zeros names the plain one (the review of 75e9bba: "A04" was not_recorded though A4 existed).
+    set_map("t99", S4, 7)
+    r = c.call("declare_asks", {"items": [{"repeat_of": "A021", "level": "blocking", "kind": "decide",
+                                           "text": "Choose the ratings layout", "summary": "Grid or list; I wait."}]})
+    sc = r.get("structuredContent") or {}
+    take_applied()
+    check("declare_asks repeat_of \"A021\" names A21: effect revised, the same handle, repeat_of A21, no repeat_result",
+          [(x.get("effect"), x.get("handle"), x.get("repeat_of"), x.get("repeat_result")) for x in sc.get("items", [])]
+          == [("revised", "A21", "A21", None)], sc)
+    r = c.call("resolve_asks", {"handles": ["A021"]})
+    sc = r.get("structuredContent") or {}
+    check("resolve_asks \"A021\" closes A21 (resolved, not not_recorded)",
+          sc.get("resolved") == ["A21"] and sc.get("results") == [{"handle": "A21", "result": "resolved"}]
+          and sc.get("not_recorded") == [], sc)
+    check("norm_handle: brackets, spaces, case and a number's leading zeros",
+          [MCP.norm_handle(x) for x in ("A04", "a004", "[A4]", " a 4 ", "A0", "A00", "A10")] == ["A4", "A4", "A4", "A4", "A0", "A0", "A10"])
     # A declare_asks refused for a missing summary carries the two fields too.
     r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "No summary"}]}, raw=True)
     sc = r.get("structuredContent") or {}
-    check("a refused call (no summary) carries below_setting [] and the setting as config.json and snapshot.json say",
+    check("a refused call (no summary) carries below_setting [] and the setting as config.json says",
           r.get("isError") and sc.get("below_setting") == [] and sc.get("setting") == {"threshold": "blocking", "below": "drop"}, sc)
     # fold (the default): the same call as the first records both; the needed one a suggestion.
     wjson(cfg_path, {"extract": {"threshold": "blocking"}})
@@ -1322,6 +1367,31 @@ def below_setting_section():
           and sc.get("do_next") == MCP.DO_NEXT["ledgr"] and "Not recorded" not in text(r), [evs, sc])
     fw.stop = True
     fw.join(2)
+    take_events()
+    # The hold reads config.json's threshold as it is now, not the snapshot's: no writer runs here, so snapshot.json
+    # keeps the threshold it was written at (the person changed it while the writer was behind).
+    snap = rjson(snap_path, {})
+    wjson(snap_path, dict(snap, threshold="blocking"))
+    wjson(cfg_path, {"extract": {"threshold": "needed", "belowThreshold": "drop"}})
+    set_map("t99", S4, 8)
+    r = c.call("declare_asks", {"items": [dict(copy, text="Review the menu footer")]})
+    sc = r.get("structuredContent") or {}
+    evs = take_events()
+    check("drop, config.json lowered to needed, the snapshot still at blocking: a needed item is recorded (one event), "
+          "not held; setting says needed (the hold's), the result's threshold blocking (the verdict's)",
+          len(evs) == 1 and [a["text"] for a in evs[0].get("asks", [])] == ["Review the menu footer"]
+          and sc.get("below_setting") == [] and sc.get("setting") == {"threshold": "needed", "below": "drop"}
+          and sc.get("threshold") == "blocking" and (sc.get("items") or [{}])[0].get("effect") == "new", [evs, sc])
+    wjson(snap_path, dict(snap, threshold="needed"))
+    wjson(cfg_path, {"extract": {"threshold": "blocking", "belowThreshold": "drop"}})
+    set_map("t99", S4, 9)
+    r = c.call("declare_asks", {"items": [dict(copy, text="Review the menu header")]})
+    sc = r.get("structuredContent") or {}
+    check("drop, config.json raised to blocking, the snapshot still at needed: a needed item is held, the setting's "
+          "sentence names blocking",
+          take_events() == [] and [x.get("item") for x in sc.get("below_setting", [])] == [1]
+          and sc.get("setting") == {"threshold": "blocking", "below": "drop"}
+          and (sc.get("do_next") or "").startswith(BELOW), sc)
     check("below-setting server exits 0", c.close() == 0)
     take_events()
     for p, v in ((snap_path, saved), (cfg_path, saved_cfg)):

@@ -1,0 +1,73 @@
+{
+ "v": 1,
+ "name": "below-setting-block-reask",
+ "about": "Asks.md 13.2: at threshold blocking with drop, a recorded needed ask the person answered by an [A3] ref, then raised again by the reply's block at needed: the block item revises a recorded ask (its text, of an ask not closed), so it is not dropped and the ask reopens, as declare_asks reopens it; before, the item was dropped and the answer closed the ask.",
+ "green_from": 10,
+ "threshold": "blocking",
+ "handoff": "ledgr",
+ "below_threshold": "drop",
+ "given": {
+  "turn": 6,
+  "next": {
+   "A": 4
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Send the photo-licence sheet for the imported recipes",
+    "kind": "provide",
+    "level": "needed",
+    "turn": 5,
+    "status": "open",
+    "origin": "tool",
+    "summary": "Send this year's photo-licence sheet; publishing the imported recipes waits on it."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "[A3] the sheet is in the shared drive under licences",
+   "refs": [
+    "A3"
+   ]
+  },
+  {
+   "do": "reply",
+   "extractor": null,
+   "model_called": false,
+   "text": "That folder holds only last year's photos, so I still cannot publish.\n\n```ledgr-asks\n- needed · provide · Send the photo-licence sheet for the imported recipes · summary: The folder holds only last year's photos; send this year's licence sheet.\n```\n\nledgr: 0 items for you"
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "needed",
+    "state": "suggestion",
+    "counted": false,
+    "how": null,
+    "text": "Send the photo-licence sheet for the imported recipes"
+   }
+  ],
+  "open_asks": {
+   "counted": [],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "closed": [],
+   "count": 0,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 0,
+   "b": 0
+  }
+ }
+}

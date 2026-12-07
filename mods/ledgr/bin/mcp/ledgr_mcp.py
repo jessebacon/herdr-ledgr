@@ -505,8 +505,20 @@ def handle_num(h):
 
 
 def norm_handle(h):
-    """store.js byHandle: brackets and spaces dropped, upper case ("[a4]" is A4)."""
-    return re.sub(r"[\[\]\s]", "", h).upper() if isinstance(h, str) else ""
+    """store.js byHandle: brackets and spaces dropped, upper case ("[a4]" is A4), and a number's leading zeros
+    dropped ("A04" is A4; "A0" stays)."""
+    return re.sub(r"^([A-Z])0+(?=\d)", r"\1", re.sub(r"[\[\]\s]", "", h).upper()) if isinstance(h, str) else ""
+
+
+def norm_repeat_of(items):
+    """declare_asks' items with each repeat_of that names a handle once normalised (norm_handle: "A04", " a4 " and
+    "[A4]" are A4), so it matches the recorded ask; any other value as given (a later check says what it is)."""
+    out = []
+    for it in items:
+        r = it.get("repeat_of") if isinstance(it, dict) else None
+        h = norm_handle(r) if isinstance(r, str) else ""
+        out.append(dict(it, repeat_of=h) if re.match(r"^A\d+$", h) and h != r else it)
+    return out
 
 
 def handoff_of(cfg):
@@ -750,17 +762,18 @@ def result(name, data, error=False):
     return text_result(render(name, data), data, error)
 
 
-def setting_of(threshold, cfg):
-    """declare_asks' `setting` (Asks.md 13): {threshold: the one the verdicts are read at, below: config.json's
-    extract.belowThreshold, fold or drop}."""
-    return {"threshold": threshold, "below": K.below_threshold(cfg)}
+def setting_of(cfg):
+    """declare_asks' `setting` (Asks.md 13): config.json as it is now, the person's setting: {threshold: its
+    extract.threshold, the one the hold uses, below: its extract.belowThreshold, fold or drop}. The verdicts of
+    recorded items read snapshot.json's threshold (the result's top-level `threshold`), which lags a change while
+    the writer is behind."""
+    return {"threshold": K.threshold(cfg), "below": K.below_threshold(cfg)}
 
 
 def setting_now():
-    """`setting` for a declare_asks result that read no session (a refusal, an off space, an error): the threshold
-    snapshot.json says, else config.json's."""
+    """`setting` for a declare_asks result that read no session (a refusal, an off space, an error)."""
     try:
-        return setting_of(X.verdict_threshold(), K.load(create=False))
+        return setting_of(K.load(create=False))
     except Exception:                          # never fails a result
         return {"threshold": "needed", "below": "fold"}
 
@@ -1211,6 +1224,7 @@ class Server:
         if ctx.get("error"):
             return result("declare_asks", {"ok": False, "error": ctx["error"]}, error=True)
         sid, turn, t = ctx["session_id"], ctx["turn"], ctx["terminal"]
+        items = norm_repeat_of(items)                # "A04" names A4 (resolve_asks reads handles the same way)
         # 2026-11-23: every item carries a summary, or the call is refused whole (unlike an unknown level, which
         # drops that item alone): nothing written, nothing spooled. Not an object, or past the limit: rejected
         # below as before, so not named here.
@@ -1341,12 +1355,13 @@ class Server:
         cfg = K.load(create=False)
         # The threshold every verdict here is read at: snapshot.json's (the writer's), else config.json's.
         threshold, mode = sa0["threshold"], handoff_of(cfg)
-        setting = setting_of(threshold, cfg)
-        # Asks.md 13: with extract.belowThreshold "drop", an accepted item below that threshold that would make a new ask
-        # or confirm an unconfirmed one is neither spooled nor written to the turn file (a candidate it named is left
-        # to lapse); one that revises a recorded ask (open, deferred, answered, or this turn's) is applied as declared.
+        setting = setting_of(cfg)
+        # Asks.md 13: with extract.belowThreshold "drop", an accepted item below config.json's threshold (the person's
+        # setting as it is now: the snapshot's lags a change while the writer is behind) that would make a new ask or
+        # confirm an unconfirmed one is neither spooled nor written to the turn file (a candidate it named is left to
+        # lapse); one that revises a recorded ask (open, deferred, answered, or this turn's) is applied as declared.
         held = {id(a) for _, a in accepted if setting["below"] == "drop" and extra[id(a)]["effect"] in BELOW_EFFECTS
-                and K.below(a["level"], threshold)}
+                and K.below(a["level"], setting["threshold"])}
         below_rows = [{"item": n, "level": a["level"], "kind": a["kind"], "text": a["text"]}
                       for n, a in accepted if id(a) in held]
         asks = [a for _, a in accepted if id(a) not in held]
@@ -1488,7 +1503,7 @@ class Server:
         do_next = (DO_NEXT["none"] if not pointer else DO_NEXT["warned"] if stalled or kept
                    else DO_NEXT["both"] if mode == "both" else DO_NEXT["ledgr"])
         if below_rows:
-            do_next = DO_NEXT_BELOW.format(threshold=threshold) + " " + do_next
+            do_next = DO_NEXT_BELOW.format(threshold=setting["threshold"]) + " " + do_next
         data = {"ok": bool(accepted) or not rejected, "session_id": sid, "terminal": t, "turn": turn,
                 "synthetic": ctx["synthetic"], "call": calls, "event_id": ev_id, "replaces_turn": False,
                 "threshold": threshold, "items": rows, "handles": [r["handle"] for r in rows],
