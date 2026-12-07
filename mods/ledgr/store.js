@@ -829,7 +829,7 @@ export class Store {
         rekey(it);
         it.anchor = { ...it.anchor, ...anchor };
         it.origin = origin;
-        delete it.levelHint; delete it.unconfirmedAt; delete it.notedTurn;
+        delete it.levelHint; delete it.unconfirmedAt; delete it.notedTurn; delete it.waitedTurn;
         this.setStatus(it, "open", at);
         it.confirmedTurn = turn; it.confirmedAt = at;
         raised.add(it.id);
@@ -910,17 +910,23 @@ export class Store {
   // nothing lapses.
   // A candidate with a parked question about it still `open` ("Ask about this", not yet answered) does not lapse: the
   // person is dealing with it. Where this turn's prompt carried `notes` (s.promptNotes: the hook names candidates), a
-  // candidate is due only once a note named it (`notedTurn` at or before this turn): one the note could not name
-  // (its snapshot was behind the writer) waits, is named at a later prompt and lapses when that turn ends.
+  // candidate due by the time rule lapses once a note named it (`notedTurn` at or before this turn). One not named
+  // (the note's snapshot was behind the writer, or its mark was dropped) waits one turn, bounded: it is stamped with
+  // this turn (`waitedTurn`, once) and lapses at the end of any later turn, named or not. Turns are compared, never
+  // passes, so a second Stop of the same turn (a `!` reply) does not shorten the wait.
   lapse(s, turn, at, raised = new Set()) {
     if (turn < num(s.turn)) return;
     const mine = this.itemsOf(s.sessionId);
     const asked = new Set(mine.filter((q) => isHuman(q) && q.status === "open" && typeof q.parentId === "string").map((q) => q.parentId));
     const told = s.promptNotes === true;
+    const stamped = (v) => v !== undefined && v !== null && Number.isFinite(Number(v));
     for (const it of mine) {
       if (!isAgentAsk(it) || it.status !== "unconfirmed" || raised.has(it.id) || asked.has(it.id)) continue;
       if (!(num(it.createdTurn) < turn) || !(num(it.unconfirmedAt) < num(s.promptAt))) continue;
-      if (told && !(it.notedTurn !== undefined && it.notedTurn !== null && num(it.notedTurn, Infinity) <= turn)) continue;
+      if (told && !(stamped(it.notedTurn) && Number(it.notedTurn) <= turn)) {
+        if (!stamped(it.waitedTurn)) { it.waitedTurn = turn; continue; }
+        if (!(Number(it.waitedTurn) < turn)) continue;
+      }
       this.setStatus(it, "dismissed", at);
       it.dismissedBy = "lapse";
     }
@@ -1470,7 +1476,7 @@ export class Store {
     it.blocking = level === "blocking";
     it.promoted = true;
     it.promotedAt = at;
-    delete it.notedTurn;   // the note's stamp is a candidate's, not an open ask's
+    delete it.notedTurn; delete it.waitedTurn;   // the note's stamps are a candidate's, not an open ask's
   }
 
   // Deferred items whose time has come open again. Returns true when something changed.
