@@ -10,6 +10,8 @@
 // the per-session `archived` count, planSlim / applySlim, leaner turn records (and the readers' fallback),
 // restore, a re-raise after its original was archived, handles never reused, the hooks' defaults equal to
 // config.js's (ledgr_config.py through python3), and a store of realistic size slimmed by exactly what goes.
+// Asks declared first (docs/design/Asks.md 3.3.3, 2026-12-07): the re-raise rules run on declared events (block,
+// tool); the extractor's guess (source "model", guessOn) changes no recorded ask and makes none it repeats.
 //   node tests/test_store.mjs <folder holding store.js, branch.js, config.js, confluence.js>   (tests/test-store.sh)
 import assert from "node:assert/strict";
 import * as fsm from "node:fs";
@@ -79,20 +81,50 @@ apply(ev("prompt", { turn: 2, prompt_id: "px", local: true, prompt_head: "/btw h
 A.equal(st.d.sessions[SID].turn, 2, "local prompt keeps the turn");
 apply(ev("stop", { turn: 2, prompt_id: "p2", text_path: "x", text_head: "", passage_hash: "def" }));
 A.equal(byH("Q1").status, "answered", "asked question answered at its turn's stop");
-apply(ev("asks", { turn: 2, source: "model", asks: [ask("Run the load test.", "do"), ask("pick the pool mode", "decide")] }));
+// The re-raise rules are the declared ones (source "block" here; "tool" alike). Each event goes first, as the
+// extractor's guess (source "model"), to a copy of the store: a guess changes no recorded ask (the same text,
+// repeat_of or repeat_of_handle is dropped; docs/design/Asks.md 3.3.3), makes none, and an answered ask it
+// names is not reopened (it settles). `changed`: the handles whose item differs after the guess, new ones too.
+const guessOn = (e, s0 = st) => {
+  const c = Store.fromText(s0.toText());
+  const was = new Map(c.items().map((i) => [i.id, JSON.stringify(i)]));
+  c.apply({ ...e, source: "model" });
+  return { c, changed: c.items().filter((i) => was.get(i.id) !== JSON.stringify(i)).map((i) => i.handle), made: c.items().length - was.size };
+};
+const e2 = ev("asks", { turn: 2, source: "block", asks: [ask("Run the load test.", "do"), ask("pick the pool mode", "decide")] });
+let g = guessOn(e2);
+A.deepEqual(g.changed, ["A1"], "a guess of two recorded texts: the open A2 byte for byte"); A.equal(g.made, 0, "...and nothing made");
+A.equal(g.c.byHandle(SID, "A1").status, "resolved", "the answered A1 named again by a guess: not reopened, it settles");
+A.equal(g.c.byHandle(SID, "A1").resolvedBy, "answer"); A.equal(g.c.byHandle(SID, "A1").note, undefined, "...not 'asked again'");
+apply(e2);
 A.equal(byH("A2").lastSeenTurn, 2); A.equal(byH("A2").anchor.turn, 2);
 A.equal(byH("A1").status, "open"); A.match(byH("A1").note, /asked again at turn 2/);
 A.equal(st.itemsOf(SID).filter((i) => i.direction === "agent_to_human").length, 2);
-apply(ev("asks", { turn: 3, source: "model", asks: [ask("Please run the load test", "do", { repeat_of_handle: "A2" })] }));
+const e3 = ev("asks", { turn: 3, source: "block", asks: [ask("Please run the load test", "do", { repeat_of_handle: "A2" })] });
+g = guessOn(e3); A.deepEqual(g.changed, [], "a guess marked repeat_of_handle: every item byte for byte, none made");
+apply(e3);
 A.equal(st.itemsOf(SID).filter((i) => i.direction === "agent_to_human").length, 2, "repeat_of_handle matched");
+A.equal(byH("A2").text, "Please run the load test", "...and a declaration rewrites the open ask it names");
 st.act(byH("A2").id, "resolve"); A.equal(byH("A2").resolvedTurn, 2);
-apply(ev("asks", { turn: 4, source: "model", asks: [ask("Run the load test", "do")] }));
+const e4 = ev("asks", { turn: 4, source: "block", asks: [ask("Run the load test", "do")] });
+g = guessOn(e4); A.deepEqual(g.changed, [], "a guess of an ask resolved within 7 days: nothing");
+g = guessOn({ ...e4, at: byH("A2").resolvedAt + 8 * 86400e3 });   // (resolved by act's own clock)
+A.equal(g.made, 1, "...resolved more than 7 days before the guess: a new item");
+A.equal(g.c.byHandle(SID, "A3").parentId, byH("A2").id); A.equal(g.c.byHandle(SID, "A3").repeatOf, byH("A2").id, "...raised again from it");
+A.equal(g.c.byHandle(SID, "A3").status, "open", "(a guess that survives is open, until unconfirmed exists)");
+A.deepEqual(g.changed, ["A3"], "...the resolved A2 untouched");
+apply(e4);
 A.equal(byH("A3").parentId, byH("A2").id);
 st.act(byH("A3").id, "dismiss");
-apply(ev("asks", { turn: 5, source: "model", asks: [ask("run the load test", "do", { repeat_of: byH("A3").id })] }));
+const e5 = ev("asks", { turn: 5, source: "block", asks: [ask("run the load test", "do", { repeat_of: byH("A3").id })] });
+g = guessOn(e5); A.deepEqual(g.changed, [], "a guess marked repeat_of a dismissed ask: nothing");
+g = guessOn({ ...e5, at: byH("A3").resolvedAt + 8 * 86400e3 }); A.deepEqual(g.changed, [], "...marked, whatever the age");
+apply(e5);
 A.equal(byH("A4").status, "open", "dismiss is not permanent across re-raises");
 A.equal(byH("A4").repeatOf, byH("A3").id, "raised again marker");
-apply(ev("asks", { turn: 6, source: "model", asks: [ask("run the load test", "do")] }));
+const e6 = ev("asks", { turn: 6, source: "block", asks: [ask("run the load test", "do")] });
+g = guessOn(e6); A.deepEqual(g.changed, [], "a guess of the open A4's text: A4 byte for byte (no lastSeenTurn, no anchor)");
+apply(e6);
 A.equal(byH("A5"), undefined, "re-ask of the open repeat updates it"); A.equal(byH("A4").lastSeenTurn, 6);
 apply(ev("settle", { turn: 1, message_uuid: "uuid-1", api_message_id: "msg_1", passage_hash: "abc" }));
 A.equal(st.item("rq_q1").anchor.uuid, "stop-uuid-1", "settle does not overwrite a uuid");
@@ -423,8 +455,10 @@ st.apply(tev("answers_landed", { turn: 5, for_session: TR, handles: ["A2"], answ
 A.equal(a2.answer, "after the reboot");
 A.equal(a3.status, "dismissed", "a dismissed ask stays dismissed");
 A.equal(st.byHandle(TR, "Q1").status, "resolved", "answers do not touch questions");
-st.apply(tev("asks", { turn: 6, source: "model", asks: [ask("Pick the pool mode", "decide", { options: ["a", "b"] })] }));
-A.equal(a1.status, "open", "re-asked later: open again (Phase 1 rule)");
+const reask6 = tev("asks", { turn: 6, source: "block", asks: [ask("Pick the pool mode", "decide", { options: ["a", "b"] })] });
+A.equal(guessOn(reask6).c.item(a1.id).status, "resolved", "guessed again later by the model: not reopened (it settles)");
+st.apply(reask6);
+A.equal(a1.status, "open", "declared again later: open again (Phase 1 rule)");
 
 const phase3 = checks - phase1 - phase2;
 
@@ -468,8 +502,10 @@ A.equal(vh("A1").promoted, true); A.equal(isSuggestion(vh("A1"), "blocking"), fa
 A.equal(st.chips()[VT].a, 4);
 A.equal(st.act(st.items().find((i) => i.direction === "human_to_agent")?.id ?? "none", "promote"), false, "only agent asks promote");
 st.apply(vev("act", { item: vh("A2").id, action: "promote" })); A.equal(vh("A2").promoted, true, "promote arrives as a spool act");
-// a re-run of the same turn keeps promoted and takes the new level
-st.apply(vev("asks", { turn: 1, source: "model", asks: [ask("Add a digest later?", "confirm", { level: "needed" })] }));
+// a declared re-run of the same turn keeps promoted and takes the new level; the model's re-run changes nothing
+const rerun1 = vev("asks", { turn: 1, source: "block", asks: [ask("Add a digest later?", "confirm", { level: "needed" })] });
+A.deepEqual(guessOn(rerun1).changed, [], "a guess re-run of the turn: no level taken, nothing made");
+st.apply(rerun1);
 A.equal(vh("A1").level, "needed"); A.equal(vh("A1").promoted, true); A.equal(vh("A5"), null, "same turn and passage: same item");
 // the blocking state holds while the agent works (2026-11-06: it no longer yields); resolving the blocker ends it
 st.apply(vev("prompt", { turn: 2, prompt_id: "vp2", local: false, prompt_head: "next", refs: [] }));
@@ -707,8 +743,13 @@ gturn(4, [], { head: "[A3] go ahead. [A4] 512 MB", refs: ["A3", "A4"] });   // A
 A.equal(gh("A4").answeredTurn, 4, "an [A4] ref records the turn it was answered");
 A.equal(gh("A4").status, "resolved", "answered at turn 4, not raised again by turn 4's reply: settled"); A.equal(gh("A4").resolvedBy, "answer");
 A.equal(gh("A4").answer, "[A3] go ahead. [A4] 512 MB", "the answer stays on the item"); A.equal(gh("A3").resolvedBy, "answer");
-gturn(5, [ask("Send the staging URL", "provide", { level: "needed" })], { head: "[A5] later", refs: ["A5"] });
-A.equal(gh("A5").status, "open", "answered, then raised again by the same turn's reply: open in place");
+gturn(5, null, { head: "[A5] later", refs: ["A5"] });
+const raise5 = gev("asks", { turn: 5, source: "block", asks: [ask("Send the staging URL", "provide", { level: "needed" })] });
+const g5 = guessOn(raise5);
+A.equal(g5.c.byHandle(G, "A5").status, "resolved", "answered, then named by the same turn's reply as the model guessed it: settled, not reopened");
+A.equal(g5.c.byHandle(G, "A5").resolvedBy, "answer"); A.equal(g5.made, 0, "...and nothing new");
+st.apply(raise5);
+A.equal(gh("A5").status, "open", "answered, then declared again by the same turn's reply (a block): open in place");
 A.match(gh("A5").note, /asked again at turn 5/); A.equal(gh("A6"), null, "...not a new item");
 // a mid-turn declaration does not settle; the Stop re-emit does
 st.apply(gev("prompt", { turn: 6, prompt_id: "gp6", local: false, prompt_head: "ledgr answers …", refs: [] }));
@@ -741,8 +782,11 @@ st.apply(gev("asks", { turn: 8, source: "model", asks: [] }));
 A.equal(gh("Q1").status, "answered", "a parked question is not settled by the sweep");
 A.equal(legacy.status, "resolved", "an answered ask from before answeredTurn settles"); A.equal(legacy.resolvedBy, "answer");
 A.equal(st.snapshot().items.some((i) => i.id === gh("A4").id), false, "a settled ask leaves the snapshot");
-gturn(9, [ask("choose the cache size", "decide", { level: "needed" })]);
-A.equal(gh("A7").status, "open", "the agent asking a settled ask again: a new item"); A.equal(gh("A7").parentId, gh("A4").id, "...pointing at the settled one");
+gturn(9, null);
+const raise9 = gev("asks", { turn: 9, source: "block", asks: [ask("choose the cache size", "decide", { level: "needed" })] });
+A.deepEqual(guessOn(raise9).changed, [], "the model guessing an ask settled within 7 days: nothing");
+st.apply(raise9);
+A.equal(gh("A7").status, "open", "the agent declaring a settled ask again: a new item"); A.equal(gh("A7").parentId, gh("A4").id, "...pointing at the settled one");
 const settleChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks;
 
 // ── Spaces where ledgr is off (config.json spaces.disabled) ─────────────
@@ -1529,7 +1573,11 @@ let retSizes = "";
   const xa2 = rx.itemsOf(RX).find((x) => x.text === "Run the load test");
   A.equal(xa2.handle, "A2", "a new item, and A1 is never handed out again"); A.equal(xa2.status, "open");
   A.equal(xa2.parentId, undefined, "no parent (the original is archived)"); A.equal(xa2.repeatOf, undefined);
-  rx.apply(xv("asks", { turn: 6, source: "model", asks: [ask("Please run the load test now", "do", { repeat_of: xa1.id }), ask("Run it after the reboot", "do", { repeat_of_handle: "A1" })] }));
+  const marked6 = [ask("Please run the load test now", "do", { repeat_of: xa1.id }), ask("Run it after the reboot", "do", { repeat_of_handle: "A1" })];
+  const nx = rx.itemsOf(RX).length;
+  rx.apply(xv("asks", { turn: 6, source: "model", asks: marked6 }));
+  A.equal(rx.itemsOf(RX).length, nx, "the model's asks marked repeat_of (an archived id) or repeat_of_handle (an archived ask): none made");
+  rx.apply(xv("asks", { turn: 6, source: "tool", provider: "mcp", asks: marked6 }));
   const xa3 = rx.byHandle(RX, "A3"), xa4 = rx.byHandle(RX, "A4");
   A.equal(xa3.repeatOf, xa1.id, "repeat_of an archived id: kept as given, nothing looked up"); A.equal(rx.item(xa3.repeatOf), null);
   A.equal(xa4.repeatOf, undefined, "repeat_of_handle of an archived ask: a new item"); A.equal(xa4.status, "open");
@@ -2434,8 +2482,11 @@ const coldChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
   st.apply(mev("capture", { turn: 1, agent: "claude-code", request: { ...req("rq_sumq", "why five changes?", null, {}, MS, 1), summary: "a parked question's summary" } }));
   A.ok(st.item("rq_sumq") && !("summary" in st.item("rq_sumq")), "a parked question has no summary, whatever its Request carries");
 
-  // 3. a later event for the same item (a re-run of the turn: same text and passage): a usable summary replaces, none keeps
+  // 3. a later declared event for the same item (a re-run of the turn: same text and passage): a usable summary
+  // replaces, none keeps; the model's re-run (guessOn, on a copy) changes nothing
   const rerun = (asks, turn = 1, src = "block") => st.apply(mev("asks", { turn, prompt_id: `s${turn}`, source: src, asks }));
+  const guessed = (asks, turn) => guessOn(mev("asks", { turn, prompt_id: `s${turn}`, source: "model", asks }));
+  A.deepEqual(guessed([mAsk(TABLE, { summary: "A summary the model wrote." })], 1).changed, [], "the model's re-run: the summary not replaced, nothing made");
   rerun([mAsk(TABLE, { summary: "Approve the changes, or name the ones to leave out." })]);
   A.equal(sv("A1").summary, "Approve the changes, or name the ones to leave out.", "a re-run: the new summary replaces the old");
   rerun([mAsk(TABLE)]);
@@ -2471,25 +2522,44 @@ const coldChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
   st.apply(mev("asks", { ...settle, asks: [tAsk(PLAN, { quote_verified: true, summary: "Say yes to run steps 1 and 2 tonight." }), settle.asks[1]] }));
   A.equal(sv("A6").summary, "Say yes to run steps 1 and 2 tonight.", "a settle that carries one: it replaces");
 
-  // 5. a re-raise follows the text: an open ask named again (repeat_of, or the same text at a later turn) takes
-  // the text and a usable summary; an answered one reopens as it was; a resolved or dismissed one gets a new
-  // item with the event's summary only
+  // 5. a declared re-raise follows the text: an open ask named again (repeat_of, or the same text at a later turn)
+  // takes the text and a usable summary; an answered one reopens as it was; a resolved or dismissed one gets a new
+  // item with the event's summary only. The model's re-raise (R1: guessOn, on a copy) changes none of level,
+  // kind, text, summary, options, quote, turn, updatedAt or status, and makes nothing, unless the ask it repeats
+  // closed more than 7 days before
   st.apply(mev("prompt", { turn: 3, prompt_id: "s3", local: false, prompt_head: "more", refs: [] }));
-  rerun([mAsk("Approve steps 1 and 2 of the migration plan", { repeat_of: sv("A6").id, summary: "Approve steps 1 and 2 only." })], 3, "model");
+  const raise3 = [mAsk("Approve steps 1 and 2 of the migration plan", { repeat_of: sv("A6").id, summary: "Approve steps 1 and 2 only." })];
+  A.deepEqual(guessed(raise3, 3).changed, [], "the model's repeat_of an open ask: neither its text nor its summary taken");
+  rerun(raise3, 3);
   A.equal(sv("A6").text, "Approve steps 1 and 2 of the migration plan", "(repeat_of an open ask: the text replaced)");
   A.equal(sv("A6").summary, "Approve steps 1 and 2 only.", "...and its summary"); A.equal(sv("A6").lastSeenTurn, 3);
   st.apply(mev("prompt", { turn: 4, prompt_id: "s4", local: false, prompt_head: "on", refs: [] }));
-  rerun([mAsk("Approve steps 1 and 2 of the plan", { repeat_of_handle: "A6" }), mAsk("Send the staging token")], 4, "model");
+  const raise4 = [mAsk("Approve steps 1 and 2 of the plan", { repeat_of_handle: "A6" }), mAsk("Send the staging token")];
+  A.deepEqual(guessed(raise4, 4).changed, [], "the model's repeat_of_handle, and an open ask's own text at a later turn: both untouched");
+  A.deepEqual(guessed([mAsk("Send the staging token", { level: "optional", kind: "do", options: ["now", "later"], quote: "Send it now.", summary: "The model's words." })], 4).changed, [],
+    "...whatever level, kind, options, quote and summary the guess carries");
+  rerun(raise4, 4);
   A.equal(sv("A6").text, "Approve steps 1 and 2 of the plan"); A.equal(sv("A6").summary, "Approve steps 1 and 2 only.", "repeat_of with none: the text replaced, the summary kept");
   A.equal(sv("A2").summary, "Paste the staging token (the one named ci-staging).", "the same text at a later turn with none: kept");
   st.apply(mev("prompt", { turn: 5, prompt_id: "s5", local: false, prompt_head: "[A1] yes, all five", refs: ["A1"] }));
   A.equal(sv("A1").status, "answered");
-  rerun([mAsk("Confirm the pipeline changes in the table!", { summary: "A different summary the reopen does not take." })], 5, "model");
+  const raise5 = [mAsk("Confirm the pipeline changes in the table!", { summary: "A different summary the reopen does not take." })];
+  const g5s = guessed(raise5, 5);
+  A.deepEqual(g5s.changed, ["A1"], "the model naming the answered A1 again: only A1 changes, and nothing is made");
+  A.equal(g5s.c.byHandle(MS, "A1").status, "resolved", "...it settles as answered, not reopened"); A.equal(g5s.c.byHandle(MS, "A1").summary, sv("A1").summary, "...its summary as it was");
+  rerun(raise5, 5);
   A.equal(sv("A1").status, "open", "(answered, raised again: reopened)"); A.equal(sv("A1").text, TABLE, "...its text as it was");
   A.equal(sv("A1").summary, "Approve the changes, or name the ones to leave out.", "...and its summary as it was");
   st.apply(mev("act", { item: sv("A2").id, action: "resolve" })); st.apply(mev("act", { item: sv("A8").id, action: "dismiss" }));
   st.apply(mev("prompt", { turn: 6, prompt_id: "s6", local: false, prompt_head: "again", refs: [] }));
-  rerun([mAsk("Send the staging token"), mAsk("Name the new owner", { summary: "Name the job's owner from Monday." })], 6, "model");
+  const raise6 = [mAsk("Send the staging token"), mAsk("Name the new owner", { summary: "Name the job's owner from Monday." })];
+  A.deepEqual(guessed(raise6, 6).changed, [], "the model raising a resolved and a dismissed ask again within 7 days: nothing");
+  const late6 = guessOn({ ...mev("asks", { turn: 6, prompt_id: "s6", source: "model", asks: raise6 }), at: sv("A8").resolvedAt + 8 * DAYS });
+  const late2 = late6.c.itemsOf(MS).find((it) => it.repeatOf === sv("A2").id), late8 = late6.c.itemsOf(MS).find((it) => it.repeatOf === sv("A8").id);
+  A.equal(late6.made, 2, "...more than 7 days after they closed: a new item each");
+  A.ok(late2 && late2.parentId === sv("A2").id && late2.origin === "extract_model" && !Object.hasOwn(late2, "summary"), "(the resolved one: its parent, no summary carried)");
+  A.equal(late8?.summary, "Name the job's owner from Monday.", "(the dismissed one: the event's summary)");
+  rerun(raise6, 6);
   const again2 = st.itemsOf(MS).find((it) => it.repeatOf === sv("A2").id), again8 = st.itemsOf(MS).find((it) => it.repeatOf === sv("A8").id);
   A.ok(again2 && again2.status === "open" && again2.parentId === sv("A2").id, "(resolved, raised again: a new item)");
   A.equal(Object.hasOwn(again2, "summary"), false, "...without the event's summary it has none (nothing carried from the old item)");
@@ -2508,8 +2578,10 @@ const coldChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
   const A6 = sv("A6").id, later = at + 10 * DAYS;
   let plan = st.archivable(3, later).filter((x) => x.id === A6);
   A.equal(plan.length, 1); A.equal(plan[0].summary, "Approve steps 1 and 2 only.", "the archive's copy holds the summary");
-  rerun([mAsk("Approve steps 1 and 2 of the plan", { summary: "Changed while the file was written." })], 4, "model");
-  A.equal(sv("A6").summary, "Changed while the file was written.", "(a re-run of its turn changed the closed item's summary)");
+  const rerun4 = [mAsk("Approve steps 1 and 2 of the plan", { summary: "Changed while the file was written." })];
+  A.deepEqual(guessed(rerun4, 4).changed, [], "(the model's re-run of its turn changes nothing)");
+  rerun(rerun4, 4);
+  A.equal(sv("A6").summary, "Changed while the file was written.", "(a declared re-run of its turn changed the closed item's summary)");
   A.deepEqual(st.removeItems(plan), [], "removeItems: a summary changed since the plan keeps the item for the next run");
   plan = st.archivable(3, later).filter((x) => x.id === A6);
   const line = JSON.stringify(plan[0]);

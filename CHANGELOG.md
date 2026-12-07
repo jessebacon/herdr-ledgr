@@ -4,7 +4,20 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks, declared first (1 of 8): the regression corpus, failing first (2026-12-07)
+### Asks, declared first (2 of 8): the extractor can no longer change a recorded ask (2026-12-07)
+
+- `store.js` `on_asks`: an `asks` event that is not a declaration (`tool`, `block`) now makes a new item or
+  does nothing. It no longer updates an open ask in place, moves its anchor, refreshes `updatedAt` or
+  reopens an answered one; an answered ask the reply only mentions settles as answered. In the session this
+  path turned a declared blocking ask into a needed one and rewrote three declared asks and their summaries.
+- Dropped: a model ask marked `repeat_of` or `repeat_of_handle`, and one whose text or key a recorded ask
+  of the session has, unless that ask closed more than 7 days before. What survives is still made open
+  (commit 4 makes it unconfirmed). Declared events behave as before.
+- `test_store.mjs`: the re-raise rules are asserted on `block` events, with a model event beside each that
+  changes nothing (1,900 to 1,935 checks).
+- Corpus: `23 cases at 2: 5 passing, 18 failing as expected`.
+
+### 7cfc8a1: asks, declared first (1 of 8), the regression corpus, failing first
 
 - One real session (2026-12-03 to 12-07) showed the ledger filling with asks the agent never declared,
   declared asks rewritten by the extractor, a handle a tool had returned deleted, and a blocking ask the
