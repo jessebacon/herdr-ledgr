@@ -1,0 +1,3 @@
+ledgr: its extractor read your last reply and found what may be asks of the user that you did not declare. They are unconfirmed: not shown as open, not counted.
+{items}
+For each one that is a real ask of the user, call declare_asks with repeat_of set to its handle and your own level, text and summary (without the tool: declare it in your ledgr-asks block with the same text). For each that is not, call resolve_asks with its handle, or leave it: what is still unconfirmed when this turn ends is closed as not confirmed.

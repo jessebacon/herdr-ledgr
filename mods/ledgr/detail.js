@@ -30,6 +30,10 @@
 // the row's Paste image (pasteImage: opener.js clipboardImage, the owner's pinned exception), named by one line
 // of the draft (attachWritten, the one seam both end in); the row under the box shows each, with Reveal and
 // Remove (the line out; the file stays).
+// A candidate (2026-12-07, docs/design/Asks.md 7.3: `unconfirmed`, what the extractor read in the agent's prose
+// and the agent did not declare): UNCONFIRMED first, no answer box ("Promote it to answer it"), no option to
+// pick, no Defer; Promote (primary) and Done, Not needed and Ask about this under ⋯. A lapsed one (dismissedBy
+// "lapse"): RESULT says so, and Reopen.
 // Commands (every shown copy gets them; this copy takes only these): detail:close, detail:done,
 // detail:whole, detail:pick:<n>, detail:answer:<text>, detail-next and detail-prev (detail:next,
 // detail:prev for scripts), btw; launch-branch, branch-split, branch-agent,
@@ -64,7 +68,7 @@ import { randomUUID } from "crypto";
 import { Reader, ARCHIVE_RETRY_MS } from "./reader.js";
 import { ARCHIVE_ITEMS, ARCHIVE_LEGACY, archiveDir, within } from "./spool.js";
 import { FORCE_DEMO, LIMITS, agentLabel, dataDir, turnPath, textScaleOf, withScale } from "./config.js";
-import { Store, isAgentAsk, isHuman, isClosed, isSuggestion, levelOf, thresholdOf } from "./store.js";
+import { Store, isAgentAsk, isHuman, isClosed, isSuggestion, thresholdOf } from "./store.js";
 import { goToAnchor, stageText, promptText, busy, btwText, isLive } from "./nav.js";
 import { demoData, FIXTURE_TURNS } from "./fixtures.js";
 import { manifest, maxDepthOf, preamble, branchName, transcriptPathOf } from "./branch.js";
@@ -73,8 +77,9 @@ import { confluenceMessage, conclusionRequest, extractConclusion, leadIn, pinsMe
 import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, sessionWords, resolvedByWords, dismissedByWords, stageLabels,
   handleWords, pinsWords, pinSourceWords, pinAnchorWords, pinNameWords, pinLabel, pinUseLines, DETAIL_GONE, messageGone, PIN_MESSAGE_GONE,
   copiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
-  restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY } from "./words.js";
-import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf } from "./listing.js";
+  restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
+  unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords } from "./words.js";
+import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
   ACTION_STATES, strayBreak, RESTORE_WAIT_MS, answerFrame, answerMinFrame, answerRows } from "./detailing.js";
 import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, optionChips, answerBox, confirmBox,
@@ -105,6 +110,9 @@ const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 const overWords = (n) => (sizeWords(n) === sizeWords(ATTACH.maxBytes) ? `${thousands(n)} bytes` : sizeWords(n));
 // The left column's vertical padding and the gap between its parts (fitAnswer counts both).
 const LEFT_PY = 12, LEFT_GAP = 12;
+// An item the answer box serves: not closed, and not a candidate (unconfirmed, 2026-12-07: it takes no answer
+// until promoted; its box is made but not drawn, so a Promote shows it at once).
+const answerable = (it) => !isClosed(it) && !isUnconfirmed(it);
 // How many items' answer-box measures the dialog keeps (fitOf: a step back finds its own).
 const FIT_KEEP = 32;
 
@@ -366,7 +374,7 @@ export class Detail extends Reader {
     const now = Date.now();
     if (now - this.sheetAt < 500) return false;
     const st = this.viewStore(), it = st.item(id), s = it ? st.d.sessions[it.anchor?.sessionId] ?? null : null;
-    if (!it || !s || !isAgentAsk(it) || isClosed(it)) { this.flash = "⌘Enter pastes the answers of an open ask's turn: there is none here."; cx.notify(); return false; }
+    if (!it || !s || !isAgentAsk(it) || !answerable(it)) { this.flash = isUnconfirmed(it) ? unconfirmedNoAnswerWords(it) : "⌘Enter pastes the answers of an open ask's turn: there is none here."; cx.notify(); return false; }
     this.sheetAt = now;
     this.unbreak(id, cx);
     this.copyAnswers(s, it.anchor?.turn, cx, id);
@@ -461,7 +469,7 @@ export class Detail extends Reader {
   // An open agent ask of this dialog's store that can take an image now (not closed, not archived), else null.
   attachTarget(id) {
     const it = this.viewStore().item(id);
-    return it && isAgentAsk(it) && !isClosed(it) && !it.archiveFile ? it : null;
+    return it && isAgentAsk(it) && answerable(it) && !it.archiveFile ? it : null;
   }
 
   // The checks made before any file is written, so none is written for an image that would be refused: an open
@@ -801,7 +809,7 @@ export class Detail extends Reader {
       if (this.released) return;
       if (late && (this.fieldOn || this.keys.is_focused())) return;
       const st = this.viewStore(), r = this.resolve(st);
-      const field = this.note?.input ?? this.conclude?.input ?? (r?.kind === "ask" && !isClosed(r.x) && this.answerFor === r.x.id ? this.answer : null);
+      const field = this.note?.input ?? this.conclude?.input ?? (r?.kind === "ask" && answerable(r.x) && this.answerFor === r.x.id ? this.answer : null);
       try { (field ?? this.keys).focus(); } catch { /* clicks still work */ }
     };
     cx.timer.after(0, () => pick(false));
@@ -889,7 +897,7 @@ export class Detail extends Reader {
       const o = r.kind === "ask" ? (x.options ?? [])[Number(c.slice("detail:pick:".length))] : undefined;
       if (o === undefined) this.flash = "No such option here."; else this.setDraft(x, o, cx);
     } else if (c.startsWith("detail:answer:")) {
-      if (r.kind === "ask" && !isClosed(x)) this.setDraft(x, c.slice("detail:answer:".length), cx); else this.flash = "No open ask here.";
+      if (r.kind === "ask" && answerable(x)) this.setDraft(x, c.slice("detail:answer:".length), cx); else this.flash = isUnconfirmed(x) ? unconfirmedNoAnswerWords(x) : "No open ask here.";
     } else if (c === "branch-split" || c === "branch-agent") {
       if (this.confirm) { this.confirm.placement = c === "branch-agent" ? "agent" : "split"; this.confirm.isolate = false; }
     } else if (c === "launch-branch") {
@@ -913,6 +921,7 @@ export class Detail extends Reader {
       const [kind, h, arg] = c.split(":");
       if (!this.isMine(st, r, h)) return;
       if (kind === "pick" && r.kind === "ask") { const o = (x.options ?? [])[Number(arg)]; if (o === undefined) this.flash = `${h} has no option ${arg}.`; else this.setDraft(x, o, cx); }
+      else if (kind === "copy-answer" && r.kind === "ask" && isUnconfirmed(x)) this.flash = unconfirmedNoAnswerWords(x);
       else if (kind === "copy-answer" && r.kind === "ask" && s) this.copyAnswer(x, s, cx);
       else if (kind === "go" && r.kind === "pin") { if (s) this.goToPin(x, s, cx); }
       else if (kind === "go" && item && s) this.goTo(x, s, cx);
@@ -967,7 +976,7 @@ export class Detail extends Reader {
 
   // The dialog's fields for record r: the open ask's answer, the pin note, the Conclude text.
   fieldsOf(r) {
-    return [r?.kind === "ask" && !isClosed(r.x) && this.answerFor === r.x.id ? this.answer : null, this.note?.input ?? null, this.conclude?.input ?? null].filter(Boolean);
+    return [r?.kind === "ask" && answerable(r.x) && this.answerFor === r.x.id ? this.answer : null, this.note?.input ?? null, this.conclude?.input ?? null].filter(Boolean);
   }
 
   // The dialog, or one of its fields, holds the keyboard (a field reported focus more recently than blur).
@@ -1056,7 +1065,9 @@ export class Detail extends Reader {
     this.postAndClose("act", { session_id: it.anchor?.sessionId, item: it.id, action, arg: arg ?? null }, { item: it.id, action, arg }, cx);
   }
 
+  // An answer typed, picked or given by a command. A candidate takes none (the store refuses its draft): said.
   setDraft(it, text, cx) {
+    if (isUnconfirmed(it)) { this.flash = unconfirmedNoAnswerWords(it); cx.notify(); return; }
     this.typeDraft(it.id, text, cx);
     if (this.answerFor === it.id) this.answer?.set_value(text);
     cx.notify();
@@ -1778,6 +1789,9 @@ export class Detail extends Reader {
   // level and turn). With an answer box the parts above and below it are drawn as two groups, each reporting
   // its height, and the section reports its own (noteFit): the box takes what the column leaves free
   // (fitAnswer). A question keeps its order: TEXT, QUOTE, ABOUT, PINS, BRANCHES, the confirmation, RESULT.
+  // A candidate (unconfirmed, 2026-12-07, docs/design/Asks.md 7.3): UNCONFIRMED first (what it is, the level
+  // Promote gives it), then as an ask, with "Promote it to answer it" where the ANSWER section would be. Its
+  // foot names no level (listing.js shownLevel), nor does a lapsed one's.
   itemParts(t, st, kind, it) {
     const closed = isClosed(it), here = this.target.session ?? it.anchor?.sessionId, ctx = rowCtx(this, st, here);
     const s = st.d.sessions[it.anchor?.sessionId] ?? null;
@@ -1796,6 +1810,10 @@ export class Detail extends Reader {
         div().id(`dt-arch-file-${it.id}`).text_size(t.ts(11)).text_color(t.dim).child(archiveFileWords(archiveDir(it.anchor?.sessionId), it.archiveFile)),
       ], { extra: badge(t, "archived", t.dim) }));
     }
+    // A candidate (unconfirmed, 2026-12-07, docs/design/Asks.md 7.3): first, what it is and what Promote does.
+    const guess = ask && isUnconfirmed(it) && !archived;
+    if (guess) above.push(section(t, `dt-sec-unc-${it.id}`, "UNCONFIRMED",
+      div().id(`dt-unc-${it.id}`).text_size(t.ts(12)).text_color(t.muted).child(unconfirmedWords(promoteLevel(it)))));
     if (it.text) above.push(section(t, `dt-sec-text-${it.id}`, "TEXT",
       readable(t, `dt-text-${it.id}`, it.text, { mode, size: 13, onLink }), { extra: this.copyChip(t, `dt-cp-text-${it.id}`, it.text, "The text") }));
     const quoteSec = quote ? section(t, `dt-sec-quote-${it.id}`, it.kind === "bookmark" ? "BOOKMARKED PASSAGE" : "QUOTE",
@@ -1809,8 +1827,10 @@ export class Detail extends Reader {
           .child(readable(t, `dt-todo-${it.id}`, todo, { mode, size: 12.5, onLink })),
         { tone: t.accent, extra: this.copyChip(t, `dt-cp-todo-${it.id}`, todo, "What to do") }));
       if (it.kind === "decide" && (it.options ?? []).length) above.push(section(t, `dt-sec-opts-${it.id}`, "OPTIONS", optionChips(this, t, it)));
-      // Never on an archived record, whatever status its line holds (it is read-only until Reopen).
-      if (!closed && !archived && s) box = this.answerSection(t, st, s, it);
+      // Never on an archived record, whatever status its line holds (it is read-only until Reopen). A candidate
+      // has no ANSWER section: one dim line in its place.
+      if (guess) above.push(div().id(`dt-unc-noanswer-${it.id}`).text_size(t.ts(11.5)).text_color(t.dim).child(PROMOTE_TO_ANSWER));
+      else if (!closed && !archived && s) box = this.answerSection(t, st, s, it);
     } else {
       if (quoteSec) above.push(quoteSec);
       const about = this.aboutLines(t, st, it);
@@ -1835,7 +1855,7 @@ export class Detail extends Reader {
     if (gone && rs?.state === "failed") below.push(div().id(`dt-resume-failed-${it.id}`).text_size(t.ts(10.5)).text_color(t.blocked).child(`Resume did not start: ${rs.error ?? "unknown error"}`));
     if (gone && rs?.state === "launched" && rs.note) below.push(div().id(`dt-resume-note-${it.id}`).text_size(t.ts(10.5)).text_color(t.dim).child(`Resumed in ${P(rs.terminal)}: ${rs.note}`));
     below.push(div().id(`foot-${it.id}`).text_size(t.ts(10)).text_color(t.dim)
-      .child([H(it), originWords(it.origin), ask ? levelOf(it) : null, `turn ${it.anchor?.turn ?? "?"}`, it.anchor?.hash ? `#${it.anchor.hash}` : null].filter(Boolean).join(" · ")));
+      .child([H(it), originWords(it.origin), ask ? shownLevel(it) : null, `turn ${it.anchor?.turn ?? "?"}`, it.anchor?.hash ? `#${it.anchor.hash}` : null].filter(Boolean).join(" · ")));
     if (!box) return [...above, ...below];
     // The answer box between two measured groups (the column's direct children: [above,] ANSWER, below).
     const id = it.id, m = this.fitOf(id);
@@ -1895,7 +1915,9 @@ export class Detail extends Reader {
     if (it.status === "resolved" && it.resolvedBy === "branch") { const rn = st.d.branches[it.resolution?.branchId]?.name; out.push(dim(`${resolvedByWords("branch")}${rn ? ` (${rn})` : ""} at turn ${it.resolvedTurn ?? "?"}`)); }
     else if (it.status === "resolved" && resolvedByWords(it.resolvedBy)) out.push(dim(`${resolvedByWords(it.resolvedBy)} at turn ${(it.resolvedBy === "answer" ? it.answeredTurn : null) ?? it.resolvedTurn ?? "?"}${it.resolvedNote ? ` · ${it.resolvedNote}` : ""}`));
     else if (it.status === "resolved") out.push(dim(`Done${it.resolvedTurn ? ` at turn ${it.resolvedTurn}` : ""}.`));
-    if (it.status === "dismissed") out.push(dim(`${dismissedByWords(it.dismissedBy) ?? "Not needed"}${it.resolvedTurn ? ` at turn ${it.resolvedTurn}` : ""}; Reopen brings it back.`));
+    // A lapsed candidate (dismissedBy "lapse", 2026-12-07): not confirmed, and Reopen makes it an open ask.
+    if (it.status === "dismissed" && it.dismissedBy === "lapse") out.push(dim(lapsedWords(it.resolvedTurn)));
+    else if (it.status === "dismissed") out.push(dim(`${dismissedByWords(it.dismissedBy) ?? "Not needed"}${it.resolvedTurn ? ` at turn ${it.resolvedTurn}` : ""}; Reopen brings it back.`));
     if (isAgentAsk(it) && it.repeatOf) {
       const prev = st.item(it.repeatOf) ?? this.archRecord(it.repeatOf);   // the earlier ask may be archived
       out.push(dim(`Raised again: the agent asked this before${prev?.status === "dismissed" ? " and it was closed as not needed" : ""}.`));
@@ -1996,7 +2018,7 @@ export class Detail extends Reader {
       const focusOk = Boolean(br.terminal) && !["closed", "ended", "failed", "refused", "nostart"].includes(live);
       acts = [branchActions(this, t, st, s, br, { canC: this.canConclude(st, br), concl, staged: br.status === "concluded" || br.status === "rejoined", focusOk, live, it, anchor: "bottom_right" })];
     }
-    const field = { answer: r.kind === "ask" && !isClosed(r.x) && this.answerFor === r.x.id, note: this.note?.pinId === r.x.id, conclude: this.conclude?.branchId === r.x.id };
+    const field = { answer: r.kind === "ask" && answerable(r.x) && this.answerFor === r.x.id, note: this.note?.pinId === r.x.id, conclude: this.conclude?.branchId === r.x.id };
     // A path a link click found: Reveal in Finder and Copy path beside the status line, while it says so.
     const hit = this.linkHit && this.flash === this.linkHit.flash ? this.linkHit : null;
     return v_flex().id("dt-foot").flex_none().border_t(1).border_color(t.border).px(16).py(8).gap(6)
@@ -2019,9 +2041,11 @@ export class Detail extends Reader {
   }
 
   // An ask's or a question's buttons (the expanded row's, before the dialog): the primary step, Done,
-  // Defer ▾, the kind's own, ⋯ for the rest. Done, Not needed and Defer close the dialog.
+  // Defer ▾, the kind's own, ⋯ for the rest. Done, Not needed and Defer close the dialog. A candidate
+  // (unconfirmed, 2026-12-07): Promote (primary) and Done; under ⋯ Not needed, Ask about this and the way to
+  // its anchor; no Defer.
   itemActions(t, st, s, it) {
-    const agent = isAgentAsk(it), L = stageLabels(this.pasteOn()), closed = isClosed(it);
+    const agent = isAgentAsk(it), L = stageLabels(this.pasteOn()), closed = isClosed(it), guess = isUnconfirmed(it);
     const a = [], more = [];
     const b = (id, label, fn, o) => a.push(btn(t, `dt-${id}-${it.id}`, label, fn, o));
     const m = (id, label, fn, o) => more.push([id, label, fn, o]);
@@ -2032,13 +2056,14 @@ export class Detail extends Reader {
     if (qPins.length && !closed && !pend) b("askhere", L.ask, (_e, cx) => this.askPinsHere(it, s, cx), { primary: true,
       tip: `${H(it)} and its ${pinsWords(qPins.length)}, quoted with where each came from: ${this.pasteOn() ? `pasted into the prompt in ${P(s.terminal, "the pane")} once it has the focus; never sent` : `clipboard + focus ${P(s.terminal, "the pane")}`}` });
     if (closed || it.status === "deferred") b("reopen", "Reopen", (_e, cx) => this.act(it.id, "reopen", null, cx));
+    if (guess) b("promote", "Promote", (_e, cx) => this.act(it.id, "promote", null, cx), { primary: true, tip: unconfirmedPromoteTip(promoteLevel(it)) });
     if (!closed) b("done", "Done", (_e, cx) => this.actClose(it, "resolve", null, cx), { tip: DONE_TIP });
-    if (!closed && it.status !== "deferred" && !pend) a.push(menuButton(this, t, `defer-${it.id}`, "Defer ▾", [
+    if (!closed && !guess && it.status !== "deferred" && !pend) a.push(menuButton(this, t, `defer-${it.id}`, "Defer ▾", [
       ["tomorrow", "Tomorrow", (_e, cx) => this.actClose(it, "defer", Date.now() + DAY, cx)],
       ["week", "In a week", (_e, cx) => this.actClose(it, "defer", Date.now() + 7 * DAY, cx)],
       ["next", "Next session", (_e, cx) => this.actClose(it, "defer", "next_session", cx), { tip: "Opens again when a session starts in the same folder" }],
     ], { width: 150, anchor: "bottom_left" }));
-    if (agent && !closed && isSuggestion(it, st.threshold)) b("promote", "Promote", (_e, cx) => this.act(it.id, "promote", null, cx), { tip: "Make it an open ask that counts on the chip" });
+    if (agent && !closed && !guess && isSuggestion(it, st.threshold)) b("promote", "Promote", (_e, cx) => this.act(it.id, "promote", null, cx), { tip: "Make it an open ask that counts on the chip" });
     if (isHuman(it) && !closed && !pend) {
       const ok = this.branchable(s);
       const again = st.branchesFor(it.id).some((x) => x.status !== "refused" && x.status !== "failed");

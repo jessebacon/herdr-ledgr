@@ -382,6 +382,7 @@ def handle(event, sid, t, agent, fields):
                      ("space", None), ("started_at", now)):
             rec.setdefault(k, v)
         rec.pop("pending_settle", None)                 # older builds kept a settle retry here
+        rec.pop("reinject_pending", None)               # and the re-injection's mark (Asks.md 6: the note's now)
         rec["updated_at"] = now
         turn = int(rec.get("turn") or 0)
 
@@ -461,29 +462,31 @@ def handle(event, sid, t, agent, fields):
     return rec
 
 
-# The hybrid re-injection of the ledgr-asks instruction (config instruct_reinject). The extractor
-# marks the session after a turn whose blocking ask only the model found (the message had no block);
-# the session's next real prompt prints the instruction once and clears the mark. SessionStart,
-# which prints it anyway, clears it too.
-def mark_reinject(sid, turn):
+# The note at the next prompt (docs/design/Asks.md 6; config instruct_reinject switches it). The
+# extractor marks the session (unconfirmed_pending: the turn) after a turn whose model call left at
+# least one candidate, an `unconfirmed` ask; the session's next real prompt takes the mark and prints
+# the note naming the session's candidates (claude_hook.prompt_turn, ledgr_extract.unconfirmed_note).
+# SessionStart keeps the mark for that prompt; an off space drops it. The re-injection of the whole
+# instruction it replaces (reinject_pending) is gone: handle() drops that key at the record's next write.
+def mark_unconfirmed(sid, turn):
     with C.Lock("session-" + sid):
         sf = C.path("sessions", sid + ".json")
         rec = C.read_json(sf)
         if not isinstance(rec, dict):
             return False
-        rec["reinject_pending"] = int(turn or 0)
+        rec["unconfirmed_pending"] = int(turn or 0)
         C.write_json(sf, rec)
     return True
 
 
-def take_reinject(sid):
-    """True once after mark_reinject: clears the mark."""
+def take_unconfirmed(sid):
+    """True once after mark_unconfirmed: clears the mark."""
     with C.Lock("session-" + sid):
         sf = C.path("sessions", sid + ".json")
         rec = C.read_json(sf)
-        if not isinstance(rec, dict) or rec.get("reinject_pending") is None:
+        if not isinstance(rec, dict) or rec.get("unconfirmed_pending") is None:
             return False
-        rec.pop("reinject_pending", None)
+        rec.pop("unconfirmed_pending", None)
         C.write_json(sf, rec)
     return True
 

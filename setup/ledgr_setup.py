@@ -2327,8 +2327,10 @@ def retention_report(ctx, st, cfg, now=None):
     retention.turns, store.json's size against Herdr's 1 MiB cap and housekeeping's threshold (writer.js
     HOUSE_SIZE: past it a run starts within the hour), when housekeeping last ran (d.houseAt) and whether the
     first run after the upgrade has finished (d.retention), the archive under ledgr-data/archive/ (files and
-    bytes: a session's items-*.jsonl and turns-*.jsonl, the legacy <yyyy-mm>.jsonl), and the one-time copy
-    store.pre-retention-<ms>.json. A problem: retention_days still at the old default 14 that no install
+    bytes: a session's items-*.jsonl and turns-*.jsonl, the legacy <yyyy-mm>.jsonl), and the one-time copies
+    store.pre-retention-<ms>.json and store.pre-asks-<ms>.json (docs/design/Asks.md 3.6: the store as the writer
+    read it before its first start that made the extractor's open asks unconfirmed). A problem: retention_days
+    still at the old default 14 that no install
     has looked at (what to do: ./install.sh, or Settings). A store past the cap is said, not counted."""
     now = now or time.time()
     lines, problems = [], []
@@ -2398,17 +2400,25 @@ def retention_report(ctx, st, cfg, now=None):
     lines.append(f"  archive         " + (f"{nses} session{'' if nses == 1 else 's'}, {nitems} items file{'' if nitems == 1 else 's'} and {nturns} turns file{'' if nturns == 1 else 's'}"
                                           f"{f', {len(legacy)} legacy month file(s)' if legacy else ''}, {kb(nbytes)}; {counted} item{'' if counted == 1 else 's'} archived (session.archived)"
                                           if nitems or nturns or legacy else "empty (nothing has left store.json yet)"))
-    copies = sorted(n for n in (os.listdir(ctx.data) if os.path.isdir(ctx.data) else []) if re.match(r"^store\.pre-retention-\d+\.json$", n))
-    if copies:
-        sizes = []
-        for n in copies:
+    names = os.listdir(ctx.data) if os.path.isdir(ctx.data) else []
+
+    def listed(pattern):
+        out = []
+        for n in sorted(n for n in names if re.match(pattern, n)):
             try:
-                sizes.append(os.path.getsize(os.path.join(ctx.data, n)))
+                out.append(f"{n} ({kb(os.path.getsize(os.path.join(ctx.data, n)))})")
             except OSError:
-                sizes.append(0)
-        lines.append(f"  one-time copy   {', '.join(f'{n} ({kb(s)})' for n, s in zip(copies, sizes))}: the store before the first run, kept, never read by ledgr")
+                out.append(f"{n} ({kb(0)})")
+        return ", ".join(out)
+    copies = listed(r"^store\.pre-retention-\d+\.json$")
+    if copies:
+        lines.append(f"  one-time copy   {copies}: the store before the first run, kept, never read by ledgr")
     elif ret:
         lines.append("  one-time copy   none in ledgr-data (moved or deleted by hand; ledgr never reads it)")
+    asks = listed(r"^store\.pre-asks-\d+\.json$")
+    if asks:
+        lines.append(f"  one-time copy   {asks}: the store before the asks migration (the extractor's open asks made "
+                     "unconfirmed), kept, never read by ledgr")
     if size is not None and size > STORE_CAP and ret and ret.get("v") == 1:
         lines.append("  ! store.json is still past 1 MiB after housekeeping: what is left is open items (never archived), recent closed ones "
                      "and recent turn records; every save takes the slow path (writeLarge) meanwhile")

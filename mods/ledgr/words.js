@@ -39,10 +39,25 @@ export function resolvedByWords(by) {
 }
 
 // Why a dismissed item was closed, when it was not the person's own Not needed: "cleared" (the
-// questions lane's Clear N, store.js on_clear_questions). None for Not needed.
+// questions lane's Clear N, store.js on_clear_questions), "not confirmed" (a candidate the agent never
+// declared and the person never promoted, closed when the next turn ended: store.js lapse, 2026-12-07). None
+// for Not needed.
 export function dismissedByWords(by) {
-  return { clear: "cleared" }[by] ?? null;
+  return { clear: "cleared", lapse: "not confirmed" }[by] ?? null;
 }
+
+// ── candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3) ──────────────────
+// What ledgr's extractor read in the agent's prose and the agent did not declare: an `unconfirmed` item,
+// never counted. The fold at the bottom of ASKED OF YOU, its tooltip; the dialog's first section (level: the
+// one Promote would give it, listing.js promoteLevel); a lapsed one's RESULT line; the row's and the
+// dialog's Promote tooltip; what stands where an answer box would be.
+export const unconfirmedLineWords = (n) => `unconfirmed (${n})`;
+export const UNCONFIRMED_TIP = "Read by the extractor in the agent's prose, not declared: not counted. Promote makes one an open ask; the rest close as not confirmed when the next turn ends.";
+export const unconfirmedWords = (level) => `ledgr's extractor read this in the agent's reply; the agent did not declare it, so it does not count. Promote makes it an open ask (${level}). It closes as not confirmed when the next turn ends.`;
+export const lapsedWords = (turn) => `Not confirmed${turn ? ` at turn ${turn}` : ""}; Reopen brings it back as an open ask.`;
+export const unconfirmedPromoteTip = (level) => `Make it an open ask (${level}): it leaves the unconfirmed line and counts on the chip`;
+export const PROMOTE_TO_ANSWER = "Promote it to answer it";
+export const unconfirmedNoAnswerWords = (it) => `${itemWords(it)} is unconfirmed: promote it to answer it.`;
 
 // The questions lane's Clear button (two clicks): "Clear 3"; armed, "Clear 3 questions? 1 branched
 // kept"; after, "3 questions cleared, 1 branched kept". The kept part only when something is kept.

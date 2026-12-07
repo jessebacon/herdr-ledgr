@@ -85,6 +85,16 @@
 // at most LIMITS.summary; cleanSummary). on_asks keeps it on a new item, replaces it when a later event for the
 // same item brings a usable one, keeps it when the event brings none (as options); an item without one has no
 // key. snapshot() leaves it out; the archive, cold files, thaw, merge and restore carry the item whole.
+//
+// Asks declared first (2026-12-07, docs/design/Asks.md 3): the agent's declaration (a tool call or a block) is
+// the ledger; the extractor's model only proposes. A model event makes candidates and changes nothing else:
+// `status: "unconfirmed"`, the model's level as `levelHint` (no `level`, no `blocking`, so levelOf and
+// isBlocking never read a guess), `unconfirmedAt`; neither open nor closed, never counted, never surfacing the
+// chip. The agent's declaration that names one confirms it (`confirmedTurn`, `confirmedAt`; its own level, text
+// and summary), the person's Promote, Reopen, [A3] ref or answer sheet adopts it (the promote rule: open, the
+// hint's level, `promoted`), either may close it, and at a turn's own asks event every candidate recorded
+// before that turn's prompt lapses (`dismissed`, `dismissedBy: "lapse"`). migrateUnconfirmed: the open asks an
+// older build's extractor made, untouched by the person, become candidates (the writer, at every start).
 import { createHash, randomUUID } from "crypto";
 import { LIMITS, DEFAULTS, agentLabel, turnPath, retentionDays, ARCHIVE_LEGACY, safeName, COLD_NAME } from "./config.js";
 import { DEFAULT_MAX_DEPTH, manifest, preamble, branchName, branchLabel, depthOf } from "./branch.js";
@@ -93,7 +103,9 @@ import { conclusionHead, decisionLine, decisionsHeader, pinText } from "./conflu
 export { safeName } from "./config.js";
 
 const EMPTY = () => ({ v: 1, items: {}, sessions: {}, branches: {}, terminals: {}, turns: {}, ingested: [], forgotten: {}, pins: {} });
-const OPEN_STATES = new Set(["open", "answered", "deferred", "rejoin_pending"]);
+// What snapshot() keeps besides recent dismissals: an extractor's candidate too (Asks.md 3.1), so the readers
+// (open_asks, the extractor's recorded asks) see it.
+const OPEN_STATES = new Set(["open", "answered", "deferred", "rejoin_pending", "unconfirmed"]);
 const AGENT = "agent_to_human", HUMAN = "human_to_agent";
 const ASK_KINDS = new Set(["decide", "confirm", "do", "provide", "review"]);
 const Q_KINDS = new Set(["question", "note", "bookmark"]);
@@ -207,6 +219,9 @@ export const thresholdOf = (cfg) => {
 export const isSuggestion = (it, threshold = DEFAULT_THRESHOLD) =>
   isAgentAsk(it) && it.promoted !== true && levelRank(levelOf(it)) < levelRank(LEVELS.includes(threshold) ? threshold : DEFAULT_THRESHOLD);
 export const isBlocking = (it) => isAgentAsk(it) && levelOf(it) === "blocking";
+// An extractor's guess never adopted (Asks.md 3.1): an agent ask with a `levelHint` and no `level` (a candidate,
+// lapsed or closed or not). The person's Reopen adopts it (act).
+const isGuess = (it) => isAgentAsk(it) && it.levelHint !== undefined && it.level === undefined;
 // A turn group of the asks lane (panel.js): open when the person opened it; else when it is the newest
 // group or holds an open blocking ask (`blocking`, a count), unless the person folded it. Folds are the
 // person's: a click always wins over both defaults.
@@ -584,7 +599,9 @@ export class Store {
       const referenced = refs.has(it.handle) || (isHuman(it) && it.text && norm(it.text).length > 8 && nh.includes(norm(it.text)));
       if (!referenced) continue;
       if (isHuman(it)) { it.askedAtTurn = turn; it.updatedAt = at; }
-      else if (it.status === "open" || it.status === "deferred") {
+      else if (it.status === "open" || it.status === "deferred" || it.status === "unconfirmed") {
+        // A candidate the person answers: their answer is their confirmation (the promote rule first, Asks.md 3.4).
+        if (it.status === "unconfirmed") this.adopt(it, at);
         it.answer = head.slice(0, LIMITS.text);
         it.answeredTurn = turn;   // settleAnswered: this turn's reply decides whether the answer took
         this.setStatus(it, "answered", at);
@@ -656,9 +673,14 @@ export class Store {
     // message uuid) has none and settles the turn like a block's.
     const midTurn = ev.source === "tool" && num(ev.tool_call, 0) > 0;
     if (!midTurn && s.pending && num(s.pending.turn) <= turn) delete s.pending;
+    // The turn's own asks event, whatever its source (skip and error too), lapses the candidates recorded before
+    // its prompt (Asks.md 3.3 item 1, 3.3.4): here when it has no asks to loop over, else after the loop, so a
+    // declaration at this Stop that names a candidate confirms it first.
+    const noAsks = ev.source === "skip" || ev.source === "error" || !Array.isArray(ev.asks);
+    if (!midTurn && noAsks) this.lapse(s, turn, at);
     // A reply too short to extract ("skip") raised nothing: answered asks settle. An error says nothing.
     if (ev.source === "skip" && !midTurn) this.settleAnswered(s, turn, new Set(), at);
-    if (ev.source === "skip" || ev.source === "error" || !Array.isArray(ev.asks)) return;
+    if (noAsks) return;
     const tool = ev.source === "tool";
     // Declared (the agent's tool call or its block) or a guess (the extractor's model, and any other source):
     // a guess never changes a recorded ask (docs/design/Asks.md 3.3.3, R1 and R3).
@@ -688,10 +710,14 @@ export class Store {
       const options = hasOpts ? a.options.filter((o) => typeof o === "string").slice(0, 8) : [];
       // The hooks' validator always sends a level; an older event has only `blocking`.
       const level = LEVELS.includes(a.level) ? a.level : a.blocking === true ? "blocking" : "needed";
-      const fields = {
+      // A guess carries the model's level as `levelHint` in place of `level` and `blocking` (Asks.md 3.3 item 4).
+      const fields = declared ? {
         text, kind: ASK_KINDS.has(a.kind) ? a.kind : "do", level, options,
         recommended: options.includes(a.recommended) ? a.recommended : null,
         blocking: level === "blocking",
+      } : {
+        text, kind: ASK_KINDS.has(a.kind) ? a.kind : "do", levelHint: level, options,
+        recommended: options.includes(a.recommended) ? a.recommended : null,
       };
       if (!hasOpts) { delete fields.options; delete fields.recommended; }
       // The summary (2026-11-23): in `fields` only when the event brings a usable one, so every Object.assign
@@ -705,25 +731,28 @@ export class Store {
       const anchor = { sessionId: s.sessionId, turn, promptId: ev.prompt_id ?? null, uuid, apiMessageId: ev.api_message_id ?? null,
         quote, quoteSource, hash, settled: true };
       const mine = this.itemsOf(s.sessionId).filter(isAgentAsk);
-      // A new item: the next A handle, open, pointing at the closed ask it raises again (`again`) or at the
-      // id the declaration named (`rid`, kept as given: an archived one is not looked up).
+      // A new item: the next A handle, open (a declaration) or unconfirmed (a guess, from `unconfirmedAt` on),
+      // pointing at the closed ask it raises again (`again`) or at the id the declaration named (`rid`, kept as
+      // given: an archived one is not looked up).
       const create = (again, rid) => {
         const id = newId("rq");
         this.d.items[id] = {
-          id, key, handle: `A${s.nextHandle.A++}`, direction: AGENT, ...fields, anchor, status: "open",
+          id, key, handle: `A${s.nextHandle.A++}`, direction: AGENT, ...fields, anchor, status: declared ? "open" : "unconfirmed",
+          ...(declared ? {} : { unconfirmedAt: at }),
           parentId: again?.status === "resolved" ? again.id : undefined,
           repeatOf: again ? again.id : rid ?? undefined,
           origin, terminal: ev.terminal ?? s.terminal ?? undefined, createdTurn: turn, createdAt: at, updatedAt: at, seq: i,
         };
         if (!hasOpts) Object.assign(this.d.items[id], { options: [], recommended: null });
-        if (this.counts(this.d.items[id])) created++;   // a new suggestion alone does not surface the chip
+        // A new suggestion alone does not surface the chip; a candidate never does (counts() is false for it).
+        if (declared && this.counts(this.d.items[id])) created++;
       };
-      // The model path (Asks.md 3.3.3, steps 1 and 2): a guess makes a new item or nothing, and changes no
-      // recorded ask (no field, anchor, updatedAt or lastSeenTurn; an answered one is not reopened, and it is
-      // never in `raised`, so it settles). Dropped: an ask the model marked as one already recorded (repeat_of,
-      // repeat_of_handle), and one whose text or key a recorded ask of the session has, unless that ask closed
-      // more than DISMISSED_DAYS before this event. What survives is made open, as a declared ask is; the one
-      // it raises again is the newest such closed ask, when there is one.
+      // The model path (Asks.md 3.3.3, R1, R3, R5): a guess makes a candidate or nothing, and changes no recorded
+      // ask (no field, anchor, updatedAt or lastSeenTurn; an answered one is not reopened, and it is never in
+      // `raised`, so it settles). Dropped: an ask the model marked as one already recorded (repeat_of,
+      // repeat_of_handle), and one whose text or key a recorded ask of the session has (a candidate included),
+      // unless that ask closed more than DISMISSED_DAYS before this event. What survives is a new `unconfirmed`
+      // item (create); the one it raises again is the newest such closed ask, when there is one.
       if (!declared) {
         if (str(a.repeat_of) || str(a.repeat_of_handle)) return;
         const like = mine.filter((it) => norm(it.text) === norm(text) || it.key === key);
@@ -737,6 +766,22 @@ export class Store {
       // Either way `fields` lands on it: a usable summary replaces the stored one, none keeps it.
       const same = mine.find((it) => num(it.anchor?.turn) === turn && norm(it.text) === norm(text)
         && (it.anchor?.hash === hash || (tool && it.origin === "tool")));
+      // A candidate the agent declares is confirmed (Asks.md 3.3.2): the agent's item from here on, under the
+      // candidate's handle, id and creation. Without a usable summary in the event the extractor's goes (a
+      // declared item never carries the extractor's words).
+      const confirm = (it) => {
+        Object.assign(it, fields);
+        if (!fields.summary) delete it.summary;
+        it.key = key;
+        it.anchor = { ...it.anchor, ...anchor };
+        it.origin = origin;
+        delete it.levelHint; delete it.unconfirmedAt;
+        this.setStatus(it, "open", at);
+        it.confirmedTurn = turn; it.confirmedAt = at;
+        raised.add(it.id);
+        if (!midTurn && this.counts(it)) created++;
+      };
+      if (same?.status === "unconfirmed") { confirm(same); return; }
       if (same) {
         raised.add(same.id);
         Object.assign(same, fields); same.updatedAt = at;
@@ -757,6 +802,7 @@ export class Store {
       if (repeat && repeat.anchor?.sessionId !== s.sessionId) repeat = null;
       if (!repeat && rh) repeat = this.byHandle(s.sessionId, rh);
       const prior = repeat ?? byKey;
+      if (prior && isAgentAsk(prior) && prior.status === "unconfirmed") { confirm(prior); return; }
       if (prior && isAgentAsk(prior)) {
         raised.add(prior.id);
         if (prior.status === "open" || prior.status === "deferred") {
@@ -775,6 +821,8 @@ export class Store {
       }
       create(prior && isAgentAsk(prior) && (prior.status === "resolved" || prior.status === "dismissed") ? prior : null, rid);
     });
+    // After the loop: the candidates this event's declarations did not name lapse (Asks.md 3.3.4).
+    if (!midTurn) this.lapse(s, turn, at, raised);
     // After the re-raise rules (a re-raised answered ask has reopened in place; a guess raises none): the rest settle.
     if (!midTurn) this.settleAnswered(s, turn, raised, at);
     if (created && s.state !== "working" && !midTurn) s.surfaced = true;
@@ -794,6 +842,23 @@ export class Store {
       if (answered > turn) continue;
       this.setStatus(it, "resolved", at);
       it.resolvedBy = "answer";
+    }
+  }
+
+  // The lapse (Asks.md 3.3.4): at the turn's own asks event (on_asks, not mid-turn, whatever the source; after its
+  // loop, so `raised`, what its declarations named, is skipped), a candidate recorded before that turn's prompt
+  // and at an earlier turn closes as not confirmed: dismissed, `dismissedBy: "lapse"`. Only the current turn's event
+  // lapses (`turn >= s.turn`): a late extraction or a re-run of an older turn lapses nothing. A candidate recorded
+  // after the current turn's prompt (a slow extraction, the migration while the agent worked, a thaw) waits one turn
+  // more, so the agent is told of it first; a `!` reply ends with the same turn number, so nothing is before it and
+  // nothing lapses.
+  lapse(s, turn, at, raised = new Set()) {
+    if (turn < num(s.turn)) return;
+    for (const it of this.itemsOf(s.sessionId)) {
+      if (!isAgentAsk(it) || it.status !== "unconfirmed" || raised.has(it.id)) continue;
+      if (!(num(it.createdTurn) < turn) || !(num(it.unconfirmedAt) < num(s.promptAt))) continue;
+      this.setStatus(it, "dismissed", at);
+      it.dismissedBy = "lapse";
     }
   }
 
@@ -1078,6 +1143,8 @@ export class Store {
     for (const h of Array.isArray(ev.handles) ? ev.handles : []) {
       const it = this.byHandle(s.sessionId, h);
       if (!it || !isAgentAsk(it) || isClosed(it)) continue;
+      // A candidate answered on the sheet: the person's answer is their confirmation (the promote rule, Asks.md 3.4).
+      if (it.status === "unconfirmed") this.adopt(it, at);
       const a = squash(answers[it.handle]);
       if (a) it.answer = a.slice(0, LIMITS.answer);   // the whole answer (the draft's cap), so a draft is compared whole (listing.js draftPending)
       it.answeredTurn = turn;
@@ -1293,27 +1360,50 @@ export class Store {
     it.status = status;
     it.updatedAt = at;
     delete it.resolvedBy; delete it.resolvedNote;   // who closed it (and why): set after by the caller that closes it on someone's behalf
-    delete it.dismissedBy; delete it.clearedAt;     // Clear all's marks (on_clear_questions sets them after)
+    delete it.dismissedBy; delete it.clearedAt;     // Clear all's marks and the lapse's (on_clear_questions, lapse set them after)
     const s = this.d.sessions[it.anchor?.sessionId];
     if (status === "resolved" || status === "dismissed") { it.resolvedAt = at; it.resolvedTurn = s?.turn ?? it.resolvedTurn; }
     else { delete it.resolvedAt; delete it.resolvedTurn; }
     if (status !== "deferred") delete it.deferUntil;
   }
 
+  // An extractor's candidate (Asks.md 3.4): neither deferred, drafted nor staged (/btw), so nothing opens it by
+  // a side door; the person settles it with Promote, Done or Not needed, or answers it (on_prompt, the sheet).
   act(id, action, arg, at = Date.now()) {
     const it = this.item(id);
     if (!it) return false;
+    if (it.status === "unconfirmed" && (action === "defer" || action === "draft" || action === "btw")) return false;
     if (action === "resolve") this.setStatus(it, "resolved", at);
     else if (action === "dismiss") this.setStatus(it, "dismissed", at);
-    else if (action === "reopen") { const was = it.status; this.setStatus(it, "open", at); delete it.note; if (was === "rejoin_pending" || it.rejoin) this.cancelRejoin(it, at); }
+    else if (action === "reopen") {
+      const was = it.status; this.setStatus(it, "open", at); delete it.note; if (was === "rejoin_pending" || it.rejoin) this.cancelRejoin(it, at);
+      // A candidate's guess, lapsed or closed or not (levelHint, no level): the person's Reopen makes it an open ask.
+      if (isGuess(it)) this.adopt(it, at);
+    }
     else if (action === "defer") { this.setStatus(it, "deferred", at); it.deferUntil = arg ?? "next_session"; }
     else if (action === "draft") { it.draft = String(arg ?? "").slice(0, LIMITS.answer); it.updatedAt = at; }
     else if (action === "btw") { it.btwStagedAt = at; it.updatedAt = at; }
     // A suggestion (below extract.threshold) becomes an open row that counts; it stays so whatever
-    // the threshold later is. Only agent asks have a level.
-    else if (action === "promote") { if (!isAgentAsk(it)) return false; it.promoted = true; it.promotedAt = at; it.updatedAt = at; }
+    // the threshold later is. Only agent asks have a level. A candidate is adopted (the promote rule).
+    else if (action === "promote") {
+      if (!isAgentAsk(it)) return false;
+      if (it.status === "unconfirmed") this.adopt(it, at);
+      else { it.promoted = true; it.promotedAt = at; it.updatedAt = at; }
+    }
     else return false;
     return true;
+  }
+
+  // The promote rule (Asks.md 3.4): the person's act on an extractor's candidate (Promote, Reopen, an [A3] ref,
+  // the answer sheet) makes it an open ask that counts whatever the threshold: open, `level` the hint when it is
+  // blocking or needed (else needed), `blocking` with it, `promoted`. `levelHint` stays as provenance.
+  adopt(it, at = Date.now()) {
+    this.setStatus(it, "open", at);
+    const level = it.levelHint === "blocking" || it.levelHint === "needed" ? it.levelHint : "needed";
+    it.level = level;
+    it.blocking = level === "blocking";
+    it.promoted = true;
+    it.promotedAt = at;
   }
 
   // Deferred items whose time has come open again. Returns true when something changed.
@@ -1553,8 +1643,8 @@ export class Store {
     say(true);
   }
 
-  // ledgr-data/snapshot.json, read by the extractor: open, answered and deferred items, plus
-  // items dismissed in the last 7 days (so the model can mark a re-raise with repeat_of);
+  // ledgr-data/snapshot.json, read by the extractor: open, answered and deferred items and the extractor's
+  // candidates (OPEN_STATES), plus items dismissed in the last 7 days, lapsed ones among them (so the model can mark a re-raise with repeat_of);
   // quotes over 200 characters dropped; no draft, no pin ids, no summary. Pins never reach it (they are not items), nor do a
   // question's pin ids: the extractor and the MCP server see no pin this round.
   // Cold sessions (Phase 2): `cold` names each one's file and the writer's fault (its error, or null), and
@@ -1578,6 +1668,36 @@ export class Store {
       cold[sid] = { file: str(s.cold.file), fault: f ? str(f.error) ?? "the file cannot be read" : null };
     }
     return { v: 1, updatedAt: now, items, cold };
+  }
+
+  // ── the asks migration (Asks.md 3.6, 2026-12-07) ─────────────────────
+  // The open asks an older build's extractor made (origin extract_model) that the person never touched: not
+  // promoted, no answer, no draft, and no parked question asked about it (one whose `parentId` is its id). Their
+  // ids; mutates nothing. This build leaves no item in that shape (a guess is made unconfirmed, a confirmed one
+  // takes the declaration's origin), so the plan after a migration is empty, and one an older build adds after a
+  // rollback is planned at the next start. `sid`: that session's items only (a thaw, a merge).
+  unconfirmedPlan(sid = null) {
+    const all = sid === null ? this.items() : this.itemsOf(sid);
+    const asked = new Set(this.items().filter((q) => isHuman(q) && typeof q.parentId === "string").map((q) => q.parentId));
+    return all.filter((it) => isAgentAsk(it) && it.status === "open" && it.origin === "extract_model" && it.promoted !== true
+      && !it.answer && !it.draft && !asked.has(it.id)).map((it) => it.id);
+  }
+
+  // The plan applied (the writer's start, writer.js migrateAsks; thaw and mergeCold for their session, `sid`): each
+  // item becomes a candidate, its level kept as the hint (levelOf: one without a level is needed, or blocking when
+  // `blocking` is true; optional stays optional), no `level`, no `blocking`, `unconfirmedAt` now; `updatedAt`
+  // unchanged. Returns the number changed.
+  migrateUnconfirmed(now = Date.now(), sid = null) {
+    let n = 0;
+    for (const id of this.unconfirmedPlan(sid)) {
+      const it = this.d.items[id];
+      it.levelHint = levelOf(it);
+      delete it.level; delete it.blocking;
+      it.status = "unconfirmed";
+      it.unconfirmedAt = now;
+      n++;
+    }
+    return n;
   }
 
   // ── cold sessions (retention Phase 2, 2026-11-19) ────────────────────
@@ -1887,6 +2007,9 @@ export class Store {
     // sweep may delete it by name, after the grace (coldGarbage), and only because this record lists it.
     const was = Array.isArray(s.coldThawed) ? s.coldThawed.filter((e) => isObj(e) && e.file !== file) : [];
     s.coldThawed = [...was, { file, at: s.thawedAt }].slice(-COLD_THAWED_MAX);
+    // A file frozen before the asks migration (Asks.md 3.7): its untouched open asks the extractor made are
+    // candidates as soon as the session is warm (no copy: the file is the record until the sweep).
+    this.migrateUnconfirmed(s.thawedAt, sid);
     return { ok: true, items, turns, kept: { items: keptItems, turns: keptTurns } };
   }
   // nextHandle at least `other`'s (the file's copy of the record) and past every A/Q handle the session's
@@ -1930,6 +2053,8 @@ export class Store {
       this.d.turns[sid][k] = copy(r);
       m.turns.add(k);
     }
+    // As a thaw does (Asks.md 3.7): an older file's untouched open asks the extractor made show as candidates.
+    this.migrateUnconfirmed(Date.now(), sid);
     return true;
   }
   // What a merge added, taken out again.

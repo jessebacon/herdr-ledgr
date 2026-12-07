@@ -4,7 +4,34 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks, declared first: the extractor's prompt after its first live runs (2026-12-07)
+### Asks, declared first (4 of 8): what the extractor finds is unconfirmed, for one turn (2026-12-07)
+
+- A model-made ask is stored `unconfirmed` (`status: "unconfirmed"`, the model's level only as
+  `levelHint`): not open, not counted on the chip, the host button, the lane or the pointer line, and it
+  does not surface the pane.
+- Its exits. The agent declares it (`repeat_of` its handle, or a block with its text): the same handle, the
+  agent's level, text and summary. The person promotes it (open; the hinted level, or needed), or answers
+  it by ref or sheet, which promotes it first. Either closes it. Or it lapses: when the next turn ends,
+  after that turn's declarations have applied, a candidate recorded before the turn's prompt becomes
+  `dismissed`, `dismissedBy: "lapse"` ("not confirmed"; Reopen brings it back as an open ask). A `!` reply
+  ends no turn.
+- The note. The extractor marks the session, and its next real prompt carries one short note naming the
+  candidates (at most 8) in place of the whole instruction `instruct_reinject` used to reprint; none in
+  `prose` or an off space. `declare_asks`, `resolve_asks` and `open_asks` list them (`unconfirmed`,
+  `unconfirmed_more`, origin `extracted`), and `hook.log` says how many guesses were dropped.
+- The panel: a closed fold `unconfirmed (N)` under ASKED OF YOU, a `?` row with Promote and Done, the
+  dialog's UNCONFIRMED section with no answer box until it is promoted; a lapsed one reads "not confirmed".
+- The migration (the owner: "Migrate them"). At a writer start, and when a cold session thaws, an open
+  model-made ask nobody touched (not promoted, answered or drafted, no question about it) becomes
+  `unconfirmed`, its level kept as the hint. Before the first change the store is kept once as
+  `store.pre-asks-<ms>.json`, which `--check` lists. A cold session's stub keeps its old counts until it
+  thaws.
+- Suites: store 1,935 to 2,127, writer 1,165 to 1,205, hooks 239 to 255, MCP 189 to 203, list 580 to 675,
+  detail 1,654 to 1,809, installer 391 to 395. Corpus: `23 cases at 4: 17 passing, 6 failing as expected`.
+- Not seen drawn: the fold, the row and the dialog are checked through the test stubs and
+  `herdr-app check` only.
+
+### a530f56: asks, declared first, the extractor's prompt after its first live runs
 
 - Three rules of `extract-system.txt` are tightened where the first live runs missed (1,218 to 1,312
   words; `docs/design/Asks.md` 8.1 holds the same text). `decide` is now "a decision the agent needs from

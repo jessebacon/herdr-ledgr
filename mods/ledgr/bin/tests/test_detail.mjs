@@ -30,6 +30,11 @@
 //     tool's paste, a drop on the text): taken in when it arrived whole in one change (spaces, file://, two in one
 //     paste, among other lines, after words on a line), never when typed, one attachment for a drop and its text,
 //     every refusal leaving the path and saying so;
+//   candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): the words, asksMode's two sentences, the demo's A13
+//     (a candidate), A14 (lapsed), A8 (promoted); the dialog on a candidate (UNCONFIRMED first, no answer box, no
+//     level, Promote and Done, ⋯ Not needed and Ask about this, no Defer, every way to answer refused, its lane)
+//     and on a lapsed one (RESULT, Reopen); the act each button posts; the panel's fold (closed by default, its
+//     rows, Promote, the command, Enter, the light) and a candidate in no other lane or count;
 //   links (2026-11-10): the message's paths linked and every markdown TextView taking the click, a question's
 //     verbatim text taking none; a web link to cx.open_url; a path found in the session's folder, then the
 //     repository's top (git's answer), opened with links.editor (open, zed) through a recording exec; a
@@ -491,6 +496,19 @@ try {
     ["q_used", "used in Question 3"]], "pinUseLines: every use, newest first, the furthest each got");
   A.deepEqual(W.pinUseLines({ usedIn: [], answeredIn: [] }), []);
   A.equal(W.pinUseWords(upin, ustore), "answered in Question 5 of billing-api (branch br-q5-1a2b, turn 16) · sent in Question 4 at turn 14 · +1 more", "pinUseWords unchanged");
+  // Candidates (2026-12-07, docs/design/Asks.md 7.3): the dialog's words, as the contract writes them.
+  A.equal(W.dismissedByWords("lapse"), "not confirmed"); A.equal(W.dismissedByWords("clear"), "cleared"); A.equal(W.dismissedByWords(null), null);
+  A.equal(W.unconfirmedWords("needed"), "ledgr's extractor read this in the agent's reply; the agent did not declare it, so it does not count. Promote makes it an open ask (needed). It closes as not confirmed when the next turn ends.");
+  A.ok(W.unconfirmedWords("blocking").includes("Promote makes it an open ask (blocking)."), "the level Promote would give it");
+  A.equal(W.lapsedWords(18), "Not confirmed at turn 18; Reopen brings it back as an open ask."); A.equal(W.lapsedWords(undefined), "Not confirmed; Reopen brings it back as an open ask.");
+  A.equal(W.PROMOTE_TO_ANSWER, "Promote it to answer it"); A.equal(W.unconfirmedNoAnswerWords({ handle: "A13" }), "Ask 13 is unconfirmed: promote it to answer it.");
+  // adapters.js asksMode (Asks.md 7.3): each sentence on the extractor ends saying what it finds is unconfirmed.
+  { const AD = await import(`${dir}/adapters.js`), END = "; what it finds is unconfirmed until the agent declares it or you promote it";
+    const declares = AD.asksMode({ turn_text: true, instruction: "SessionStart" }, { instruct_block: true, asks: { handoff: "ledgr" } });
+    A.equal(declares.word, "declares asks"); A.ok(declares.tip.includes(`the extractor is the fallback for a reply without one${END}. extract.threshold applies to both.`), "declares asks: the fallback sentence ends so");
+    const only = AD.asksMode({ turn_text: true, instruction: false }, {});
+    A.equal(only.word, "extractor only"); A.ok(only.tip.startsWith(`The extractor finds the asks in each reply${END}.`), "extractor only: so does its first sentence");
+    A.ok(!AD.asksMode({ turn_text: true, instruction: "SessionStart" }, { instruct_block: true, extract: { mode: "block-only" } }).tip.includes("unconfirmed"), "no extractor (block-only): not said"); }
 
   // ── fixtures (2.10) ────────────────────────────────────────────────────
   const demo = new Store(FX.demoData()), SID = FX.DEMO_SESSION;
@@ -499,6 +517,17 @@ try {
   A.ok(by("A15") && by("A15").kind === "decide" && by("A15").level === "blocking" && by("A15").options.length === 2, "A15: a blocking decide with options");
   A.ok(FX.FIXTURE_TURNS[`${SID}:${by("A15").anchor.turn}`].includes(by("A15").anchor.quote.slice(0, 40)), "A15: its passage is in turn 17");
   A.equal(by("A7").status, "answered"); A.ok(by("A9").repeatOf, "A9 raised again");
+  // Candidates (2026-12-07, docs/design/Asks.md 7.3): A13 a candidate, A14 a lapsed one, A8 promoted, A3 as it was.
+  { const a13 = by("A13"), a14 = by("A14");
+    A.equal(a13.status, "unconfirmed"); A.equal(a13.levelHint, "needed"); A.ok(Number(a13.unconfirmedAt) > 0, "A13: unconfirmedAt");
+    A.ok(!("level" in a13) && !("blocking" in a13), "A13: no level, no blocking key"); A.equal(a13.origin, "extract_model");
+    A.equal(a13.text, "Confirm the reporting job may be paused during the cutover");
+    A.equal(a13.anchor.quote, "I assume the reporting job can be paused during the cutover; tell me if not.");
+    A.ok(FX.FIXTURE_TURNS[`${SID}:17`].includes(a13.anchor.quote), "A13: its passage is in turn 17");
+    A.equal(a14.status, "dismissed"); A.equal(a14.dismissedBy, "lapse"); A.ok(Number(a14.resolvedAt) > 0); A.equal(a14.resolvedTurn, 18);
+    A.ok(!("level" in a14) && a14.levelHint === "needed", "A14: its hint kept, no level");
+    A.equal(by("A8").promoted, true, "A8: promoted"); A.equal(by("A8").status, "open"); A.equal(by("A8").origin, "extract_model");
+    A.equal(by("A3").status, "open"); A.ok(Date.now() - by("A3").updatedAt > 2 * DAY, "A3: open, two days old"); }
   A.ok(demo.branchesFor(by("Q3").id).some((b) => b.status === "running"), "Q3: a running branch");
   A.ok(FX.FIXTURE_TURNS[`${demo.d.branches.br_demo_q3_7c1e.sessionId}:1`].includes("```ledgr-conclusion"), "Q3's branch has a ledgr-conclusion");
   A.equal(by("Q2").resolvedBy, "branch"); A.equal(demo.d.branches.br_demo_q2_a41b.status, "rejoined");
@@ -555,7 +584,7 @@ try {
 
   // ── the dialog (detail.js) ─────────────────────────────────────────────
   const { Detail } = await import(`${dir}/detail.js`);
-  const ids = { A15: by("A15").id, A7: by("A7").id, A9: by("A9").id, A5: by("A5").id, A13: by("A13").id, Q3: by("Q3").id, Q2: by("Q2").id, Q5: by("Q5").id,
+  const ids = { A15: by("A15").id, A7: by("A7").id, A9: by("A9").id, A5: by("A5").id, A13: by("A13").id, A14: by("A14").id, Q3: by("Q3").id, Q2: by("Q2").id, Q5: by("Q5").id,
     Q6: by("Q6").id, Q7: by("Q7").id, Q8: by("Q8").id, Q9: by("Q9").id, Q4: by("Q4").id, P1: demo.pinByHandle(SID, "P1").id, P2: P2.id, P3: P3.id, LOST: lost[0].id,
     B3: "br_demo_q3_7c1e", B2: "br_demo_q2_a41b", BR: "br_demo_refused" };
   const kindFor = (id) => (id.startsWith("pn_") ? "pin" : id.startsWith("br_") ? "branch" : demo.item(id)?.direction === "agent_to_human" ? "ask" : "question");
@@ -595,6 +624,7 @@ try {
   has("P2", "NOTE"); has("P2", "the claim turn 16 overturned"); has("P3", "Restore"); has("P3", "Delete"); has("LOST", "forgotten"); has("LOST", "That message is no longer saved");
   has("B3", "MANIFEST"); has("B3", "CONCLUSION"); has("B3", "THE BRANCH'S LAST MESSAGE · its turn 1"); has("B2", "REJOINED"); has("BR", "Refused");
   A.ok(!ids["A15:text"].includes("Stage /btw"), "no /btw on an ask");
+  has("A13", "UNCONFIRMED"); has("A13", "Promote it to answer it"); has("A14", "Not confirmed at turn 18; Reopen brings it back as an open ask.");
 
   // The marked passage scrolled into view (two columns: the message column's third child).
   reset();
@@ -708,7 +738,11 @@ try {
     A.ok(kinds(UI().ids.get("dt-foot")).length > 0 && texts(UI().ids.get("dt-foot")).join("|").includes("⌘Enter|paste the turn's answers|Enter|newline"), "the footer's key hints: ⌘Enter, Enter newline");
     d.answer.set_value("Thursday night.\n\nAfter the backup finishes."); d.answer._on.change({}, cx);
     A.equal(d.viewStore().item(ids.A15).draft, "Thursday night.\n\nAfter the backup finishes.", "the draft keeps its line breaks");
-    d.typeDraft(ids.A13, "Fine, add it\nafter the cutover", cx);
+    // A suggestion of turn 17 (2026-12-07: the demo's A13 and A14 are a candidate and a lapsed one now, so A12 is
+    // put below the threshold here); a candidate's draft, should one reach the store, is never in the sheet.
+    d.viewStore().item(by("A12").id).level = "optional";
+    d.typeDraft(by("A12").id, "Fine, add it\nafter the cutover", cx);
+    d.typeDraft(ids.A13, "not an answer: a candidate", cx);
     cx.clip = null; d.answer._on.submit({}, cx); A.equal(cx.clip, null, "Enter in the box (a submit without ⌘): a new line, nothing pasted");
     d.fieldOn = null; d.command("btw", cx); A.equal(cx.clip, null, "⌘Enter while the dialog does not hold the keyboard (a capture box on top): not the dialog's");
     d.fieldOn = d.answer;
@@ -719,7 +753,8 @@ try {
     A.ok(sheet.startsWith("ledgr answers"), "the turn's sheet (demo: on the clipboard)");
     A.ok(sheet.includes("\nA15: Thursday night.\n  After the backup finishes.\n"), "the second paragraph goes on indented, the blank line left out");
     A.ok(sheet.includes("\nA5: Transaction pooling"), "with the turn's other answers");
-    A.ok(sheet.includes("\nA13: Fine, add it\n  after the cutover"), "a suggestion's answer too (below the threshold, still open)");
+    A.ok(sheet.includes("\nA12: Fine, add it\n  after the cutover"), "a suggestion's answer too (below the threshold, still open)");
+    A.ok(!sheet.includes("\nA13:"), "a candidate's is not (it is not open: Promote it to answer it)");
     d.sheetAt = 0; d.answer._on.submit({ secondary: true }, cx); A.equal(n, 2, "the box's own ⌘Enter alone pastes too");
     A.deepEqual(H().closed, [], "the demo stays open"); }
   { const { d, cx } = await open(ids.Q8);
@@ -1151,26 +1186,29 @@ try {
   // ── next and previous (2026-11-11): the lane in the panel's order, in place, no wrap ──
   reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
   { const { d, cx } = await open(ids.A15);
-    const order = ["A6", "A15", "A5", "A7", "A8", "A9", "A10", "A11", "A12", "A13", "A14"].map((h) => by(h).id);
+    // A12 below the threshold (2026-12-07: the demo's A13 is a candidate in its own fold and A14 a lapsed one in
+    // CLOSED, so turn 17 has no suggestion of its own); it sorts last in its turn.
+    d.viewStore().item(by("A12").id).level = "optional";
+    const order = ["A6", "A15", "A5", "A7", "A8", "A9", "A10", "A11", "A12"].map((h) => by(h).id);
     draw(d, cx);
-    A.equal(pos(), "2 of 11", "the counter: A15 is the second of turn 17's 11 asks (blocking first, the suggestions included)");
+    A.equal(pos(), "2 of 9", "the counter: A15 is the second of turn 17's 9 asks (blocking first, the suggestion included; the candidate A13 and the lapsed A14 are not in the lane)");
     A.ok(UI().ids.get("dt-prev")._h.on_click && UI().ids.get("dt-next")._h.on_click, "← prev and next → both live in the middle");
     click("dt-prev", cx); A.equal(d.target.id, order[0], "← prev: Ask 6");
-    draw(d, cx); A.equal(pos(), "1 of 11"); A.equal(UI().ids.get("dt-prev")._h.on_click, undefined, "the first: ← prev dimmed, no click");
+    draw(d, cx); A.equal(pos(), "1 of 9"); A.equal(UI().ids.get("dt-prev")._h.on_click, undefined, "the first: ← prev dimmed, no click");
     A.equal(d.step(-1, cx), false, "the first: it stops (no wrap)"); A.equal(d.target.id, order[0]);
     const seen = [d.target.id];
     while (d.step(1, cx)) seen.push(d.target.id);
-    A.deepEqual(seen, order, "⌘↓ walks the asks lane as the panel lists it, the suggestions A13 and A14 last");
-    draw(d, cx); A.equal(pos(), "11 of 11"); A.equal(UI().ids.get("dt-next")._h.on_click, undefined, "the last: next → dimmed, no click");
+    A.deepEqual(seen, order, "⌘↓ walks the asks lane as the panel lists it, the suggestion A12 last");
+    draw(d, cx); A.equal(pos(), "9 of 9"); A.equal(UI().ids.get("dt-next")._h.on_click, undefined, "the last: next → dimmed, no click");
     A.equal(d.step(1, cx), false, "the last: it stops");
     d.keys.is_focused = () => true;   // the dialog holds the keyboard (a step puts it there)
-    d.command("detail-prev", cx); A.equal(d.target.id, order[9], "detail-prev (⌘↑)");
-    d.command("detail:next", cx); A.equal(d.target.id, order[10], "detail:next (a script)");
-    A.equal(H().shared["ledgr.detail"].open.id, order[10], "the open record follows (the panel's cursor with it)");
-    A.equal(d.answerFor, order[10], "the new ask's answer box made"); await drain(cx); A.equal(d.answer._focused, 0, "...but the keyboard stays on the dialog (Tab enters the box)");
-    d.setDraft(d.viewStore().item(order[10]), "maybe later", cx);
+    d.command("detail-prev", cx); A.equal(d.target.id, order[7], "detail-prev (⌘↑)");
+    d.command("detail:next", cx); A.equal(d.target.id, order[8], "detail:next (a script)");
+    A.equal(H().shared["ledgr.detail"].open.id, order[8], "the open record follows (the panel's cursor with it)");
+    A.equal(d.answerFor, order[8], "the new ask's answer box made"); await drain(cx); A.equal(d.answer._focused, 0, "...but the keyboard stays on the dialog (Tab enters the box)");
+    d.setDraft(d.viewStore().item(order[8]), "maybe later", cx);
     draw(d, cx); A.ok(texts(UI().ids.get("dt-head")).includes("drafted"), "a suggestion with an answer not sent: the header says drafted");
-    d.step(-8, cx); A.equal(d.target.id, order[9], "a step is one record whatever the sign's size");
+    d.step(-8, cx); A.equal(d.target.id, order[7], "a step is one record whatever the sign's size");
     A.deepEqual(H().closed, [], "in place: the overlay stays"); }
   { const { d, cx } = await open(by("A5").id); draw(d, cx);
     A.ok(texts(UI().ids.get("dt-head")).includes("answer ready"), "an open ask with an answer: the header keeps answer ready"); }
@@ -1447,6 +1485,132 @@ try {
     A.ok(all.includes("Nothing to show (unknown kind nope)"), "bad props: Nothing to show (why)"); }
   { const { d, cx } = await open("rq_gone", { kind: "ask" }); const { all } = draw(d, cx); A.ok(all.includes(W.DETAIL_GONE), "a gone record: DETAIL_GONE");
     click("dt-x", cx); A.deepEqual(H().closed, ["ov-1"], "and only Close"); }
+
+  // ── candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): an `unconfirmed` ask and a lapsed one ──
+  // The dialog: UNCONFIRMED first, no answer box (a dim line), no option to pick, no Defer; Promote (primary) and
+  // Done, Not needed and Ask about this under ⋯; no level named anywhere; its lane the fold's. A lapsed one: its
+  // RESULT line and Reopen. Then the acts each button posts (the store's promote, resolve, dismiss, reopen), and
+  // the panel's fold.
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const id = ids.A13;
+    for (const width of [900, 500]) {
+      const { d, cx } = await open(id, { width }); draw(d, cx);
+      const kids = ids_(UI().ids.get("dt-left"));
+      A.deepEqual(kids.slice(0, 2), [`dt-sec-unc-${id}`, `dt-sec-text-${id}`], `${width} px: UNCONFIRMED is the first section, then TEXT`);
+      A.equal(texts(UI().ids.get(`dt-unc-${id}`)).join(""), W.unconfirmedWords("needed"), "its words, with the level Promote gives it (the hint)");
+      A.ok(!UI().ids.has(`dt-sec-ans-${id}`) && !UI().ids.has(`dt-answer-${id}`) && !UI().ids.has(`dt-above-${id}`), "no ANSWER section, no answer box, no measured groups");
+      A.equal(texts(UI().ids.get(`dt-unc-noanswer-${id}`)).join(""), W.PROMOTE_TO_ANSWER, "a dim line in its place");
+      A.ok(kids.indexOf(`dt-unc-noanswer-${id}`) > kids.indexOf(`dt-sec-text-${id}`) && kids.indexOf(`dt-unc-noanswer-${id}`) < kids.indexOf(`foot-${id}`), "...where the box would be");
+    }
+    const { d, cx } = await open(id, { width: 900 }); draw(d, cx);
+    const head = texts(UI().ids.get("dt-head"));
+    A.ok(head.includes("?") && head.includes("confirm") && head.includes("unconfirmed"), "the header: ?, its kind, the word unconfirmed");
+    A.ok(!head.some((x) => /^(needed|blocking|optional)$/.test(x)), "...no level");
+    A.ok(!/\b(needed|blocking)\b/.test(texts(UI().ids.get(`foot-${id}`)).join("")), "the foot line names no level");
+    A.deepEqual(ids_(UI().ids.get("dt-acts")).slice(0, 2), [`dt-promote-${id}`, `dt-done-${id}`], "the actions: Promote, then Done");
+    A.ok(!UI().ids.has(`ddt-defer-${id}`) && UI().ids.has(`ddt-more-${id}`), "no Defer ▾; ⋯ for the rest");
+    d.dd = `more-${id}`; draw(d, cx);
+    A.ok(UI().ids.has(`ddi-more-${id}-dismiss`) && UI().ids.has(`ddi-more-${id}-ask`), "⋯: Not needed, Ask about this");
+    A.ok(!UI().ids.has(`ddi-more-${id}-prompt`) && !UI().ids.has(`ddi-more-${id}-btw`), "...nothing of a question's");
+    d.dd = null;
+    A.deepEqual(d.fieldsOf(d.resolve(d.viewStore())), [], "no answer field to Tab into");
+    const it = () => d.viewStore().item(id);
+    d.command("detail:answer:yes", cx); A.equal(it().draft, undefined, "detail:answer: no draft"); A.equal(d.flash, W.unconfirmedNoAnswerWords(it()), "...said");
+    d.flash = ""; d.setDraft(it(), "yes", cx); A.equal(it().draft, undefined, "setDraft refuses it too"); A.equal(d.flash, "Ask 13 is unconfirmed: promote it to answer it.");
+    d.keys.is_focused = () => true; cx.clip = null; d.command("btw", cx); A.equal(cx.clip, null, "⌘Enter: nothing staged"); A.match(d.flash, /unconfirmed: promote it/);
+    d.flash = ""; d.command("copy-answer:A13", cx); A.equal(cx.clip, null, "copy-answer: nothing staged"); A.match(d.flash, /unconfirmed: promote it/);
+    A.equal(d.viewStore().act(id, "draft", "x"), false, "(the store refuses a candidate's draft)");
+    // A decide candidate's options are shown, never picked.
+    Object.assign(it(), { kind: "decide", options: ["Pause it", "Keep it running"], recommended: null }); draw(d, cx);
+    A.ok(UI().ids.has(`dt-opt-${id}-0`) && UI().ids.get(`dt-opt-${id}-0`)._h.on_click === undefined, "its options take no click");
+    // Its lane: the session's candidates in the fold's order (alone: no controls; with A12 made one: 2 of 2).
+    A.equal(UI().ids.has("dt-pos"), false, "the only candidate: a lane of one, no controls");
+    { const a12 = d.viewStore().item(by("A12").id); Object.assign(a12, { status: "unconfirmed", levelHint: "needed", unconfirmedAt: Date.now() }); delete a12.level; }
+    draw(d, cx); A.equal(pos(), "2 of 2", "the unconfirmed lane: A12 (seq 7) then A13, both of turn 17");
+    A.equal(d.step(-1, cx), true); A.equal(d.target.id, by("A12").id, "⌘↑: the other candidate"); d.step(1, cx); A.equal(d.target.id, id);
+    // Promote (demo: its own store): an open ask at the hint's level; the answer box shows at once, the dialog stays.
+    draw(d, cx); click(`dt-promote-${id}`, cx);
+    A.equal(it().status, "open", "Promote: open"); A.equal(it().level, "needed", "...at the hint's level"); A.equal(it().promoted, true);
+    draw(d, cx);
+    A.ok(UI().ids.has(`dt-sec-ans-${id}`) && !UI().ids.has(`dt-sec-unc-${id}`) && !UI().ids.has(`dt-unc-noanswer-${id}`), "then an open ask's column: ANSWER, no UNCONFIRMED");
+    A.ok(texts(UI().ids.get("dt-head")).includes("open"), "the header: open"); A.deepEqual(H().closed, [], "Promote leaves the dialog open");
+    A.deepEqual(d.fieldsOf(d.resolve(d.viewStore())), [d.answer], "its answer box is a field now"); }
+  { const { d, cx } = await open(ids.A13); draw(d, cx); click(`dt-done-${ids.A13}`, cx);
+    A.equal(d.viewStore().item(ids.A13).status, "resolved", "Done: resolved"); A.deepEqual(H().closed, ["ov-1"], "...and the dialog closes"); }
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const { d, cx } = await open(ids.A13); d.dd = `more-${ids.A13}`; draw(d, cx); click(`ddi-more-${ids.A13}-dismiss`, cx);
+    A.equal(d.viewStore().item(ids.A13).status, "dismissed", "Not needed: dismissed"); A.deepEqual(H().closed, ["ov-1"]); }
+  // The lapsed one: RESULT, Reopen; no Done, Promote or Defer; no level. Reopen (demo) makes it an open ask.
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const id = ids.A14, { d, cx } = await open(id, { width: 900 }); draw(d, cx);
+    A.equal(texts(UI().ids.get(`dt-sec-res-${id}`)).filter((x) => x !== "RESULT").join(""), W.lapsedWords(18), "RESULT: not confirmed at turn 18, Reopen");
+    const head = texts(UI().ids.get("dt-head"));
+    A.ok(head.includes("not confirmed") && head.includes("do") && head.includes("✕"), "the header: ✕, its kind, not confirmed");
+    A.ok(!head.some((x) => /^(needed|blocking|optional)$/.test(x)) && !/\bneeded\b/.test(texts(UI().ids.get(`foot-${id}`)).join("")), "...and no level, there or in the foot");
+    A.ok(UI().ids.has(`dt-reopen-${id}`), "Reopen");
+    for (const b of ["done", "promote", "copy1"]) A.ok(!UI().ids.has(`dt-${b}-${id}`), `no ${b}`);
+    A.ok(!UI().ids.has(`ddt-defer-${id}`) && !UI().ids.has(`dt-sec-ans-${id}`) && !UI().ids.has(`dt-sec-unc-${id}`), "no Defer, no answer box, no UNCONFIRMED");
+    A.equal(LSm.laneOf(d.viewStore(), "ask", d.viewStore().item(id), { threshold: "needed" }).lane, "closed", "its lane: CLOSED");
+    click(`dt-reopen-${id}`, cx);
+    const it = d.viewStore().item(id);
+    A.equal(it.status, "open", "Reopen: open"); A.equal(it.level, "needed", "...an open ask at its hint's level (the promote rule)"); A.equal(it.dismissedBy, undefined); }
+  // Live: each button posts the store's act, nothing else.
+  fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText);
+  const actsOut = () => H().writes.filter(([p]) => p.includes("/spool/") && p.includes("-act-")).map(([, t]) => JSON.parse(t));
+  for (const [hid, button, action, closes] of [["A13", "promote", "promote", false], ["A13", "done", "resolve", true], ["A14", "reopen", "reopen", false]]) {
+    reset({ files: { [`${APP}/AGENTS.md`]: "x" }, agents: agentsLive, terminals: [{ address: "t21", state: "live" }], panes: [{ terminal: "t21" }] });
+    const { d, cx } = await open(ids[hid], { demo: false }); draw(d, cx);
+    click(`dt-${button}-${ids[hid]}`, cx); await drain(cx);
+    const evs = actsOut().filter((e) => e.action !== "draft");
+    A.equal(evs.length, 1, `live ${hid} ${button}: one act`);
+    A.deepEqual({ action: evs[0].action, item: evs[0].item, session_id: evs[0].session_id }, { action, item: ids[hid], session_id: SID }, `...{action: ${action}} on ${hid}`);
+    A.deepEqual(H().closed, closes ? ["ov-1"] : [], closes ? "...and the dialog closes once it is written" : "...the dialog stays");
+    await d.release();
+    A.equal(actsOut().filter((e) => e.action === "draft").length, 0, `${hid}: no draft posted on close`);
+  }
+  // The panel (demo): the fold at the bottom of ASKED OF YOU, closed by default; its rows, Promote, Done; the
+  // command and Enter on the line; a new candidate lights it once; a candidate in no other lane or count.
+  { const PNm = await import(`${dir}/panel.js`);
+    const mkDemo = async () => { reset(); H().props = { view: "panel", demo: true }; const cx = mkcx(), pn = new PNm.Panel({}, cx); await drain(cx); return { pn, cx }; };
+    const DS = FX.DEMO_SESSION, A13 = ids.A13, A14 = ids.A14;
+    const laneCount = () => Number((texts(UI().ids.get("lane-asks")).find((x) => /^\d+ open$/.test(x)) ?? "").split(" ")[0]);
+    { const { pn, cx } = await mkDemo(); draw(pn, cx);
+      A.equal(texts(UI().ids.get("unc-line")).join(""), "unconfirmed (1)", "the demo: unconfirmed (1)");
+      A.ok(!UI().ids.has(`row-${A13}`), "closed by default: its row not drawn");
+      const keys = pn.entries.map((e) => e.key), at = keys.indexOf("unc");
+      A.ok(at > 0, "the line is an entry (unc)");
+      A.ok(at > Math.max(...keys.map((k, i) => (/^(group|sheet|sug):/.test(k) || (k.startsWith("item:") && pn.demoStore.item(k.slice(5))?.anchor?.turn === 17) ? i : -1))), "...after the turn groups");
+      const n0 = laneCount();
+      pn.folds = { older: true, deferred: true, closed: true }; draw(pn, cx);
+      A.ok(!UI().ids.has(`row-${A13}`), "a candidate is in no turn group and no footer fold");
+      A.ok(UI().ids.has(`row-${A14}`) && texts(UI().ids.get(`row-${A14}`)).includes("not confirmed"), "the lapsed one: in CLOSED, not confirmed");
+      A.ok(!texts(UI().ids.get(`row-${A14}`)).some((x) => /^(needed|blocking|optional)$/.test(x)), "...its pill no level");
+      click("unc-line", cx); draw(pn, cx);
+      A.equal(pn.uncOpen.has(DS), true, "a click opens it (per session)"); A.ok(UI().ids.has(`row-${A13}`), "its row");
+      const row = texts(UI().ids.get(`row-${A13}`));
+      A.ok(row.includes("?") && row.includes("Ask 13") && row.includes("confirm") && row.includes("unconfirmed"), "the row: ?, handle, its kind, unconfirmed");
+      A.ok(UI().ids.has(`promote-${A13}`) && !UI().ids.has(`qpaste-${A13}`), "Promote on the row, no Paste");
+      A.equal(UI().ids.get("unc-line") !== undefined && pn.entries.filter((e) => e.key === `item:${A13}`).length, 1, "the row is an entry once");
+      pn.hoverKey = `item:${A13}`; draw(pn, cx); A.ok(UI().ids.has(`qdone-${A13}`), "Done on the hovered row");
+      A.equal(laneCount(), n0, "the lane's count does not take it");
+      click(`promote-${A13}`, cx); draw(pn, cx);
+      A.equal(pn.demoStore.item(A13).status, "open", "Promote (demo): an open ask"); A.equal(pn.demoStore.item(A13).level, "needed");
+      A.ok(!UI().ids.has("unc-line"), "no candidate left: no line"); A.ok(UI().ids.has(`row-${A13}`), "its row now in its turn group");
+      A.equal(laneCount(), n0 + 1, "...and counted"); }
+    { const { pn, cx } = await mkDemo(); draw(pn, cx);
+      pn.command("unconfirmed", cx); A.equal(pn.uncOpen.has(DS), true, "ledgr.unconfirmed opens it"); pn.command("unconfirmed", cx); A.equal(pn.uncOpen.has(DS), false, "...and closes it");
+      pn.focusList(); pn.cursor = "unc"; pn.listKey("enter", cx); A.equal(pn.uncOpen.has(DS), true, "Enter on the line toggles it"); draw(pn, cx);
+      pn.cursor = `item:${A13}`; pn.listKey("enter", cx);
+      const sp = H().overlays.at(-1)[1].props; A.deepEqual({ k: sp.kind, i: sp.id, s: sp.session }, { k: "ask", i: A13, s: DS }, "Enter on its row: its dialog");
+      // A new candidate lights the line once; a new declared ask does not join it.
+      draw(pn, cx); pn.fx.clear();
+      pn.command("demo-ask:unconfirmed", cx); draw(pn, cx);
+      A.ok(pn.fx.has(`unc:${DS}`) && UI().ids.has("unc-glow"), "a new candidate: the line lit");
+      A.equal(texts(UI().ids.get("unc-line")).join(""), "unconfirmed (2)");
+      pn.fx.clear(); pn.command("demo-ask:needed", cx); draw(pn, cx);
+      A.equal(texts(UI().ids.get("unc-line")).join(""), "unconfirmed (2)", "demo-ask:needed is declared: an open ask, not a candidate");
+      A.ok(!pn.fx.has(`unc:${DS}`), "...and the line is not lit again"); }
+  }
 
   // ── links (2026-11-10) ─────────────────────────────────────────────────
   const LK = await import(`${dir}/links.js`);
@@ -2293,7 +2457,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's left column (WHAT TO DO, the box fitted to the column, one column at its least, measures by item), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous, its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views, the live shape across store.js's freeze, the dialog)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's left column (WHAT TO DO, the box fitted to the column, one column at its least, measures by item), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous, candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views, the live shape across store.js's freeze, the dialog)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);

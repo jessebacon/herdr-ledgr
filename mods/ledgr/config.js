@@ -13,6 +13,9 @@ export const FORCE_DEMO = false;
 export const DEFAULTS = {
   v: 1,
   instruct_block: true,
+  // The note (docs/design/Asks.md 6), never in prose: after a turn whose model call found asks (kept
+  // unconfirmed, store.js), and at a session's first real prompt, the hooks name them once at its next
+  // prompt (bin/lib/asks-note-unconfirmed.txt). The whole instruction is no longer printed again there.
   instruct_reinject: true,
   // Who owns the closing list the agent gives you (handoffOf): "ledgr" (blocking and needed items only
   // in the ledgr-asks block; the reply ends with one pointer line, "ledgr: N items for you, M

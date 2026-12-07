@@ -734,6 +734,20 @@ def test_retention_report():
         ok("last ran 2 h ago; the first run after the upgrade finished 3 h ago" in txt, f"the last run and the first: {lines}")
         ok("1 session, 1 items file and 1 turns file, 1 legacy month file(s), 4 KB; 7 items archived (session.archived)" in txt, f"the archive: {lines}")
         ok("store.pre-retention-1794700000000.json (2 KB): the store before the first run, kept, never read by ledgr" in txt, f"the one-time copy: {lines}")
+        ok("pre-asks" not in txt and "asks migration" not in txt, f"no asks migration copy, no line for it: {lines}")
+        # Asks.md 3.6: the writer's first start that makes the extractor's open asks unconfirmed keeps the store first.
+        write(os.path.join(ctx.data, "store.pre-asks-1795000000000.json"), "{" + " " * 3000 + "}")
+        write(os.path.join(ctx.data, "store.pre-asks-x.json"), "{}")
+        lines, probs = L.retention_report(ctx, st, {"retention_days": 3, "retention": {"turns": 12}})
+        txt = "\n".join(lines)
+        ok(probs == [] and "  one-time copy   store.pre-asks-1795000000000.json (3 KB): the store before the asks migration (the extractor's "
+           "open asks made unconfirmed), kept, never read by ledgr" in lines, f"the asks migration's copy, beside the retention copy: {lines}")
+        ok("store.pre-retention-1794700000000.json (2 KB): the store before the first run" in txt and "pre-asks-x" not in txt,
+           f"...the retention copy still listed; a name not of the pattern left out: {lines}")
+        os.unlink(os.path.join(ctx.data, "store.pre-retention-1794700000000.json"))
+        lines, _ = L.retention_report(ctx, st, {"retention_days": 3})
+        ok(any(x.startswith("  one-time copy   none in ledgr-data") for x in lines) and any("store.pre-asks-1795000000000.json" in x for x in lines),
+           f"the retention copy gone, the asks copy still listed: {lines}")
         write(sp, json.dumps({"v": 1, "retention": {"v": 1, "at": now * 1000}, "pad": "x" * (1100 * 1024)}))
         lines, _ = L.retention_report(ctx, st, {})
         ok(any("still past 1 MiB after housekeeping" in x for x in lines), f"past the cap after the first run: said: {lines}")

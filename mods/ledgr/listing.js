@@ -7,7 +7,7 @@
 // archived rows and the dialog's archived record are read the same way (reader.js loadArchive reads the
 // files; this decides which line counts). Not an engine file.
 import { isAgentAsk, isHuman, isClosed, isSuggestion, isBlocking, levelOf, coldRecordError } from "./store.js";
-import { handleWords, branchWords, agoWords, pinsWords } from "./words.js";
+import { handleWords, branchWords, agoWords, pinsWords, dismissedByWords } from "./words.js";
 
 // A branch's live word (branch.js liveStatus, or the demo's), as the list and the dialog say it.
 export const BR_WORD = { working: "working", blocked: "needs you", done: "done", idle: "idle", starting: "starting", launching: "launching…",
@@ -31,6 +31,26 @@ const DAY = 86400e3, HOUR = 3600e3;
 // dialog's WHAT TO DO and the row's tooltip read it here.
 export const summaryOf = (it) => (isAgentAsk(it) && typeof it.summary === "string" ? it.summary.trim() : "");
 
+// ── candidates (2026-12-07, docs/design/Asks.md 3.1, 7.2, 7.3) ───────────
+// A candidate: an agent ask in status `unconfirmed`, what ledgr's extractor read in the agent's prose and
+// the agent did not declare. Neither open nor closed; never counted; no answer, no Defer; Promote and Done
+// settle it. It carries the model's level as `levelHint` and no `level` of its own.
+export const isUnconfirmed = (it) => isAgentAsk(it) && it.status === "unconfirmed";
+// An agent ask whose only level is the model's guess: a candidate, or one closed (lapsed, done, not needed)
+// before it ever had a level of its own (`levelHint`, no `level`). Its level is never shown (store.js levelOf
+// would read "needed" for it).
+export const hintOnly = (it) => isAgentAsk(it) && (it.status === "unconfirmed" || (it.levelHint != null && it.level == null));
+// The level Promote gives a candidate (Asks.md 3.4): its hint when blocking or needed, else needed.
+export const promoteLevel = (it) => (it?.levelHint === "blocking" || it?.levelHint === "needed" ? it.levelHint : "needed");
+// The level a row or the dialog may name for an agent ask: none for one whose level is only the model's guess.
+export const shownLevel = (it) => (!isAgentAsk(it) || hintOnly(it) ? null : levelOf(it));
+// A session's candidates in the order the fold lists them (and the dialog steps through them): newest
+// createdTurn first (its anchor's turn when it has none), then the message's order (seq).
+export function candidatesOf(items) {
+  const turnOf = (it) => Number(it?.createdTurn ?? it?.anchor?.turn) || 0;
+  return (Array.isArray(items) ? items : []).filter(isUnconfirmed).sort((a, b) => turnOf(b) - turnOf(a) || (a.seq ?? 0) - (b.seq ?? 0));
+}
+
 // An agent ask with an answer typed or picked that has not reached the agent (2026-11-11, "answered but
 // not sent to prompt"): open (a suggestion below the threshold too) or deferred, with a draft that is not
 // the answer a landed sheet recorded. The store keeps the draft after the sheet lands, so the mark keys
@@ -53,10 +73,10 @@ export function firstLine(text, n = 160) {
 
 // An item's status glyph as [char, tone]: the old row's mapping, as data. `sug`: drawn as a suggestion
 // (an ask below the threshold): hollow. An open blocking ask: ◆ in `blocked`. A parked question whose
-// anchor waits for its turn's end: hollow.
+// anchor waits for its turn's end: hollow. A candidate (unconfirmed): ?, dim.
 export function glyphOf(it, sug = false) {
   let g = { open: ["●", "accent"], answered: ["◐", "accent"], resolved: ["✓", "done"], dismissed: ["✕", "dim"], deferred: ["◷", "muted"],
-    rejoin_pending: ["↩", "accent"] }[it?.status] ?? ["·", "dim"];
+    rejoin_pending: ["↩", "accent"], unconfirmed: ["?", "dim"] }[it?.status] ?? ["·", "dim"];
   if (isHuman(it) && it.status === "open" && it.anchor && !it.anchor.settled) g = ["○", "dim"];
   else if (it?.status === "open" && isBlocking(it) && !sug) g = ["◆", "blocked"];
   else if (it?.status === "open" && sug) g = ["○", "dim"];
@@ -107,12 +127,14 @@ export function stateOf(kind, x, ctx = {}) {
     if (k === "ask" && it.resolvedBy === "agent") return w("closed by agent", "done");
     return w("done", "done");
   }
-  if (it.status === "dismissed") return it.dismissedBy === "clear" ? w("cleared", "dim") : w("not needed", "dim");
+  // Cleared (Clear N), not confirmed (a candidate lapsed), else the person's Not needed.
+  if (it.status === "dismissed") return w(dismissedByWords(it.dismissedBy) ?? "not needed", "dim");
   // An answer typed or picked and not sent (draftPending): "drafted", dim, where no Paste button stands
   // for it (a deferred ask, a suggestion: Promote is their quick action); the glyph and the pill still say
   // deferred or below the threshold.
   if (it.status === "deferred") return k === "ask" && draftPending(it) ? w("drafted", "dim") : w("deferred", "muted");
   if (k === "ask") {
+    if (it.status === "unconfirmed") return w("unconfirmed", "dim");
     if (it.status === "answered") return w("answered", "accent");
     if (it.status === "open") {
       if (isSuggestion(it, ctx.threshold)) return draftPending(it) ? w("drafted", "dim") : w("below threshold", "dim");
@@ -150,7 +172,9 @@ function tipOf(text, quote, note, summary = "") {
 // char ("pin", "git-branch", "spinner"; null for items). quick.done: an ask or question not closed (shown
 // on hover and on the cursor row); quick.paste: an open ask (not answered, deferred or closed: an answer
 // that landed is not pasted twice), not below the threshold, with an answer typed or picked;
-// quick.promote: an ask below the threshold, not closed (it stands in for Paste). drafted: an answer
+// quick.promote: an ask below the threshold, not closed, or a candidate (it stands in for Paste; a candidate
+// takes no answer). The pill: blocking, else a suggestion's level, else the kind; an ask whose level is
+// only the model's guess (hintOnly: a candidate, a lapsed one) never shows a level. drafted: an answer
 // typed or picked and not sent (draftPending): Paste (an open row) or the word "drafted" (a suggestion, a
 // deferred ask) shows it, and the tooltip ends with the answer.
 export function rowModel(kind, x, ctx = {}) {
@@ -171,11 +195,14 @@ export function rowModel(kind, x, ctx = {}) {
       tip: tipOf(it?.text || it?.anchor?.quote || "", null, null) };
   }
   const it = x ?? {}, ask = k === "ask", closed = isClosed(it);
-  const sug = ask && isSuggestion(it, ctx.threshold);
+  // A candidate (unconfirmed) is no suggestion whatever the threshold: its own fold, its own Promote.
+  const guess = ask && it.status === "unconfirmed";
+  const sug = ask && !guess && isSuggestion(it, ctx.threshold);
   let pill = null;
   if (ask) {
-    const level = levelOf(it);
-    pill = level === "blocking" ? { text: "blocking", tone: "blocked" } : sug ? { text: level, tone: "dim" } : it.kind ? { text: it.kind, tone: "dim" } : null;
+    const level = shownLevel(it);
+    // An ask whose level is only the model's guess (a candidate, a lapsed one): its kind, never a level.
+    pill = level === "blocking" ? { text: "blocking", tone: "blocked" } : sug && level ? { text: level, tone: "dim" } : it.kind ? { text: it.kind, tone: "dim" } : null;
   } else {
     const n = typeof ctx.store?.pinsOf === "function" ? ctx.store.pinsOf(it).length : Array.isArray(it.pins) ? it.pins.length : 0;
     if (n) pill = { text: pinsWords(n), tone: "accent" };
@@ -192,7 +219,7 @@ export function rowModel(kind, x, ctx = {}) {
   const tip = tipOf(it.text, it.anchor?.quote, null, summaryOf(it));
   return { key: entryKey(k, it.id), kind: k, id: it.id, sessionId: it.anchor?.sessionId ?? null, handle: handleWords(it.handle), pill,
     text: itemText(it), state: stateOf(k, it, ctx), glyph: [...glyphOf(it, sug), null],
-    quick: { done: !closed, paste: ask && it.status === "open" && !sug && Boolean(squash(it.draft)), promote: ask && !closed && sug },
+    quick: { done: !closed, paste: ask && it.status === "open" && !sug && Boolean(squash(it.draft)), promote: ask && !closed && (sug || guess) },
     drafted, tip: drafted ? [tip, `Your answer, not sent yet: ${cut(squash(it.draft), 120)}`].filter(Boolean).join("\n") : tip };
 }
 
@@ -281,9 +308,10 @@ export function archivedCount(count, list = null) {
 // newest first, the archived ones apart; the OLDER THAN A DAY, DEFERRED and CLOSED folds, asks and
 // questions together, the most recently changed first. Child questions are in YOUR QUESTIONS only. An
 // archived record (archiveFile, retention 2026-11-19): the Closed fold's archived rows, as read (opts.archive,
-// archiveRecords' order: newest first; without it, the record alone).
-// {lane, ids}: lane "asks", "mine", "branches", "pins", "archived", "older", "deferred", "closed",
-// "archive", or null (nothing to step through). opts: {threshold, now, archive}.
+// archiveRecords' order: newest first; without it, the record alone). A candidate (unconfirmed, 2026-12-07):
+// the session's candidates in the fold's order (candidatesOf); a lapsed one is closed.
+// {lane, ids}: lane "asks", "mine", "branches", "pins", "archived", "older", "deferred", "unconfirmed",
+// "closed", "archive", or null (nothing to step through). opts: {threshold, now, archive}.
 export function laneOf(store, kind, x, { threshold, now = Date.now(), archive = null } = {}) {
   if (!store || !x) return { lane: null, ids: [] };
   const k = rowKind(x, kind);
@@ -303,6 +331,7 @@ export function laneOf(store, kind, x, { threshold, now = Date.now(), archive = 
   const changed = (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
   if (stale(x)) return { lane: "older", ids: ids(items.filter(stale).sort(changed)) };
   if (x.status === "deferred") return { lane: "deferred", ids: ids(items.filter((it) => it.status === "deferred").sort(changed)) };
+  if (isUnconfirmed(x)) return { lane: "unconfirmed", ids: ids(candidatesOf(items)) };
   if (isClosed(x)) return { lane: "closed", ids: ids(items.filter(isClosed).sort(changed)) };
   if (k === "question") return { lane: "mine", ids: ids(items.filter((it) => isHuman(it) && active(it)).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))) };
   const asks = items.filter((it) => isAgentAsk(it) && active(it));

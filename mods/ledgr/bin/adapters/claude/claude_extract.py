@@ -187,17 +187,18 @@ def hook_mode(input_file):
     note_uuid(sid, t, turn, ph, found)
     C.log(f"{t} extract {sid} turn={turn} source={res['source']} asks={len(res['asks'])} ms={res['ms']} "
           f"uuid={'yes' if found.get('uuid') else 'no'} err={res.get('error')}"
+          + (f" dropped={len(res['dropped'])}" if isinstance(res.get("dropped"), list) else "")
           + (f" lagged={'caught-up' if box['whole'] else 'kept'}" if lagged else ""))
-    if reinject_due(cfg, res) and M.mark_reinject(sid, turn):
-        C.log(f"{t} reinject_pending {sid} turn={turn}")
+    if note_due(cfg, res) and M.mark_unconfirmed(sid, turn):
+        C.log(f"{t} unconfirmed_pending {sid} turn={turn}")
 
 
-def reinject_due(cfg, res):
-    """The hybrid re-injection rule: the instruction is on, and the model (not a block) found a
-    blocking ask in a message that carried no ledgr-asks block at all."""
+def note_due(cfg, res):
+    """The note's mark (docs/design/Asks.md 6): the note is on (handoff not prose, instruct_reinject not
+    false), and the model's call left at least one ask after the drops: each becomes an `unconfirmed`
+    candidate, which the session's next real prompt names (claude_hook.prompt_turn)."""
     return (K.handoff(cfg) != "prose" and cfg.get("instruct_reinject") is not False
-            and res.get("source") == "model" and not res.get("block_found")
-            and any(a.get("level") == "blocking" for a in res.get("asks") or []))
+            and res.get("source") == "model" and len(res.get("asks") or []) > 0)
 
 
 def retry_mode(sid, turn, t):
