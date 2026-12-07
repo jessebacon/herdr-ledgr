@@ -1478,4 +1478,210 @@ for `bar: "sheet"` only:
   block then went from 96 to 148 px through the installer's own `place_host`, nothing else in the file
   changed, and Herdr's status showed no errors. Tests: 22.5; what is still not seen: 22.6.
 
+## 23. Asks declared first: the store and the writer (2026-12-07, branch `asks-declared-first`, not installed)
+
+One real session (2026-12-03 to 12-07) showed four store-side faults: an asks event from the extractor's model
+updated a recorded ask in place (a declared blocking ask became needed, three declared asks were reworded, their
+summaries replaced), a second `declare_asks` of one turn deleted an ask the first had returned (`replaces_turn`), a
+model-made ask counted on the chip like a declared one, and the panel folded away a counted blocking ask three days
+old. The contract is `docs/design/Asks.md` (R1 to R9, Sections 3 and 7); the Python side is `BUILD-NOTES-hooks.md`
+("Asks declared first"), the reading copies `BUILD-NOTES-detail.md` 21. Built in 88d0c29 (2), 7ebd731 (4), ddfca98 (5),
+bca658a (6) and 2efc0ec (7); 7ebd731 by three builders against the contract (the store and the writer, the Python
+side, the reading copies), as its commit message says; then 2e7e032, the outside review's findings (23.10). No new
+module, `ENGINE_FILES` unchanged; `store.js` and `writer.js` are engine files, so the overlay's `my-tabs` copy
+follows at the next `install.sh`. Function names, not line numbers.
+
+### 23.1 Declared and guessed (`store.js` `on_asks`)
+
+An `asks` event whose `source` is `tool` or `block` is a declaration; any other (`model`) is a guess.
+
+- The model path (R1, R3; 88d0c29, then 7ebd731): a guess makes a candidate or nothing, and changes no recorded ask:
+  no field, anchor, `updatedAt` or `lastSeenTurn`; an answered ask the reply mentions is not reopened, and a guess
+  is never added to `raised`, so it settles as answered. Dropped: an ask with `repeat_of` or `repeat_of_handle`, and
+  one whose `norm(text)` or key a recorded agent ask of the session has (a candidate included) unless that ask closed
+  more than `DISMISSED_DAYS` (7) before the event (by `resolvedAt ?? updatedAt`). What survives is a new item with
+  `status: "unconfirmed"`, the model's level as `levelHint` (no `level`, no `blocking`, so `levelOf` and
+  `isBlocking` never read a guess), `unconfirmedAt` (the event's `at`), `origin: "extract_model"`, the next `A`
+  handle, and `repeatOf` the newest same-text ask closed longer ago, when there is one. A guess never increments
+  `created`, so it never surfaces the chip; `writer.js` sets `newAsks` (which may open the panel) only for an event
+  whose `source` is not `model`.
+- The declared path keeps the re-raise rules, now on declarations only: the same turn and text (`same`), else
+  `repeat_of` (an id of the session), `repeat_of_handle`, or the newest item with the key. An open or deferred ask
+  is updated in place; an answered one reopens as it was; a closed one is raised again as a new open item. A
+  closed `same` (Asks.md 3.3.1): a settle (a tool event at Stop) and a block leave it untouched (no field, no
+  `updatedAt`, not raised: the person or the agent closed it, and a re-emit is not a new declaration); a mid-turn
+  tool event treats it as the prior ask. Since 2e7e032 a declaration that settles onto an item (`same` not
+  closed) or revises one (an open or deferred prior) sets its `key` from the new text and its `origin` to the
+  declaration's, and one that reopens an answered ask sets its `origin`: with the old key kept, a later
+  declaration of the old wording with no `repeat_of` found the revised ask by key and rewrote it back (the
+  review's major finding); with the old origin kept, an older build's declaration over a model-made ask had left
+  `origin: "extract_model"`, which the migration then took.
+- `confirm` (Asks.md 3.3.2): a declaration that names an `unconfirmed` item (as `same` or as the prior ask) makes it
+  the agent's: the declaration's fields, the extractor's summary deleted when the event has none (a declared item
+  never carries the extractor's words), the key, the anchor merged, `origin` the declaration's, `levelHint` and
+  `unconfirmedAt` deleted, `setStatus(open)`, `confirmedTurn` and `confirmedAt`; added to `raised`; counted in
+  `created` at a settle. The handle, id, `createdTurn` and `createdAt` stay.
+- The additive declare (R6, ddfca98): `on_asks` no longer reads `replaces_turn`, and the block that deleted a turn's
+  untouched tool asks a later call no longer named is gone: nothing in `on_asks` deletes an item. A handle the tool
+  returned stays until someone closes it.
+
+### 23.2 The lapse
+
+`lapse(s, turn, at, raised)` runs at the turn's own `asks` event (not mid-turn: a `tool` event with `tool_call` over
+0 is mid-turn), whatever its source, `skip` and `error` included: before the return for an event with no asks to loop
+over, after the loop otherwise. Only when `turn >= s.turn`: every agent ask of the session with status
+`unconfirmed`, not in `raised`, with no parked question about it (`parentId` its id) that is not closed (2e7e032:
+the person who asked about it is dealing with it), with `createdTurn < turn` and `unconfirmedAt < s.promptAt`, becomes `dismissed`,
+`dismissedBy: "lapse"` ("not confirmed"). So a block or the Stop's tool event that names a previous turn's candidate
+confirms it under its own handle first: a builder found that the contract's first order, the lapse before the loop,
+lapsed it (Asks.md now says after). A late extraction or a re-run of an older turn lapses nothing; a candidate
+recorded after the current turn's prompt (a slow extraction, the migration while the agent worked, a thaw) waits one
+turn more, so the agent is told of it first; a `!` reply ends with the same turn number, so nothing lapses.
+`setStatus` clears `dismissedBy` with the other close marks.
+
+### 23.3 The person's acts on a guess (`act`, `adopt`, `reopenDeferred`)
+
+`adopt(it, at)`, the promote rule (Asks.md 3.4): `setStatus(open)`, `level` the `levelHint` when blocking or needed,
+else needed (an older build's model-made ask has no hint: its own `levelOf` plays it, 2e7e032), `blocking` with it,
+`promoted: true`, `promotedAt`; `levelHint` stays as provenance. It runs on Promote of a candidate, on an `[A3]` ref
+in a prompt (`on_prompt`) and on an answer sheet (`on_answers_landed`), the person's answer being their
+confirmation, and on Reopen, the archive's `restore` (which reopens) and a deferred one waking (`reopenDeferred`,
+from `wake` by its time and from a session starting in its folder for `next_session`) of a guess: `isGuess`, since
+2e7e032 a `levelHint` and no `level` (a candidate, lapsed or closed or not) or `origin: "extract_model"` (an older
+build's ask no declaration took over). `defer`, `draft` and `btw` on a candidate
+are refused (`act` returns false), so nothing opens it by a side door. Done (`resolve`), Not needed (`dismiss`) and
+the agent's `resolve` (`resolvedBy: "agent"`) work as on any ask.
+
+### 23.4 One definition (R9, 2efc0ec)
+
+`itemVerdict(it, threshold)` -> `{state, counted, level}`, first match: closed (`isClosed`); `deferred`; `answered`;
+`rejoin_pending` as `rejoining`; `unconfirmed`; open or no status: for an agent ask `suggestion` when `isSuggestion`,
+else `open`, for a parked question `open`; any other status as itself. `counted` for `open` only; `level` (`levelOf`)
+for an agent ask that is not unconfirmed, else null. `Store.counts(it)` is `itemVerdict(it, this.threshold).counted`;
+`countsOf` and `coldCounts` count warm items through it and gain `unconfirmed` (a stub's `n.unconfirmed`, absent read
+as 0); `chips()`, `host.js` and `ledgr-pane` are unchanged (they read `counts` through the chips). `closedHow(it)`:
+resolved by `agent`, `answer` or `branch`, else `person`; dismissed `lapsed` (`dismissedBy` lapse), `cleared`
+(clear), else `dismissed`; not closed null. `ledgr_extract.verdict` and `closed_how` are their Python mirrors, held
+equal by `test_seams.mjs` e.
+
+### 23.5 `snapshot()`
+
+- `OPEN_STATES` gains `unconfirmed`, so a candidate is in `items` (a lapsed one with the dismissed of the last 7 days).
+- Each item copy gains `state` and `counted` (`itemVerdict` at the store's threshold) and `level` when the verdict has
+  one; the top gains `threshold`. `summary`, `draft`, `pins` stay out, the 200-character quote cut stays.
+- `asks[sid]` (bca658a), for every session whose `nextHandle.A` is over 1: `next` (that counter: a handle at or past
+  it was never issued) and, for a warm session, `closed`: every closed agent ask the store holds, newest first, as
+  `{h, how (closedHow), turn (answeredTurn for "answer", else resolvedTurn), at (resolvedAt ?? updatedAt), text}`. A
+  cold session gets `next` only (its closed asks are in its file); a merged session's items are left out. The map
+  was 51 KB on the live-shape fixture; the live file was not read. `snapshot.json` is written by `writeWhole`, which
+  has no cap.
+- A threshold change with no store event (Settings, the threshold menu, `config.json` by hand) left `snapshot.json`
+  at the old `threshold`, `state` and `counted` until the next store event, so `open_asks` disagreed with the chip
+  (the review's other major finding). `writer.js` since 2e7e032: `writeSnap(gen)` writes `snapshot.json` within the
+  save chain and records the threshold it was written at (`snapTh`); `snapBehind()` says it is behind the store's
+  threshold now; a save of an unchanged store writes the snapshot alone when it is behind; and `snapshotAgain()`,
+  called from the config watch and the tick when the chips' key changed, writes it when it is behind or not known.
+  `store.json` is not written for it.
+
+### 23.6 The migration (Asks.md 3.6; the owner: "Migrate them")
+
+`unconfirmedPlan(sid = null)` returns the ids of the agent asks with status `open`, `origin: "extract_model"` and
+`anchor.quoteSource: "model"` (an older build's declaration that revised such an ask kept its origin and set the
+quote source to `tool` or `block`), no parked question whose `parentId` is theirs, and none of the marks the code
+leaves when the person acts on an open ask (`touchedByPerson`: `promoted`, `promotedAt`, `answer`, `answeredTurn`,
+`answeredBy`, a non-empty `draft`, `btwStagedAt`, `note`, `handleWas`); it mutates nothing. `migrateUnconfirmed(now,
+sid = null)` converts each: `levelHint = levelOf(it)` (optional stays optional), `level` and `blocking` deleted,
+`status: "unconfirmed"`, `unconfirmedAt = now`, `updatedAt` unchanged. As first built (7ebd731) the plan took any
+open model-made ask not promoted, answered or drafted, at every start: the review's blocker found it converting asks
+the agent had declared and asks the person had reopened, restored or deferred, and what it converted after the first
+start was never named to the agent (the first-prompt note is once per session) and lapsed a turn later.
+
+`writer.js` `migrateAsks(gen)`, a named step `asks migration` of the start, after `applyConfig` and before the
+identity map and the save, once per store since 2e7e032: only while `d.unconfirmed` is missing. With a plan it first
+keeps the store as this start read it in `store.pre-asks-<ms>.json` (`writeLarge`, bounded, its steps named `asks
+migration: keeping …: <step>`; `LARGE_TMP` gains `pre-asks` beside `pre-retention`); a copy not written converts
+nothing, sets no marker, sets the note and a `writer.log` line, and the next start tries again. Then the conversion,
+`d.unconfirmed = {v: 1, at, n}`, `n` 0 included, and when anything converted a `writer.log` line ("asks migration: N
+open ask(s) the extractor made are unconfirmed now; the store as it was kept in …"). With an empty plan no copy is
+made and only the marker is added; no later start converts anything. Nothing is converted or recorded once the
+generation is given up. `setup/ledgr_setup.py` `retention_report` lists the
+copy under `--check` ("the store before the asks migration (the extractor's open asks made unconfirmed), kept, never
+read by ledgr").
+
+The cold half (a builder's find: the contract first left it out, so a session frozen before the upgrade came back
+with its model-made asks open and counted): `thaw` ends with `migrateUnconfirmed(thawedAt, sid)` (no copy: the file
+is the record until the sweep), and `mergeCold` ends with `migrateUnconfirmed(Date.now(), sid)`, so a reading copy
+draws them as candidates (its merge is never saved), both since 2e7e032 only when `frozenBeforeAsks(s.cold)`: the
+session's `cold.at` is before `d.unconfirmed.at` (no marker, or a file frozen after it: nothing). `planFreeze` and `coldLacks` are unchanged: a
+candidate keeps no session warm and goes cold in its file like any item.
+
+Counted on the owner's live store on 2026-12-07, without reading text. Under the final rule, after the review's
+fix: 287 open asks of extractor origin, 283 of which convert (5 blocking, 77 needed, 201 optional; 19 sessions, 123
+in one). Earlier that day, before the review, under the looser rule and an hour or so of use earlier: 337 open asks
+in warm sessions, 269 of them model-made and untouched (4 blocking, 76 needed, 189 optional) in 17 sessions, 119 in
+one; the 34 cold sessions were not counted then. The live run has not happened: the build is not installed.
+
+### 23.7 Retention, older builds
+
+- A lapsed item is a dismissed item: `archivable` takes it after `max(retention_days, 7)` days, the CLOSED fold
+  lists it, and the archive's Reopen restores it and adopts it.
+- `store.json` stays `v: 1`. A build before this one keeps an `unconfirmed` item and never shows, counts, snapshots,
+  archives or lapses it (read from its code, not run); its extractor may raise the same text again as a second,
+  open item. The migration runs once per store: after a rollback past the marker, the model-made asks the older
+  build added are never converted and stay open asks (CLAUDE.md, Rollback).
+
+### 23.8 Tests
+
+`test_store.mjs` 1,900 to 2,272 (the re-raise rules asserted on `block` events with a model event beside each that
+changes nothing, 1,935 at 88d0c29; candidates, the lapse, confirm, promote, Reopen, the refused acts, the migration
+and its plan, 2,127; the additive declare, 2,137; `closedHow` and the snapshot's `asks` map, 2,164; `itemVerdict`,
+the snapshot's verdict, `countsOf` and `coldCounts` through it, 2,233; 2e7e032: the key following a declared
+revise, a merge and a thaw converting only a file frozen before the marker, the plan taking only the untouched guess
+of an older build, Reopen, restore and a deferred one waking adopting such an ask, a declaration's origin and key on
+the item it revises, reopens or settles onto, no lapse with an open question, 2,272). `test_writer.mjs` 1,165 to
+1,226 (section 54: the start's migration, the copy byte for byte, the named step between the read and the save, the
+marker; since 2e7e032 once per store (a later start converts nothing, an ask the person reopened stays theirs),
+nothing to convert setting the marker with `n` 0 and making no copy, a copy not written converting nothing and
+setting no marker, a start given up during the copy converting nothing, the drafted, /btw-staged and declared-over
+ones left alone, a model event opening no panel; and a threshold change rewriting `snapshot.json`, its verdicts
+following, `store.json` not written). `test_seams.mjs` 141 to 240 (e: `verdict` and `closed_how`
+equal to `itemVerdict` and `closedHow`; i: one store with a blocking declared ask two days old, a fresh needed one, a
+fresh and an old suggestion, a promoted one, an answered one, a deferred one, a candidate, a lapsed one, a resolved
+one and a parked question three days old, through the real writer, where at `needed` and `blocking` the panel's
+drawn rows and lane count, `chips()` and `open_asks` name the same counted handles with the same levels and states,
+the same candidates, and equal counts; since 2e7e032 also the threshold changed in `config.json` with no store
+event, `snapshot.json` at the new threshold within the tick, `store.json` untouched, `open_asks` counting what the
+chip counts). `setup/tests` 391 to 395 (the `--check` line for the copy). The corpus (`BUILD-NOTES-hooks.md`) uses
+the real `store.js` as its writer: 32 of 32 at 8.
+
+### 23.9 Known limits
+
+- A cold session's stub keeps its counts by level (`cold.n`) as written at the freeze, so while it stays cold the
+  model-made open asks it froze with still count on its chip and in the session menu, until it thaws (Asks.md 3.7).
+- The text match that drops a model guess of a closed ask holds only while the store keeps the closed ask: a
+  resolved one leaves `store.json` after `retention_days` (3 by default), a dismissed one after 7. A miss costs one
+  candidate that lapses.
+- Parked questions: the chip's `q` counts open parked questions that OLDER THAN A DAY folds away. The lead kept that
+  fold for questions on review (the designer had lifted it for them too; the owner asked about asks). The mismatch is
+  recorded, not fixed.
+- Found by the review and recorded, not fixed: an older build's close and reopen, defer and wake, and archive
+  restore leave no field on an item (`setStatus` clears them), so an ask the person reopened under the older build
+  looks untouched and converts; once `d.unconfirmed` exists, model-made asks an older build adds after a rollback are
+  never converted; `open_asks` on a session still cold from before the upgrade counts its model-made open asks until
+  it thaws, while the panel's merged view shows them as candidates; the Stop still writes the turn's message uuid
+  into the anchor of a closed ask anchored at that turn (`on_stop`).
+- Not seen live: the migration on the real store, the lapse in a real exchange, a confirm by a real agent. The
+  build is not installed.
+
+### 23.10 The outside review (2e7e032)
+
+A reviewer who did not build the branch, told to attack it against the owner's brief by running it, found one
+blocker (the migration, 23.6), two major faults (the key a declared revise kept, 23.1; the snapshot behind a threshold
+change, 23.5) and three smaller ones (the turn file after the person's Done, `BUILD-NOTES-hooks.md`; the note's mark
+and `--retry`, the same; the lapse with an open question, 23.2), each fixed and pinned by a check that fails on
+2efc0ec. It also verified on its own that at 7cfc8a1 all 23 corpus cases fail for the behaviour each names, and at
+2efc0ec all pass; the corpus gained nine cases (`BUILD-NOTES-hooks.md`). The lead's run on 2e7e032 with the
+documents in the tree: hooks 264, store 2,272, writer 1,226, no keystrokes 1,200, nav 364, list 709, detail 1,822,
+seams 240, MCP 266, corpus 32 of 32 at 8, installer 395, `herdr-app check` of both mods passing.
+
 Pins (2026-11-07: the PINS lane, search, Ask here, the hold control, the box's ⌘S): `BUILD-NOTES-pins.md`.

@@ -1065,7 +1065,8 @@ def gather(ctx, st, f, a, file_answers, flags):
     ans["asks_handoff"] = ask.choose("Who owns the closing list the agent gives you?",
                                      "If ledgr is installed, let it be authoritative: the end of a reply is the terminal's most valuable "
                                      f"screen. ledgr and both add {instruction_words()} to each session's context (at start, clear and "
-                                     "compact, plus one reminder after a missed blocker); the extractor stays the fallback. Changeable "
+                                     "compact; after a reply the extractor read a possible ask in, the next prompt names the unconfirmed "
+                                     "items once); the extractor stays the fallback. Changeable "
                                      "later in ledgr-data/config.json (asks.handoff); running sessions follow at their next prompt.",
                                      HANDOFFS, hand if hand in [v for v, _ in HANDOFFS] else "ledgr")
     ans["instruct_block"] = ans["asks_handoff"] != "prose"

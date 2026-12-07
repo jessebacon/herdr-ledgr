@@ -4,7 +4,77 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks, declared first (7 of 8): one definition of open and counted, and the panel shows what the chip counts (2026-12-07)
+### Asks, declared first (8 of 8): the documents (2026-12-07)
+
+- The documents brought up to what the code commits do, the review's fixes (2e7e032) included; no code or test
+  changed but one sentence of the installer's question on the closing list (`setup/ledgr_setup.py`), which
+  still said "one reminder after a missed blocker" and now says that after a reply the extractor read a
+  possible ask in, the next prompt names the unconfirmed items once (no test pins it). `CLAUDE.md`: the status
+  row "Asks / declared first", Architecture lines 1, 4 and 8 (and the sentences of 9 and 10 the build made
+  wrong: a lapsed candidate's retention, a thaw that converts, a stub's counts), Runtime locations
+  (`store.pre-asks-<ms>.json`, the turn file `v: 2`, `snapshot.json`'s `asks` map and per-item verdict, the
+  session record's `unconfirmed_pending` and `asks_note`; the maintainer's live `config.json`, read that day,
+  says `extract.threshold` `needed` and `retention_days` 3), Testing (the corpus, its live layer, the seam
+  section i, always `python3 -I -B`, a flake of the installer's test seen once), Vocabulary, a Rollback
+  paragraph, and the decision log's entry.
+- `mods/ledgr/bin/mcp/README.md` rewritten for the four tools as they are (every result field, the turn file,
+  where a handle is looked up, the warnings and their codes); `bin/adapters/README.md` and `adapter.json`'s
+  `instruction` wording (the note in place of the reminder after a missed blocker; keys unchanged).
+- Build notes: `BUILD-NOTES-hooks.md` "Asks declared first", `BUILD-NOTES-mod.md` 23, `BUILD-NOTES-detail.md` 21;
+  the design doc's Section 11 entry; `docs/design/Asks.md`'s status line, and its paragraphs the review's fixes
+  changed (3.3.1, 3.3.4, 3.4, 3.6, 3.7, 5.1, 6, 8's word counts as built, 10 and 11 for the 32 cases and the two
+  commits the plan did not name, 12 for the limits recorded).
+- `RECIPE.md` and `README.md`: the sentences on offers extracted as optional, the instruction's reinjection,
+  what `snapshot.json` holds, the extractor as an author of asks and a second declare replacing, replaced.
+  `RECIPE.md` 57,329 to 57,328 bytes.
+
+### 2e7e032: asks, declared first, the outside review's findings
+
+- A reviewer who did not build the branch ran it against the owner's brief: one blocker, two major faults and
+  three smaller ones, each proved, fixed and pinned by a check that fails on 2efc0ec. It also verified on its own
+  that at 7cfc8a1 all 23 corpus cases fail for the behaviour each names, and at 2efc0ec all pass.
+- Blocker, the migration. It converted asks the agent had declared (an older build left `origin:
+  "extract_model"` on an ask a declaration took over) and asks the person had reopened, restored from the
+  archive or deferred, and it ran at every writer start, so what it converted after the first start was never
+  named to the agent and lapsed a turn later. Now it runs once: `migrateAsks` only while `d.unconfirmed` is
+  missing, that start setting `{v: 1, at, n}`, `n` 0 included, and `store.pre-asks-<ms>.json` only when there is
+  something to convert. An item converts when it is an open agent ask with `origin: "extract_model"` and
+  `anchor.quoteSource: "model"`, no parked question about it, and none of `promoted`, `promotedAt`, `answer`,
+  `answeredTurn`, `answeredBy`, a non-empty `draft`, `btwStagedAt`, `note`, `handleWas`. `thaw` and `mergeCold`
+  convert a session only when its `cold.at` is before `d.unconfirmed.at`. Reopen, the archive's restore and a
+  deferred guess waking (`reopenDeferred`) apply the promote rule to an extractor-made ask (an older build's has
+  no hint; its own level plays it). A declaration that revises, reopens or settles onto an item sets its `origin`.
+- Major: a declared revise kept the old `key`, so a later declaration of the old wording with no `repeat_of`
+  rewrote the ask back. The key now follows the text: an older wording declared again is a new ask.
+- Major: after a threshold change the snapshot kept the old `threshold`, `state` and `counted` until the next
+  store event, so `open_asks` disagreed with the chip. The writer rewrites `snapshot.json` when what it would
+  write has changed (`writeSnap`, `snapBehind`, `snapshotAgain`, from the config watch and the tick), without
+  writing `store.json`.
+- Smaller: `declare_asks` of a text whose ask the person had just marked Done returned no pointer and an empty
+  `turn_declared` (a `raised_again` ask now gets a fresh entry in the turn file, the closed handle going to
+  `withdrawn`); the note keeps its mark, and does not set `asks_note`, when `snapshot.json` is missing or does
+  not parse, and `--retry` marks the session as the Stop does; a candidate with a parked question about it that
+  is not closed does not lapse.
+- Recorded, not fixed: `open_asks` on a session still cold from before the upgrade counts its model-made open
+  asks until it thaws, while the panel's merged view shows them as candidates; a guess whose text holds a token
+  such as "A4" for another reason is dropped as naming a handle; a candidate can lapse unnamed in the rare turn
+  whose snapshot could not be read; an older build's close and reopen, defer and wake, and restore leave no field
+  on an item, so an ask the person reopened under the older build converts; once the marker exists, model-made
+  asks an older build adds after a rollback are never converted; the Stop still writes the turn's message uuid
+  into the anchor of a closed ask anchored at that turn.
+- The corpus gains nine cases (four pin sound behaviour, `green_from` 7; five fail on 2efc0ec, `green_from` 8):
+  `corpus: 32 cases at 8: 32 passing, 0 failing as expected`. The MCP test's fake writer writes the verdict as
+  `snapshot()` does.
+- The migration's count for the owner's store under the final rule, counted 2026-12-07 after the fix without
+  reading text: 287 open asks of extractor origin, 283 of which convert (5 blocking, 77 needed, 201 optional; 19
+  sessions, 123 in one). The 269 given to the owner earlier that day was counted before the review, under the
+  looser rule and an hour or so of use earlier.
+- Suites: hooks 259 to 264, store 2,233 to 2,272, writer 1,205 to 1,226, seams 224 to 240, MCP 264 to 266; on
+  2e7e032 with the documents in the tree, the lead's run: hooks 264, store 2,272, writer 1,226, no keystrokes
+  1,200, nav 364, list 709, detail 1,822, seams 240, MCP 266, corpus 32 of 32 at 8, installer 395, `herdr-app
+  check` of both mods passing.
+
+### 2efc0ec: asks, declared first (7 of 8), one definition of open and counted, and the panel shows what the chip counts
 
 - `store.js` `itemVerdict(it, threshold)` is the one definition: an item's `state` (open, suggestion,
   answered, deferred, rejoining, unconfirmed, closed), whether it is `counted` (state open only) and its

@@ -2,17 +2,23 @@
 
 `ledgr_mcp.py` is a stdio MCP server, the third spool producer after the hooks and the capture box.
 With it, an agent declares its asks by calling a tool instead of printing a fenced `ledgr-asks`
-block. The server checks the items with the shared validator (`lib/ledgr_asks.py`), marks repeats
-against `snapshot.json` the way the extractor does (`lib/ledgr_extract.recorded_asks`), and writes one
-`asks` spool event with `source: "tool"` through `lib/ledgr_spool.py`. It uses the Python standard
-library only and runs on Python 3.9 or newer. It never writes into the mod folder (no bytecode; the log
-and its state live in `ledgr-data`).
+block. The server checks the items with the shared validator (`lib/ledgr_asks.py`), links repeats
+against the session's recorded asks (`lib/ledgr_extract.session_asks`: `snapshot.json`'s items and its
+`asks` map, a cold session's file, the archive), and writes one `asks` spool event with
+`source: "tool"` through `lib/ledgr_spool.py`. It uses the Python standard library only and runs on
+Python 3.9 or newer. It never writes into the mod folder (no bytecode; the log and its state live in
+`ledgr-data`).
+
+Since 2026-12-07 (`docs/design/Asks.md`) the agent's declaration is the ledger and the extractor only
+proposes: every call of these tools marks the turn so that it is never extracted, a second
+`declare_asks` adds to the first, `resolve_asks` answers per handle, and everything a result says is in
+its JSON.
 
 | Tool (Claude Code name) | What it does |
 |---|---|
-| `declare_asks(items)` (`mcp__ledgr__declare_asks`) | records this turn's blocking and needed items and returns their handles, the repeats, the rejected items with reasons, and the pointer line |
-| `resolve_asks(handles, note?)` (`mcp__ledgr__resolve_asks`) | closes the asks the user answered or made moot in their latest message, by handle, and reports which were closed, already closed or unknown |
-| `open_asks()` (`mcp__ledgr__open_asks`) | this session's open asks and the ones dismissed in the last 7 days, with handles (`A7`) |
+| `declare_asks(items)` (`mcp__ledgr__declare_asks`) | records blocking and needed items for the user; returns each item's handle, state and effect, the turn's declarations still open, the pointer line, the session's unconfirmed asks and what to do next |
+| `resolve_asks(handles, note?)` (`mcp__ledgr__resolve_asks`) | closes the asks the user answered or made moot in their latest message, by handle; one result per handle: `resolved`, `already_closed` (how, turn), `not_recorded`, `unknown`, `not_an_ask` |
+| `open_asks()` (`mcp__ledgr__open_asks`) | this session's asks with handles (`A7`): the open ones with their state and whether they count, the unconfirmed ones, and the ones closed in the last 7 days with how |
 | `parked_questions()` (`mcp__ledgr__parked_questions`) | the user's parked questions that are released to the agent (see "Parked questions") |
 
 ## Register it (for the installer)
@@ -88,7 +94,7 @@ reads `terminals/<t>.json`:
 - When there is no entry, or the recorded process is gone, or there is no pid to compare and the
   entry names another config folder than our `CLAUDE_CONFIG_DIR`, the server uses the terminal's
   synthetic session `herdr:<t>`, the same id the capture box uses. The turn comes from that session in
-  `store.json`, else 0. The tool result says so.
+  `store.json`, else 0. The result says so (`note`, and a `synthetic_session` warning).
 - With no terminal id, or with `LEDGR_INNER` set (a process a ledgr hook started, such as the `cli`
   provider's `claude -p`), `tools/list` is empty and the server gives no instructions. A Claude Code
   outside Herdr sees no ledgr tools.
@@ -102,15 +108,16 @@ disabled, so a turn that began off stays off) or its `space` is in `spaces.disab
 `[]`). The space is the record's, else the map entry's; a synthetic `herdr:<t>` session with none
 recorded gets one live `hc get` (`ledgr_map.herdr_space`, 0.3 s at most), the lookup the panel makes
 for it. When off, every tool answers `ok: true` and `off: true` with its usual fields empty, and writes
-nothing: no spool event, no `mcp/<session>/<turn>.json`. `declare_asks` returns `pointer: null`,
-`items: []`, `handles: []` and the note `ledgr is off in this space: declared nothing; list what you
-need from the user in your reply`; `resolve_asks` closes nothing (`resolved`, `unknown`,
-`already_closed` empty); `open_asks` and `parked_questions` list nothing. Each such call logs one
-`off <tool> <sid> turn=… space=… by=ledgr_off|spaces.disabled` line. The tools stay listed (a space can
-be switched on mid-session), and the server's `instructions` say: when a ledgr tool answers
-`off: true`, list what you need from the user in your reply instead. Their last sentence (2026-11-19)
-covers a writer that is not applying events and a cold session whose file cannot be read: "When a ledgr
-tool says its writer is not applying events, or that ledgr cannot read this session's earlier items, the
+nothing: no spool event, no `mcp/<session>/<turn>.json` (not even the turn's mark). `declare_asks`
+returns `pointer: null`, `items: []`, `handles: []`, `turn_declared: []` and the note `ledgr is off in
+this space: declared nothing; list what you need from the user in your reply`; `resolve_asks` closes
+nothing (`results` and its lists empty); `open_asks` and `parked_questions` list nothing. Each such call
+logs one `off <tool> <sid> turn=… space=… by=ledgr_off|spaces.disabled` line. The tools stay listed (a
+space can be switched on mid-session), and the server's `instructions` say: when a ledgr tool answers
+`off: true`, list what you need from the user in your reply instead. Their last sentence covers a writer
+that is not applying events and a cold session whose file cannot be read (2026-11-19; since 2026-12-07
+it points at the result's `warnings`): "Act on every warning a tool result carries (warnings): when one
+says ledgr's writer is not applying events, or that ledgr cannot read this session's earlier items, the
 user cannot see these items in ledgr yet: say so and list them in your reply as well." It is in the
 server's instructions only, not in `lib/asks-instruction-*.txt`: only a tool result can say the writer
 is stalled or a session's file cannot be read, and it says what to do itself; the sentence keeps the
@@ -121,40 +128,94 @@ instructions' "instead of a closing list" from contradicting that result.
 A session nobody touched for `retention.coldDays` (7 days by default; retention Phase 2) has its items
 and turn records in `ledgr-data/cold/<safe sid>.<ms>-<rand6>.json`, named by `snapshot.json`'s `cold`
 map (`{"<sid>": {"file", "fault"}}`), while its record stays in `store.json`. Every read here goes through
-`lib/ledgr_extract.session_items(sid)`, which reads that file when the map names the session (checked as
-the writer checks it: `ledgr: "ledgr-cold"`, `v: 1`, the session's id) and filters it as the snapshot is
-filtered, so `open_asks`, the repeats, `resolve_asks`' handle map and the handles after a wait are the same
-as for a warm session, with no wait: the writer thaws the session in the pass that applies the event, and
-keeps the file at least an hour after. When the file cannot be read (the map's `fault`, the writer's
-error, or this server's own read, in the writer's words: `cold/<file> is missing`, `… does not parse`,
-`cold/<file>: <store.js coldRecordError>`), the tools still send
-their events, which the writer holds in `cold/held/<safe sid>/` and applies once the session is read again
-(Try again in the panel), used without its older items, or forgotten: nothing is lost, and a retry changes
-nothing. `declare_asks` and `resolve_asks` then stay `ok: true`, add `cold: {file, fault, error}` to the
-data, `writer: "held"` once the writer has held the event (found in `cold/held/` by event id: the writer
-confirms that copy before the spool file goes, and only a replay that applied it removes it), and two lines: "ledgr cannot read
-this session's earlier items (cold/<file>: <why>); what you sent is kept and applied once that is fixed
-(the user's panel offers Try again)." (the why alone when it names the file, as `cold/<file> is
-missing` does) and "Tell the user in your reply, and list these items there." (for
-`resolve_asks`: "…and list there the asks you closed."); the pointer line follows "Then end your reply
-with this line:". A handle `resolve_asks` cannot look up there is sent by handle (`item: null`, listed in
-`unchecked`; `store.js` `on_act` finds it by handle when the event is applied). `open_asks` says which
-asks it could not list instead of "No open or recently dismissed asks", and the server's instructions
-cover both cases in one sentence ("…or that ledgr cannot read this session's earlier items…"). An event
-gone from the spool and not in `cold/held/` was applied: a `snapshot.json` the writer could not write after
-the thaw may still name the session cold (the writer tries it twice, and its status line says so), and the
-result then says `writer: "applied"`, with handles possibly pending, never the two lines (integration,
-2026-11-19: it used to read that as held). A known limit: while the file cannot be read here, a repeat cannot be
-linked to the earlier ask it repeats (its `repeat_of` is noted as ignored and left out); once the session is
-back, the writer still merges one whose text matches an earlier ask of the session (`store.js` `on_asks`, by
-key), but a reworded repeat arrives as a new ask.
+`lib/ledgr_extract.session_items(sid)` (and `session_asks`, which builds on it), which reads that file
+when the map names the session (checked as the writer checks it: `ledgr: "ledgr-cold"`, `v: 1`, the
+session's id) and filters it as the snapshot is filtered, so `open_asks`, the repeats, `resolve_asks`'
+lookups and the handles after a wait are the same as for a warm session, with no wait: the writer thaws
+the session in the pass that applies the event, and keeps the file at least an hour after. A cold
+session's closed asks come from its file (`snapshot.json`'s `asks` map gives it `next` only), and an item
+the file holds carries no verdict, so `ledgr_extract.verdict` computes `store.js` `itemVerdict`'s rule for
+it. When the file cannot be read (the map's `fault`, the writer's error, or this server's own read, in
+the writer's words: `cold/<file> is missing`, `… does not parse`, `cold/<file>: <store.js
+coldRecordError>`), the tools still send their events, which the writer holds in
+`cold/held/<safe sid>/` and applies once the session is read again (Try again in the panel), used
+without its older items, or forgotten: nothing is lost, and a retry changes nothing. `declare_asks` and
+`resolve_asks` then stay `ok: true`, add `cold: {file, fault, error}` to the data, `writer: "held"` once
+the writer has held the event (found in `cold/held/` by event id: the writer confirms that copy before
+the spool file goes, and only a replay that applied it removes it), and a `cold_unreadable` warning:
+"ledgr cannot read this session's earlier items (cold/<file>: <why>); what you sent is kept and applied
+once that is fixed (the user's panel offers Try again). Tell the user in your reply, and list these
+items there." (for `resolve_asks`: "…and list there the asks you closed."); `do_next` is then the
+warned sentence (below). A handle `resolve_asks` cannot look up there is sent by handle (`item: null`,
+listed in `unchecked`, a `not_checked` warning; `store.js` `on_act` finds it by handle when the event is
+applied). `open_asks` gives the same warning, says what it could not list, and leaves out "No open or
+recently closed asks for this session." An event gone from the spool and not in `cold/held/` was
+applied: a `snapshot.json` the writer could not write after the thaw may still name the session cold
+(the writer tries it twice, and its status line says so), and the result then says `writer: "applied"`,
+with handles possibly pending, never the cold warning (integration, 2026-11-19: it used to read that as
+held). A known limit: while the file cannot be read here, a `repeat_of` cannot be linked to the earlier
+ask it names (it is reported in `repeat_result` and the item is recorded as new); once the session is
+back, the writer still merges one whose text matches an earlier ask of the session (`store.js`
+`on_asks`, by key), but a reworded repeat arrives as a new ask. Another, recorded by the outside review
+(2e7e032), not fixed: a session still cold from before the 2026-12-07 upgrade holds open asks the older
+build's extractor made, which the migration converts only at the thaw (or in a reading copy's merged
+view); until then `open_asks` lists them as open and counts those at or above the threshold, while the
+panel shows them as candidates.
+
+## The gate: every call marks the turn
+
+`m_tools_call` runs `mark_turn(sid, turn, tool)` before the tool itself, for every call of a session
+that resolved and is not off (a `declare_asks` that is then refused for a missing summary, or whose every
+item is rejected, is marked too): under the lock `C.Lock("mcp-" + sid)` it creates
+`ledgr-data/mcp/<safe sid>/<turn>.json` or adds one to its `tools[<tool>]`, keeping everything else a
+call of the same turn wrote, and prunes the folder to the newest 50 files (`KEEP_TURNS`). The Stop hook
+finds the file (`ledgr_extract.tool_declaration`) and makes no model call for that turn, whatever the
+reply's length or `extract.mode` (`docs/design/Asks.md` 4.1, R2). Until 2026-12-07 only `declare_asks`
+wrote the file, so a turn in which the agent only called `resolve_asks` went to the model: in the real
+session behind that change, seven of the ten asks the extractor made came from such turns.
+
+## The turn file, `mcp/<safe sid>/<turn>.json`
+
+`v: 2` (Asks.md 5.1):
+
+```json
+{"v": 2, "session_id": "…", "terminal": "t12", "turn": 14, "calls": 2,
+ "tools": {"declare_asks": 2, "resolve_asks": 1, "open_asks": 0, "parked_questions": 0},
+ "event_ids": ["…", "…"], "synthetic": false, "updated_at": 0, "pointer": "ledgr: 2 items for you, 1 blocking",
+ "asks": [{"text": "…", "level": "blocking", "…": "the ask as spooled", "handle": "A21", "call": 1, "settled": false}],
+ "withdrawn": ["A20"], "handles": ["A22"]}
+```
+
+- `asks` is the union of the turn's declarations. Each entry is an ask exactly as its event sent it,
+  every field included (`text`, `kind`, `level`, `options`, `recommended`, `blocking`, `quote`,
+  `repeat_of`, `repeat_of_handle`, `hash`, `origin`, `quote_verified`, `summary`, and on a repeat
+  `repeat_status` and `repeat_match`), plus `handle` (null until the writer's handle is read), `call`
+  (the call that last wrote it) and `settled`. A `declare_asks` merges its accepted asks in
+  (`merge_entries`): the entry whose `handle` is the ask's `repeat_of_handle`, else the one with the
+  same `norm_key(text)`, is replaced in place, its handle kept and `settled` false again; else the ask
+  is appended. An ask whose effect is `raised_again` (the ask it names, by `repeat_of` or by text, is
+  closed, so the writer makes a new item) is appended as a fresh entry with no handle yet, and the entry
+  that held the closed handle leaves `asks`, that handle going to `withdrawn` (2e7e032: a text declared
+  again after the person's Done returned no pointer and an empty `turn_declared`). An entry whose handle
+  was pending gets it at a later call once the writer has applied it (`fill_handles`). The Stop hook re-validates and re-emits the entries from here without reading the
+  summary from `snapshot.json` (which carries none).
+- `calls` counts the declare calls that spooled an event; `tools` counts every call, the mark's;
+  `event_ids` the declare events; `pointer` the last declare's pointer line; `handles` the last call's
+  handles, for older readers.
+- `withdrawn`: handles `resolve_asks` closed that an entry held (`withdraw`), and the closed handle an
+  entry held when the same ask was raised again; the entry leaves `asks`, so the Stop re-emits it never.
+- A `v: 1` file (a server from before 2026-12-07 still running) has no `settled` and its handles only
+  in `handles`: it is read as `v: 2` (`turn_entries`), its entries re-emitted at every Stop as before,
+  and a later call of this server writes it back as `v: 2`.
 
 ## declare_asks
 
 Input: `{"items": [{level, kind, text, summary, quote?, options?, recommended?, repeat_of?}]}`. This is the
-ledgr-asks item schema. `level` is `blocking` or `needed`; an `optional` item is accepted the way the
-validator accepts it, kept as a suggestion and not counted. `kind` is one of decide, confirm, do,
-provide, review. `repeat_of` takes a handle from `open_asks`. There are at most 20 items.
+ledgr-asks item schema. `level` is `blocking` or `needed` (the schema's enum; an `optional` item still
+passes the shared validator, is kept as a suggestion and is not counted). `kind` is one of decide,
+confirm, do, provide, review. `repeat_of` takes the handle of a recorded ask: one this item revises (an
+open one), confirms (an unconfirmed one) or raises again (a closed one). There are at most 20 items a
+call, not a turn.
 
 - `summary` (2026-11-23) is required on every item: what the user must do, precisely, readable without
   the reply (exactly what is needed and in what form, what the agent already did or ruled out, what it
@@ -164,27 +225,32 @@ provide, review. `repeat_of` takes a handle from `open_asks`. There are at most 
   `cleanSummary` reads it), cut at 1,000 characters (`MAX_SUMMARY`; a note says so), never refused for
   length. The schema has no `maxLength`, so a client that checks it does not refuse a long one. A call
   with an item (an object, within the 20) whose summary is missing, null, blank or not a string is
-  refused whole, unlike the per-item rejections below: `isError`, nothing written (no spool event, no
-  state file), `{ok: false, error: "every item needs a summary", missing_summary: [2, 3, 4],
-  summary_not_string: [4], earlier_items_stand: false}`, and a text that names the items, says which
-  summary is not a string, says when an earlier call of the turn stands ("ledgr recorded nothing
-  (earlier items of this turn stand): …"), and says in two sentences what a summary holds.
-- Every item goes through `ledgr_asks.validate`. Items rejected with a reason: not an object, empty
-  text, an unknown level, the same text as an earlier item, and anything past 20. The rest is
-  recorded. When every item is rejected, the result is `isError` and nothing is written.
+  refused whole, unlike the per-item rejections below: `isError`, nothing spooled and no declaration
+  written (the gate's mark stands), `{ok: false, error: "every item needs a summary", missing_summary:
+  [2, 3, 4], summary_not_string: [4], earlier_items_stand: false, explain, do_next}` (`explain` says in
+  two sentences what a summary holds, `do_next` is "Call declare_asks again with a summary on every
+  item."), and a text rendered from them that names the items and says when an earlier call of the turn
+  stands ("ledgr recorded nothing (earlier items of this turn stand): …").
+- Every item goes through `ledgr_asks.validate`. Items rejected with a reason (`rejected: [{item,
+  reason}]`): not an object, empty text, an unknown level, the same text as an earlier item of the call,
+  and anything past 20. The rest is recorded. An empty `items` records and spools nothing (`ok: true`);
+  when every item is rejected, the result is `isError` and nothing is spooled.
 - Quotes cannot be checked when the tool is called, because the reply is not finished. They are kept
   as given (`quote_verified: false`), and the event says `quotes: "unverified"`. The Stop hook checks
-  them (below).
-- Repeats: `recorded_asks(sid)` from the extractor gives this session's open and recently dismissed
-  asks. A `repeat_of` handle is kept only if it is one of them. An item whose text normalises
-  (`ledgr_asks.norm_key`, the same as `store.js` `norm()`) to an open or dismissed ask's text is marked
-  as its repeat too. An open ask wins over a dismissed one. Asks created in the current turn are left
-  out, because they come from an earlier call in this turn.
-- The pointer line uses the same wording as `lib/asks-instruction-ledgr.txt`: `ledgr: N items for
-  you, M blocking`, singular `1 item`, and no `, 0 blocking`. N counts the items at or above
-  `extract.threshold`, which is what the chip counts. With `asks.handoff` set to `both`, the result
-  says to list the items in prose as usual and still end with the line. Otherwise it says to list
-  nothing in prose and write no block.
+  them once (below); `notes` says so.
+- Repeats (Asks.md 5.2, 5.5). The known handles are every agent ask of the session (`session_asks`'
+  rows, this turn's own included, so a `repeat_of` naming one revises it) and every closed one
+  (`snapshot.json` `asks[sid].closed`, a cold session's file); a `repeat_of` naming none of them is
+  looked up (`lookup_handle`), and one the archive holds counts as closed. An item whose text
+  normalises (`ledgr_asks.norm_key`, the same as `store.js` `norm()`) to a known ask's is linked to it
+  too (`repeat_match: "text"`): an ask not closed wins over a closed one, and a closed one is matched by
+  text only within 7 days of its closing (by handle, always).
+- Each accepted item gets an `effect`: `new`; `same_turn` (a handle or text an entry of this turn's file
+  already holds); `revised` (an open or deferred ask); `confirmed` (an unconfirmed one: the writer makes
+  it a declared ask under the same handle, `store.js` `confirm`); `reopened` (an answered one); or
+  `raised_again` (a closed one: a new item, with `closed: {how, turn}` in R7's words). A `repeat_of` that
+  names no recorded ask leaves `effect: "new"` and adds `repeat_result`: `not_recorded` (issued once,
+  found nowhere) or `unknown` (never issued, or no counter to tell).
 - Handles are assigned by the writer, not here. After emitting, the server waits up to
   `LEDGR_MCP_WAIT_MS` (default 2500) for its spool file to disappear. The writer unlinks a file only
   after saving `store.json` and `snapshot.json`. The server then reads the handles from
@@ -197,34 +263,74 @@ provide, review. `repeat_of` takes a handle from `open_asks`. There are at most 
   beat, so after the machine slept it is hours old while the writer works (2026-11-19 review: a claim
   2 h old over an empty spool read as stalled). A `shared.json` that does not parse (caught mid-write)
   counts as not known.
-  - `ok`: no event waits. The server waits; `writer` is `applied` or `timeout` ("Handles are pending:
-    ledgr's writer has not applied the event yet; they appear in the panel.").
+  - `ok`: no event waits. The server waits; `writer` is `applied` or `timeout` (a `handles_pending`
+    warning: "Handles are pending: ledgr's writer has not applied the event yet; they appear in the
+    panel.").
   - `behind`: an event waits, and either the claim shows a writer at work (fresh, its pass or start in
     a step for under 90 s: starting, or draining a backlog after a relaunch) or nothing says more yet.
-    No wait; `writer: "idle"`; "Handles are pending: ledgr's writer is behind (the oldest queued event
-    is 20 s old); they appear in the panel once it applies them."
+    No wait; `writer: "idle"`; a `writer_behind` warning: "Handles are pending: ledgr's writer is behind
+    (the oldest queued event is 20 s old); they appear in the panel once it applies them."
   - `stalled`: an event waits and no writer is at work: it has waited over `WRITER_STALL_S` (90 s, the
     writer's `PASS_STUCK_MS`); or `shared.json` holds no claim, or one nobody renewed for 3 minutes, or
     one whose pass has waited 90 s in one step, or one that says the writer is stuck with nothing
     running (backing off). After a wait that timed out, the same test with this call's own event. No wait;
     `writer: "stalled"`. The result stays `ok: true` (a retry changes nothing; the event waits in the
-    spool and is applied once a writer runs) and says it plainly: "ledgr's writer is not applying
-    events (3 events queued, the oldest for 5 min, and store.json last written 7 min ago). These items
-    are queued, not shown to the user: the panel does not have them." and "Tell the user in your reply
-    that ledgr's writer is not applying events (relaunching Herdr restarts it; nothing queued is lost),
-    and list these items in your reply this time.", then "Then end your reply with this line:" and the
-    pointer line.
+    spool and is applied once a writer runs) and says it plainly in a `writer_stalled` warning:
+    "ledgr's writer is not applying events (3 events queued, the oldest for 5 min, and store.json last
+    written 7 min ago). These items are queued, not shown to the user: the panel does not have them.
+    Tell the user in your reply that ledgr's writer is not applying events (relaunching Herdr restarts
+    it; nothing queued is lost), and list these items in your reply this time."
   A cold session whose file cannot be read gives `writer: "held"` (see "Cold sessions").
   Unless `writer` is `applied` or `held`, the result carries `writer_status`: `{state, queued, oldest_s, store_s,
   why?, claim?: {by, age_s, step?, step_s?, fault?}}`. The server's instructions say what to do with a
-  stalled writer in one sentence: say so and list the items in the reply as well.
-- The turn's declaration is kept in `ledgr-data/mcp/<session>/<turn>.json` (the last 50 turns per
-  session): `{v, session_id, terminal, turn, calls, event_ids, synthetic, pointer, asks, handles}`.
-  `asks` holds the asks exactly as the last event sent them, every field included: `text`, `kind`,
-  `level`, `options`, `recommended`, `blocking`, `quote`, `repeat_of`, `repeat_of_handle`, `hash`,
-  `origin`, `quote_verified`, `summary`, and on a repeat `repeat_status` and `repeat_match`. The Stop
-  hook can re-validate and re-emit them without reading `snapshot.json` (which carries no summary), and
-  carries each summary through unchanged.
+  warning in one sentence: say so and list the items in the reply as well.
+- After the wait the server reads the session again (`session_asks`) and gives each item of this call
+  its handle, its `state` and whether it is `counted` (`ledgr_extract.verdict` of the session's row with
+  that handle: the snapshot's own verdict, `store.js` `itemVerdict`; with no handle yet, `state:
+  "pending"` and counted as an open ask of its level would be at the snapshot's `threshold`).
+- `turn_declared` lists every entry of the turn file still open, in the file's order, as `{handle,
+  level, state, counted, text}`: left out are the entries `resolve_asks` withdrew and those whose ask is
+  closed (dismissed in the snapshot, or a handle the snapshot no longer holds while it could be read).
+- The pointer line uses the same wording as `lib/asks-instruction-ledgr.txt`: `ledgr: N items for
+  you, M blocking`, singular `1 item`, and no `, 0 blocking`. N counts the counted rows of
+  `turn_declared` (every declaration of the turn, never only this call's: Asks.md 5.2), which is what
+  the chip counts; none, `pointer: null`. `pointer_counts: {items, blocking}` gives the numbers.
+- `do_next`, one of four fixed sentences: `ledgr` mode, "End your reply with the pointer line; do not
+  list these items in prose or in a ledgr-asks block."; `both`, "List these items in your reply as
+  usual and end it with the pointer line."; no pointer, "Nothing this turn counts as needing the user:
+  end your reply without a pointer line."; a stalled writer or an unreadable cold file, "Tell the user
+  what the warnings say, list these items in your reply, then end it with the pointer line."
+- `unconfirmed` and `unconfirmed_more`: the session's unconfirmed asks as they stand after the call (one
+  this call confirmed is gone), at most 8, newest first, each `{handle, turn, origin: "extracted",
+  text}`, and how many more. `totals: {counted, blocking, unconfirmed}`: the session's, as the chip
+  counts them.
+
+The result:
+
+```json
+{"ok": true, "session_id": "…", "terminal": "t12", "turn": 14, "synthetic": false, "call": 2, "event_id": "…",
+ "replaces_turn": false, "threshold": "needed",
+ "items": [{"item": 1, "handle": "A22", "level": "blocking", "kind": "decide", "text": "Choose the retry limit for failed card payments",
+            "state": "open", "counted": true, "suggestion": false, "effect": "new"},
+           {"item": 2, "handle": "A19", "level": "needed", "kind": "confirm", "text": "Confirm the refund email wording",
+            "state": "open", "counted": true, "suggestion": false, "effect": "confirmed",
+            "repeat_of": "A19", "repeat_status": "unconfirmed", "repeat_match": "handle"}],
+ "handles": ["A22", "A19"], "repeats": [{"item": 2, "of": "A19", "status": "unconfirmed", "match": "handle", "effect": "confirmed"}],
+ "rejected": [], "notes": [], "earlier_items_stand": true,
+ "turn_declared": [{"handle": "A21", "level": "needed", "state": "open", "counted": true, "text": "Send the sandbox API key"},
+                   {"handle": "A22", "level": "blocking", "state": "open", "counted": true, "text": "Choose the retry limit for failed card payments"},
+                   {"handle": "A19", "level": "needed", "state": "open", "counted": true, "text": "Confirm the refund email wording"}],
+ "pointer": "ledgr: 3 items for you, 1 blocking", "pointer_counts": {"items": 3, "blocking": 1}, "handoff": "ledgr",
+ "do_next": "End your reply with the pointer line; do not list these items in prose or in a ledgr-asks block.",
+ "unconfirmed": [{"handle": "A20", "turn": 13, "origin": "extracted", "text": "Run the nightly export and paste the row count"}],
+ "unconfirmed_more": 0, "totals": {"counted": 5, "blocking": 2, "unconfirmed": 1}, "writer": "applied", "warnings": []}
+```
+
+`writer_status`, `note` (a synthetic session) and `cold` are added when they apply. The text is rendered
+from this alone: one line per item with its effect in words ("[confirms unconfirmed A19: now declared,
+under the same handle]", "[raises A20 again (closed by the agent at turn 9): a new item]", "[below the
+needed threshold: kept as a suggestion, not counted]"), the rejected items, the notes, the warnings, the
+turn's other open declarations, the unconfirmed handles, `do_next` and the pointer.
 
 The event (`ledgr_spool.asks`, so the envelope and the order rules are the usual ones):
 
@@ -243,45 +349,79 @@ The event (`ledgr_spool.asks`, so the envelope and the order rules are the usual
 
 `rejected` is present only when items were rejected. `agent` (the MCP client's name) is present only
 when the event creates a synthetic session that `store.json` does not have yet. An ask that repeats a
-recorded one also carries `repeat_status` (that ask's status: open, answered, deferred or dismissed)
-and `repeat_match` (`handle` or `text`), for information only.
+recorded one also carries `repeat_status` (that ask's status: open, answered, deferred, unconfirmed,
+dismissed, or `closed` for one known only from the closed list or the archive) and `repeat_match`
+(`handle` or `text`).
 
-A second call in the same turn writes a new event with `replaces_turn: true` and `tool_call: 2`. Its
-asks are the turn's whole list. An explicit empty list in a later call of the same turn writes an
-event with `asks: []` and `replaces_turn: true`, which clears the turn. An empty list in a turn with no
-earlier call writes nothing.
+A second call in the same turn writes a new event with `tool_call: 2` and its own asks only, and
+`replaces_turn` stays false: it adds to the first call (Asks.md R6). A handle the tool has returned stays
+until the agent (`resolve_asks`, which also withdraws it from the turn file) or the person closes it;
+`repeat_of` revises one. Until 2026-12-07 a later call carried `replaces_turn: true` and the writer deleted
+the earlier call's untouched asks; in the real session behind the change, a second call deleted a handle
+the first had returned, in a ledgr turn that was three replies (a `!` command starts a reply without a new
+prompt).
 
 ## resolve_asks
 
 Input: `{"handles": ["A4", …], "note"?: "one line"}`. A handle is matched the way `store.js`
 `byHandle` matches it (brackets and spaces dropped, upper case, so `[a4]` is `A4`); duplicates count
-once, and at most 30 are read. A single string, or the array sent as JSON text, is read as the list.
+once, and at most 30 are read (a note says so). A single string, or the array sent as JSON text, is read
+as the list.
 
-- The map is the one `open_asks` shows: this session's agent asks (`direction: "agent_to_human"`,
-  `anchor.sessionId` the resolved session) in `snapshot.json`, by `handle`. The session comes from
-  the same identity rule as the other tools, so a child agent is refused and an unmapped terminal
-  uses `herdr:<t>`.
-- An ask whose status is `open`, `deferred` or `answered` is closed: one `act` spool event each,
-  through `ledgr_spool.act`. An ask already `resolved` or `dismissed` (`store.js` `isClosed`) is
-  reported in `already_closed` with no event. A handle that is not an ask of this session (another
-  session's, a typo, a parked question `Q3`) is reported in `unknown`, with a note for a `Q` handle.
-  Neither is an error: the result is `isError` only when `handles` is not an array of strings, `note`
-  is not a string, or the identity check refuses the call.
+- Where a handle is looked up (Asks.md 5.5, `ledgr_extract.lookup_handle`, read-only, in this order):
+  1. the session's agent asks (`snapshot.json` `items`, or a cold session's file through
+     `session_items`): one not closed (open, a suggestion, answered, deferred, rejoining, unconfirmed)
+     is closed: one `act` spool event (`ledgr_spool.act`, action `resolve`, `actor: "agent"`, the
+     handle, the turn, the note); result `resolved`;
+  2. the session's closed asks: a warm session's `snapshot.json` `asks[sid].closed` (every closed agent
+     ask the store holds), a cold session's built from its file (`closed_how`, the mirror of `store.js`
+     `closedHow`); with a snapshot from an older writer, its dismissed rows alone: result
+     `already_closed` with `how` (`person`, `agent`, `answer`, `lapsed`, `dismissed`, `cleared`,
+     `branch`) and, when known, `turn`; no event;
+  3. the session's handle counter, `asks[sid].next`: an `A` handle at or past it was never issued,
+     `unknown`;
+  4. below the counter and still not found, and only then, `archive/<safe sid>/items-*.jsonl`, the
+     newest file first, at most 24 files and 4 MiB (`ARCHIVE_LOOK_FILES`, `ARCHIVE_LOOK_BYTES`), a line
+     counting when its handle, its session and its agent direction match: `already_closed` with that
+     line's how and turn. Legacy month files and `handleWas` are not searched;
+  5. still nothing: `not_recorded` (issued once, no longer recorded).
+  Without a counter (a snapshot from an older writer) a handle not found is `unknown` with a `reason`
+  saying why. Anything but an `A` handle is `not_an_ask`; a `Q` handle adds the note "Q3 is a parked
+  question, not an ask; resolve_asks closes asks only". None of these is an error: the result is
+  `isError` only when `handles` is not an array of strings, `note` is not a string, or the identity
+  check refuses the call. Until 2026-12-07 the server read only `snapshot.json`'s items, which keep no
+  resolved ask, so every handle already resolved read "unknown".
+- A handle this turn's declarations hold that the call closes is withdrawn from the turn file (above).
 - `note` is squashed to one line and cut at 200 characters. It goes on each event only when given.
 - The server then waits for the writer the way `declare_asks` does (`LEDGR_MCP_WAIT_MS`, no wait when
   `writer_state` says behind or stalled) and says `writer`: `applied`, `timeout`, `idle` (behind),
   `stalled`, or `held` (a cold session's file cannot be read: see "Cold sessions") (null when nothing
-  was sent), with `writer_status` unless applied or held. Timeout or behind, the
-  text says the panel shows the asks closed once the writer applies them; stalled, that the closures are
-  queued, the panel still shows the asks open, and to tell the user the writer is not applying events.
-- One `mcp.log` line per call: `resolve <sid> turn=… resolved=[…] already_closed=[…] unknown=[…]
-  note=yes|no events=N writer=…`.
+  was sent), with `writer_status` unless applied or held. Timeout or behind, a `writer_behind` warning
+  says the panel shows the asks closed once the writer applies them; stalled, a `writer_stalled` warning
+  that the closures are queued, the panel still shows the asks open, and to tell the user the writer is
+  not applying events.
+- One `mcp.log` line per call: `resolve <sid> turn=… resolved=[…] already_closed=[…] not_recorded=[…]
+  unknown=[…] not_asks=[…] withdrawn=[…] note=yes|no events=N writer=…`.
 
-The result: `{ok, session_id, turn, synthetic, resolved: ["A4"], unknown: ["A99"], already_closed:
-["A3"], event_ids, writer, [writer_status], [notes], [note]}`, and a text such as `ledgr closed A4 as resolved by the
-agent (turn 12); the user can reopen any of them in the panel.`
+The result:
 
-The event, one per closed ask (`turn` is null on a synthetic session the store does not have yet):
+```json
+{"ok": true, "session_id": "…", "turn": 14, "synthetic": false,
+ "results": [{"handle": "A12", "result": "resolved"}, {"handle": "A9", "result": "already_closed", "how": "person", "turn": 11},
+             {"handle": "A5", "result": "already_closed", "how": "lapsed", "turn": 8},
+             {"handle": "A3", "result": "not_recorded"}, {"handle": "A40", "result": "unknown"}, {"handle": "Q2", "result": "not_an_ask"}],
+ "resolved": ["A12"], "already_closed": ["A9", "A5"], "not_recorded": ["A3"], "unknown": ["A40"], "not_asks": ["Q2"],
+ "event_ids": ["…"], "writer": "applied", "turn_declared": [], "unconfirmed": [], "unconfirmed_more": 0,
+ "totals": {"counted": 4, "blocking": 2, "unconfirmed": 0}, "warnings": [], "notes": ["Q2 is a parked question, not an ask; resolve_asks closes asks only"]}
+```
+
+`writer_status`, `cold`, `unchecked` and `note` are added when they apply; `turn` is null on a synthetic
+session the store does not have yet. `turn_declared`, `unconfirmed` and `totals` are as `declare_asks`
+gives them, as they stand after the call. The text: "ledgr closed A12 as resolved by the agent (turn 14);
+the user can reopen any of them in the panel.", then "Already closed: A9 (closed by the user), A5 (not
+confirmed, lapsed at turn 8)." and the other groups in R7's words.
+
+The event, one per ask closed (`turn` is null on a synthetic session the store does not have yet):
 
 ```json
 {"v": 1, "id": "<uuid>", "type": "act", "at": 1794001021161, "terminal": "t5", "session_id": "<sid>",
@@ -291,37 +431,110 @@ The event, one per closed ask (`turn` is null on a synthetic session the store d
 
 The writer applies it like the panel's Done (`on_act`, which checks that the item belongs to the
 event's session) and, because `actor` is `"agent"`, sets `resolvedBy: "agent"` on the item, so the
-panel can say who closed it. The panel stays the person's override: Done closes an ask whatever the
-agent did, and Reopen brings back one the agent closed, which `open_asks` then lists as open again.
+panel can say who closed it. That holds for an unconfirmed ask too: the agent closes one that is not a
+real ask. The panel stays the person's override: Done closes an ask whatever the agent did, and Reopen
+brings back one the agent closed, which `open_asks` then lists as open again.
+
+## open_asks
+
+```json
+{"ok": true, "session_id": "…", "turn": 14, "synthetic": false, "threshold": "needed",
+ "open": [{"handle": "A12", "state": "open", "status": "open", "counted": true, "level": "blocking", "kind": "decide",
+           "text": "Choose the retry limit for failed card payments", "origin": "declared", "turn": 9, "created_turn": 7,
+           "options": ["3", "5"], "recommended": "3", "suggestion": false}],
+ "unconfirmed": [{"handle": "A20", "state": "unconfirmed", "counted": false, "level_hint": "blocking", "kind": "do",
+                  "text": "Run the nightly export and paste the row count", "origin": "extracted", "turn": 13, "created_turn": 13}],
+ "unconfirmed_more": 0,
+ "closed": [{"handle": "A9", "how": "person", "turn": 11, "text": "Approve the invoice template"}], "dismissed": [],
+ "totals": {"counted": 5, "blocking": 2, "suggestions": 3, "answered": 1, "deferred": 0, "unconfirmed": 1, "listed": 9, "omitted": 0},
+ "warnings": [], "notes": []}
+```
+
+- `open`: the session's asks whose verdict (`ledgr_extract.verdict`: the snapshot's own, `store.js`
+  `itemVerdict`) is `open`, `suggestion`, `answered` or `deferred`, in this order: the counted first
+  (blocking, then the higher `created_turn`, then the higher handle), then answered, deferred,
+  suggestions. At most 40 (`MAX_LIST`); a counted row is never the one left out, and `totals.omitted`
+  says how many were. Each row's `state`, `counted` and `level` are its verdict, so `totals.counted` and
+  `totals.blocking` are what the chip counts. `status` is the store's; `origin` is `declared` (a tool or
+  a block) or `extracted` (the extractor's model); `promoted: true` when the person promoted it; `turn`
+  is the anchor's (it moves with a declaration), `created_turn` never moves; `answer` (an answered
+  ask's, 300 characters).
+- `unconfirmed`: what the extractor read in the agent's prose and the agent did not declare (below), at
+  most 20, newest first, the rest counted in `unconfirmed_more`; never among `open`.
+- `closed`: the session's closed asks of the last 7 days, newest first, at most 15, with `how` and
+  `turn` in R7's words in the text. `dismissed` keeps the older row shape for older callers: the asks
+  the user dismissed in the last 7 days.
+- The text: "Open asks for this session (turn 14):" with one line per row, then the unconfirmed ones
+  with what to do about them, then "Closed in the last 7 days (raise one again only if it truly blocks
+  you, with repeat_of):".
+
+## parked_questions
+
+`{ok, session_id, synthetic, questions, flag: "releasedToAgent", warnings, [note], [cold]}`; see
+"Parked questions".
+
+## Unconfirmed asks
+
+What the extractor's model finds in a reply the agent declared nothing in is stored `unconfirmed`
+(`store.js`: the model's level only as `levelHint`, no `level`), never counted and never among `open`.
+Its handle is known to every tool. `declare_asks` with `repeat_of` naming it (or with its text) confirms
+it: the writer makes it a declared ask under the same handle, with the agent's level, text and summary
+(`effect: "confirmed"`). `resolve_asks` closes one that is not a real ask. Left alone, it lapses when the
+next turn ends (`already_closed`, `how: "lapsed"`), unless the person has a parked question about it that is
+not closed. The session's next real prompt carries a short note
+naming the candidates (the hooks; `lib/asks-note-unconfirmed.txt`); the three tools list them as they
+stand after the call.
+
+## Everything in the JSON
+
+Every result is `result(name, data)`: `structuredContent` is the whole answer, and the text is
+`render(name, data)`, a function of the data alone (Asks.md 5.6, R8). In the real session behind
+2026-12-07, the model received `structuredContent` alone, so every sentence that only the text carried
+(the stalled writer, the cold file, pending handles, what to do next) never reached it. What the text
+says beyond the rows has a field:
+
+| Field | What |
+|---|---|
+| `warnings` | present on every result, empty or not: `[{code, text}]`, codes `writer_stalled`, `writer_behind`, `handles_pending`, `cold_unreadable`, `synthetic_session`, `not_checked`; `text` holds the whole sentences, the instruction to tell the user among them |
+| `do_next` | `declare_asks`' closing instruction, one of the four fixed sentences above; on a refused call, "Call declare_asks again with a summary on every item." |
+| `notes` | "quotes are checked against your reply when the turn ends, so keep them verbatim", a cut text or summary, an unknown kind, a recommendation not among the options, a `Q` handle |
+| `explain` | why a call was refused |
+| `effect`, `closed`, `suggestion`, `repeat_result` | what each row's bracketed tail says |
+
+Kept for older callers: `handles`, `repeats`, `rejected`, `notes`, `pointer`, `handoff`, `writer`,
+`writer_status`, `call`, `event_id`, `replaces_turn` (always false), `items[].suggestion`; `resolved`,
+`unknown`, `already_closed`, `event_ids`, `unchecked`, `cold`, `note`; `open`, `dismissed` and their rows'
+`status`, `level`, `kind`, `text`, `turn`, `options`, `suggestion`, `recommended`, `answer`; `off: true`.
+`tests/test_mcp.py` holds the text equal to `render(name, structuredContent)` on every call it makes.
 
 ## For the writer's maintainer (store.js)
 
-The writer applies a `source: "tool"` event like a block event. `on_asks` handles it today without a
-change, with three gaps (the fourth item is `resolve_asks`'s `act`, the fifth the summary):
+The writer applies a `source: "tool"` event as a declaration (`store.js` `on_asks`'s declared path,
+beside a block's; `docs/design/Asks.md` 3.3):
 
-1. **Origin.** `on_asks` sets `origin = ev.source === "block" ? "extract_block" : "extract_model"`
-   and `quoteSource` the same way, so tool asks are labelled as model asks today. Proposed:
-   `origin = ev.source === "tool" ? "tool" : …`, and `quoteSource: "tool"`, or `"tool_unverified"`
-   while `a.quote_verified === false`.
-2. **`replaces_turn: true`.** Before applying the list, drop the asks of this session and turn that an
-   earlier tool event created (origin `tool`, `createdTurn === turn`) whose normalised text is not in
-   the new list and that the person has not touched (still `open`, not promoted, no answer). Then
-   apply the list as usual. The existing match on turn, hash and `norm(text)`, then by key, keeps the
-   handle of an item that is still there, so `A10` stays `A10`. An ask the earlier call updated in
-   place (a repeat of an older open ask) is not dropped. Without this, re-declared items still
-   de-duplicate by text, but an item the agent withdrew stays open. `tests/test_mcp.py` (`FakeWriter`)
-   implements exactly this rule.
-3. **`ti.asks`.** The Stop hook's own `asks` event for the same turn overwrites the turn record. If it
-   re-emits the tool asks (below), the record stays truthful.
-4. **`act` from the agent.** `resolve_asks` writes the panel's `act` event with three more fields:
-   `actor: "agent"`, `handle` and `turn` (and `note` when given). `on_act` already resolves the item;
-   with `actor === "agent"` it also sets `resolvedBy: "agent"`. `tests/test_mcp.py` (`FakeWriter`)
-   implements that.
-
+1. **Origin.** `origin: "tool"`, `quoteSource: "tool_unverified"` while `a.quote_verified === false`,
+   else `"tool"`. The panel says "declared by the agent (tool)".
+2. **Mid-turn.** An event with `tool_call` over 0 is a call during the turn: it settles nothing,
+   lapses nothing and does not surface the chip. `replaces_turn` is never read, and nothing in
+   `on_asks` deletes an item.
+3. **A declaration changes a recorded ask.** The same turn and text: the same item (`same`). A
+   `repeat_of` (an id), `repeat_of_handle` or the same key: an open or deferred ask is updated in place;
+   an unconfirmed one is confirmed (`confirm`: the declaration's fields, no extractor's summary left,
+   `origin` the declaration's, `levelHint` and `unconfirmedAt` gone, open, `confirmedTurn`,
+   `confirmedAt`); an answered one reopens as it was; a closed one is raised again as a new item. A
+   settle (a tool event at Stop) or a block leaves a closed ask of the same turn and text untouched; a
+   mid-turn declaration raises it again. Since 2e7e032 a declaration that revises an item or settles onto
+   it sets its `key` from the new text and its `origin` to the declaration's (one that reopens an answered
+   ask, its `origin`): a later declaration of an older wording with no `repeat_of` is a new ask.
+4. **`act` from the agent.** `resolve_asks` writes the panel's `act` event with `actor: "agent"`,
+   `handle` and `turn` (and `note` when given); `on_act` resolves the item and sets `resolvedBy:
+   "agent"`.
 5. **`summary`** (2026-11-23). Every tool ask carries one. `on_asks` keeps it on a new item (cleaned
-   again by `store.js` `cleanSummary`), a later event for the same item (the Stop settle, a
-   `replaces_turn` call) replaces it with a non-empty one and keeps it when the event has none, and
-   `snapshot()` leaves it out.
+   again by `store.js` `cleanSummary`), a later event for the same item replaces it with a non-empty one
+   and keeps it when the event has none, and `snapshot()` leaves it out.
+6. **What the server reads back.** `snapshot()` writes each item's verdict (`state`, `counted`, `level`
+   when it has one) and `threshold` at the top, and `asks[sid] = {next, closed}` per session that has
+   issued an `A` handle (a cold session `next` only).
 
 Ordering is unchanged. A tool event's `<ms>` file name is later than the turn's `prompt` and earlier
 than its `pending`, `stop` and final `asks`. `on_stop` already puts the message uuid on every item
@@ -329,28 +542,33 @@ anchored to the turn that has none, tool asks included.
 
 ## The Stop hook (for the hook and extractor maintainer)
 
-The agent calls `declare_asks`, then ends its reply with the pointer line and no block. At Stop the
-extractor therefore sees a reply with a pointer and no block. Without a change it calls the model,
-which may re-extract the same asks with other wording, and it may set `reinject_pending` for a
-blocking ask. Proposed, in `claude_extract.hook_mode` (agent-neutral, so better in `ledgr_extract`):
+The agent calls `declare_asks` (or any ledgr tool), then ends its reply with the pointer line when the
+tool returned one, and no block. At Stop, `ledgr_extract.extract()`:
 
-- If `ledgr-data/mcp/<session>/<turn>.json` exists for this session and turn (the file name replaces
-  every character outside `A-Za-z0-9._-` with `_`), the turn was declared by tool. Treat it like a
-  valid non-empty block: no model call, no re-injection.
-- Re-validate its `asks` with `ledgr_asks.validate(asks, <the turn's assistant text>, "tool", known)`.
-  This checks the quotes. Emit them as the turn's `asks` event with `source: "tool"`,
-  `replaces_turn: true` and the resolved `message_uuid`. A quote that does not verify is dropped, as
-  it is for a block.
-- Check quotes against the whole turn's assistant text. `last_assistant_message` is only the text
-  after the last tool call, and the agent may have written the quoted sentence before calling
-  `declare_asks`.
-- If a reply has both a block and a tool declaration, the block should win, since it is the newer
-  statement in the reply.
+- The turn file exists for this session and turn (any tool call marked it) and the reply has no valid
+  non-empty block: `source: "tool"`, `gate: "tool"`, `replaces_turn: false`, no model call and no note,
+  whatever the reply's length or `extract.mode`. Its asks are the file's entries not yet settled
+  (`unsettled`; none: an empty list), each validated by itself (`tool_asks`: the limit of 20 is per
+  call) with `known` = every handle of `session_asks`, quotes checked against the whole turn's assistant
+  text (`last_assistant_message` is only the text after the last tool call, and the agent may have
+  written the quoted sentence before calling `declare_asks`). A quote that does not verify is dropped,
+  as it is for a block.
+- The result carries `settle` (the entries it re-emitted); the adapter (`claude_extract.py`) takes the
+  key out, spools the `asks` event with the resolved `message_uuid`, then `settle_declared` marks those
+  entries `settled: true` under the same lock. A second Stop of the turn (after a `!` reply, which starts
+  a reply without a prompt) re-emits nothing already settled: its turn text may hold only the later
+  reply, and a quote verified once is not checked again. An entry a later call replaced meanwhile stays
+  unsettled. A `v: 1` file is re-emitted whole at every Stop, as before.
+- A reply with a valid non-empty block as well: the block's event is the turn's (`source: "block"`, the
+  newer statement); the tool's items stand as declared, their quotes unverified.
+- In the writer the Stop's tool event (no `tool_call`) is the turn's own: it settles answered asks and
+  lapses the candidates recorded before the turn's prompt that no declaration named and no open parked
+  question is about.
 
 ## Instruction text (for its maintainer)
 
-When this server is registered, the SessionStart instruction can say: "If the ledgr `declare_asks`
-tool is available, call it instead of writing the block, then end the reply with the pointer line it
+When this server is registered, the SessionStart instruction says: "If the ledgr `declare_asks` tool
+is available, call it instead of writing the block, then end the reply with the pointer line it
 returns." The server's own `instructions` field says the same for clients that show it. Since
 2026-11-23 the server's `instructions`, the `declare_asks` description, the `summary` property's
 description and both `lib/asks-instruction-*.txt` also carry one rule in one wording family: ledgr
@@ -363,12 +581,25 @@ can give; a step beyond what it was asked is an offer, neither taken nor declare
 (Two reviews the same day: 7.1 found that the first wording forbade "check the DM link on your phone"
 and left no door for a go-ahead before a destructive step; 10.1 found that the second, "a go-ahead
 for such a step", also covered a step beyond the task, so an agent would declare a go-ahead for an
-unrelated refactor.) Both
-`lib/asks-instruction-ledgr.txt` and `-both.txt` end with the `resolve_asks` line: "When the user's
-message answers or drops an open ask (open_asks lists them with handles such as A4), call
-resolve_asks with those handles before declaring anything new." The server's `instructions` carries
-the same clause. A running session gets the new line at its next SessionStart (a new session,
-`/clear`, resume or compact); the hooks print a wording again only when the mode changes.
+unrelated refactor.) Both `lib/asks-instruction-ledgr.txt` and `-both.txt` carry the `resolve_asks`
+line: "When the user's message answers or drops an open ask (open_asks lists them with handles such as
+A4), call resolve_asks with those handles before declaring anything new."
+
+Since 2026-12-07 (Asks.md 8.2, 8.3) the two instruction files and the server's instructions say that
+the pointer line is written only when a call returned it in this reply; that a second `declare_asks`
+call adds to the first (`repeat_of` revises an item, `resolve_asks` withdraws it); and that what the
+extractor reads in the agent's prose is kept unconfirmed and not counted, so the agent declares each
+real one with `repeat_of` set to its handle and leaves or resolves the rest. The server's instructions
+also say to act on every warning a result carries. The `declare_asks` description says that a second
+call adds and to end with the pointer line only when the call returns one; the `repeat_of` property
+names what it does to an open, an unconfirmed and a closed ask; the `resolve_asks` description names
+its results and that it withdraws a declared item or closes an unconfirmed one; the `open_asks`
+description names the states, who recorded each ask, the unconfirmed ones and the closed. Sizes: the `ledgr` wording 687 words, `both` 625 (`wc -w`; 596 and 534 before); the server's
+instructions 2,362 characters (443 words), inside the 4,096 Claude Code keeps and over the 2,048 it kept
+before v2.1.296, where its last sentences would be cut (`test_mcp.py` holds it under 4,096); the
+`declare_asks` description 1,268 characters, `resolve_asks` 572, `open_asks` 397. A running session gets
+the new wording at its next SessionStart (a new session, `/clear`, resume or compact), and the server's
+texts after `/mcp` or a resume; the hooks print a wording again only when the mode changes.
 
 ## Parked questions
 
@@ -413,36 +644,49 @@ runtime first probes stdio servers for revision 2026-07-28, and the v1 runtime (
 
 ## Tests
 
-`tests/test_mcp.py` (181 checks, in `tests/run-all.sh`) spawns the server over real stdio with a
+`tests/test_mcp.py` (266 checks, in `tests/run-all.sh`) spawns the server over real stdio with a
 scratch `LEDGR_DATA` and covers the following:
 
 - both handshakes, `tools/list`, the error codes, a batch;
 - a valid declaration and its event;
 - the summary (2026-11-23): the schema (required, no `maxLength`) and the rule's wording in the
   instructions and descriptions; a call with an item whose summary is missing, blank or not a string
-  refused whole (nothing written, the items named, one not a string said so, an earlier call of the
+  refused whole (nothing spooled, the items named, one not a string said so, an earlier call of the
   turn said to stand, U+FEFF alone as none, the two sentences); one cleaned (CR LF, blank-line
-  runs, outer space) and one cut at 1,000 with a note, on the event and the state file; `tool_asks`
+  runs, outer space) and one cut at 1,000 with a note, on the event and the turn file; `tool_asks`
   carrying both through unchanged, and none from an older declaration; an off space answering off
   before asking for one; `snapshot_copy` leaving it out. The test client adds a summary to every other
   section's items (`Client.call`, unless `raw`);
 - rejected items, and every item rejected;
-- a second and an empty call in the same turn;
-- repeats by text and by handle (an old dismissal, another session and this turn's own asks are not
-  repeats);
-- `open_asks`, and `parked_questions` without and with the flag;
-- `resolve_asks`: open and answered asks closed with the contract fields, dismissed and resolved ones
-  reported as already closed, unknown handles (another session's, a question) reported, bad input,
-  and through the fake writer `resolvedBy: "agent"` and a second call finding it closed;
-- handles through a fake writer, including `replaces_turn` keeping a handle;
+- the gate's mark: `resolve_asks` alone makes the turn file with no asks, `open_asks` and
+  `parked_questions` mark it too, `tool_declaration` finds it and `extract()` makes no model call; a
+  declaration after the marks keeps them;
+- the turn file `v: 2`: a second call adds (all handles open, `turn_declared` and the pointer counting
+  the whole turn), an empty call spools nothing, a pending handle filled at the next call, `resolve_asks`
+  withdrawing an entry, a text declared again after the person's Done (`raised_again` under a new handle,
+  a fresh entry, the closed one withdrawn, the pointer counting the new one, the Stop re-emitting it
+  alone), the Stop re-emitting the unsettled entries once and `settle_declared` marking
+  exactly those, a second Stop re-emitting nothing, a `v: 1` file;
+- repeats by text and by handle, and each item's `effect` (`revised`, `confirmed`, `same_turn`,
+  `raised_again` with `closed`, `new` with `repeat_result`);
+- where a handle is looked up (`session_asks`, `lookup_handle`, `archive_lookup` within its bounds,
+  `closed_entry`, `closed_how`) and `resolve_asks`' result per handle, a second resolve of one handle
+  reading `already_closed` from the closed list;
+- the unconfirmed asks: `snapshot_copy` and `verdict` on them, `unconfirmed_rows`, each tool's list and
+  its cut (8, 20), `repeat_of` and the text of a candidate;
+- `open_asks`' rows, order, the 40 and `totals`; `parked_questions` without and with the flag;
+- every result's text equal to `render(name, structuredContent)`, with `warnings`, on every call (Asks.md
+  5.6); the four `do_next` sentences and the refusal's;
+- handles through a fake writer that writes what `snapshot()` writes (resolved items leave `items` and
+  enter `asks[sid].closed`, `next`, and, since 2e7e032, each item's verdict, `state`, `counted` and
+  `level`, as `snapshot()` writes them); until 2026-12-07 it kept resolved items, which let the suite pass on what
+  production could not do;
 - the writer not applying events (2026-11-19): behind (not waited for, said as behind), stalled by the
-  spool (ok, not an error, `writer: "stalled"`, `writer_status` with the numbers, the text that says the
-  items are queued and to tell the user and list them), an old event while `store.json` moves on (waited
-  for as usual), `resolve_asks` stalled and behind, and by the claim in a scratch `shared.json`, counted
-  only when an event waits (after a sleep: a claim 2 h old over nothing waiting, or a 1 s old event; a
-  relaunch backlog with the writer starting; a half-written `shared.json`; a pass stuck in one step, a
-  claim nobody renewed, no claim, a writer backing off, each with an event waiting 30 s; a moving claim);
-  `WRITER_STALL_S` agrees with `writer.js` `PASS_STUCK_MS`; the instructions' sentence;
+  spool (ok, not an error, `writer: "stalled"`, `writer_status` with the numbers, the warning that says
+  the items are queued and to tell the user and list them), an old event while `store.json` moves on
+  (waited for as usual), `resolve_asks` stalled and behind, and by the claim in a scratch `shared.json`,
+  counted only when an event waits; `WRITER_STALL_S` agrees with `writer.js` `PASS_STUCK_MS`; the
+  instructions' sentence and their length under 4,096;
 - the no-map fallback, and the map appearing later;
 - a live other owner, a child agent, a dead owner, another config folder;
 - `LEDGR_INNER`, no terminal id, `LEDGR_TERMINAL`;
@@ -450,17 +694,16 @@ scratch `LEDGR_DATA` and covers the following:
   `spaces.disabled` (no `ledgr_off`), by the map entry's space, and for a synthetic session by a live
   lookup (a fake `hc`), each writing nothing and logging one line; the same server back on records
   as before;
-- cold sessions (retention Phase 2), in process: `session_items` from the snapshot, from a cold file
-  (each of the snapshot's filters: states, the 7-day dismissal, a numeric-string time, a quote over 200
-  UTF-16 units, draft and pins), a "mixed" session, a faulted one readable here, every unreadable case
-  (missing, not JSON, another session, format or version, no item list, a name of another session or off
-  the pattern) and a snapshot that moved on; `recorded_asks` and `tool_asks` the same warm and cold. Over
-  stdio, with a fake writer that thaws and holds: `open_asks` the same warm and cold; `declare_asks` and
-  `resolve_asks` on a cold session (from the file; thawed: handles at once), on a faulted one (held: ok,
-  `writer: "held"`, `cold`, the two lines, the pointer; `resolve_asks` by handle, `item: null`), a repeat
-  of a file ask while held, `open_asks` and `parked_questions` that cannot list, and with no writer;
+- cold sessions (retention Phase 2), in process and over stdio with a fake writer that thaws and holds:
+  `session_items` from the snapshot and from a cold file (each of the snapshot's filters), every
+  unreadable case, `open_asks`, `declare_asks` and `resolve_asks` warm, cold, thawed and held (ok,
+  `writer: "held"`, `cold`, the warning, the pointer; `resolve_asks` by handle, `item: null`), a resolved
+  ask of a cold file reading `already_closed`;
 - stdout purity, exit on EOF, no bytecode, the log.
 
 ```sh
 python3 -I -B tests/test_mcp.py
 ```
+
+Always with `-I -B`: the suite fails ("no bytecode in the mod folder") on any `__pycache__` or `.pyc`
+under `bin/`, which a run of a `bin/lib` module without `-B` leaves there.

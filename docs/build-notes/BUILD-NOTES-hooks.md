@@ -694,3 +694,245 @@ the 300 ms lookup deadline (`ledgr_map.HC_TIMEOUT_S`) under load, so that call r
 unknown (on). A timing flake from before the summary work; the round now makes one call first.
 Tests: `test_mcp.py` 181, `test-hooks.sh` 235, `setup/tests/test_ledgr_setup.py` 226 (+2: a wording
 that is not UTF-8, two wordings of one size), `test_parse_block.py` 68.
+
+## Asks declared first: the Python side (2026-12-07)
+
+One real session (2026-12-03 to 12-07) showed the ledger filling with asks the agent never declared,
+declared asks rewritten by the extractor, a handle a tool had returned deleted by a second call, and
+every resolved handle read as "unknown". The contract is `docs/design/Asks.md` (rules R1 to R9); it was
+built on branch `asks-declared-first` in the commits its Section 11 plans (7cfc8a1 the corpus, 1028145
+the gate and the prompt, a530f56 the prompt after its first live runs, 7ebd731 unconfirmed and the note,
+ddfca98 the additive declare, bca658a the results and the JSON, 2efc0ec the one verdict) and 2e7e032, the
+outside review's findings (its Python part below, under "The review"); the store's
+and the writer's half is `BUILD-NOTES-mod.md` 23, the reading copies' `BUILD-NOTES-detail.md` 21. The
+idea in one line: the agent's declaration is the ledger, and the extractor only proposes. Function
+names, not line numbers.
+
+### The gate (R2): `ledgr_extract.extract()`
+
+In this order:
+
+1. `tool_declaration(sid, turn)`: the turn file `mcp/<safe sid>/<turn>.json` exists, with asks or
+   none. Every ledgr tool call of a session now makes or marks it (`ledgr_mcp.py` `mark_turn`, in
+   `m_tools_call` before the tool runs: `resolve_asks`, `open_asks` and `parked_questions` as well as
+   `declare_asks`, a refused `declare_asks` too), so a turn in which the agent only resolved asks is no
+   longer extracted. With no valid non-empty block: `source: "tool"`, `gate: "tool"`,
+   `provider: "mcp"`, `replaces_turn: False`, `quotes: "verified"`, `tool_calls`, and `asks` = the
+   file's entries not yet settled (`unsettled`; none, an empty list), each validated by itself
+   (`tool_asks`), quotes against the whole turn's text (`whole_text`). No model call, whatever the
+   reply's length or `extract.mode`, and no note. In the session, seven of the ten undeclared items came
+   from turns in which the agent had called `resolve_asks` and declared nothing.
+2. Under `MIN_CHARS` (40): `skip`, as before.
+3. A block that parses (`found` and `valid`): with items, `source: "block"`; an empty JSON array,
+   `source: "skip"`, `gate: "block"`. A block that does not parse declares nothing and does not gate:
+   losing every ask of that reply without a trace is worse than a guess that lapses.
+4. `block-only`: `skip`. Otherwise the model, then the drops (`model_asks`).
+
+`extract.mode: "always-model"` now reads as `block-first`: its one effect, the model beside a valid
+block, is what R2 ends. `extract.audit_rate` is unchanged (it logs and spools nothing).
+
+### What the model is shown, and what is dropped (R3, R4)
+
+`session_asks(sid, snapshot_path=None, now_ms=None)` replaces `recorded_asks` and returns `{rows,
+closed, next, threshold, cold}`: the session's agent asks from `session_items` (a cold session's from its
+file), its closed asks (`snapshot.json` `asks[sid].closed`; a cold session's built from its file with
+`closed_entry`; an older snapshot's dismissed rows alone), its handle counter `next`, and the threshold
+(the snapshot's, else `config.json`'s). `MAX_OPEN` and `MAX_DISMISSED` went. `recorded_of` takes every
+row not closed (highest handle first) and every closed entry of the last 7 days (`RECORDED_DAYS`), and
+`user_text` lists the first 40 (`MAX_SHOWN`) under `RECORDED ASKS (already in ledgr for this session;
+never list one again):` as `<handle>: <text, 200 characters>`, no state and no origin (`RECORDED ASKS:
+none` when there are none), in place of OPEN ASKS and RECENTLY DISMISSED: a state invited "closed, so
+new".
+
+After the validator (`known`: every recorded handle), `drop_recorded(asks, prose, rec)` drops, first
+match, each with a reason in `res["dropped"]` (at most 10, `MAX_DROPPED`) and `dropped=N` on the Stop's
+`hook.log` line:
+
+| Order | Dropped when | Reason |
+|---|---|---|
+| 1 | its level is `optional` | `optional` |
+| 2 | the model marked it `repeat_of` a recorded handle | `marked A5` |
+| 3 | its `norm_key(text)` is a recorded ask's | `same text as A5` |
+| 4 | its text holds a token `A<n>` (`HANDLE_TOKEN`, not inside a longer word) with `1 <= n < next`, or, without a counter, a recorded handle | `names A5` |
+| 5 | its verified quote is in the message but not in `outside_fences(prose)` (fenced blocks and block-quote lines removed) | `fenced` |
+
+A candidate whose quote did not verify is kept. In the session, the agent's own prose naming open
+handles (an audit table) fed the re-raise that rewrote declared asks; rows 2 to 4 end it here, and the
+store refuses a model event's marks again (`BUILD-NOTES-mod.md` 23).
+
+### The prompt
+
+`extract-system.txt`, whole (Asks.md 8.1 holds the same text): an offer or a suggestion is no longer an
+ask (this reverses 2026-11-05's "offers are extracted as optional"; `asks.schema.json`'s `level` enum is
+`blocking`, `needed`), nor a status line, a decision the agent only leaves open or hands over ("merging
+is your call"), a step for someone else or another session even when the work waits on it, anything
+inside a code fence or block quote or written for another reader, a conditional or future step, text
+saying nothing is needed yet, a wait on the agent's own subagents or tools, or a mention of a recorded
+ask; one procedure is one ask, its steps in the summary. The model is told that what it returns is
+shown as an unconfirmed guess, so "when unsure, leave it out". 1,084 words before, 1,218 at 1028145,
+1,312 after a530f56. `ledgr_asks.py` is unchanged: a block and the tool still accept `optional`.
+
+Live (real Haiku calls through `run-extract-fixtures.py --live`, under two cents in all): the first
+three runs of the new prompt passed 10 of the corpus's 13 live cases and returned no offer for the
+changed fixtures; three came back on every run (a status line worded "your call", a third party's
+sign-off, one procedure returned in two parts), and `reask` returned nothing yet failed its
+`dropped_min`, the model leaving the recorded asks out where the fixture expected a mark. a530f56
+tightened three rules (`decide` needs the decision "before it can go on or call the work finished"; a
+step for someone else stays status "even when the work waits on it", never turned into "get X to
+approve"; one procedure is one ask "in one list or spread over the message, a later clean-up step
+included") and `reask` now requires `count: 0` alone; four runs after it: 12 of 13, the five changed
+fixtures 5 of 5. Still missed on every run: `procedure-cleanup-step`, a numbered list of two steps
+returned as two asks; its expectation stands, and since 7ebd731 such a pair is two uncounted candidates
+that lapse.
+
+### The note at the next prompt (R5), in place of the reinjection
+
+| Part | Where | What |
+|---|---|---|
+| The mark | `claude_extract.py` `note_due`, `ledgr_map.py` `mark_unconfirmed` | handoff not `prose`, `instruct_reinject` not false, `source == "model"` and at least one ask after the drops: `unconfirmed_pending` (the turn) on the session record, at the Stop (`hook_mode`) and, since 2e7e032, after a `--retry` (`retry_mode`, `hook.log` "… (retry)"). Any level: what the model found is a candidate whatever its hint. Replaces `reinject_due` / `mark_reinject` (a blocking ask only, a reply without a block) |
+| Due | `claude_hook.py` `prompt_turn` | a real prompt, the space on, the mode not `prose`, `instruct_reinject` not false, and the record marked (`unconfirmed_pending`) or its `asks_note` not 1 (once per session, so the candidates the upgrade's migration made are named at a session's first real prompt). Since 2e7e032 only a `snapshot.json` that exists and parses as an object (`snapshot_readable`) uses the note up: then the mark is taken (`take_unconfirmed`), the note printed and the record gets `asks_note: 1`; with one missing or unreadable nothing is printed, the mark (and the first prompt's note) wait for the next prompt, and `hook.log` says "snapshot.json missing or unreadable, the mark kept for the next prompt" (before, the mark was taken and nothing named) |
+| The text | `print_note`, `ledgr_extract.unconfirmed_note(sid)` (imported only there), `lib/asks-note-unconfirmed.txt` | the file's first paragraph, one line `- A14: <text, 140 characters>` per unconfirmed ask of the session (`unconfirmed_rows`: newest `createdTurn` first, then the higher handle; at most 8, `NOTE_MAX`, then `- and N more: open_asks lists them`), its second paragraph; 95 words around the lines. No unconfirmed ask, or a snapshot missing, unreadable or from a writer that keeps none: nothing printed. A failure is logged and never fails the prompt |
+| Order | `prompt_turn` | the landing; a changed handoff mode's wording; then the note. One `hook.log` line `asks_note <sid> turn=N items=K (after turn M)` or `(first prompt)` |
+| Prose, off | | In `prose` the mark is taken and nothing printed: nobody tells the agent, and the lane is the person's alone (the fold, Promote, Done, the lapse). An off space drops the mark (`unconfirmed_pending=None` where `reinject_pending=None` stood) |
+| SessionStart | `start_session` | prints the instruction as before and keeps the mark for the next prompt (it used to clear `reinject_pending`, the instruction being in context again) |
+
+`instruct_reinject` keeps its name and default (`true`) and now switches the note; the whole instruction
+is printed at SessionStart and after a handoff change only. `ledgr_map.handle()` drops a record's
+`reinject_pending` at its next write. The hook's cost: one read of `snapshot.json` at a session's first
+real prompt and at each prompt after a marked turn; no other prompt reads it. Seen live on the older
+build while this was built, in the lead's own session: after a status reply mentioned a declared needed
+ask, the extractor rewrote it as blocking (reworded, its options wiped), and the hook then reprinted the
+whole instruction.
+
+### The settle, once (R6)
+
+`tool_asks(decl, sid, turn, text)` takes only the entries `unsettled(decl)` gives (a `v: 2` file: those
+whose `settled` is not true; a `v: 1` file: every one), validates each by itself (the limit of 20 is
+per call, not per turn) with `known` = every handle of `session_asks` (rows and closed), and keeps a
+declaration's options, else the writer's item's. `extract()` adds `settle` (the entries taken, `v: 2`
+only); `claude_extract.py` `hook_mode` and `retry_mode` pop it before spooling the `asks` event, then
+call `settle_declared(sid, turn, settle)`, which marks `settled: true` on each entry still exactly one
+of those, under `C.Lock("mcp-" + sid)` (an entry a later call replaced meanwhile stays unsettled; a
+`v: 1` file is never changed). `--dry-run` pops it and settles nothing. A second Stop of the same turn
+(a `!` reply starts a reply and a Stop with no UserPromptSubmit, so one ledgr turn can hold several
+replies; in the session one held three) re-emits nothing already settled: its turn text may hold only
+the later reply, and a quote verified once is not checked again. A block in the same reply still wins.
+
+### The server (`bin/mcp/ledgr_mcp.py`)
+
+`bin/mcp/README.md` has every field. In short: `mark_turn` (above); the turn file `v: 2`, the union of
+the turn's declarations (`merge_entries`: by `repeat_of_handle`, else `norm_key(text)`, replaced in
+place, else appended; since 2e7e032 an ask whose effect is `raised_again` appended as a fresh entry with
+no handle yet, the entry that held the closed handle out and that handle in `withdrawn`; `fill_handles`
+for a pending one; `withdraw` for a handle `resolve_asks` closes;
+`turn_entries` reads a `v: 1` file as `v: 2`); every event `replaces_turn: false`, an empty `items`
+spooling nothing; `turn_declared` and a pointer that counts it; each item's `effect` and `repeat_result`;
+`resolve_asks`' `results` per handle through `ledgr_extract.lookup_handle` (rows, `closed`, `next`,
+below it `archive_lookup`, 24 files and 4 MiB at most); `open_asks`' rows by verdict, `closed`, `totals`,
+`MAX_LIST` 40; the session's `unconfirmed` (8 in `declare_asks` and `resolve_asks`, 20 in `open_asks`,
+origin `extracted`, `ORIGIN_WORDS`); and `result(name, data)`: the text is `render(name, data)`, with
+`warnings` (`writer_stalled`, `writer_behind`, `handles_pending`, `cold_unreadable`,
+`synthetic_session`, `not_checked`), `do_next` (four fixed sentences) and `explain` carrying what only
+the text used to say. In the session the model received `structuredContent` alone (`text_result` at
+e07b616), so every text-only warning was lost.
+
+### One verdict in Python (R9)
+
+`ledgr_extract.verdict(it, threshold)` returns `{state, counted, level}`: what `snapshot.json` wrote for
+the item (`store.js` `snapshot()` writes `itemVerdict`'s `state`, `counted` and `level`), else, for an
+item without them (a snapshot from an older writer, a cold file's item, which the writer never
+rewrites), `itemVerdict`'s rule computed at `threshold` (`VERDICT_STATES`). It is the one place Python
+computes a verdict; `threshold_of`, `suggestion`, `state_of`, `verdict_of`, `OPEN_STATES` and
+`recorded_asks` went in 2efc0ec. `closed_how` mirrors `store.js` `closedHow` and `closed_entry` builds a
+closed entry as `snapshot()` does. `test_seams.mjs` e holds `verdict` (on a snapshot stripped of `state`
+and `counted`, and on a cold file's items) equal to `itemVerdict`, and `closed_how` to `closedHow`.
+`SNAPSHOT_STATES` and `snapshot_copy` keep `unconfirmed`.
+
+### Wording
+
+The two instruction files (Asks.md 8.2): "then end your reply with the pointer line it returns: write
+that line only when the tool returned it in this reply", and five lines at the end on the additive
+declare and on unconfirmed items (ledgr 596 to 687 words, both 534 to 625, `wc -w`). The server's
+`INSTRUCTIONS`, `ITEM_SCHEMA`'s `repeat_of`, and the `declare_asks`, `resolve_asks` and `open_asks`
+descriptions (Asks.md 8.3); the instructions are 2,362 characters, inside Claude Code's 4,096 and over
+the 2,048 that applied before v2.1.296 (checked in the Claude Code docs), where their last sentences
+would be cut; `test_mcp.py` holds them under 4,096. `asks-instruction-off.txt` and `-space-off.txt` are
+unchanged. `ledgr_config.py`'s comment on `instruct_reinject` says what it switches now; the installer's
+question on the closing list said "one reminder after a missed blocker" until the documents' commit, which
+changed that one sentence (`setup/ledgr_setup.py`: after a reply the extractor read a possible ask in, the
+next prompt names the unconfirmed items once; no test pins it).
+
+### The corpus
+
+`mods/ledgr/fixtures/corpus/`: 32 cases (23 from 7cfc8a1, 9 from 2e7e032), invented texts in a neutral domain (a recipe site; nothing of
+the session's own text), each a reply, the asks declared in and before its turn, the extractor's output
+as scripted, and the ledger, the `open_asks` result and the panel's counts expected after;
+`fixtures/corpus/at.json` (`{"at": 8}`; 8 is the review's commit) says which commit of the plan the code is at, and a case must
+fail before its `green_from` and pass from it on. `bin/tests/test_corpus.mjs` (with `corpus_extract.py`
+and `test-corpus.sh`) drives the real `store.js` as its own writer, the real MCP server over stdio and
+the real Stop path (`claude_extract.hook_mode`, with `providers.call` replaced by the case's scripted
+output) on a scratch `ledgr-data`; from `at` 7 every case also asserts that the panel's counted handles,
+the chip and `open_asks` agree. It joined `run-all.sh` at 2efc0ec: `corpus: 23 cases at 7: 23 passing,
+0 failing as expected` (0 passing at 1, 5 at 2, 8 at 3, 17 at 4, 19 at 5, 22 at 6); since 2e7e032
+`corpus: 32 cases at 8: 32 passing, 0 failing as expected`. The review verified on its own that at
+7cfc8a1 all 23 first cases fail for the behaviour each names and at 2efc0ec all pass. Its nine cases:
+`effect-confirmed`, `effect-reopened`, `effect-revised`, `effect-same-turn` (`green_from` 7: each
+`declare_asks` effect, behaviour already sound), `legacy-guess-declared`, `legacy-guess-reopened`,
+`redeclare-after-done`, `redeclare-closed-repeat-of`, `revise-then-old-wording` (`green_from` 8: each
+fails on 2efc0ec). The live layer,
+`python3 -I -B tests/run-extract-fixtures.py --live --corpus [case…]`, sends each case's `live.reply`
+step through `extract.sh --dry-run` against a snapshot built from the case and checks `count`,
+`none_matching` and `count_max` (new); on demand only. Fixtures: `offer` and `closer` expect no ask;
+`mixed` and `politeblocker` `levels_only` blocking and needed and no offer (`none_matching`); `reask`
+`count: 0`.
+
+### Tests
+
+`test-hooks.sh` 235 to 259 (the gated turn: a turn file with no asks gives `source: "tool"` and the fake
+provider no request; the note: a model-found ask of any level marks, the next real prompt names the
+candidates of a scratch `snapshot.json` once, newest first, at most 8, a text cut at 140, `instruct_reinject`
+false marks nothing, SessionStart keeps the mark, `prose` prints nothing and takes an old mark, the order
+after a handoff change, an unreadable snapshot printing nothing; the `v: 2` settle, a second Stop
+re-emitting nothing), 264 since 2e7e032 (`--retry` marking the session as the Stop does; no
+`snapshot.json`, or one that does not parse: nothing printed, the mark and the first prompt's note kept,
+`hook.log` saying so, the next prompt with a readable snapshot naming the candidate). `test_mcp.py` 181 to
+264, 266 since 2e7e032 (a text declared again after the person's Done: `raised_again` under a new handle,
+the turn file's fresh entry holding it, the closed one withdrawn, `turn_declared` and the pointer counting
+the new one, the Stop re-emitting the new entry alone; the fake writer writes the verdict as `snapshot()`
+does; `bin/mcp/README.md`, Tests). Always run them as
+`python3 -I -B` and start the shell suites as written: a `__pycache__` or `.pyc` under `bin/` fails
+`test_mcp.py`'s "no bytecode in the mod folder", and a run of a `bin/lib` module without `-B` leaves one
+there (learned on this build).
+
+### Known limits
+
+- In `prose` mode nothing tells the agent, so a session there shows no open ask of its own making any
+  more: what the extractor finds waits unconfirmed for the person and lapses after a turn (Asks.md 12.5,
+  R5 as written).
+- The text match for a closed ask (R3's "closed within 7 days", drop row 3 and the store's model-path
+  drop) holds only while the store or the snapshot keeps the ask: a resolved ask leaves `store.json`
+  after `retention_days` (3 by default). The handle check (row 4) covers every handle ever issued,
+  through `next`. A miss costs one candidate that lapses.
+- The model still splits a numbered procedure of two steps into two asks (`procedure-cleanup-step`).
+- The archive search is bounded and skips legacy month files and `handleWas`: past the bound an
+  archived handle reads `not_recorded`.
+- A block that does not parse does not gate, so such a reply still goes to the model.
+- Found by the review and recorded, not fixed (2e7e032): a guess whose text holds a token such as "A4"
+  for another reason is dropped as naming a handle (row 4); in the rare turn whose `snapshot.json` cannot
+  be read the note names nothing and keeps its mark, and a candidate can lapse at that turn's end without
+  having been named; `open_asks` on a session still cold from before the upgrade reads its file, which the
+  migration has not touched, and counts its model-made open asks until it thaws, while the panel's merged
+  view shows them as candidates.
+- Not seen live: the note in a real session, the gate and the settle on a real exchange, the migration's
+  candidates being named at a first prompt. The build is not installed.
+
+### The review (2e7e032), the Python part
+
+The outside review (`BUILD-NOTES-mod.md` 23.10 has the whole) found three faults on this side, each pinned by
+a check that fails on 2efc0ec: `declare_asks` of a text whose ask the person had just marked Done returned
+no pointer and an empty `turn_declared`, because the turn file's entry still held the closed handle
+(`merge_entries` now takes a `fresh` set, the ids of the asks whose effect is `raised_again`: each is appended
+with no handle, the entry with the closed handle goes and its handle joins `withdrawn`, and the fill after
+the wait gives the new entry the new item's handle); the note took its mark when `snapshot.json` was missing
+or did not parse and named nothing (`snapshot_readable`, above); and `--retry` never marked the session
+(`retry_mode` calls `note_due` and `mark_unconfirmed` as `hook_mode` does).

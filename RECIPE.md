@@ -72,9 +72,11 @@ beside it).
     dim when an answer is typed and not sent). Blocking asks sort first with a ◆ glyph in blocked.
     Asks below the threshold sit in one folded line at the bottom of their group,
     "below threshold (N)": dim rows with a hollow glyph, their level as the pill and Promote; they
-    never count. While extraction runs, a spinner and "extracting turn N" sit in the head; a failure
-    shows "asks not extracted for turn N: <error>" and Retry. Under an open group with answers
-    typed: "Paste 2 answers into pane t21" and a dim "pasted into the prompt, never sent".
+    never count. Below the groups, a closed "unconfirmed (N)" line: the extractor's guesses (?,
+    Promote, Done), never counted; a counted ask never folds by age. While extraction runs, a spinner
+    and "extracting turn N" sit in the head; a failure shows "asks not extracted for turn N: <error>"
+    and Retry. Under an open group with answers typed: "Paste 2 answers into pane t21" and a dim
+    "pasted into the prompt, never sent".
   - Row buttons, 18 px, bordered: Done on the hovered and the cursor row; Paste in place of the
     state word once an ask's answer is typed or picked; Promote below the threshold. A click
     elsewhere on a row opens its dialog, and that row is drawn raised. Once a click has given the
@@ -97,8 +99,7 @@ beside it).
   OPTIONS (chips, "(rec.)" on the recommended one), ANSWER (a box the column's width and free
   height, at least eight lines, eight in one column; under it a chip per attached image, a PNG's or
   JPEG's thumbnail in 112 × 72, its name, Reveal and Remove, and Paste image; then the hint and Paste
-  answer), RESULT,
-  QUESTIONS ABOUT IT, QUOTE (dim); a question's TEXT, QUOTE, ABOUT, PINS (N), BRANCHES, the Branch
+  answer), RESULT, QUESTIONS ABOUT IT, QUOTE (dim); a question's TEXT, QUOTE, ABOUT, PINS (N), BRANCHES, the Branch
   confirmation; a pin's PASSAGE (badges unverified, clipped, archived), NOTE, ANCHOR, USED IN, ITS
   MESSAGE (or "That message is no longer saved; the pin keeps the passage."); a branch's QUESTION,
   MANIFEST, ASKED IN THIS BRANCH, CONCLUSION, Conclude editor, PREAMBLE. Footer: the status line; the
@@ -147,22 +148,19 @@ beside it).
   opens itself unless Open the panel on new asks is on.
 - **How asks arrive.** An ask has a kind (decide, confirm, do, provide, review) and a level judged
   by what the task needs, never by tone: blocking (the agent stopped or cannot finish without you),
-  needed (the task is not done until you act), optional (an offer or suggestion). Declared first:
-  told at session start, the agent declares each blocking or needed item with ledgr's declare_asks
-  tool when the MCP server is registered (rows appear at once, "declared by the agent (tool)",
-  settled at the turn's end), else in a fenced ledgr-asks block at the end of its reply. Either way
-  no model is called. Extracted as the fallback: a reply that declared nothing goes to the provider
-  (Claude Haiku by default); a blocking ask found that way puts the instruction into that session's
-  next prompt once more. ledgr is there to cut the back and forth and clear what blocks the
-  agent, never to hand you work: told so, the agent does all the task needs that it can do itself,
-  stops for a go-ahead before a step the task needs that cannot be undone, and declares only what
-  only you can give; a step beyond the task is an offer, neither taken nor declared; not status
-  (what is done, pending or uncommitted), and not what it waits on from its own subagents, tools or
-  builds, even when it writes "I need"; a closing offer to go on is optional;
-  the quote is the one or two sentences that make the ask. Each ask carries a summary: exactly what
-  you are to do, readable without the reply. The threshold decides which levels are open rows that
-  count; the rest fold as suggestions, and Promote lifts one. An agent ledgr has no adapter for gets
-  the questions lane only.
+  needed (the task is not done until you act), optional (a suggestion). Declared first, and the
+  declaration is the ledger: told at session start, the agent declares each blocking or needed item
+  with ledgr's declare_asks tool when the MCP server is registered (rows appear at once, settled at
+  the turn's end; a second call adds), else in a fenced ledgr-asks block at the end of its reply.
+  Told that ledgr clears what blocks it and never hands you work, the agent does all the task needs
+  that it can do itself, stops for a go-ahead before a step that cannot be undone, and declares only
+  what only you can give: a step beyond the task is an offer, neither taken nor declared, and status
+  or a wait on its own subagents, tools or builds is no ask, even as "I need". Each ask carries a
+  summary: exactly what you are to do, readable without the reply. Extracted only as a guess: a turn
+  with no ledgr tool call and no block goes to the provider (Claude Haiku by default), and what it
+  finds is unconfirmed, never counted, until the agent declares it, you promote it, or the next turn
+  ends. The threshold decides which levels are open rows that count; the rest fold as suggestions,
+  and Promote lifts one. An agent ledgr has no adapter for gets the questions lane only.
 - **Who owns the closing list.** ledgr, the default: the agent keeps blocking and needed items out
   of its prose and ends with exactly one line, "ledgr: 3 items for you, 1 blocking", so the reply's
   last screen stays the work's. both: the reply lists them as usual and declares them too. prose: no
@@ -327,15 +325,15 @@ beside it).
   `session_start` (a fork carrying `LEDGR_PARENT` also `branch_started`, a compact `compacted`), and
   prints the mode's instruction (`lib/asks-instruction-ledgr.txt` or `-both.txt`). UserPromptSubmit
   counts the turn, spools `prompt` with its `[A5]` / `[Q3]` refs, then one `answers_landed`,
-  `confluence_landed` or `pins_asked` per marker message; it prints the instruction once after a
-  turn whose blocker only the model found (`instruct_reinject`), the new wording once after an
+  `confluence_landed` or `pins_asked` per marker message; it prints a note naming unconfirmed asks
+  after a turn whose model call found any (`instruct_reinject`), the new wording once after an
   `asks.handoff` change (`asks-instruction-off.txt` for `prose`), `asks-instruction-space-off.txt`
   once when the space went off. Stop part A writes `turns/<sid>/<turn>.md` (every assistant text
   block of the turn, `last_assistant_message` last; that message alone, marked `lagged`, while the
   transcript lags) and `<turn>.json`, and spools `pending`; part B (`extract.sh`, in the background)
   finds the message uuid (at 0, 1, 2, 4 s, rewriting lagged files), spools `stop`, settles the turn
-  from `mcp/<sid>/<turn>.json`, else a valid block, else the provider with forced JSON output, and
-  spools `asks`. Stop prints nothing.
+  from `mcp/<sid>/<turn>.json` (made by any ledgr tool call), else a valid block, else the
+  provider (forced JSON output), and spools `asks`. Stop prints nothing.
 - **The block**, one bullet per item: `- blocking · decide · Choose how many approvals a release
   needs · "the sentence it comes from" · options: one | two · summary: The gate is built and off; I
   recommend one.` (level and kind required; quote, options and the summary optional, the summary
@@ -351,14 +349,13 @@ beside it).
 - **The MCP server** (`bin/mcp/ledgr_mcp.py`, stdio JSON-RPC; tools only when `HC_TERMINAL_ID` or
   `LEDGR_TERMINAL` is set): `declare_asks` (items with level, kind, text, summary, quote, options,
   recommended, `repeat_of`; an item without a summary refuses the whole call, nothing recorded;
-  writes `mcp/<sid>/<turn>.json`, spools `asks` with `source: "tool"`,
-  `replaces_turn` on a later call, and returns the pointer line), `resolve_asks` (handles and a
-  note; one `act` event per ask, `actor: "agent"`, recorded as `resolvedBy: "agent"`), `open_asks`
-  (this session's open asks with handles, from `snapshot.json`, a cold session's from its file),
-  `parked_questions` (an empty list with a note until the panel has a release action). In an off
-  space each answers `off: true` and writes nothing. Its `instructions` say: `resolve_asks` first
-  when the user's message settles an open ask, `declare_asks` once when the reply's work is done.
-  Details: `bin/mcp/README.md`.
+  spools `asks` with `source: "tool"`; a second call adds; returns handles, effects and the pointer
+  line), `resolve_asks` (one `act` event per ask, `actor: "agent"`; a result per handle: resolved,
+  already_closed with how, not_recorded, unknown), `open_asks` (open asks with their verdict, the
+  unconfirmed, the closed of 7 days), `parked_questions` (an empty list with a note until the panel
+  has a release action). Every call marks `mcp/<sid>/<turn>.json`; results carry `warnings`,
+  `do_next`. In an off space each answers `off: true` and writes nothing. Details:
+  `bin/mcp/README.md`.
 - **Spool and writer.** Every change is one JSON event, written atomically to `ledgr-data/spool/`:
   from the hooks, the box (`capture` with `request.pins`, at most 12; `pin`), the panel and dialogs
   (`act`, `clear_questions`, `retry`, `branch`, `conclude`, `close_branch`, `resume`, `forget`,
@@ -389,16 +386,17 @@ beside it).
 - **Data**, `~/.config/herdr-app/ledgr-data/`: `store.json` (the source of truth: `items`,
   `sessions`, `branches`, `terminals`, and its own `pins` map, `pn_<uuid>` ids with per-session
   handles P1, P2, which nothing reading items ever sees; a cold session's record keeps `cold: {file,
-  at, n}`, `n` its counts by level); `snapshot.json` (`{v, updatedAt, items, cold}`: open, answered
-  and deferred items plus those dismissed in the last 7 days, read by the extractor and the MCP
-  server; `cold` names each cold session's file, which they read for its items);
+  at, n}`, `n` its counts by level); `snapshot.json` (`{v, updatedAt, threshold, items, cold, asks}`,
+  read by the extractor and the MCP server: open, answered, deferred and unconfirmed items with
+  their verdict, and those dismissed in 7 days; `asks` each session's handle counter and closed
+  asks; `cold` each cold session's file);
   `cold/<sid>.<ms>-<rand6>.json` (one cold session, `{ledgr: "ledgr-cold", v: 1, sessionId, at,
   session, items, turns, n}`, created once) and `cold/held/<sid>/` (events kept for one whose file
   cannot be read, under their spool names); `spool/`; `terminals/`; `sessions/`; `turns/<sid>/` (the
   newest 50 per session); `mcp/<sid>/`; `archive/<sid>/items-<ms>-<rand6>.jsonl` and
   `turns-<ms>-<rand6>.jsonl` (at most 512 KiB each; `<sid>` with every character outside
   `A-Za-z0-9._-` made `_`; an id the store holds wins over any line, else the newest file's last
-  line); `store.pre-retention-<ms>.json` (the store before the first run, kept); `attachments/`
+  line); `store.pre-retention-<ms>.json`, `store.pre-asks-<ms>.json` (kept once); `attachments/`
   (answers' images, never deleted by ledgr); `log/`; `tmp/`; `config.json`. An ask's `summary` is
   kept on its item, never in `snapshot.json`. Limits are code, `config.js` `LIMITS`: pin 4,000
   characters, note 200, 12 pins per question, 24,000 pinned characters per branch, 200 search
@@ -409,7 +407,7 @@ beside it).
 extract.threshold     needed            blocking | needed | optional  [Threshold]
 extract.provider      anthropic         anthropic | openai-compatible | cli
 extract.model         claude-haiku-5-5
-extract.mode          block-first       always-model | block-only (provider none)
+extract.mode          block-first       block-only (provider none)
 extract.base_url      null              openai-compatible only
 extract.timeout_s     20
 extract.max_chars     60000
@@ -510,13 +508,15 @@ adding it):
 
 - **Claude Code hooks** in each Claude settings file the person chooses (the entries above). Outside
   a Herdr terminal (`HC_TERMINAL_ID` unset) they do nothing. Their only output into the model's
-  context is the instruction (about 596 words for `ledgr`, 534 for `both`, none for `prose`) at the
-  moments listed under The hooks, and in an off space the three-line off text, once.
-- **One network endpoint.** At each turn's end that declared nothing, the extractor sends that
-  turn's last assistant message (at most 60,000 characters) and the session's open asks to the
-  chosen provider: the Anthropic Messages API (`claude-haiku-5-5`), an OpenAI-compatible server the
-  person names, or `claude -p` on their subscription. A declaration skips the call (unless
-  `extract.audit_rate` samples it); provider `none` never calls; the MCP server makes no call. The
+  context is the instruction (about 687 words for `ledgr`, 625 for `both`, none for `prose`) and a
+  95-word note naming unconfirmed asks at the moments listed under The hooks, and in an off space
+  the three-line off text, once.
+- **One network endpoint.** At each turn's end with no ledgr tool call and no valid block, the
+  extractor sends that turn's last assistant message (at most 60,000 characters) and the session's
+  recorded asks to the chosen provider: the Anthropic Messages API
+  (`claude-haiku-5-5`), an OpenAI-compatible server the person names, or `claude -p` on their
+  subscription. A block skips the call (unless `extract.audit_rate` samples it); provider `none`
+  never calls; the MCP server makes no call. The
   key is read from the macOS Keychain (service `ledgr`, account = provider) at each call and never
   written to disk: `/usr/bin/curl` gets it in a config on stdin and the message from a 0600 file
   under `ledgr-data/tmp/`, deleted after.

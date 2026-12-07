@@ -1394,3 +1394,97 @@ path is inserted plain, not quoted or with escaped spaces; that one file per lin
 **Still unseen live:** whether the clipboard script prompts when it does run (Paste image, or a clipboard holding an
 image and no file reference); whether a thumbnail draws now that an attachment line exists.
 
+## 21. Asks declared first in the reading copies (2026-12-07, branch `asks-declared-first`, not installed)
+
+What the extractor's model finds in a reply the agent declared nothing in is now a candidate, `status:
+"unconfirmed"` (`store.js`, `BUILD-NOTES-mod.md` 23): never counted, in no lane, with its own two acts. And a counted
+ask is no longer folded away by age: in the real session behind this change a blocking ask three days old sat in the
+closed OLDER THAN A DAY fold while the chip and `open_asks` counted it. Contract `docs/design/Asks.md` 7; built in
+7ebd731 (4: the fold, the row, the dialog, the words, the demo; one of three builders against the contract) and
+2efc0ec (7: `placeOf`). Function names, not line numbers.
+
+### 21.1 Where a row is drawn (`listing.js` `placeOf`; R9)
+
+`placeOf(it, {threshold, now})` -> `"closed" | "deferred" | "unconfirmed" | "older" | "asks" | "mine"`, first match,
+the state from `store.js` `itemVerdict` (the one definition the chip, the snapshot and the MCP server read): closed;
+deferred; a candidate; a suggestion (below the threshold, not promoted) whose `updatedAt` is over a day old, and, as
+before, an open parked question over a day old: `older`; any other agent ask: `asks`; any other parked question:
+`mine`. `laneOf`, `panel.js` `body` (the lanes and the three footer folds), `classOf` (the motion's places: `unc`
+for a candidate, `stale` for `older`) and the footer's counts use it and hold no age rule of their own. So a counted
+ask stays in ASKED OF YOU under its turn however old it is; OLDER THAN A DAY keeps suggestions older than a day and,
+exactly as before, parked questions older than a day (the lead's decision on review: the designer had lifted the
+fold for questions too, but the owner asked about asks, and his lane of questions must not change under him). Its
+title, key and `olderAuto` are unchanged; `olderAuto`'s comment now says a cold session's counted asks are in their
+lane, not under the fold.
+
+### 21.2 The candidate (`listing.js`, `panel.js`)
+
+- `isUnconfirmed(it)` (an agent ask whose verdict is `unconfirmed`), `hintOnly(it)` (a candidate, or one closed
+  before it ever had a level of its own: `levelHint` and no `level`), `promoteLevel(it)` (the hint when blocking or
+  needed, else needed: what Promote gives it), `shownLevel(it)` (none for a hint-only ask: `levelOf` would read
+  "needed" for it), `candidatesOf(items)` (the session's candidates, newest `createdTurn` first, its anchor's turn
+  when it has none, then `seq`).
+- The row (`rowModel`, `glyphOf`, `stateOf`): glyph `?` in `dim`; the pill its kind, dim, never a level (a lapsed
+  one's too); state word "unconfirmed" (`dim`); a lapsed one (`dismissedBy: "lapse"`) reads "not confirmed" (`dim`,
+  `words.js` `dismissedByWords`); quick actions Done and Promote (`quick.promote` for a candidate as for a
+  suggestion; it is no suggestion whatever the threshold), its tooltip naming the level (`unconfirmedPromoteTip`).
+- The fold (`panel.js` `unconfirmedFold`): at the bottom of ASKED OF YOU, after the turn groups, when the session has
+  candidates, one line `unconfirmed (N)` (`unconfirmedLineWords`), closed by default and per session
+  (`this.uncOpen`), its cursor key `unc`, the panel command `ledgr.unconfirmed` toggling it as its click does, with
+  the tooltip `UNCONFIRMED_TIP` ("Read by the extractor in the agent's prose, not declared: not counted. Promote makes
+  one an open ask; the rest close as not confirmed when the next turn ends."). Open: the rows in `candidatesOf`'s
+  order. A new candidate lights the line once (`fx` `unc:<sid>`, as a suggestion's line); a promoted or confirmed
+  one enters its lane as a promoted suggestion does; a lapse animates nothing (it never was in a lane). The lane
+  head's count stays `counts`: a candidate is in no turn group and no count.
+- `laneOf` gives a candidate lane `unconfirmed` (the session's candidates in the fold's order), so the dialog's ⌘↓ /
+  ⌘↑ step through them; a lapsed one is in lane `closed`.
+- The demo: `demo-ask:<blocking|needed|optional>` is now a declaration (a block: an open ask at that level), and
+  `demo-ask:unconfirmed` the model's guess (a candidate: the line lights). `fixtures.js` `demoData`: A13 a candidate
+  (`levelHint: "needed"`, no level; "Confirm the reporting job may be paused during the cutover"), A14 a lapsed one
+  (closed as not confirmed at turn 18), A8 `promoted: true` (found by the extractor, adopted), and A3, two days old
+  and counted, is drawn in its lane under turn 12, not under OLDER THAN A DAY.
+
+### 21.3 The dialog (`detail.js`, `views.js`, `words.js`)
+
+- `answerable(it)`: not closed and not a candidate. Everything that served the answer box asks it: the box is made
+  but not drawn for a candidate, so a Promote shows it at once; ⌘Enter, `detail:answer:`, Copy answer and
+  `setDraft` on a candidate say `unconfirmedNoAnswerWords` ("Ask 13 is unconfirmed: promote it to answer it.")
+  instead; the store refuses its draft anyway.
+- The left column of a candidate (`itemParts`): UNCONFIRMED first, `unconfirmedWords(promoteLevel(it))`
+  ("ledgr's extractor read this in the agent's reply; the agent did not declare it, so it does not count. Promote
+  makes it an open ask (needed). It closes as not confirmed when the next turn ends."); then as an ask, with a dim
+  line "Promote it to answer it" (`PROMOTE_TO_ANSWER`) where ANSWER would be; its options shown, never picked
+  (`views.js` `optionChips`); the foot names no level (`shownLevel`), nor does a lapsed one's.
+- Actions: Promote (primary, the tooltip naming the level) and Done; under ⋯ Not needed, Ask about this and the way to
+  its anchor; no Defer. A lapsed one: RESULT "Not confirmed at turn N; Reopen brings it back as an open ask."
+  (`lapsedWords`), and Reopen.
+- `adapters.js` `asksMode`: the two sentences on the extractor (the session menu's tooltip) each say "what it finds is
+  unconfirmed until the agent declares it or you promote it".
+
+### 21.4 Tests
+
+`test_list.mjs` 580 to 675 (4) to 709 (7): the candidate's row, glyph, pill, state word and quick actions; the lapsed
+row; `candidatesOf`; `placeOf` on every place; the asks lane `["A2","A3","A1","A5","A9","A8","A4","A6","A7"]` at
+`needed` (A9, counted and two days old, in `asks`; at `optional` and `blocking` as Asks.md 9 gives them); an old
+suggestion and an old parked question in `older`. `test_detail.mjs` 1,654 to 1,809 (4) to 1,822 (7): the words,
+`asksMode`'s two sentences, the demo's A13, A14 and A8, the dialog of a candidate (UNCONFIRMED, no answer box, the
+actions) and of a lapsed one, the refusals, the fold and its command through the panel's stubs; a thawed session's
+counted rows in their lanes and its old suggestions in the fold. `test_seams.mjs` i (`BUILD-NOTES-mod.md` 23.8):
+the panel's drawn rows and lane count against `chips()` and `open_asks` on one store, at two thresholds.
+
+### 21.5 Known limits, not seen drawn
+
+- An older turn's group still folds by default (the newest group and one holding an open blocking ask stay open), so
+  a counted needed ask from an old turn is in its lane, on the chip, and one click away.
+- Parked questions: OLDER THAN A DAY still folds open parked questions the chip's `q` counts (21.1). Recorded, not
+  fixed.
+- A cold session's stub keeps its counts as written at the freeze, so the session menu and the chip count its
+  model-made open asks until it thaws; shown, its merged view already draws them as candidates (`mergeCold`
+  converts a file frozen before the store's asks migration, `cold.at` before `d.unconfirmed.at`, since 2e7e032),
+  while `open_asks` still counts them (the outside review's finding, recorded, not fixed).
+- An older build's model-made ask the person reopens, restores or lets wake from Defer under this build is adopted
+  (the promote rule, `store.js` `isGuess`, 2e7e032): it shows as an open, promoted ask with its own level, not a
+  candidate.
+- Not seen drawn: the fold, the candidate's row and dialog, the lapsed row. They are checked through the test stubs
+  and `herdr-app check` only; the build is not installed.
+
