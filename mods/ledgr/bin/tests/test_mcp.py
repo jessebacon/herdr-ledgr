@@ -164,7 +164,13 @@ class Client:
             args = dict(args, items=[dict(it, summary=f"Summary: {it.get('text')}") if isinstance(it, dict) and "summary" not in it
                                      else it for it in args["items"]])
         m = self.req("tools/call", {"name": name, "arguments": args if args is not None else {}}, meta)
-        return m.get("result") or m
+        res = m.get("result") or m
+        sc = res.get("structuredContent") if isinstance(res, dict) else None
+        if isinstance(sc, dict):
+            rendered[0] += 1
+            if text(res) != MCP.render(name, sc) or not isinstance(sc.get("warnings"), list):
+                render_bad.append([name, text(res)[:200], sc.get("warnings")])
+        return res
 
     def init(self, version="2025-06-18"):
         r = self.req("initialize", {"protocolVersion": version, "capabilities": {},
@@ -188,6 +194,21 @@ def text(res):
     return (res.get("content") or [{}])[0].get("text", "")
 
 
+# Asks.md 5.6, Section 9: on every tool call, the text is the server's render() of its structuredContent, and the
+# result carries `warnings`. The server's module is loaded here (it only defines; main() is not run).
+def _server_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ledgr_mcp_under_test", SERVER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+MCP = _server_module()
+rendered, render_bad = [0], []
+resolve_example, declare_example = [None], [None]
+
+
 def strip_entries(entries):
     """A turn file's entries (Asks.md 5.1, v 2) less what the file adds to the ask as spooled: handle, call, settled."""
     return [{k: v for k, v in e.items() if k not in ("handle", "call", "settled")} for e in entries or []]
@@ -207,7 +228,8 @@ class FakeWriter(threading.Thread):
     """Applies `asks` events with source "tool" to snapshot.json, then unlinks them (the real writer
     saves store.json and snapshot.json before it unlinks). It drops nothing (Asks.md 3.3 item 3: a second
     call of the turn adds; replaces_turn is never read); an ask with the text of an open one updates it in
-    place."""
+    place. It writes what store.js snapshot() writes (Asks.md 3.5): a resolved ask leaves `items` and enters
+    asks[sid].closed ({h, how, turn, at, text}, newest first), and asks[sid].next is the session's counter."""
 
     def __init__(self):
         super().__init__(daemon=True)
@@ -230,15 +252,29 @@ class FakeWriter(threading.Thread):
                     pass
             time.sleep(0.02)
 
+    @staticmethod
+    def entry(snap, sid, items):
+        """asks[sid] as snapshot() writes it, its counter past every handle the session's items hold."""
+        amap = snap.setdefault("asks", {})
+        ent = amap.setdefault(sid, {"next": 1, "closed": []})
+        ent.setdefault("closed", [])
+        hs = [int(it["handle"][1:]) for it in items if it.get("direction") == "agent_to_human"
+              and (it.get("anchor") or {}).get("sessionId") == sid and re.match(r"^A\d+$", str(it.get("handle")))]
+        ent["next"] = max([ent.get("next") or 1] + [h + 1 for h in hs])
+        return ent
+
     def resolve(self, ev):
-        """store.js act("resolve") plus the contract: resolvedBy "agent" when actor is "agent"."""
+        """store.js act("resolve") plus the contract: resolvedBy "agent" when actor is "agent"; the item leaves
+        snapshot.json's items for asks[sid].closed, as snapshot() writes it."""
         path = os.path.join(DATA, "snapshot.json")
         snap = rjson(path, {"v": 1, "items": []})
-        for it in snap["items"]:
+        for it in list(snap["items"]):
             if it.get("id") == ev["item"] and it["anchor"]["sessionId"] == ev["session_id"]:
-                it.update(status="resolved", resolvedAt=ev["at"], updatedAt=ev["at"])
-                if ev.get("actor") == "agent":
-                    it["resolvedBy"] = "agent"
+                ent = self.entry(snap, ev["session_id"], snap["items"])
+                snap["items"].remove(it)
+                how = "agent" if ev.get("actor") == "agent" else "person"
+                ent["closed"].insert(0, {"h": it["handle"], "how": how, "turn": ev.get("turn"), "at": ev["at"],
+                                         "text": it.get("text") or ""})
         wjson(path, snap)
 
     def apply(self, ev):
@@ -246,7 +282,8 @@ class FakeWriter(threading.Thread):
         snap = rjson(path, {"v": 1, "items": []})
         items, sid, turn, now = snap["items"], ev["session_id"], ev["turn"], int(time.time() * 1000)
         mine = [it for it in items if it.get("direction") == "agent_to_human" and it["anchor"]["sessionId"] == sid]
-        nxt = max([int(it["handle"][1:]) for it in mine] + [0]) + 1
+        ent = self.entry(snap, sid, items)
+        nxt = ent["next"]
         for a in ev["asks"]:
             k = A.norm_key(a["text"])
             # Asks.md 3.3.2: a declaration naming an unconfirmed ask (repeat_of, else its text) confirms it: the
@@ -272,6 +309,7 @@ class FakeWriter(threading.Thread):
                           "anchor": {"sessionId": sid, "turn": turn, "hash": a["hash"]}, "createdTurn": turn,
                           "createdAt": now, "updatedAt": now})
             nxt += 1
+        ent["next"] = nxt
         snap["updatedAt"] = now
         wjson(path, snap)
 
@@ -507,18 +545,20 @@ def cold_section():
     oc = c.call("open_asks")
     check("open_asks, cold: the same result as warm (read from the file, no wait, no cold key)",
           ow.get("structuredContent") == oc.get("structuredContent") and text(ow) == text(oc) and "cold" not in oc["structuredContent"]
-          and [x["handle"] for x in oc["structuredContent"]["open"]] == ["A1", "A2", "A6", "A10", "A11", "A12"], [text(ow), text(oc)])
+          and [x["handle"] for x in oc["structuredContent"]["open"]] == ["A12", "A11", "A10", "A1", "A2", "A6"], [text(ow), text(oc)])
     r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "decide", "text": "cold item a1."}]})
     sc, tx = r.get("structuredContent") or {}, text(r)
     evs = take_events()
     check("declare_asks, cold and readable, no writer: a repeat of A1 found in the file, its event sent, no cold lines",
-          not r.get("isError") and sc.get("ok") and sc.get("repeats") == [{"item": 1, "of": "A1", "status": "open", "match": "text"}]
+          not r.get("isError") and sc.get("ok") and sc.get("repeats") == [{"item": 1, "of": "A1", "status": "open", "match": "text", "effect": "revised"}]
           and "cold" not in sc and "cannot read" not in tx and len(evs) == 1 and evs[0]["asks"][0]["repeat_of"] == "rq_ca1", [sc, tx])
     r = c.call("resolve_asks", {"handles": ["A2", "A3", "A99"]})
     sc = r.get("structuredContent") or {}
     evs = take_events()
-    check("resolve_asks, cold and readable: A2 (answered, in the file) closed by its id; A3 resolved is unknown (the snapshot has no closed item), A99 unknown",
-          sc.get("resolved") == ["A2"] and sc.get("unknown") == ["A3", "A99"] and "cold" not in sc and len(evs) == 1
+    check("resolve_asks, cold and readable: A2 (answered, in the file) closed by its id; A3, resolved in the file, already "
+          "closed with its how (Asks.md 5.5: a cold session's closed asks from its file); A99 unknown",
+          sc.get("resolved") == ["A2"] and sc.get("already_closed") == ["A3"] and sc.get("unknown") == ["A99"]
+          and {"handle": "A3", "result": "already_closed", "how": "person"} in sc.get("results", []) and "cold" not in sc and len(evs) == 1
           and evs[0]["item"] == "rq_ca2" and evs[0]["handle"] == "A2", [sc, evs])
     c.close()
 
@@ -564,7 +604,9 @@ def cold_section():
           "applied once that is fixed (the user's panel offers Try again)." in tx
           and "Tell the user in your reply, and list these items there." in tx and "Handles are pending" not in tx
           and "do not list these items in prose" not in tx
-          and tx.splitlines()[-2:] == ["Then end your reply with this line:", "ledgr: 3 items for you, 2 blocking"], tx)
+          and tx.splitlines()[-2:] == ["Tell the user what the warnings say, list these items in your reply, then end it with the pointer line.", "ledgr: 3 items for you, 2 blocking"]
+          and sc.get("do_next") == "Tell the user what the warnings say, list these items in your reply, then end it with the pointer line."
+          and [w["code"] for w in sc.get("warnings", [])] == ["cold_unreadable"], tx)
     st = rjson(os.path.join(DATA, "mcp", SC, "12.json"), {})
     # Asks.md 5.1, 5.2: the turn's earlier declarations stand (the first call's ask replaced in place by its text, the
     # thawed A13 kept). This session's items cannot be read, so A13 counts by its level ("pending"), as the new two.
@@ -579,7 +621,7 @@ def cold_section():
     hev = [rjson(os.path.join(held_dir, n), {}) for n in held]
     check("resolve_asks, unreadable: A1 and A4 sent by handle (item null), held; Q1 a question; ok, writer held",
           sc.get("ok") is True and not r.get("isError") and sc.get("resolved") == ["A1", "A4"] and sc.get("unchecked") == ["A1", "A4"]
-          and sc.get("unknown") == ["Q1"] and sc.get("writer") == "held" and len(hev) == 2
+          and sc.get("not_asks") == ["Q1"] and sc.get("unknown") == [] and sc.get("writer") == "held" and len(hev) == 2
           and all(e.get("item") is None and e.get("actor") == "agent" and e.get("turn") == 12 for e in hev)
           and sorted(e.get("handle") for e in hev) == ["A1", "A4"], [sc, hev])
     check("resolve_asks, unreadable: the words (kept, why, Try again, tell the user and list the asks closed); cold in the data",
@@ -638,7 +680,7 @@ def cold_section():
     r = c.call("open_asks")
     sc, tx = r.get("structuredContent") or {}, text(r)
     check("open_asks, faulted but readable here: listed from the file, with a note; cold in the data",
-          [x["handle"] for x in sc.get("open", [])] == ["A1", "A2", "A6", "A10", "A11", "A12"] and sc.get("cold", {}).get("fault") == "not valid JSON"
+          [x["handle"] for x in sc.get("open", [])] == ["A12", "A11", "A10", "A1", "A2", "A6"] and sc.get("cold", {}).get("fault") == "not valid JSON"
           and f"Note: ledgr's writer cannot read this session's earlier items (cold/{cname}: not valid JSON); they are listed from that file" in tx, tx)
     r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Kept while nobody writes"}]})
     sc, tx = r.get("structuredContent") or {}, text(r)
@@ -712,8 +754,10 @@ def unconfirmed_section():
     set_map("t99", SID, 9)
     r = c.call("open_asks")
     sc, tx = r.get("structuredContent") or {}, text(r)
-    check("open_asks: candidates under unconfirmed (5.4's rows, newest first), never under open; the lapsed one among the dismissed",
-          [x["handle"] for x in sc.get("open", [])] == ["A22"] and [x["handle"] for x in sc.get("dismissed", [])] == ["A23"]
+    check("open_asks: candidates under unconfirmed (5.4's rows, newest first), never under open; the lapsed one among the "
+          "closed (how lapsed, its turn), not the dismissed (how dismissed only)",
+          [x["handle"] for x in sc.get("open", [])] == ["A22"] and sc.get("dismissed") == []
+          and sc.get("closed") == [{"handle": "A23", "how": "lapsed", "turn": 8, "text": "Check the staging page"}]
           and sc.get("unconfirmed") == [
               {"handle": "A21", "state": "unconfirmed", "counted": False, "level_hint": "needed", "kind": "do",
                "text": "Send the sandbox API key", "origin": "extracted", "turn": 8, "created_turn": 8},
@@ -722,7 +766,7 @@ def unconfirmed_section():
           and sc.get("unconfirmed_more") == 0, sc)
     check("open_asks text: the candidates in their own list, the lapsed one said as not confirmed, another session's not at all",
           "Unconfirmed: read by ledgr's extractor in your prose" in tx and "- A20 do: Run the nightly export" in tx
-          and "A23 dismissed needed/do: Check the staging page (unconfirmed, closed as not confirmed" in tx and "A24" not in tx, tx)
+          and "- A23 not confirmed, lapsed at turn 8: Check the staging page" in tx and "A24" not in tx, tx)
     r = c.call("declare_asks", {"items": [{"repeat_of": "A20", "level": "needed", "kind": "provide",
                                            "text": "Paste the row count of tonight's export", "summary": "Run it, paste the count."}]})
     sc, tx = r.get("structuredContent") or {}, text(r)
@@ -731,7 +775,7 @@ def unconfirmed_section():
           "reaches the writer as that item's: the same handle A20, declared, open",
           sc.get("handles") == ["A20"] and sc.get("items", [{}])[0].get("repeat_status") == "unconfirmed"
           and sc.get("items", [{}])[0].get("repeat_match") == "handle"
-          and sc.get("repeats") == [{"item": 1, "of": "A20", "status": "unconfirmed", "match": "handle"}]
+          and sc.get("repeats") == [{"item": 1, "of": "A20", "status": "unconfirmed", "match": "handle", "effect": "confirmed"}]
           and a20.get("status") == "open" and a20.get("origin") == "tool" and a20.get("text") == "Paste the row count of tonight's export"
           and "confirms unconfirmed A20" in tx and "is not an open" not in tx, [sc, a20, tx])
     check("...the result lists the candidates left (5.2's rows: handle, turn, origin, text), A20 no longer among them",
@@ -741,7 +785,7 @@ def unconfirmed_section():
     r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "provide", "text": "send the sandbox API key."}]})
     sc = r.get("structuredContent") or {}
     check("declare_asks with a candidate's text and no repeat_of: matched by text (status unconfirmed), the same handle A21; none left",
-          sc.get("handles") == ["A21"] and sc.get("repeats") == [{"item": 1, "of": "A21", "status": "unconfirmed", "match": "text"}]
+          sc.get("handles") == ["A21"] and sc.get("repeats") == [{"item": 1, "of": "A21", "status": "unconfirmed", "match": "text", "effect": "confirmed"}]
           and sc.get("unconfirmed") == [] and sc.get("unconfirmed_more") == 0, sc)
     # A candidate of this very turn (an extraction, then a `!` reply that declares): still known.
     items = rjson(snap_path, {}).get("items", []) + [cand("A26", "Approve the vendor contract", turn=10)]
@@ -749,16 +793,17 @@ def unconfirmed_section():
     r = c.call("declare_asks", {"items": [{"repeat_of": "A26", "level": "blocking", "kind": "do", "text": "Approve the vendor contract in the portal"}]})
     sc = r.get("structuredContent") or {}
     check("a candidate created in this turn stays a known handle (it never comes from a declare_asks of the turn)",
-          sc.get("repeats") == [{"item": 1, "of": "A26", "status": "unconfirmed", "match": "handle"}] and sc.get("handles") == ["A26"], sc)
+          sc.get("repeats") == [{"item": 1, "of": "A26", "status": "unconfirmed", "match": "handle", "effect": "confirmed"}]
+          and sc.get("handles") == ["A26"], sc)
     items = rjson(snap_path, {}).get("items", []) + [cand("A27", "Rename the export bucket", turn=10)]
     wjson(snap_path, {"v": 1, "items": items})
     n_acts = len(fw.acts)
     r = c.call("resolve_asks", {"handles": ["A27"]})
     sc = r.get("structuredContent") or {}
-    a27 = next((it for it in rjson(snap_path, {}).get("items", []) if it.get("handle") == "A27"), {})
+    a27 = next((c for c in ((rjson(snap_path, {}).get("asks") or {}).get(SID) or {}).get("closed", []) if c.get("h") == "A27"), {})
     check("resolve_asks closes a candidate by handle: one act event for its item, resolved by the agent; none left",
           sc.get("resolved") == ["A27"] and len(fw.acts) == n_acts + 1 and fw.acts[-1].get("item") == "rq_a27"
-          and a27.get("status") == "resolved" and a27.get("resolvedBy") == "agent" and sc.get("unconfirmed") == []
+          and a27.get("how") == "agent" and sc.get("unconfirmed") == []
           and sc.get("unconfirmed_more") == 0, [sc, a27])
     fw.stop = True
     fw.join(2)
@@ -781,6 +826,223 @@ def unconfirmed_section():
           [x["handle"] for x in sc.get("unconfirmed", [])] == [f"A{n}" for n in range(54, 46, -1)] and sc.get("unconfirmed_more") == 17, sc)
     check("unconfirmed server exits 0", c.close() == 0)
     take_events()
+    if saved is None:
+        os.unlink(snap_path)
+    else:
+        wjson(snap_path, saved)
+
+
+def results_section():
+    """Asks.md commit 6: where a handle is looked up (5.5: the session's rows, snapshot.json's asks[sid].closed, its
+    counter `next`, below it the archive, within its bounds), resolve_asks' results (5.3), declare_asks' effects
+    (5.2), open_asks' rows, closed list, order and totals (5.4), and the library's closed_how (the mirror of store.js
+    closedHow)."""
+    import ledgr_extract as X
+    print("== results and the JSON (Asks.md 5.2 to 5.6)")
+    snap_path = os.path.join(DATA, "snapshot.json")
+    saved = rjson(snap_path)
+    now = int(time.time() * 1000)
+    S3 = "44444444-5555-6666-7777-888888888888"
+    hour, day = 3600_000, 86400_000
+
+    # The library: closed_how word for word as closedHow, closed_entry's turn.
+    for it, want in [({"status": "resolved"}, "person"), ({"status": "resolved", "resolvedBy": "agent"}, "agent"),
+                     ({"status": "resolved", "resolvedBy": "answer"}, "answer"), ({"status": "resolved", "resolvedBy": "branch"}, "branch"),
+                     ({"status": "resolved", "resolvedBy": "robot"}, "person"), ({"status": "dismissed"}, "dismissed"),
+                     ({"status": "dismissed", "dismissedBy": "lapse"}, "lapsed"), ({"status": "dismissed", "dismissedBy": "clear"}, "cleared"),
+                     ({"status": "open"}, None), ({"status": "unconfirmed"}, None), ({}, None)]:
+        check(f"closed_how {json.dumps(it)} is {want} (store.js closedHow)", X.closed_how(it) == want, X.closed_how(it))
+    check("closed_entry: an answered one's turn is the answer's",
+          X.closed_entry({"handle": "A1", "status": "resolved", "resolvedBy": "answer", "answeredTurn": 4, "resolvedTurn": 6,
+                          "resolvedAt": 5, "text": "t"}) == {"h": "A1", "how": "answer", "turn": 4, "at": 5, "text": "t"})
+
+    def ask(h, text_, status="open", turn=2, **kw):
+        it = {"id": "rq_r" + h.lower(), "handle": h, "direction": "agent_to_human", "text": text_, "status": status,
+              "level": "needed", "kind": "decide", "origin": "tool", "anchor": {"sessionId": S3, "turn": turn, "hash": "x"},
+              "sessionId": S3, "createdTurn": turn, "createdAt": now - 5 * hour, "updatedAt": now - 5 * hour}
+        it.update(kw)
+        return it
+
+    items = [ask("A1", "Pick the payment provider", level="blocking"), ask("A2", "Send the sandbox key", turn=3),
+             ask("A3", "Choose the invoice font", "answered", answer="serif"), ask("A4", "Approve the copy", "deferred"),
+             ask("A5", "Consider a digest", level="optional"),
+             ask("A6", "Run the export", "unconfirmed", levelHint="needed", origin="extract_model", unconfirmedAt=now - hour)]
+    items[5].pop("level")
+    amap = {S3: {"next": 60, "closed": [
+        {"h": "A7", "how": "agent", "turn": 4, "at": now - hour, "text": "Rotate the token"},
+        {"h": "A8", "how": "answer", "turn": 5, "at": now - 2 * hour, "text": "Name the bucket"},
+        {"h": "A9", "how": "lapsed", "turn": 5, "at": now - 3 * hour, "text": "Check the staging page"},
+        {"h": "A10", "how": "person", "turn": None, "at": now - 9 * day, "text": "An old one"}]}}
+    wjson(snap_path, {"v": 1, "updatedAt": now, "items": items, "cold": {}, "asks": amap})
+    arch = os.path.join(DATA, "archive", X.safe_name(S3))
+    os.makedirs(arch, exist_ok=True)
+    line = lambda h, sid=S3, **kw: json.dumps(dict({"id": "rq_x" + h.lower(), "handle": h, "direction": "agent_to_human",
+                                                    "text": f"Archived {h}", "status": "resolved", "resolvedBy": "agent",
+                                                    "resolvedTurn": 2, "resolvedAt": now - 20 * day,
+                                                    "anchor": {"sessionId": sid, "turn": 2}}, **kw))
+    with open(os.path.join(arch, f"items-{now - 20 * day}-aaaaaa.jsonl"), "w") as f:
+        f.write("\n".join([line("A20"), line("A21", sid=OTHER), line("A23", handleWas="A22"),
+                           line("A25", direction="human_to_agent")]) + "\n")
+    with open(os.path.join(arch, "2026-11.jsonl"), "w") as f:
+        f.write(line("A24") + "\n")
+    sa = X.session_asks(S3)
+    check("session_asks: next and closed from snapshot.json's asks map (newest first)",
+          sa["next"] == 60 and [c["h"] for c in sa["closed"]] == ["A7", "A8", "A9", "A10"], [sa["next"], sa["closed"]])
+    look = {h: X.lookup_handle(S3, h, sa)["result"] for h in ("A1", "A7", "A20", "A21", "A22", "A23", "A24", "A25", "A59", "A60", "Q3")}
+    check("lookup_handle (5.5): a row, a closed one, the archive's (its handle, session and direction only: not another "
+          "session's, not a handleWas, not a question, not a legacy month file), not recorded below next, unknown at it, "
+          "not an ask",
+          look == {"A1": "row", "A7": "already_closed", "A20": "already_closed", "A21": "not_recorded", "A22": "not_recorded",
+                   "A23": "already_closed", "A24": "not_recorded", "A25": "not_recorded", "A59": "not_recorded",
+                   "A60": "unknown", "Q3": "not_an_ask"}, look)
+    check("archive_lookup: how and turn from the archived line", X.archive_lookup(S3, "A20") == {
+        "h": "A20", "how": "agent", "turn": 2, "at": now - 20 * day, "text": "Archived A20"}, X.archive_lookup(S3, "A20"))
+    # The bounds: the newest ARCHIVE_LOOK_FILES files, and no more than ARCHIVE_LOOK_BYTES.
+    bd = os.path.join(DATA, "archive", "bounds-session")
+    os.makedirs(bd, exist_ok=True)
+    for i in range(X.ARCHIVE_LOOK_FILES + 2):
+        with open(os.path.join(bd, f"items-{1795000000000 + i}-b{i:05d}.jsonl"), "w") as f:
+            f.write(line(f"A{100 + i}", sid="bounds-session") + "\n")
+    check(f"archive_lookup reads the newest {X.ARCHIVE_LOOK_FILES} files only",
+          X.archive_lookup("bounds-session", f"A{100 + X.ARCHIVE_LOOK_FILES + 1}") is not None
+          and X.archive_lookup("bounds-session", "A102") is not None and X.archive_lookup("bounds-session", "A101") is None)
+    with open(os.path.join(bd, f"items-{1796000000000}-zzzzzz.jsonl"), "w") as f:
+        f.write(line("A999", sid="bounds-session") + "\n" + ("x" * (X.ARCHIVE_LOOK_BYTES + 10)) + "\n")
+    check("...and stops before a file that would pass ARCHIVE_LOOK_BYTES", X.archive_lookup("bounds-session", "A999") is None
+          and X.archive_lookup("bounds-session", "A120") is None)
+    shutil.rmtree(bd)
+
+    take_events()
+    c = Client(wait_ms=300)
+    c.init()
+    set_map("t99", S3, 6, prompt_id="p6")
+    r = c.call("resolve_asks", {"handles": ["A1", "A7", "A8", "A9", "A20", "A21", "A24", "A59", "A60", "Q3", "x"]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    evs = take_events()
+    check("resolve_asks (5.3): a result per handle: resolved, already_closed with how and turn (the agent's, an answer, a "
+          "lapse, the archive's), not_recorded below next, unknown at it, not_an_ask",
+          sc.get("results") == [
+              {"handle": "A1", "result": "resolved"},
+              {"handle": "A7", "result": "already_closed", "how": "agent", "turn": 4},
+              {"handle": "A8", "result": "already_closed", "how": "answer", "turn": 5},
+              {"handle": "A9", "result": "already_closed", "how": "lapsed", "turn": 5},
+              {"handle": "A20", "result": "already_closed", "how": "agent", "turn": 2},
+              {"handle": "A21", "result": "not_recorded"}, {"handle": "A24", "result": "not_recorded"},
+              {"handle": "A59", "result": "not_recorded"}, {"handle": "A60", "result": "unknown"},
+              {"handle": "Q3", "result": "not_an_ask"}, {"handle": "X", "result": "not_an_ask"}]
+          and sc.get("resolved") == ["A1"] and sc.get("already_closed") == ["A7", "A8", "A9", "A20"]
+          and sc.get("not_recorded") == ["A21", "A24", "A59"] and sc.get("unknown") == ["A60"] and sc.get("not_asks") == ["Q3", "X"]
+          and len(evs) == 1 and evs[0].get("item") == "rq_ra1", [sc, evs])
+    check("resolve_asks' text, in R7's words",
+          "Already closed: A7 (closed by the agent at turn 4), A8 (answered at turn 5), A9 (not confirmed, lapsed at turn 5), "
+          "A20 (closed by the agent at turn 2)." in tx
+          and "Not recorded: A21 (issued once, no longer recorded), A24 (issued once, no longer recorded), A59 (issued once, "
+              "no longer recorded)." in tx
+          and "Unknown: A60 (never issued)." in tx and "Not an ask: Q3, X." in tx, tx)
+    check("resolve_asks: totals and turn_declared (the session's, as they stand)",
+          sc.get("totals") == {"counted": 2, "blocking": 1, "unconfirmed": 1} and sc.get("turn_declared") == []
+          and isinstance(sc.get("warnings"), list)
+          and sc.get("notes") == ["Q3 is a parked question, not an ask; resolve_asks closes asks only"], sc)
+    resolve_example[0] = sc
+
+    r = c.call("open_asks")
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    check("open_asks (5.4): counted first (blocking, then the newer), then answered, deferred, suggestions; each row's "
+          "state; the candidate apart; closed of 7 days with how, newest first",
+          [(x["handle"], x["state"], x["counted"]) for x in sc.get("open", [])] == [
+              ("A1", "open", True), ("A2", "open", True), ("A3", "answered", False), ("A4", "deferred", False),
+              ("A5", "suggestion", False)]
+          and [x["handle"] for x in sc.get("unconfirmed", [])] == ["A6"]
+          and sc.get("closed") == [{"handle": "A7", "how": "agent", "turn": 4, "text": "Rotate the token"},
+                                   {"handle": "A8", "how": "answer", "turn": 5, "text": "Name the bucket"},
+                                   {"handle": "A9", "how": "lapsed", "turn": 5, "text": "Check the staging page"}]
+          and sc.get("dismissed") == []
+          and sc.get("totals") == {"counted": 2, "blocking": 1, "suggestions": 1, "answered": 1, "deferred": 1,
+                                   "unconfirmed": 1, "listed": 5, "omitted": 0}, sc)
+    check("open_asks' text: the closed in R7's words", "- A8 answered at turn 5: Name the bucket" in tx
+          and "- A9 not confirmed, lapsed at turn 5: Check the staging page" in tx and "A10" not in tx, tx)
+
+    r = c.call("declare_asks", {"items": [
+        {"repeat_of": "A20", "level": "needed", "kind": "do", "text": "Archive the old invoices again"},
+        {"repeat_of": "A59", "level": "needed", "kind": "do", "text": "Something issued once"},
+        {"repeat_of": "A60", "level": "needed", "kind": "do", "text": "Something never issued"},
+        {"level": "blocking", "kind": "provide", "text": "send the sandbox key."},
+        {"repeat_of": "A6", "level": "needed", "kind": "do", "text": "Run the export and paste the count"},
+        {"repeat_of": "A3", "level": "needed", "kind": "decide", "text": "Choose the invoice font"},
+        {"repeat_of": "A7", "level": "blocking", "kind": "do", "text": "Rotate the token again"},
+        {"level": "needed", "kind": "do", "text": "A fresh one"}]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    got = [(x["item"], x["effect"], x.get("repeat_of"), x.get("closed"), x.get("repeat_result")) for x in sc.get("items", [])]
+    check("declare_asks (5.2): each item's effect: raised_again (the archive's A20, the agent's A7, with closed {how, "
+          "turn}), new with repeat_result (not_recorded, unknown), revised (by its text), confirmed, reopened, new",
+          got == [(1, "raised_again", "A20", {"how": "agent", "turn": 2}, None), (2, "new", None, None, "not_recorded"),
+                  (3, "new", None, None, "unknown"), (4, "revised", "A2", None, None), (5, "confirmed", "A6", None, None),
+                  (6, "reopened", "A3", None, None), (7, "raised_again", "A7", {"how": "agent", "turn": 4}, None),
+                  (8, "new", None, None, None)], got)
+    check("declare_asks: state and counted per row (pending: no writer), pointer_counts the pointer's, do_next, totals, "
+          "warnings (handles pending), the quote-free notes",
+          all(x["state"] == "pending" and x["counted"] is True for x in sc.get("items", []))
+          and sc.get("pointer") == "ledgr: 8 items for you, 2 blocking" and sc.get("pointer_counts") == {"items": 8, "blocking": 2}
+          and sc.get("do_next") == "End your reply with the pointer line; do not list these items in prose or in a ledgr-asks block."
+          and sc.get("totals") == {"counted": 2, "blocking": 1, "unconfirmed": 1}
+          and [w["code"] for w in sc.get("warnings", [])] == ["handles_pending"] and sc.get("notes") == [], sc)
+    check("declare_asks' text: each effect in words", "[raises A20 again (closed by the agent at turn 2): a new item]" in tx
+          and "[repeat_of names no recorded ask (issued once, no longer recorded): recorded as new]" in tx
+          and "[repeat_of names no recorded ask (never issued): recorded as new]" in tx
+          and "[confirms unconfirmed A6: now declared, under the same handle]" in tx and "[re-opens answered A3]" in tx, tx)
+    ev = (take_events() or [{}])[0]
+    check("...the event: repeat_of the archived handle kept (the store links it), none for the unknown ones",
+          [a.get("repeat_of_handle") for a in ev.get("asks", [])] == ["A20", None, None, "A2", "A6", "A3", "A7", None], ev.get("asks"))
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "A fresh one", "summary": "Again, reworded."}]})
+    sc = r.get("structuredContent") or {}
+    check("a second call with the text of an item this turn declared: effect same_turn", [x["effect"] for x in sc.get("items", [])]
+          == ["same_turn"], sc.get("items"))
+    take_events()
+    cfg_p = os.path.join(DATA, "config.json")
+    cfg_was = open(cfg_p, "rb").read() if os.path.exists(cfg_p) else None
+    wjson(cfg_p, {"asks": {"handoff": "both"}})
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Another one"}]})
+    check("asks.handoff both: do_next says to list the items as usual", (r.get("structuredContent") or {}).get("do_next")
+          == "List these items in your reply as usual and end it with the pointer line.", r.get("structuredContent"))
+    if cfg_was is None:
+        os.unlink(cfg_p)
+    else:
+        with open(cfg_p, "wb") as f:
+            f.write(cfg_was)
+    take_events()
+    set_map("t99", S3, 7, prompt_id="p7")
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Consider a digest", "repeat_of": "A5"}]})
+    sc = r.get("structuredContent") or {}
+    take_events()
+    set_map("t99", S3, 8, prompt_id="p8")
+    r = c.call("declare_asks", {"items": []})
+    sc = r.get("structuredContent") or {}
+    check("nothing declared in the turn: no pointer, pointer_counts zero, do_next says to end without one",
+          sc.get("pointer") is None and sc.get("pointer_counts") == {"items": 0, "blocking": 0}
+          and sc.get("do_next") == "Nothing this turn counts as needing the user: end your reply without a pointer line."
+          and text(r).splitlines()[-1] == sc["do_next"], [sc, text(r)])
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "No summary"}]}, raw=True)
+    sc = r.get("structuredContent") or {}
+    check("a refused call keeps its fields and adds explain and do_next (5.2)",
+          sc.get("explain") == ("A summary says exactly what you need from the user and in what form, so they can act on it "
+                                "without rereading your reply. It also says what you have already done or ruled out, what you "
+                                "will do with each possible answer, the answer you recommend and why, and anything that "
+                                "cannot be undone.")
+          and sc.get("do_next") == "Call declare_asks again with a summary on every item." and sc.get("missing_summary") == [1]
+          and sc.get("warnings") == [], sc)
+    # MAX_LIST: 45 suggestions and 2 counted asks; the counted ones are never the ones left out.
+    many = [ask(f"A{200 + i}", f"Suggestion {i}", level="optional", turn=3) for i in range(45)] + \
+        [ask("A300", "Counted one", level="needed", turn=1), ask("A301", "Counted two", level="blocking", turn=1)]
+    wjson(snap_path, {"v": 1, "updatedAt": now, "items": many, "cold": {}, "asks": {S3: {"next": 302, "closed": []}}})
+    r = c.call("open_asks")
+    sc = r.get("structuredContent") or {}
+    hs = [x["handle"] for x in sc.get("open", [])]
+    check("open_asks: at most 40 rows, the counted first (blocking first) and never left out; totals.omitted",
+          len(hs) == 40 and hs[:2] == ["A301", "A300"] and sc.get("totals", {}).get("omitted") == 7
+          and sc.get("totals", {}).get("listed") == 40 and "- and 7 more" in text(r), [hs[:3], sc.get("totals")])
+    c.close()
+    take_events()
+    shutil.rmtree(os.path.join(DATA, "archive", X.safe_name(S3)), ignore_errors=True)
     if saved is None:
         os.unlink(snap_path)
     else:
@@ -818,10 +1080,22 @@ def main():
           "Give each item a summary that stands on its own: exactly what you need and in what form, what you have already "
           "done or ruled out, what you will do with each possible answer, the answer you recommend and why, and anything "
           "that cannot be undone." in ins, ins)
-    check("instructions: under 2,048 characters (the cap a client may put on them)", len(ins) < 2048, len(ins))
+    # Claude Code cuts server instructions past 4,096 characters (2,048 before v2.1.296): Asks.md 8.3's text is
+    # over 2,048, so an older Claude Code would cut its last sentences.
+    check("instructions: under 4,096 characters (the cap Claude Code puts on them)", len(ins) < 4096, len(ins))
+    check("instructions (Asks.md 8.3): the pointer only from a call of this reply; a second call adds; unconfirmed items; "
+          "act on every warning",
+          "end the reply with the pointer line it returns (only a line a call returned in this reply), instead of a "
+          "closing list" in ins
+          and "call resolve_asks with its handle before declaring anything new. A second declare_asks call adds to the "
+              "first: repeat_of revises an item, resolve_asks withdraws it. Items marked unconfirmed were read from your "
+              "prose by ledgr's extractor and do not count: declare each real one with repeat_of set to its handle, and "
+              "leave or resolve the rest. When a ledgr tool answers off: true" in ins
+          and "Act on every warning a tool result carries (warnings): when one says ledgr's writer is not applying "
+              "events, or that ledgr cannot read this session's earlier items, the user" in ins, ins)
     check("instructions: a writer that is not applying events, or a session's earlier items ledgr cannot read: say so "
           "and list the items in the reply",
-          "When a ledgr tool says its writer is not applying events, or that ledgr cannot read this session's earlier "
+          "when one says ledgr's writer is not applying events, or that ledgr cannot read this session's earlier "
           "items, the user cannot see these items in ledgr yet: say so and list them in your reply as well."
           in r.get("instructions", ""), r.get("instructions"))
     check("notifications/initialized: no response", c.silent())
@@ -867,6 +1141,23 @@ def main():
           "resolve_asks withdraws one). Then end your reply with the pointer line this call returns, only when it returns "
           "one, and list nothing in prose." in d["description"] and "replaces the first" not in d["description"]
           and "Call it once" not in d["description"], d["description"])
+    check("repeat_of's description (Asks.md 8.3): revises, confirms or raises again",
+          item["properties"]["repeat_of"]["description"] == "The handle (A7) of a recorded ask this item revises (an open "
+          "one), confirms (an unconfirmed one) or raises again (a closed one).", item["properties"]["repeat_of"])
+    check("resolve_asks' and open_asks' descriptions, word for word (Asks.md 8.3)",
+          tool["resolve_asks"]["description"] == (
+              "Close asks the user has answered or made moot in their latest message, by handle (A4, as open_asks and "
+              "declare_asks give them). Call it before declare_asks in the same reply. Never close an ask the user has "
+              "not addressed; the user can reopen one in the panel. It also withdraws an item you declared and closes an "
+              "unconfirmed one that is not a real ask. note: one line on how it was settled, only if it helps. Each "
+              "handle gets a result, never an error: resolved, already_closed (with how and the turn), not_recorded "
+              "(issued once, no longer found) or unknown (never issued).")
+          and tool["open_asks"]["description"] == (
+              "This session's asks in ledgr, with handles (A7): each with its state (open and counted, suggestion, "
+              "answered, deferred), its level and who recorded it (you, or ledgr's extractor); the unconfirmed ones the "
+              "extractor read in your prose; and the ones closed recently, with how. Check it before declaring so you "
+              "do not raise one again (pass repeat_of when you must), and refer to an ask by its handle."),
+          [tool["resolve_asks"]["description"], tool["open_asks"]["description"]])
     check("open_asks and parked_questions take no parameters",
           all(tool[n]["inputSchema"] == {"type": "object", "additionalProperties": False} for n in ("open_asks", "parked_questions")))
     ra = tool["resolve_asks"]
@@ -1212,20 +1503,39 @@ def main():
           ea[0].get("repeat_of") == "rq_a5" and ea[0].get("repeat_of_handle") == "A5", ea[0])
     check("repeat by handle: repeat_of A6 (dismissed yesterday) is kept", ea[1].get("repeat_of") == "rq_a6"
           and ea[1].get("repeat_of_handle") == "A6", ea[1])
-    check("no repeat: dismissed over 7 days ago (A7), an unknown handle (A99), an ask created this turn (A9)",
-          all(e.get("repeat_of") is None for e in ea[2:]), ea[2:])
-    check("repeats reported: which item, which handle, its status, how it matched",
-          sc.get("repeats") == [{"item": 1, "of": "A5", "status": "open", "match": "text"},
-                                {"item": 2, "of": "A6", "status": "dismissed", "match": "handle"}], sc.get("repeats"))
-    check("repeats in the text; the unknown handle noted", "same as open A5" in tx and "raises dismissed A6 again" in tx
-          and "'A99'" in tx, tx)
+    check("no repeat: dismissed over 7 days ago by its text (A7), an unknown handle (A99)",
+          all(e.get("repeat_of") is None for e in ea[2:4]), ea[2:4])
+    check("an ask created this turn is known now (Asks.md 5.2): the same text names it (A9)",
+          ea[4].get("repeat_of") == "rq_a9" and ea[4].get("repeat_of_handle") == "A9", ea[4])
+    check("repeats reported: which item, which handle, its status, how it matched, its effect",
+          sc.get("repeats") == [{"item": 1, "of": "A5", "status": "open", "match": "text", "effect": "revised"},
+                                {"item": 2, "of": "A6", "status": "dismissed", "match": "handle", "effect": "raised_again"},
+                                {"item": 5, "of": "A9", "status": "open", "match": "text", "effect": "revised"}], sc.get("repeats"))
+    check("each item's effect (Asks.md 5.2): revised, raised_again with closed {how, turn}, new, new with repeat_result "
+          "unknown (A99, never issued: the snapshot has no counter, so not found)",
+          [(x.get("effect"), x.get("closed"), x.get("repeat_result")) for x in sc.get("items", [])] == [
+              ("revised", None, None), ("raised_again", {"how": "dismissed", "turn": None}, None), ("new", None, None),
+              ("new", None, "unknown"), ("revised", None, None)], sc.get("items"))
+    check("repeats in the text; the unknown repeat_of said", "same as open A5" in tx
+          and "raises A6 again (dismissed by the user): a new item" in tx
+          and "repeat_of names no recorded ask (never issued): recorded as new" in tx and "is not an open" not in tx, tx)
 
     print("== open_asks")
     r = c.call("open_asks")
     sc, tx = r.get("structuredContent") or {}, text(r)
-    check("open_asks: this session's open (A5, A9) and recently dismissed (A6), handles and levels",
-          [x["handle"] for x in sc.get("open", [])] == ["A5", "A9"] and [x["handle"] for x in sc.get("dismissed", [])] == ["A6"]
-          and sc["open"][0]["options"] == ["fast", "safe"] and "A5 open needed/decide" in tx and "A8" not in tx and "A7" not in tx, [sc, tx])
+    check("open_asks: this session's open (A9, then A5: the newer created_turn first) and recently dismissed (A6), handles "
+          "and levels",
+          [x["handle"] for x in sc.get("open", [])] == ["A9", "A5"] and [x["handle"] for x in sc.get("dismissed", [])] == ["A6"]
+          and sc["open"][1]["options"] == ["fast", "safe"] and "A5 open needed/decide" in tx and "A8" not in tx and "A7" not in tx, [sc, tx])
+    check("open_asks (Asks.md 5.4): each row's state, counted, origin, turn and created_turn; closed of the last 7 days "
+          "with how (A6, not A7 of 10 days ago); totals; warnings and notes empty",
+          [(x["state"], x["counted"], x["origin"], x["turn"], x["created_turn"]) for x in sc.get("open", [])]
+          == [("open", True, "declared", 6, 6), ("open", True, "declared", 1, 1)]
+          and sc.get("closed") == [{"handle": "A6", "how": "dismissed", "turn": None, "text": "Rotate the staging key"}]
+          and sc.get("totals") == {"counted": 2, "blocking": 0, "suggestions": 0, "answered": 0, "deferred": 0,
+                                   "unconfirmed": 0, "listed": 2, "omitted": 0}
+          and sc.get("threshold") == "needed" and sc.get("warnings") == [] and sc.get("notes") == []
+          and "- A6 dismissed by the user: Rotate the staging key" in tx, [sc, tx])
 
     print("== parked_questions")
     r = c.call("parked_questions")
@@ -1254,11 +1564,18 @@ def main():
     r = c.call("resolve_asks", {"handles": ["a5", "[A4]", "A6", "A3", "A99", "A8", "Q1", "A5"],
                                 "note": "  The user picked\n  safe.  "})
     sc, tx = r.get("structuredContent") or {}, text(r)
-    check("resolve: open A5 and answered A4 resolved; dismissed A6 and resolved A3 already closed; A99, another "
-          "session's A8 and a question Q1 unknown; duplicates and case folded; not an error",
+    check("resolve: open A5 and answered A4 resolved; dismissed A6 and resolved A3 already closed; A99 and another "
+          "session's A8 unknown (an older snapshot: no counter, so with a reason); Q1 not an ask; duplicates and case "
+          "folded; not an error",
           not r.get("isError") and sc.get("ok") is True and sc.get("resolved") == ["A5", "A4"]
-          and sc.get("already_closed") == ["A6", "A3"] and sc.get("unknown") == ["A99", "A8", "Q1"]
-          and sc.get("session_id") == SID and sc.get("turn") == 6, sc)
+          and sc.get("already_closed") == ["A6", "A3"] and sc.get("unknown") == ["A99", "A8"] and sc.get("not_asks") == ["Q1"]
+          and sc.get("not_recorded") == [] and sc.get("session_id") == SID and sc.get("turn") == 6, sc)
+    check("resolve (Asks.md 5.3): one result per handle, in order, with how for the closed ones and the reason for the "
+          "unknown ones",
+          [(x["handle"], x["result"], x.get("how")) for x in sc.get("results", [])] == [
+              ("A5", "resolved", None), ("A4", "resolved", None), ("A6", "already_closed", "dismissed"),
+              ("A3", "already_closed", "person"), ("A99", "unknown", None), ("A8", "unknown", None), ("Q1", "not_an_ask", None)]
+          and all("no handle counter" in x.get("reason", "") for x in sc["results"] if x["result"] == "unknown"), sc.get("results"))
     evs = take_events()                          # two files in the same ms sort by their random part
     byh = {e.get("handle"): e for e in evs}
     e5, e4 = byh.get("A5", {}), byh.get("A4", {})
@@ -1270,9 +1587,11 @@ def main():
           and (e5.get("item"), e5.get("handle"), e4.get("item"), e4.get("handle")) == ("rq_a5", "A5", "rq_a4", "A4")
           and sc.get("event_ids") == [e5.get("id"), e4.get("id")], evs)
     check("resolve: the text names each list, the question, and that no writer has applied it yet",
-          "ledgr closed A5, A4 as resolved by the agent (turn 6)" in tx and "Already closed: A6, A3." in tx
-          and "Not an ask of this session: A99, A8, Q1" in tx and "Q1 is a parked question" in tx
-          and "has not applied" in tx and sc.get("writer") == "timeout", tx)
+          "ledgr closed A5, A4 as resolved by the agent (turn 6)" in tx
+          and "Already closed: A6 (dismissed by the user), A3 (closed by the user)." in tx
+          and "Unknown: A99 (not found: snapshot.json carries no handle counter" in tx and "Not an ask: Q1." in tx
+          and "Q1 is a parked question" in tx and "has not applied" in tx and sc.get("writer") == "timeout"
+          and [w["code"] for w in sc.get("warnings", [])] == ["writer_behind"], tx)
     r = c.call("resolve_asks", {"handles": ["A99"]})
     sc = r.get("structuredContent") or {}
     check("resolve: only an unknown handle: reported, not an error, nothing written",
@@ -1301,6 +1620,7 @@ def main():
     r2 = c.call("declare_asks", {"items": [{"level": "blocking", "kind": "decide", "text": "Pick the region"},
                                            {"level": "needed", "kind": "provide", "text": "Send the invoice address"}]})
     s2 = r2.get("structuredContent") or {}
+    declare_example[0] = s2
     snap = rjson(os.path.join(DATA, "snapshot.json"), {})
     open7 = sorted(it["handle"] for it in snap.get("items", []) if it.get("direction") == "agent_to_human"
                    and it["anchor"]["sessionId"] == SID and it.get("createdTurn") == 7)
@@ -1336,17 +1656,30 @@ def main():
     st = rjson(os.path.join(DATA, "mcp", SID, "7.json"), {})
     check("resolve_asks withdraws the turn's entry it closes (Asks.md 5.1): out of the file's asks, into withdrawn",
           [a.get("handle") for a in st.get("asks", [])] == ["A11", "A12"] and st.get("withdrawn") == ["A10"], st)
-    a10 = next((it for it in rjson(os.path.join(DATA, "snapshot.json"), {}).get("items", []) if it.get("handle") == "A10"), {})
+    snap = rjson(os.path.join(DATA, "snapshot.json"), {})
+    a10 = next((c for c in ((snap.get("asks") or {}).get(SID) or {}).get("closed", []) if c.get("h") == "A10"), {})
     ev = fw.acts[-1] if fw.acts else {}
-    check("resolve with a writer: applied, said without the pending line; A10 resolved by the agent",
+    check("resolve with a writer: applied, said without the pending line; A10 resolved by the agent (out of items, into "
+          "asks[sid].closed, as snapshot() writes it)",
           sc.get("resolved") == ["A10"] and sc.get("writer") == "applied" and "has not applied" not in text(r)
-          and a10.get("status") == "resolved" and a10.get("resolvedBy") == "agent", [sc, a10])
+          and a10.get("how") == "agent" and a10.get("turn") == 7
+          and not any(it.get("handle") == "A10" for it in snap.get("items", [])), [sc, a10])
     check("resolve: no note, no note key; the turn is the map's (7)", ev.get("turn") == 7 and "note" not in ev
           and ev.get("handle") == "A10" and ev.get("actor") == "agent", ev)
     r = c.call("resolve_asks", {"handles": ["A10"]})
     sc = r.get("structuredContent") or {}
-    check("resolve the same handle again: already closed, no event", sc.get("already_closed") == ["A10"]
-          and sc.get("resolved") == [] and len(fw.acts) == 1, sc)
+    check("resolve the same handle again: already closed, from the snapshot's closed asks (how agent, turn 7), no event",
+          sc.get("already_closed") == ["A10"] and sc.get("results") == [{"handle": "A10", "result": "already_closed",
+                                                                         "how": "agent", "turn": 7}]
+          and sc.get("resolved") == [] and len(fw.acts) == 1 and "A10 (closed by the agent at turn 7)" in text(r), [sc, text(r)])
+    r = c.call("resolve_asks", {"handles": ["A9999", "A2"]})
+    sc = r.get("structuredContent") or {}
+    check("with the writer's counter (asks[sid].next): a handle at or past it is unknown (never issued), one below it "
+          "found nowhere is not_recorded (issued once, no longer recorded); no reason, no event",
+          sc.get("results") == [{"handle": "A9999", "result": "unknown"}, {"handle": "A2", "result": "not_recorded"}]
+          and sc.get("unknown") == ["A9999"] and sc.get("not_recorded") == ["A2"] and len(fw.acts) == 1
+          and "Not recorded: A2 (issued once, no longer recorded)." in text(r) and "Unknown: A9999 (never issued)." in text(r),
+          [sc, text(r)])
     r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Tag the release"}]})
     s4 = r.get("structuredContent") or {}
     check("a later call of the turn: the withdrawn A10 and the closed A11 are not in turn_declared, the rest is",
@@ -1425,6 +1758,7 @@ def main():
     check("server 2 exits 0", c.close() == 0)
     take_events()
     unconfirmed_section()
+    results_section()
 
     print("== the writer not applying events (2026-11-19)")
     # The writer held a fresh claim and applied nothing for hours, and declare_asks still said the items
@@ -1480,7 +1814,8 @@ def main():
           and "These items are queued, not shown to the user: the panel does not have them." in tx
           and "Tell the user in your reply that ledgr's writer is not applying events (relaunching Herdr restarts it; nothing queued is lost)" in tx
           and "list these items in your reply this time" in tx and "Handles are pending" not in tx and "do not list these items in prose" not in tx
-          and tx.splitlines()[-2:] == ["Then end your reply with this line:", "ledgr: 1 item for you, 1 blocking"], tx)
+          and tx.splitlines()[-2:] == ["Tell the user what the warnings say, list these items in your reply, then end it with the pointer line.", "ledgr: 1 item for you, 1 blocking"]
+          and [w["code"] for w in sc.get("warnings", [])] == ["writer_stalled"], tx)
     take_events()
     queued(300)
     store_age(10)
@@ -1768,6 +2103,11 @@ def main():
                 bad.append(line)
     check(f"stdout: only JSON-RPC messages ({sum(len(s.lines) for s in servers)} lines from {len(servers)} servers)", not bad, bad[:3])
     check("every server exited", all(s.p.poll() is not None for s in servers))
+    check(f"every tool result's text is render(name, structuredContent), with warnings ({rendered[0]} calls; Asks.md 5.6)",
+          rendered[0] > 100 and not render_bad, render_bad[:3])
+    if os.environ.get("LEDGR_TEST_EXAMPLES"):
+        with open(os.environ["LEDGR_TEST_EXAMPLES"], "w") as f:
+            json.dump({"resolve_asks": resolve_example[0], "declare_asks": declare_example[0]}, f, indent=1)
     pyc = [os.path.join(dp, n) for dp, dn, fn in os.walk(BIN) for n in dn + fn if n == "__pycache__" or n.endswith(".pyc")]
     check("no bytecode in the mod folder (the server ran without -B)", not pyc, pyc)
     lg = open(os.path.join(DATA, "log", "mcp.log")).read() if os.path.exists(os.path.join(DATA, "log", "mcp.log")) else ""

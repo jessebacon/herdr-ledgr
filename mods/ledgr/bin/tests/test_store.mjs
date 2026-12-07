@@ -1288,6 +1288,7 @@ const pinChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - 
 
 // ── Retention (2026-11-19, Phase 1) ─────────────────────────────────────
 let retSizes = "";
+const asksFixtures = [], asksSizes = [];   // Asks.md 3.5: the snapshot's asks map measured on [label, store text, now]
 {
   const DAY = 86400e3, NOW = 1800000000000;
   const idsOf = (l) => l.map((x) => x.id).sort();
@@ -1690,6 +1691,7 @@ let retSizes = "";
     A.ok(slim.length < 1024 * 1024, `...and under it after: the fast write path again (${slim.length})`);
     A.ok(slim.length < orig.length * 0.5, `more than half goes (${(slim.length / orig.length * 100).toFixed(0)} % left)`);
     retSizes = `, ${(orig.length / 1e6).toFixed(2)} MB slimmed to ${(slim.length / 1e6).toFixed(2)} MB`;
+    asksFixtures.push(["retention fixture before housekeeping", orig, NOW]);
   }
 
   // 9. what Phase 2 (cold files for idle sessions) builds on: one safe name for a session's folder; slimming
@@ -2071,6 +2073,7 @@ let coldSizes = "";
   // shrinks by exactly what left, less what the stubs gained; the round trip gives every session back
   // (2026-11-23: every third agent ask with a summary, so the round trip below carries the field whole)
   const fx = liveShape({ now: NOW, summaries: true });
+  asksFixtures.push(["live shape", JSON.stringify(fx.data), NOW]);
   const coldSet = new Set(fx.sids.cold);
   {
     const withSummary = Object.values(fx.data.items).filter((it) => typeof it.summary === "string");
@@ -2145,7 +2148,8 @@ let coldSizes = "";
   coldSizes = `, live shape ${(orig.length / 1e6).toFixed(2)} MB to ${(after.length / 1e6).toFixed(2)} MB (${frozen.length} sessions cold, ${(total / 1e3).toFixed(0)} KB in files, largest ${(largest / 1e3).toFixed(1)} KB)`;
   {
     const snap = big.snapshot(NOW);
-    A.deepEqual(Object.keys(snap), ["v", "updatedAt", "items", "cold"]);
+    A.deepEqual(Object.keys(snap), ["v", "updatedAt", "items", "cold", "asks"], "snapshot keys (Asks.md 3.5: the asks map)");
+    A.ok(fx.sids.cold.every((sid) => !snap.asks[sid] || Object.keys(snap.asks[sid]).join() === "next"), "snapshot.asks: a cold session's entry is next only");
     A.equal(snap.items.some((it) => coldSet.has(it.sessionId)), false, "snapshot: no cold session's items");
     A.equal(snap.items.some((it) => "summary" in it), false, "snapshot: no summary (2026-11-23), though warm items hold one");
     A.ok(big.items().some((it) => typeof it.summary === "string"));
@@ -2902,6 +2906,59 @@ const summaryChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolCheck
   A.deepEqual([conv.A1, conv.A3, conv.A4].map((id) => mg.item(id).dismissedBy), ["lapse", "lapse", "lapse"], "the next turn's end lapses them");
   A.equal(mg.item(conv.A2).status, "open", "...not the promoted one");
 }
-const asksChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks;
 
-console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration), 0 failure(s)`);
+// ── Asks.md 3.2, 3.5 (commit 6): closedHow, and snapshot.json's `asks` map: per session `next` and, warm, `closed` ─
+{
+  const { closedHow } = await import(`${dir}/store.js`);
+  for (const [it, want] of [[{ status: "resolved" }, "person"], [{ status: "resolved", resolvedBy: "agent" }, "agent"],
+    [{ status: "resolved", resolvedBy: "answer" }, "answer"], [{ status: "resolved", resolvedBy: "branch" }, "branch"],
+    [{ status: "resolved", resolvedBy: "robot" }, "person"], [{ status: "dismissed" }, "dismissed"],
+    [{ status: "dismissed", dismissedBy: "lapse" }, "lapsed"], [{ status: "dismissed", dismissedBy: "clear" }, "cleared"],
+    [{ status: "open" }, null], [{ status: "unconfirmed" }, null], [{ status: "answered" }, null], [{}, null], [null, null]]) {
+    A.equal(closedHow(it), want, `closedHow ${JSON.stringify(it)}`);
+  }
+  const W = "a5a5a5a5-0000-4000-8000-00000000000w", WT = "t71", E = "a5a5a5a5-0000-4000-8000-00000000000e";
+  let wn = 0, wat = 1797000000000;
+  const wev = (type, p, sid = W) => ({ v: 1, id: `wa${++wn}`, type, at: (wat += 1000), terminal: sid === W ? WT : "t72", session_id: sid, ...p });
+  const sw = Store.fromText(null);
+  sw.apply(wev("session_start", { agent: "claude-code", source: "startup", cwd: "/w", session_name: "asks map", turn: 0 }));
+  sw.apply(wev("session_start", { agent: "claude-code", source: "startup", cwd: "/e", session_name: "no asks", turn: 0 }, E));
+  sw.apply(wev("prompt", { turn: 1, prompt_id: "w1", local: false, prompt_head: "go", refs: [] }));
+  sw.apply(wev("asks", { turn: 1, source: "block", asks: [ask("Pick the region", "decide", { level: "blocking" }), ask("Send the token", "provide", { level: "needed" }),
+    ask("Name the release", "decide", { level: "needed" }), ask("Approve the cutover", "confirm", { level: "needed", summary: "Say yes or no." })] }));
+  const wh = (h) => sw.byHandle(W, h);
+  sw.apply(wev("act", { item: null, handle: "A1", action: "resolve", actor: "agent", arg: null, turn: 1 }));
+  sw.apply(wev("act", { item: wh("A3").id, action: "dismiss", arg: null }));
+  sw.apply(wev("prompt", { turn: 2, prompt_id: "w2", local: false, prompt_head: "[A2] tok-123", refs: ["A2"] }));
+  sw.apply(wev("asks", { turn: 2, source: "model", asks: [ask("Run the nightly export", "do", { level: "needed" })] }));   // A5, a candidate
+  sw.apply(wev("prompt", { turn: 3, prompt_id: "w3", local: false, prompt_head: "next", refs: [] }));
+  sw.apply(wev("asks", { turn: 3, source: "skip", asks: [] }));                                                      // A2 settles, A5 lapses
+  sw.apply(wev("act", { item: wh("A4").id, action: "resolve", arg: null }));
+  A.deepEqual(["A1", "A2", "A3", "A4", "A5"].map((h) => closedHow(wh(h))), ["agent", "answer", "dismissed", "person", "lapsed"], "(the five ways closed)");
+  const snapW = sw.snapshot(wat);
+  const mapW = snapW.asks?.[W];
+  A.equal(mapW?.next, 6, "asks[sid].next: the session's handle counter");
+  A.deepEqual(mapW.closed.map((c) => c.h), ["A4", "A5", "A2", "A3", "A1"], "closed: every closed agent ask of the session, newest first by when it closed");
+  A.deepEqual(mapW.closed.find((c) => c.h === "A2"), { h: "A2", how: "answer", turn: 2, at: wh("A2").resolvedAt, text: "Send the token" }, "an answered one: the answer's turn");
+  A.deepEqual(mapW.closed.find((c) => c.h === "A1"), { h: "A1", how: "agent", turn: 1, at: wh("A1").resolvedAt, text: "Pick the region" }, "the agent's: the turn it closed at");
+  A.equal(mapW.closed.find((c) => c.h === "A5").turn, 3, "a lapsed one: the turn whose end lapsed it");
+  A.equal(mapW.closed.find((c) => c.h === "A4").text, "Approve the cutover", "the text whole");
+  A.ok(!JSON.stringify(snapW.asks).includes("Say yes or no."), "no summary in the map");
+  A.equal(snapW.asks[E], undefined, "a session that never issued an A handle: no entry");
+  A.equal(snapW.items.some((it) => it.handle === "A1" || it.handle === "A4"), false, "the resolved ones stay out of items, as before");
+  A.ok(snapW.items.some((it) => it.handle === "A3") && snapW.items.some((it) => it.handle === "A5"), "...the dismissed ones in items 7 days, as before");
+  A.deepEqual(Store.fromText(sw.toText()).snapshot(wat).asks, snapW.asks, "the same after a save and a load");
+  sw.d.sessions[W].cold = { file: "x.json", at: wat, n: {} };
+  A.deepEqual(sw.snapshot(wat).asks[W], { next: 6 }, "a cold session: next only (its closed asks are in its file)");
+  delete sw.d.sessions[W].cold;
+  // The map's size on the larger fixtures (the snapshot's growth, Asks.md 3.5)
+  for (const [label, text, now] of asksFixtures) {
+    const snap = Store.fromText(text).snapshot(now);
+    const n = Object.values(snap.asks).reduce((a, x) => a + (x.closed?.length ?? 0), 0);
+    asksSizes.push(`${label} ${(JSON.stringify(snap.asks).length / 1e3).toFixed(1)} KB (${n} closed, ${Object.keys(snap.asks).length} sessions)`);
+  }
+}
+const asksChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks;
+const asksMapSizes = asksSizes.length ? `; the snapshot's asks map: ${asksSizes.join(", ")}` : "";
+
+console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}), 0 failure(s)`);

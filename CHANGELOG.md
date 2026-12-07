@@ -4,7 +4,37 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks, declared first (5 of 8): a second declare adds (2026-12-07)
+### Asks, declared first (6 of 8): a closed handle is reported as closed, and everything is in the JSON (2026-12-07)
+
+- `resolve_asks` answers per handle (`results`): `resolved`; `already_closed` with `how` (person, agent,
+  answer, lapsed, dismissed, cleared, branch) and the turn when known; `not_recorded` (issued once, found
+  nowhere); `unknown` (never issued); `not_an_ask`. In the session every resolved handle read as "unknown",
+  because the server reads `snapshot.json`, which keeps no resolved item.
+- Where a closed handle is found: `snapshot()` now writes `asks[sid] = {next, closed}` (the handle
+  counter and the closed asks the store still holds; `store.js` `closedHow`); a cold session's come from
+  its file; the session's archive is read only for a handle below the counter found nowhere else (the
+  newest 24 files, 4 MiB). The map was 51 KB on the live-shape fixture.
+- `declare_asks` says what each item did (`effect`: new, same_turn, revised, confirmed, reopened,
+  raised_again with how the old one closed) and what a `repeat_of` that names nothing was (`repeat_result`:
+  not_recorded or unknown). A handle made earlier in the same turn can be revised by `repeat_of`.
+- `open_asks`: `closed` (the last 7 days, with how), `totals`, each row's `origin` (`declared` or
+  `extracted`), `created_turn` and `promoted`; at most 40 rows, counted ones never the ones left out
+  (`totals.omitted`).
+- Everything the agent must know is in `structuredContent`: the text of every result is rendered from the
+  JSON alone (`render`), and what only the text said has a field (`warnings` with codes on every result,
+  `do_next`, `notes`, `explain`). In the session the model received the JSON alone, so the text-only
+  warnings never arrived. `test_mcp.py` holds text equal to `render(name, data)` on every call (119).
+- Wording: the two instruction files gain the clause that the pointer line is written only when a tool
+  returned it in this reply, and five lines on the additive declare and on unconfirmed items (596 to 687
+  and 534 to 625 words); the server's instructions, the `repeat_of` schema line and the `resolve_asks`
+  and `open_asks` descriptions say the same. The server's instructions are now 2,362 characters: inside
+  Claude Code's 4,096 limit, over the 2,048 that applied before v2.1.296, where their last sentences
+  would be cut.
+- The test's fake writer now writes what `snapshot()` writes; it used to keep resolved items, which let
+  the suite pass on what production could not do.
+- Suites: store 2,137 to 2,164, MCP 220 to 260. Corpus: `23 cases at 6: 22 passing, 1 failing as expected`.
+
+### ddfca98: asks, declared first (5 of 8), a second declare adds
 
 - A handle `declare_asks` has returned stays until the agent or the person closes it. `store.js` `on_asks`
   no longer reads `replaces_turn`, and the block that deleted a turn's untouched tool asks is gone:

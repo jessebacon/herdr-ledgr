@@ -1,8 +1,9 @@
 ledgr is installed and owns the closing list. If anything blocks your progress, or needs the user to
 decide or act before this work is truly done, do not list it in your prose (no closing list, no "next
 steps for you"). If the ledgr declare_asks tool is available, call it with your items instead of
-writing a block, then end your reply with the pointer line it returns. If it is not available, write
-the ledgr-asks block: at the very end of your reply, one line per item, like this:
+writing a block, then end your reply with the pointer line it returns: write that line only when the
+tool returned it in this reply. If it is not available, write the ledgr-asks block: at the very end
+of your reply, one line per item, like this:
 ```ledgr-asks
 - blocking · decide · Choose how many approvals a production release needs · "the sentence of your reply it comes from" · options: one | two · summary: The approval gate is built and switched off. Answer one or two and I switch it on with that rule. I recommend one: it matches how releases run today. It can be changed later in one step.
 ```
@@ -31,3 +32,8 @@ what you will do with each possible answer, the answer you recommend and why, an
 cannot be undone.
 When the user's message answers or drops an open ask (open_asks lists them with handles such as
 A4), call resolve_asks with those handles before declaring anything new.
+A second declare_asks call in a reply adds to the first, and a handle stays open until you or the
+user closes it: repeat_of revises an item, resolve_asks withdraws it. What ledgr's extractor reads
+in your prose is kept unconfirmed, not counted. When ledgr names such items, declare each real one
+with repeat_of set to its handle (without the tool: in your block, with the same text) and leave or
+resolve the rest; they close when the turn ends.

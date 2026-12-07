@@ -204,6 +204,15 @@ export function coldRecordError(record, sid) {
 export const isAgentAsk = (it) => it?.direction === AGENT;
 export const isHuman = (it) => it?.direction === HUMAN;
 export const isClosed = (it) => it?.status === "resolved" || it?.status === "dismissed";
+// Who closed an ask, in the words every tool result uses (Asks.md 3.2, R7): resolved by the agent's resolve_asks
+// ("agent"), by the person's answer ("answer") or by a landed confluence ("branch"), else by the person's Done
+// ("person"); dismissed as not confirmed ("lapsed", the lapse), by Clear all ("cleared"), else by the person
+// ("dismissed"). Not closed: null. bin/lib/ledgr_extract.py closed_how is its mirror.
+export function closedHow(it) {
+  if (it?.status === "resolved") return ["agent", "answer", "branch"].includes(it.resolvedBy) ? it.resolvedBy : "person";
+  if (it?.status === "dismissed") return it.dismissedBy === "lapse" ? "lapsed" : it.dismissedBy === "clear" ? "cleared" : "dismissed";
+  return null;
+}
 
 // Severity, lowest first (the same names as bin/lib/ledgr_asks.py LEVELS).
 export const LEVELS = ["optional", "needed", "blocking"];
@@ -1668,7 +1677,24 @@ export class Store {
       const f = s.cold.fault;
       cold[sid] = { file: str(s.cold.file), fault: f ? str(f.error) ?? "the file cannot be read" : null };
     }
-    return { v: 1, updatedAt: now, items, cold };
+    // Asks.md 3.5, 5.5: per session that has issued an A handle, `next` (the counter: a handle at or past it was never
+    // issued) and, for a warm session, `closed`: every closed agent ask the store holds, newest first by when it
+    // closed, as {h, how (closedHow), turn (the answer's turn for "answer", else the turn it closed at), at, text}.
+    // A cold session gets `next` only: its closed asks are in its file. What a reading copy merged is left out.
+    const asks = {};
+    const closedOf = {};
+    for (const it of this.items()) {
+      if (!isAgentAsk(it) || !isClosed(it) || merged.has(it.id) || typeof it.handle !== "string") continue;
+      const how = closedHow(it);
+      const turn = how === "answer" ? it.answeredTurn ?? it.resolvedTurn ?? null : it.resolvedTurn ?? null;
+      (closedOf[it.anchor?.sessionId] ??= []).push({ h: it.handle, how, turn, at: num(it.resolvedAt ?? it.updatedAt), text: it.text ?? "" });
+    }
+    for (const [sid, s] of Object.entries(this.d.sessions)) {
+      const next = num(s?.nextHandle?.A, 1);
+      if (!(next > 1)) continue;
+      asks[sid] = s.cold ? { next } : { next, closed: (closedOf[sid] ?? []).sort((x, y) => y.at - x.at) };
+    }
+    return { v: 1, updatedAt: now, items, cold, asks };
   }
 
   // ── the asks migration (Asks.md 3.6, 2026-12-07) ─────────────────────

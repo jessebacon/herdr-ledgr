@@ -2,8 +2,9 @@
 """ledgr MCP server: a stdio Model Context Protocol server, the third spool producer (after the
 Claude Code hooks and the capture box). An agent declares its asks of the person with a tool call
 instead of a fenced ledgr-asks block; the server checks them with the shared validator
-(lib/ledgr_asks.py), marks repeats against snapshot.json the way the extractor does
-(lib/ledgr_extract.recorded_asks), and drops one `asks` spool event with `source: "tool"` through
+(lib/ledgr_asks.py), marks repeats against the session's recorded asks (lib/ledgr_extract.session_asks:
+snapshot.json's items and its asks map, a cold session's file, the archive), and drops one `asks` spool event
+with `source: "tool"` through
 lib/ledgr_spool.py. Standard library only, Python 3.9 or newer. README.md beside this file covers
 registration, permissions, the Stop hook and what the writer does with the event.
 
@@ -48,10 +49,18 @@ the handles from snapshot.json; when an event waits (over 5 s with store.json no
 does not wait: the writer is behind (its claim in Herdr's shared.json shows it at work, or nothing says
 more yet) or stalled (over WRITER_STALL_S, or the claim is gone, stale, stuck or backing off), and a
 stalled writer is said plainly: the items are queued, not shown, and the agent tells the user and lists
-them in its reply (writer_state, 2026-11-19). resolve_asks maps each
-handle to this session's agent ask in snapshot.json (the items open_asks lists) and drops one `act`
-event per ask still open, deferred, answered or unconfirmed (action "resolve", actor "agent", the handle,
-the turn); it waits for the writer the same way.
+them in its reply (writer_state, 2026-11-19). resolve_asks looks each handle up (Asks.md 5.5,
+ledgr_extract.lookup_handle: the session's asks, snapshot.json's asks[sid].closed, its counter `next`, below it
+the archive) and drops one `act` event per ask not closed (action "resolve", actor "agent", the handle, the
+turn); every handle gets a result: resolved, already_closed (how, turn), not_recorded, unknown or not_an_ask
+(Asks.md 5.3). It waits for the writer the same way.
+Every result is result(name, data): the structured content is the whole answer and the text is render(name,
+data), a function of it alone (Asks.md 5.6, R8): what the text says beyond the rows is in `warnings` ({code,
+text}: writer_stalled, writer_behind, handles_pending, cold_unreadable, synthetic_session, not_checked), `notes`,
+`do_next` (declare_asks' closing instruction, one of four fixed sentences) and `explain`. declare_asks gives each
+item its `effect` (new, same_turn, revised, confirmed, reopened, raised_again with `closed`) and `repeat_result`
+for a repeat_of that names no recorded ask; open_asks lists the open rows (counted first, at most MAX_LIST) with
+their state, the unconfirmed ones and the ones closed in the last 7 days, with `totals`.
 Unconfirmed asks (docs/design/Asks.md 3.1, commit 4): what the extractor's model read in the agent's prose
 is kept `unconfirmed`, never counted and never among `open`. Its handle is known: declare_asks with
 repeat_of naming it (or with its text) reaches the writer as a declaration of that item, which keeps its
@@ -131,8 +140,8 @@ INSTRUCTIONS = (
     "needs that cannot be undone, and ask for a go-ahead. When a reply leaves something blocking or needed "
     "that only the user can give (a decision that is theirs, something only they know or hold, an action "
     "or check you cannot make yourself, a review they asked for, that go-ahead), call declare_asks once, "
-    "when the work of the reply is done, and end the reply with the pointer line it returns, instead of a "
-    "closing list or a ledgr-asks block. Never declare work you could do yourself, and never ask the user "
+    "when the work of the reply is done, and end the reply with the pointer line it returns (only a line a call "
+    "returned in this reply), instead of a closing list or a ledgr-asks block. Never declare work you could do yourself, and never ask the user "
     "to look up, verify or summarise what you can. A step beyond what you were asked is an offer: do not "
     "take it and do not declare it; a line of prose is enough. Something "
     "you are waiting on from your own subagents, tools, builds, tests or processes is not an ask of the user, "
@@ -141,8 +150,11 @@ INSTRUCTIONS = (
     "what you will do with each possible answer, the answer you recommend and why, and anything that cannot "
     "be undone. open_asks shows what is already recorded, with "
     "handles such as A7; when the user's message answers or drops one of them, call resolve_asks with its "
-    "handle before declaring anything new. When a ledgr tool answers off: true, ledgr is off in this space: "
-    "list what you need from the user in your reply instead. When a ledgr tool says its writer is not "
+    "handle before declaring anything new. A second declare_asks call adds to the first: repeat_of revises an "
+    "item, resolve_asks withdraws it. Items marked unconfirmed were read from your prose by ledgr's extractor and "
+    "do not count: declare each real one with repeat_of set to its handle, and leave or resolve the rest. When a "
+    "ledgr tool answers off: true, ledgr is off in this space: list what you need from the user in your reply "
+    "instead. Act on every warning a tool result carries (warnings): when one says ledgr's writer is not "
     "applying events, or that ledgr cannot read this session's earlier items, the user cannot see these items "
     "in ledgr yet: say so and list them in your reply as well.")
 
@@ -188,7 +200,9 @@ ITEM_SCHEMA = {
         "options": {"type": "array", "items": {"type": "string"}, "maxItems": A.MAX_OPTIONS,
                     "description": "Only when there is a choice."},
         "recommended": {"type": "string", "description": "The option you recommend, if any."},
-        "repeat_of": {"type": "string", "description": "The handle (A7) of an ask from open_asks that this raises again."},
+        "repeat_of": {"type": "string", "description": "The handle (A7) of a recorded ask this item revises (an open "
+                                                       "one), confirms (an unconfirmed one) or raises again (a closed "
+                                                       "one)."},
     },
     "required": ["level", "kind", "text", "summary"],
     "additionalProperties": False,
@@ -232,9 +246,11 @@ TOOLS = [
         "description": (
             "Close asks the user has answered or made moot in their latest message, by handle (A4, as "
             "open_asks and declare_asks give them). Call it before declare_asks in the same reply. Never "
-            "close an ask the user has not addressed; the user can reopen one in the panel. note: one line "
-            "on how it was settled, only if it helps. Unknown or already closed handles are reported, not "
-            "errors."),
+            "close an ask the user has not addressed; the user can reopen one in the panel. It also withdraws "
+            "an item you declared and closes an unconfirmed one that is not a real ask. note: one line on how "
+            "it was settled, only if it helps. Each handle gets a result, never an error: resolved, "
+            "already_closed (with how and the turn), not_recorded (issued once, no longer found) or unknown "
+            "(never issued)."),
         "inputSchema": {"type": "object",
                         "properties": {"handles": {"type": "array", "items": {"type": "string"}, "minItems": 1,
                                                    "maxItems": MAX_RESOLVE, "description": "Handles such as A4."},
@@ -248,9 +264,10 @@ TOOLS = [
         "name": "open_asks",
         "title": "Open asks",
         "description": (
-            "This session's open asks in ledgr and the ones the user dismissed in the last 7 days, with "
-            "handles (A7). Check it before declaring so you do not raise one again (pass repeat_of when you "
-            "must), and refer to an ask by its handle."),
+            "This session's asks in ledgr, with handles (A7): each with its state (open and counted, suggestion, "
+            "answered, deferred), its level and who recorded it (you, or ledgr's extractor); the unconfirmed ones "
+            "the extractor read in your prose; and the ones closed recently, with how. Check it before declaring so "
+            "you do not raise one again (pass repeat_of when you must), and refer to an ask by its handle."),
         "inputSchema": {"type": "object", "additionalProperties": False},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
@@ -665,33 +682,268 @@ def turn_declared(st, rows, threshold, readable=True):
     only when open); an entry whose handle is pending (none yet: the writer has not applied it), or one not found
     while this session's items could not be read (`readable` false), has state "pending" and counts by its level
     against `threshold`."""
-    by_h = {}
-    for it in rows or []:
-        by_h.setdefault(it.get("handle"), it)
+    by_h = rows_by_handle(rows)
     withdrawn = set(st.get("withdrawn") or []) if isinstance(st, dict) else set()
-    th = threshold if threshold in A.LEVELS else "needed"
     out = []
     for e in turn_entries(st):
         h = e.get("handle") if isinstance(e.get("handle"), str) else None
         if h and h in withdrawn:
             continue
         lv = e.get("level") if e.get("level") in A.LEVELS else ("blocking" if e.get("blocking") is True else "needed")
-        it = by_h.get(h) if h else None
-        if h and it is None and readable:
+        state, counted = verdict_of(h, lv, by_h, threshold, readable)
+        if state == "closed":
             continue
-        if it is not None and it.get("status") in CLOSED:
-            continue
-        if it is None:
-            state, counted = "pending", A.LEVELS.index(lv) >= A.LEVELS.index(th)
-        else:
-            state = state_of(it, th)
-            counted = state == "open"
         out.append({"handle": h, "level": lv, "state": state, "counted": counted, "text": e.get("text")})
     return out
 
 
+def rows_by_handle(rows):
+    """{handle: row} of session_asks' rows, the first row of a handle winning."""
+    by_h = {}
+    for it in rows or []:
+        by_h.setdefault(it.get("handle"), it)
+    return by_h
+
+
 def text_result(text, data, error=False):
     return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": bool(error)}
+
+
+# ---------- the JSON and its text (docs/design/Asks.md 5.6, R8) ----------
+
+CLOSED_LIKE = ("resolved", "dismissed", "closed")   # a known handle's status that is closed (5.2: "closed" from 5.5)
+# R7's words for who closed an ask (closed_how); the three with a turn say it when it is known.
+HOW_WORDS = {"person": "closed by the user", "agent": "closed by the agent", "answer": "answered",
+             "lapsed": "not confirmed, lapsed", "dismissed": "dismissed by the user", "cleared": "cleared by the user",
+             "branch": "resolved by a branch"}
+HOW_TURN = ("agent", "answer", "lapsed")
+RESULT_WORDS = {"resolved": "closed now", "not_recorded": "issued once, no longer recorded", "unknown": "never issued",
+                "not_an_ask": "not an ask"}
+# Asks.md 5.6: the closing instruction around the pointer, one of four fixed sentences.
+DO_NEXT = {
+    "ledgr": "End your reply with the pointer line; do not list these items in prose or in a ledgr-asks block.",
+    "both": "List these items in your reply as usual and end it with the pointer line.",
+    "none": "Nothing this turn counts as needing the user: end your reply without a pointer line.",
+    "warned": "Tell the user what the warnings say, list these items in your reply, then end it with the pointer line.",
+}
+DO_NEXT_SUMMARY = "Call declare_asks again with a summary on every item."
+RECENT_CLOSED_MS = 7 * 86400_000        # open_asks lists the closed asks of the last 7 days
+MAX_CLOSED = 15                         # ...at most this many
+MAX_LIST = 40                           # open_asks' open rows at most (counted ones are never left out)
+
+
+def how_words(how, turn=None):
+    """"closed by the agent at turn 9", "dismissed by the user": R7's words (Asks.md 5.3)."""
+    w = HOW_WORDS.get(how, "closed")
+    return w + (f" at turn {turn}" if how in HOW_TURN and isinstance(turn, int) and not isinstance(turn, bool) else "")
+
+
+def warning(code, text):
+    return {"code": code, "text": text}
+
+
+def result(name, data, error=False):
+    """A tool's answer: `data` is the structured content, whole, and the text is rendered from it alone
+    (render), so nothing exists only in the text (Asks.md 5.6, R8)."""
+    data.setdefault("warnings", [])
+    return text_result(render(name, data), data, error)
+
+
+def render(name, data):
+    """The text of a tool result, a function of its JSON alone (Asks.md 5.6)."""
+    if data.get("off"):
+        return OFF_WORDS[name][1]
+    if data.get("ok") is False and not (name == "declare_asks" and "items" in data):
+        return render_refusal(data)
+    return {"declare_asks": render_declare, "resolve_asks": render_resolve, "open_asks": render_open,
+            "parked_questions": render_parked}[name](data)
+
+
+def render_refusal(data):
+    """A call refused whole: a declare_asks item with no summary (its fields, `explain`, `do_next`), an argument
+    that is not what the schema says, the identity check, an internal error."""
+    if "missing_summary" in data:
+        missing, not_str = data.get("missing_summary") or [], data.get("summary_not_string") or []
+        none_ = [n for n in missing if n not in not_str]
+        why = ([f"{items_words(none_)} no summary"] if none_ else []) + (
+            [f"item {not_str[0]}'s summary is not a string"] if len(not_str) == 1 else
+            [f"the summaries of {items_words(not_str, verb=False)} are not strings"] if not_str else [])
+        return ("ledgr recorded nothing" + (" (earlier items of this turn stand)" if data.get("earlier_items_stand") else "")
+                + f": {', and '.join(why)}. Every item needs one, as text. {data.get('explain')} {data.get('do_next')}")
+    if data.get("internal"):
+        return f"ledgr: {data.get('explain')}"
+    e = str(data.get("error") or "the call failed")
+    e = e if e.endswith((".", "!", "?")) else e + "."
+    return f"ledgr: {e}" + (f" {data['explain']}" if data.get("explain") else "")
+
+
+def effect_tail(r, threshold):
+    e, of = r.get("effect"), r.get("repeat_of")
+    if e == "same_turn":
+        tail = " [declared earlier in this turn: updated, not duplicated]"
+    elif e == "revised":
+        tail = f" [same as {r.get('repeat_status')} {of}: updated, not duplicated]"
+    elif e == "confirmed":
+        tail = f" [confirms unconfirmed {of}: now declared, under the same handle]"
+    elif e == "reopened":
+        tail = f" [re-opens answered {of}]"
+    elif e == "raised_again":
+        c = r.get("closed") or {}
+        tail = f" [raises {of} again ({how_words(c.get('how'), c.get('turn'))}): a new item]"
+    elif r.get("repeat_result"):
+        tail = f" [repeat_of names no recorded ask ({RESULT_WORDS.get(r['repeat_result'], r['repeat_result'])}): recorded as new]"
+    else:
+        tail = ""
+    if r.get("suggestion"):
+        tail += f" [below the {threshold} threshold: kept as a suggestion, not counted]"
+    return tail
+
+
+def render_declare(data):
+    items, rejected, td = data.get("items") or [], data.get("rejected") or [], data.get("turn_declared") or []
+    stand = bool(data.get("earlier_items_stand"))
+    lines = []
+    if not items and rejected:
+        lines.append("ledgr recorded nothing" + (" (earlier items of this turn stand)." if stand else "."))
+    elif not items:
+        lines.append("ledgr: this call declared nothing; the items declared earlier in this turn stand." if td
+                     else "ledgr: nothing declared.")
+    else:
+        n = len(items)
+        lines.append(f"ledgr recorded {n} item{'' if n == 1 else 's'} for the user (turn {data.get('turn')})"
+                     + (", added to the items declared earlier in this turn." if stand else "."))
+        for r in items:
+            lines.append(f"- {r.get('handle') or '(handle pending)'} {r.get('level')}/{r.get('kind')}: {r.get('text')}"
+                         f"{effect_tail(r, data.get('threshold'))}")
+    if rejected:
+        lines.append("Not recorded:")
+        lines += [f"- item {r['item']}: {r['reason']}" for r in rejected]
+        lines.append("To record one, call declare_asks again with it fixed; it adds to this turn's items.")
+    lines += [f"Note: {x}." for x in data.get("notes") or []]
+    lines += [w["text"] for w in data.get("warnings") or []]
+    own = {r.get("text") for r in items}
+    if td and (not items or any(x.get("text") not in own for x in td)):
+        lines.append("Declared in this turn and still open: " + "; ".join(
+            f"{x.get('handle') or '(handle pending)'} {x.get('level')}"
+            + ("" if x.get("counted") else f" ({x.get('state')}, not counted)") for x in td) + ".")
+    if data.get("unconfirmed"):
+        lines.append(unconfirmed_words(data["unconfirmed"], data.get("unconfirmed_more") or 0))
+    if data.get("do_next"):
+        lines.append(data["do_next"])
+    if data.get("pointer"):
+        lines.append(data["pointer"])
+    return "\n".join(lines)
+
+
+def render_resolve(data):
+    res, resolved, turn = data.get("results") or [], data.get("resolved") or [], data.get("turn")
+    tn = f" (turn {turn})" if turn is not None else ""
+    kept = "cold" in data
+    lines = [f"ledgr kept the closing of {', '.join(resolved)}{tn}: it is applied once ledgr can read this "
+             "session's earlier items." if resolved and kept else
+             f"ledgr closed {', '.join(resolved)} as resolved by the agent{tn}; the user can reopen any of them "
+             "in the panel." if resolved else "ledgr closed nothing."]
+    groups = (("already_closed", "Already closed"), ("not_recorded", "Not recorded"), ("unknown", "Unknown"))
+    for key, head in groups:
+        rs = [r for r in res if r.get("result") == key]
+        if rs:
+            lines.append(f"{head}: " + ", ".join(
+                f"{r['handle']} (" + (how_words(r.get("how"), r.get("turn")) if key == "already_closed" else
+                                      f"not found: {r['reason']}" if r.get("reason") else RESULT_WORDS[key]) + ")"
+                for r in rs) + ".")
+    na = [r["handle"] for r in res if r.get("result") == "not_an_ask"]
+    if na:
+        lines.append(f"Not an ask: {', '.join(na)}.")
+    lines += [f"Note: {x}." for x in data.get("notes") or []]
+    lines += [w["text"] for w in data.get("warnings") or []]
+    if data.get("unconfirmed"):
+        lines.append(unconfirmed_words(data["unconfirmed"], data.get("unconfirmed_more") or 0))
+    return "\n".join(lines)
+
+
+def render_open(data):
+    body = []
+    if data.get("open"):
+        body.append(f"Open asks for this session (turn {data.get('turn')}):")
+        for r in data["open"]:
+            s = f"- {r['handle']} {r['state']} {r['level']}/{r['kind']}: {r['text']}"
+            if r.get("options"):
+                s += " (options: " + " | ".join(r["options"]) + ")"
+            if r.get("answer"):
+                s += f" (the user answered: {r['answer']})"
+            if r.get("promoted"):
+                s += " (promoted by the user)"
+            body.append(s)
+        om = (data.get("totals") or {}).get("omitted") or 0
+        if om:
+            body.append(f"- and {om} more, not counted (every counted ask is listed)")
+    if data.get("unconfirmed"):
+        body.append("Unconfirmed: read by ledgr's extractor in your prose, not shown as open, not counted (declare "
+                    "each real one with repeat_of set to its handle; resolve or leave the rest: they close as not "
+                    "confirmed when the turn ends):")
+        body += [f"- {r['handle']} {r['kind']}: {r['text']} (turn {r['turn']})" for r in data["unconfirmed"]]
+        if data.get("unconfirmed_more"):
+            body.append(f"- and {data['unconfirmed_more']} more")
+    if data.get("closed"):
+        body.append("Closed in the last 7 days (raise one again only if it truly blocks you, with repeat_of):")
+        body += [f"- {c['handle']} {how_words(c.get('how'), c.get('turn'))}: {c.get('text')}" for c in data["closed"]]
+    ws = data.get("warnings") or []
+    if not body and not any(w.get("code") == "cold_unreadable" for w in ws):
+        body.append("No open or recently closed asks for this session.")
+    body += [f"Note: {x}." for x in data.get("notes") or []]
+    body += [w["text"] for w in ws]
+    return "\n".join(body)
+
+
+def render_parked(data):
+    ws = data.get("warnings") or []
+    cold = [w["text"] for w in ws if w.get("code") == "cold_unreadable"]
+    if cold:
+        return "\n".join(cold)
+    qs = data.get("questions") or []
+    if not qs:
+        return (f"No parked questions released to you. Note: {data['note']}." if data.get("note")
+                else "No parked questions released to you for this session.")
+    lines = ["Parked questions the user released to you (answer each in your reply and name its handle):"]
+    for q in qs:
+        lines.append(f"- {q['handle']}: {q['text']}" + (f" (about: \"{C.squash(q['quote'])[:200]}\")" if q.get("quote") else ""))
+    lines += [w["text"] for w in ws]
+    return "\n".join(lines)
+
+
+def verdict_of(h, level, by_h, threshold, readable=True):
+    """(state, counted) for a declared item by its handle (Asks.md 5.2), from what snapshot.json holds today (the
+    rule turn_declared uses; commit 7 brings the snapshot's own verdict): the session's row with that handle
+    (state_of; "closed" when it is closed), else "pending", counted by its level against the threshold: no handle
+    yet, or this session's items could not be read. A handle the snapshot does not hold while it could be read is
+    closed (the snapshot keeps no resolved ask)."""
+    th = threshold if threshold in A.LEVELS else "needed"
+    it = by_h.get(h) if h else None
+    if it is None:
+        if h and readable:
+            return "closed", False
+        lv = level if level in A.LEVELS else "needed"
+        return "pending", A.LEVELS.index(lv) >= A.LEVELS.index(th)
+    if it.get("status") in CLOSED:
+        return "closed", False
+    st = state_of(it, th)
+    return st, st == "open"
+
+
+def totals_of(rows, threshold):
+    """The session's counts (Asks.md 5.2 `totals`): its counted asks, the blocking ones among them, its
+    unconfirmed ones."""
+    t = {"counted": 0, "blocking": 0, "unconfirmed": 0}
+    for it in rows or []:
+        if it.get("status") in CLOSED:
+            continue
+        st = state_of(it, threshold)
+        if st == "open":
+            t["counted"] += 1
+            t["blocking"] += level_of(it) == "blocking"
+        elif st == "unconfirmed":
+            t["unconfirmed"] += 1
+    return t
 
 
 # ---------- the server ----------
@@ -871,8 +1123,9 @@ class Server:
             res = self.off_result(name, ctx, off) if off else self.tools[name](args, ctx)
         except Exception as ex:
             log(f"tool {name} failed: {ex!r}\n{traceback.format_exc()}")
-            res = text_result(f"ledgr: internal error in {name} ({ex.__class__.__name__}); see ledgr-data/log/{LOG}.",
-                              {"ok": False, "error": repr(ex)[:300]}, error=True)
+            res = result(name, {"ok": False, "error": repr(ex)[:300], "internal": True,
+                                "explain": f"internal error in {name} ({ex.__class__.__name__}); see ledgr-data/log/{LOG}."},
+                         error=True)
         log(f"tool {name} {int((time.monotonic() - t0) * 1000)} ms error={res.get('isError')}")
         return res
 
@@ -899,23 +1152,27 @@ class Server:
     def off_result(self, name, ctx, off):
         """Every tool's answer in a session where ledgr is off: ok, `off: true`, its usual fields
         empty, nothing written (no spool event, no mcp/<session>/<turn>.json). One log line."""
-        note, words = OFF_WORDS[name]
+        note = OFF_WORDS[name][0]
         data = {"ok": True, "off": True, "session_id": ctx["session_id"], "synthetic": ctx["synthetic"],
                 "space": off["space"]}
         if name == "declare_asks":
             data.update(terminal=ctx["terminal"], turn=ctx["turn"], replaces_turn=False, call=0, event_id=None,
-                        items=[], handles=[], repeats=[], rejected=[], notes=[], turn_declared=[], pointer=None, handoff=None,
-                        writer=None, unconfirmed=[], unconfirmed_more=0)
+                        items=[], handles=[], repeats=[], rejected=[], notes=[], turn_declared=[], pointer=None,
+                        pointer_counts={"items": 0, "blocking": 0}, handoff=None, writer=None, unconfirmed=[],
+                        unconfirmed_more=0)
         elif name == "resolve_asks":
-            data.update(turn=ctx["turn"], resolved=[], unknown=[], already_closed=[], event_ids=[], writer=None,
-                        unconfirmed=[], unconfirmed_more=0)
+            data.update(turn=ctx["turn"], results=[], resolved=[], unknown=[], already_closed=[], not_recorded=[],
+                        not_asks=[], event_ids=[], writer=None, turn_declared=[], unconfirmed=[], unconfirmed_more=0,
+                        notes=[])
         elif name == "open_asks":
-            data.update(turn=ctx["turn"], open=[], unconfirmed=[], unconfirmed_more=0, dismissed=[])
+            data.update(turn=ctx["turn"], open=[], unconfirmed=[], unconfirmed_more=0, closed=[], dismissed=[],
+                        notes=[])
         else:
             data.update(questions=[], flag="releasedToAgent")
         data["note"] = note
+        data["warnings"] = []
         log(f"off {name} {ctx['session_id']} turn={ctx['turn']} space={off['space']} by={off['by']}: nothing written")
-        return text_result(words, data)
+        return result(name, data)
 
     # ----- tools -----
 
@@ -928,11 +1185,12 @@ class Server:
             except Exception:
                 pass
         if not isinstance(items, list):
-            return text_result("ledgr: items must be an array of {level, kind, text, summary, quote?, options?}. "
-                               "Nothing recorded.", {"ok": False, "error": "items must be an array"}, error=True)
+            return result("declare_asks", {"ok": False, "error": "items must be an array",
+                                           "explain": "Send items as an array of {level, kind, text, summary, quote?, "
+                                                      "options?}. Nothing recorded."}, error=True)
         ctx = ctx or self.who.resolve()
         if ctx.get("error"):
-            return text_result("ledgr: " + ctx["error"], {"ok": False, "error": ctx["error"]}, error=True)
+            return result("declare_asks", {"ok": False, "error": ctx["error"]}, error=True)
         sid, turn, t = ctx["session_id"], ctx["turn"], ctx["terminal"]
         # 2026-11-23: every item carries a summary, or the call is refused whole (unlike an unknown level, which
         # drops that item alone): nothing written, nothing spooled. Not an object, or past the limit: rejected
@@ -943,36 +1201,57 @@ class Server:
             # later call of the turn says the earlier call's items stand, as "recorded nothing" says below.
             not_str = [n for n in missing if items[n - 1].get("summary") is not None
                        and not isinstance(items[n - 1].get("summary"), str)]
-            none_ = [n for n in missing if n not in not_str]
-            why = ([f"{items_words(none_)} no summary"] if none_ else []) + (
-                [f"item {not_str[0]}'s summary is not a string"] if len(not_str) == 1 else
-                [f"the summaries of {items_words(not_str, verb=False)} are not strings"] if not_str else [])
             prev = C.read_json(C.path("mcp", safe(sid), f"{turn}.json"))
             stand = isinstance(prev, dict) and prev.get("turn") == turn and prev.get("session_id") == sid \
                 and bool(prev.get("asks"))
             log(f"declare {sid} turn={turn}: refused, no summary on item(s) {missing} (not a string: {not_str}); "
                 f"nothing written{'; the earlier call of the turn stands' if stand else ''}")
-            return text_result("ledgr recorded nothing" + (" (earlier items of this turn stand)" if stand else "")
-                               + f": {', and '.join(why)}. Every item needs one, as text. {SUMMARY_WORDS} "
-                               "Call declare_asks again with a summary on every item.",
-                               {"ok": False, "error": "every item needs a summary", "missing_summary": missing,
-                                "summary_not_string": not_str, "earlier_items_stand": stand},
-                               error=True)
-        mine, cold = session_items(sid)
-        _, _, known = X.recorded_asks(sid, items=mine)
-        by_handle = {it.get("handle"): it for it in mine if it.get("direction") == "agent_to_human"}
-        # Asks created in this turn come from an earlier declare_asks of the same turn: not repeats. An unconfirmed
-        # ask (Asks.md 3.1) never comes from one, so it stays known whatever its turn: repeat_of naming it, or its
-        # text, confirms it (the store makes it a declared ask under the same handle).
-        known = {h: v for h, v in known.items()
-                 if (by_handle.get(h) or {}).get("createdTurn") != turn or v.get("status") == "unconfirmed"}
+            return result("declare_asks", {"ok": False, "error": "every item needs a summary", "missing_summary": missing,
+                                           "summary_not_string": not_str, "earlier_items_stand": stand,
+                                           "explain": SUMMARY_WORDS, "do_next": DO_NEXT_SUMMARY}, error=True)
+        state_path = C.path("mcp", safe(sid), f"{turn}.json")
+        sa0 = X.session_asks(sid)
+        cold = sa0["cold"]
+        # Asks.md 5.2, 5.5: the known handles are every ask of the session, this turn's own included (a repeat_of
+        # naming one revises it), and every closed one ({"id": None, "status": "closed"} when the snapshot no longer
+        # holds the item); a repeat_of naming none of them is looked up (5.5): one the archive holds is closed too.
+        known, text_of, closed_of = {}, {}, {}
+        for it in sa0["rows"]:
+            h = it["handle"]
+            known[h] = {"id": it.get("id"), "status": it.get("status") or "open"}
+            text_of[h] = it["text"]
+            if it.get("status") in CLOSED:
+                c = X.closed_entry(it)
+                closed_of[h] = {"how": c["how"], "turn": c["turn"], "at": c["at"]}
+        for c in sa0["closed"]:
+            closed_of.setdefault(c["h"], {"how": c["how"], "turn": c["turn"], "at": c["at"]})
+            if c["h"] not in known:
+                known[c["h"]] = {"id": None, "status": "closed"}
+                text_of[c["h"]] = c["text"]
+        looked = {}
+        for it in items[:A.MAX_ASKS]:
+            r = it.get("repeat_of") if isinstance(it, dict) else None
+            if isinstance(r, str) and r.strip() and r.strip() not in known and r.strip() not in looked:
+                lk = looked[r.strip()] = X.lookup_handle(sid, r.strip(), sa0)
+                if lk["result"] == "already_closed":
+                    known[r.strip()] = {"id": None, "status": "closed"}
+                    closed_of[r.strip()] = {"how": lk["how"], "turn": lk["turn"], "at": 0}
+        # The same text: an ask not closed wins over a closed one; a closed one is matched by text only within 7 days
+        # (by handle, always).
+        now = C.now_ms()
         by_text = {}
         for h in sorted(known, key=handle_num):
-            k = A.norm_key((by_handle.get(h) or {}).get("text") or "")
-            if k and (k not in by_text or known[by_text[k]]["status"] == "dismissed"):
-                by_text[k] = h                      # an open ask wins over a dismissed one
+            k = A.norm_key(text_of.get(h) or "")
+            shut = known[h]["status"] in CLOSED_LIKE
+            if not k or (shut and now - (closed_of.get(h) or {}).get("at", 0) > RECENT_CLOSED_MS):
+                continue
+            if k not in by_text or known[by_text[k]]["status"] in CLOSED_LIKE:
+                by_text[k] = h
+        prev = C.read_json(state_path)
+        entries = turn_entries(prev) if isinstance(prev, dict) and prev.get("turn") == turn \
+            and prev.get("session_id") == sid else []
         prose = "\n".join(it["quote"] for it in items if isinstance(it, dict) and isinstance(it.get("quote"), str))
-        accepted, rejected, notes, seen = [], [], [], {}
+        accepted, rejected, notes, seen, extra = [], [], [], {}, {}
         for i, it in enumerate(items):
             n = i + 1
             if i >= A.MAX_ASKS:
@@ -1007,17 +1286,37 @@ class Server:
                 notes.append(f"item {n}: unknown kind {it.get('kind')!r}, recorded as do")
             if isinstance(it.get("recommended"), str) and it["recommended"].strip() and a["recommended"] is None:
                 notes.append(f"item {n}: recommended is not one of its options, dropped")
-            if isinstance(it.get("repeat_of"), str) and it["repeat_of"].strip() and not a["repeat_of_handle"]:
-                notes.append(f"item {n}: repeat_of {it['repeat_of'].strip()!r} is not an open, unconfirmed or recently "
-                             "dismissed ask of this session, ignored")
+            x = {}
+            given = it.get("repeat_of").strip() if isinstance(it.get("repeat_of"), str) else ""
+            if given and not a["repeat_of_handle"]:
+                lk = looked.get(given) or X.lookup_handle(sid, given, sa0)
+                x["repeat_result"] = lk["result"] if lk["result"] in ("not_recorded", "unknown") else "unknown"
             match = "handle" if a["repeat_of_handle"] else None
             if not match and k in by_text:
                 h = by_text[k]
                 a["repeat_of"], a["repeat_of_handle"], match = known[h].get("id") or h, h, "text"
-            if a["repeat_of_handle"]:
-                a["repeat_status"] = known[a["repeat_of_handle"]].get("status") or "open"
+            h = a["repeat_of_handle"]
+            if h:
+                a["repeat_status"] = known[h].get("status") or "open"
                 a["repeat_match"] = match
+            # Asks.md 5.2: what this declaration does to the ledger.
+            st = known[h]["status"] if h else None
+            if h and st in CLOSED_LIKE:
+                x["effect"] = "raised_again"
+                c = closed_of.get(h) or {}
+                x["closed"] = {"how": c.get("how") or "person", "turn": c.get("turn")}
+            elif any((h and e.get("handle") == h) or A.norm_key(e.get("text") or "") == k for e in entries):
+                x["effect"] = "same_turn"
+            elif st == "unconfirmed":
+                x["effect"] = "confirmed"
+            elif st == "answered":
+                x["effect"] = "reopened"
+            elif h:
+                x["effect"] = "revised"
+            else:
+                x["effect"] = "new"
             a["quote_verified"] = False if a["quote"] else None
+            extra[id(a)] = x
             accepted.append((n, a))
 
         cfg = K.load(create=False)
@@ -1025,7 +1324,6 @@ class Server:
         counted = [a for _, a in accepted if A.LEVELS.index(a["level"]) >= A.LEVELS.index(threshold)]
         counted_ids = {id(a) for a in counted}
         asks = [a for _, a in accepted]
-        state_path = C.path("mcp", safe(sid), f"{turn}.json")
         ev_id, calls, earlier = None, 0, 0
         with C.Lock("mcp-" + sid):
             prev = C.read_json(state_path)
@@ -1060,6 +1358,7 @@ class Server:
         # handle; turn_declared is every entry of the turn's declarations still open, and the pointer counts its
         # counted rows, never only this call's.
         sa = X.session_asks(sid)
+        readable = not (sa["cold"] or {}).get("error")
         with C.Lock("mcp-" + sid):
             st = C.read_json(state_path)
             st = st if isinstance(st, dict) and st.get("turn") == turn and st.get("session_id") == sid else None
@@ -1081,7 +1380,7 @@ class Server:
                 filled = fill_handles(st["asks"], sa["rows"], turn)
                 if not mine_now and not filled:
                     st["asks"] = was                   # an empty call changes nothing in the file
-            declared = turn_declared(st, sa["rows"], sa["threshold"], readable=not (sa["cold"] or {}).get("error"))
+            declared = turn_declared(st, sa["rows"], sa["threshold"], readable=readable)
             n_counted = sum(1 for r in declared if r["counted"])
             blocking = sum(1 for r in declared if r["counted"] and r["level"] == "blocking")
             pointer = pointer_line(n_counted, blocking)
@@ -1097,93 +1396,71 @@ class Server:
         # The session's unconfirmed asks as they stand now (Asks.md 5.2): after the wait, so one this call
         # confirmed is no longer among them.
         unc, unc_more = unconfirmed_of(sid, sa["rows"], UNCONFIRMED_SHORT)
-
+        by_h = rows_by_handle(sa["rows"])
         rows = []
         for (n, a), h in zip(accepted, handles):
+            state, cnt = verdict_of(h, a["level"], by_h, sa["threshold"], readable)
             row = {"item": n, "handle": h, "level": a["level"], "kind": a["kind"], "text": a["text"],
-                   "suggestion": id(a) not in counted_ids}
+                   "state": state, "counted": cnt, "suggestion": id(a) not in counted_ids}
+            x = extra[id(a)]
+            row["effect"] = x["effect"]
             if a.get("repeat_of_handle"):
                 row.update(repeat_of=a["repeat_of_handle"], repeat_status=a["repeat_status"], repeat_match=a["repeat_match"])
+            if "closed" in x:
+                row["closed"] = x["closed"]
+            if "repeat_result" in x:
+                row["repeat_result"] = x["repeat_result"]
             rows.append(row)
-        data = {"ok": bool(asks) or not rejected, "session_id": sid, "terminal": t, "turn": turn,
-                "synthetic": ctx["synthetic"], "replaces_turn": False, "call": calls, "event_id": ev_id,
-                "items": rows, "handles": handles,
-                "repeats": [{"item": r["item"], "of": r["repeat_of"], "status": r["repeat_status"], "match": r["repeat_match"]}
-                            for r in rows if r.get("repeat_of")],
-                "rejected": rejected, "notes": notes, "turn_declared": declared, "pointer": pointer, "handoff": mode,
-                "writer": applied, "unconfirmed": unc, "unconfirmed_more": unc_more}
-        if wstat:
-            data["writer_status"] = wstat
-        if ctx.get("note"):
-            data["note"] = ctx["note"]
         stalled = applied == "stalled"
         # Retention Phase 2: a cold session whose file cannot be read. The event is kept (held by the writer,
         # or still in the spool) and applied once the session is read again, reset or forgotten: ok, no retry.
         cold, kept, applied = self.cold_now(sid, cold, applied, bool(ev_id and asks))
-        if kept:
-            data.update(cold=cold, writer=applied)
-            log(f"declare {sid} turn={turn}: cold {cold.get('file')} cannot be read "
-                f"({cold.get('fault') or cold.get('error') or 'held by the writer'}); event {ev_id} kept ({applied})")
-
-        lines = []
-        if items and not asks:
-            lines.append("ledgr recorded nothing" + (" (earlier items of this turn stand)." if earlier else "."))
-        elif not asks:
-            lines.append("ledgr: this call declared nothing; the items declared earlier in this turn stand." if declared
-                         else "ledgr: nothing declared. When nothing needs the user, end your reply without a pointer line.")
-        else:
-            lines.append(f"ledgr recorded {len(asks)} item{'' if len(asks) == 1 else 's'} for the user (turn {turn})"
-                         + (", added to the items declared earlier in this turn." if earlier else "."))
-            for r in rows:
-                tail = ""
-                if r.get("repeat_of"):
-                    st = r["repeat_status"]
-                    tail = (f" [raises dismissed {r['repeat_of']} again]" if st == "dismissed" else
-                            f" [re-opens answered {r['repeat_of']}]" if st == "answered" else
-                            f" [confirms unconfirmed {r['repeat_of']}: now declared, under the same handle]" if st == "unconfirmed" else
-                            f" [same as {st} {r['repeat_of']}: updated, not duplicated]")
-                if r["suggestion"]:
-                    tail += f" [below the {threshold} threshold: kept as a suggestion, not counted]"
-                lines.append(f"- {r['handle'] or '(handle pending)'} {r['level']}/{r['kind']}: {r['text']}{tail}")
-        if rejected:
-            lines.append("Not recorded:")
-            lines += [f"- item {r['item']}: {r['reason']}" for r in rejected]
-            lines.append("To record one, call declare_asks again with it fixed; it adds to this turn's items.")
-        lines += [f"Note: {x}." for x in notes]
-        if ctx.get("note"):
-            lines.append(f"Note: {ctx['note']}, so these went to the terminal's synthetic session {sid} "
-                         "(no turn text there, so quotes cannot be checked).")
+        warnings = []
         if stalled:
             # 2026-11-19: the writer held its claim and applied nothing for hours, and this result still said
             # the items would appear in the panel. Not an error (a retry changes nothing): the event waits in
             # the spool and is applied once a writer runs; the agent tells the user and lists the items.
-            lines.append(f"ledgr's writer is not applying events ({wstat['why']}). These items are queued, not shown "
-                         "to the user: the panel does not have them.")
-            lines.append("Tell the user in your reply that ledgr's writer is not applying events (relaunching Herdr "
-                         "restarts it; nothing queued is lost), and list these items in your reply this time.")
+            warnings.append(warning("writer_stalled", (
+                f"ledgr's writer is not applying events ({wstat['why']}). These items are queued, not shown to the user: "
+                "the panel does not have them. Tell the user in your reply that ledgr's writer is not applying events "
+                "(relaunching Herdr restarts it; nothing queued is lost), and list these items in your reply this time.")))
         if kept:
-            lines.append(cold_words(cold))
-            lines.append("Tell the user in your reply, and list these items there.")
+            warnings.append(warning("cold_unreadable", cold_words(cold) + " Tell the user in your reply, and list these "
+                                                                         "items there."))
+            log(f"declare {sid} turn={turn}: cold {cold.get('file')} cannot be read "
+                f"({cold.get('fault') or cold.get('error') or 'held by the writer'}); event {ev_id} kept ({applied})")
         if not stalled and not kept and asks and not any(handles):
-            lines.append(f"Handles are pending: ledgr's writer is behind (the oldest queued event is {span_words(wstat['oldest_s'])} "
-                         "old); they appear in the panel once it applies them." if applied == "idle" and wstat and wstat.get("oldest_s") else
-                         "Handles are pending: ledgr's writer has not applied the event yet; they appear in the panel.")
+            if applied == "idle" and wstat and wstat.get("oldest_s"):
+                warnings.append(warning("writer_behind", (
+                    f"Handles are pending: ledgr's writer is behind (the oldest queued event is {span_words(wstat['oldest_s'])} "
+                    "old); they appear in the panel once it applies them.")))
+            else:
+                warnings.append(warning("handles_pending", "Handles are pending: ledgr's writer has not applied the event "
+                                                           "yet; they appear in the panel."))
+        if ctx.get("note"):
+            warnings.append(warning("synthetic_session", (
+                f"This went to the terminal's synthetic session {sid}, because {ctx['note']} (no turn text there, so "
+                "quotes cannot be checked).")))
         if any(a["quote"] for a in asks):
-            lines.append("Quotes are checked against your reply when the turn ends, so keep them verbatim.")
-        if declared and (earlier or not asks):
-            lines.append("Declared in this turn and still open: " + "; ".join(
-                f"{r['handle'] or '(handle pending)'} {r['level']}" + ("" if r["counted"] else f" ({r['state']}, not counted)")
-                for r in declared) + ".")
-        if unc:
-            lines.append(unconfirmed_words(unc, unc_more))
-        if pointer:
-            lines.append("Then end your reply with this line:" if stalled or kept else
-                         "List them in your reply as usual and end it with this line:" if mode == "both" else
-                         "End your reply with this line; do not list these items in prose or in a ledgr-asks block:")
-            lines.append(pointer)
-        elif asks or declared:
-            lines.append("Nothing here counts as needing the user, so end your reply without a pointer line.")
-        return text_result("\n".join(lines), data, error=bool(items) and not asks)
+            notes.append("quotes are checked against your reply when the turn ends, so keep them verbatim")
+        do_next = (DO_NEXT["none"] if not pointer else DO_NEXT["warned"] if stalled or kept
+                   else DO_NEXT["both"] if mode == "both" else DO_NEXT["ledgr"])
+        data = {"ok": bool(asks) or not rejected, "session_id": sid, "terminal": t, "turn": turn,
+                "synthetic": ctx["synthetic"], "call": calls, "event_id": ev_id, "replaces_turn": False,
+                "threshold": threshold, "items": rows, "handles": handles,
+                "repeats": [{"item": r["item"], "of": r["repeat_of"], "status": r["repeat_status"], "match": r["repeat_match"],
+                             "effect": r["effect"]} for r in rows if r.get("repeat_of")],
+                "rejected": rejected, "notes": notes, "earlier_items_stand": earlier > 0, "turn_declared": declared,
+                "pointer": pointer, "pointer_counts": {"items": n_counted, "blocking": blocking}, "handoff": mode,
+                "do_next": do_next, "unconfirmed": unc, "unconfirmed_more": unc_more,
+                "totals": totals_of(sa["rows"], sa["threshold"]), "writer": applied, "warnings": warnings}
+        if wstat:
+            data["writer_status"] = wstat
+        if ctx.get("note"):
+            data["note"] = ctx["note"]
+        if kept:
+            data["cold"] = cold
+        return result("declare_asks", data, error=bool(items) and not asks)
 
     def wait_handles(self, sid, turn, asks, ev_ids=None):
         """(handles, how, status) once the writer has ingested our spool file(s); how is applied, held (the
@@ -1407,14 +1684,14 @@ class Server:
                 v = hs
             hs = v if isinstance(v, list) else [v]
         if not isinstance(hs, list) or not all(isinstance(h, str) for h in hs):
-            return text_result('ledgr: handles must be an array of handles such as ["A4"]. Nothing closed.',
-                               {"ok": False, "error": "handles must be an array of strings"}, error=True)
+            return result("resolve_asks", {"ok": False, "error": "handles must be an array of strings",
+                                           "explain": 'Send handles such as ["A4"]. Nothing closed.'}, error=True)
         if note is not None and not isinstance(note, str):
-            return text_result("ledgr: note must be one line of text. Nothing closed.",
-                               {"ok": False, "error": "note must be a string"}, error=True)
+            return result("resolve_asks", {"ok": False, "error": "note must be a string",
+                                           "explain": "Send note as one line of text. Nothing closed."}, error=True)
         ctx = ctx or self.who.resolve()
         if ctx.get("error"):
-            return text_result("ledgr: " + ctx["error"], {"ok": False, "error": ctx["error"]}, error=True)
+            return result("resolve_asks", {"ok": False, "error": ctx["error"]}, error=True)
         sid, t = ctx["session_id"], ctx["terminal"]
         turn = ctx["turn"] if not ctx["synthetic"] or ctx.get("in_store") else None
         note = (C.squash(note)[:200] or None) if note else None
@@ -1426,164 +1703,171 @@ class Server:
         if len(wanted) > MAX_RESOLVE:
             notes.append(f"only the first {MAX_RESOLVE} handles were read")
             wanted = wanted[:MAX_RESOLVE]
-        # The handle map open_asks uses: this session's agent asks in snapshot.json (a cold session's from its
-        # file), by handle.
-        items, cold = session_items(sid)
-        mine = [it for it in items if it.get("direction") == "agent_to_human" and isinstance(it.get("id"), str)]
+        # Where a handle is looked up (Asks.md 5.5): this session's agent asks in snapshot.json (a cold session's
+        # from its file), then its closed asks, then its handle counter, then, below it, the archive.
+        sa0 = X.session_asks(sid)
+        cold = sa0["cold"]
+        mine = sa0["rows"]
         unreadable = bool(cold and cold.get("error"))
-        resolved, unknown, already, ev_ids, unchecked = [], [], [], [], []
+        results, ev_ids, unchecked = [], [], []
         for h in wanted:
-            found = [it for it in mine if it.get("handle") == h]
-            live = [it for it in found if it.get("status") not in CLOSED]
-            if not found and unreadable and re.match(r"^A\d+$", h):
+            lk = X.lookup_handle(sid, h, sa0)
+            nxt = sa0.get("next")
+            if lk["result"] == "row":
+                ev_ids.append(S.act(t, sid, item=lk["row"]["id"], action="resolve", actor="agent", handle=h,
+                                    turn=turn, note=note))
+                results.append({"handle": h, "result": "resolved"})
+            elif lk["result"] == "already_closed":
+                r = {"handle": h, "result": "already_closed", "how": lk.get("how") or "person"}
+                if isinstance(lk.get("turn"), int) and not isinstance(lk.get("turn"), bool):
+                    r["turn"] = lk["turn"]
+                results.append(r)
+            elif unreadable and lk["result"] in ("not_recorded", "unknown") and (nxt is None or handle_num(h) < nxt):
                 # Its cold file cannot be read here: the ask is looked up by handle when the writer applies
                 # the event (store.js on_act), which it holds until the file reads, a reset or a Forget.
                 ev_ids.append(S.act(t, sid, item=None, action="resolve", actor="agent", handle=h, turn=turn, note=note))
-                resolved.append(h)
+                results.append({"handle": h, "result": "resolved"})
                 unchecked.append(h)
-            elif not found:
-                unknown.append(h)
-                if re.match(r"^Q\d+$", h):
-                    notes.append(f"{h} is a parked question, not an ask; resolve_asks closes asks only")
-            elif not live:
-                already.append(h)
             else:
-                ev_ids.append(S.act(t, sid, item=live[0]["id"], action="resolve", actor="agent", handle=h,
-                                    turn=turn, note=note))
-                resolved.append(h)
+                r = {"handle": h, "result": lk["result"]}
+                if lk.get("reason"):
+                    r["reason"] = lk["reason"]
+                results.append(r)
+                if lk["result"] == "not_an_ask" and re.match(r"^Q\d+$", h):
+                    notes.append(f"{h} is a parked question, not an ask; resolve_asks closes asks only")
+        resolved = [r["handle"] for r in results if r["result"] == "resolved"]
         # Asks.md 5.1: an ask this turn declared that this call closes is withdrawn from the turn's declarations.
         withdrawn = self.withdraw(sid, ctx["turn"], resolved, mine) if resolved else []
         how, wstat = self.wait_applied("act", ev_ids) if ev_ids else (None, None)
-        # The session's unconfirmed asks as they stand now (Asks.md 5.2, 5.3): one this call closed is gone.
-        unc, unc_more = unconfirmed_of(sid, session_items(sid)[0] if ev_ids else items, UNCONFIRMED_SHORT)
+        # As they stand now (Asks.md 5.2, 5.3): the session's unconfirmed asks (one this call closed is gone), its
+        # totals, and this turn's declarations still open.
+        sa = X.session_asks(sid) if ev_ids else sa0
+        unc, unc_more = unconfirmed_of(sid, sa["rows"], UNCONFIRMED_SHORT)
+        tf = C.read_json(C.path("mcp", safe(sid), f"{ctx['turn']}.json"))
+        tf = tf if isinstance(tf, dict) and tf.get("turn") == ctx["turn"] and tf.get("session_id") == sid else None
+        declared = turn_declared(tf, sa["rows"], sa["threshold"], readable=not (sa["cold"] or {}).get("error"))
         cold, kept, how = self.cold_now(sid, cold, how, bool(ev_ids))
+        warnings = []
         if unchecked and not kept:
-            notes.append(f"{', '.join(unchecked)} could not be checked here (this session's earlier items could not be "
-                         "read); the writer closes each one that is an open ask of this session")
-        log(f"resolve {sid} turn={turn} resolved={resolved} already_closed={already} unknown={unknown} "
+            warnings.append(warning("not_checked", (
+                f"{', '.join(unchecked)} could not be checked here (this session's earlier items could not be read); "
+                "the writer closes each one that is an open ask of this session.")))
+        if resolved and how == "stalled":
+            warnings.append(warning("writer_stalled", (
+                f"ledgr's writer is not applying events ({wstat['why']}). These closures are queued: the panel still "
+                "shows the asks open. Tell the user in your reply that ledgr's writer is not applying events "
+                "(relaunching Herdr restarts it; nothing queued is lost).")))
+        elif resolved and not kept and how == "idle" and wstat and wstat.get("oldest_s"):
+            warnings.append(warning("writer_behind", (
+                f"ledgr's writer is behind (the oldest queued event is {span_words(wstat['oldest_s'])} old); the panel "
+                "shows them closed once it applies them.")))
+        elif resolved and not kept and how != "applied":
+            warnings.append(warning("writer_behind", "ledgr's writer has not applied this yet; the panel shows them "
+                                                     "closed once it does."))
+        if kept:
+            warnings.append(warning("cold_unreadable", cold_words(cold) + " Tell the user in your reply, and list there "
+                                                                         "the asks you closed."))
+        if ctx.get("note"):
+            warnings.append(warning("synthetic_session", f"Note: {ctx['note']}; this is the terminal's synthetic session {sid}."))
+        by = lambda k: [r["handle"] for r in results if r["result"] == k]     # noqa: E731
+        log(f"resolve {sid} turn={turn} resolved={resolved} already_closed={by('already_closed')} "
+            f"not_recorded={by('not_recorded')} unknown={by('unknown')} not_asks={by('not_an_ask')} "
             f"withdrawn={withdrawn} note={'yes' if note else 'no'} events={len(ev_ids)} writer={how}"
             + (f" cold={cold.get('file')} kept unchecked={unchecked}" if kept else ""))
-
-        tn = f" (turn {turn})" if turn is not None else ""
-        lines = [f"ledgr kept the closing of {', '.join(resolved)}{tn}: it is applied once ledgr can read this "
-                 "session's earlier items." if resolved and kept else
-                 f"ledgr closed {', '.join(resolved)} as resolved by the agent{tn}; the user can reopen any of them "
-                 "in the panel." if resolved else "ledgr closed nothing."]
-        if already:
-            lines.append(f"Already closed: {', '.join(already)}.")
-        if unknown:
-            lines.append(f"Not an ask of this session: {', '.join(unknown)} (open_asks lists the handles).")
-        lines += [f"Note: {x}." for x in notes]
-        if resolved and how == "stalled":
-            lines.append(f"ledgr's writer is not applying events ({wstat['why']}). These closures are queued: the "
-                         "panel still shows the asks open.")
-            lines.append("Tell the user in your reply that ledgr's writer is not applying events (relaunching Herdr "
-                         "restarts it; nothing queued is lost).")
-        elif resolved and not kept and how == "idle" and wstat and wstat.get("oldest_s"):
-            lines.append(f"ledgr's writer is behind (the oldest queued event is {span_words(wstat['oldest_s'])} old); "
-                         "the panel shows them closed once it applies them.")
-        elif resolved and not kept and how != "applied":
-            lines.append("ledgr's writer has not applied this yet; the panel shows them closed once it does.")
-        if kept:
-            lines.append(cold_words(cold))
-            lines.append("Tell the user in your reply, and list there the asks you closed.")
-        if unc:
-            lines.append(unconfirmed_words(unc, unc_more))
-        if ctx.get("note"):
-            lines.append(f"Note: {ctx['note']}; this is the terminal's synthetic session {sid}.")
-        data = {"ok": True, "session_id": sid, "turn": turn, "synthetic": ctx["synthetic"], "resolved": resolved,
-                "unknown": unknown, "already_closed": already, "event_ids": ev_ids, "writer": how,
-                "unconfirmed": unc, "unconfirmed_more": unc_more}
+        data = {"ok": True, "session_id": sid, "turn": turn, "synthetic": ctx["synthetic"], "results": results,
+                "resolved": resolved, "already_closed": by("already_closed"), "not_recorded": by("not_recorded"),
+                "unknown": by("unknown"), "not_asks": by("not_an_ask"), "event_ids": ev_ids, "writer": how,
+                "turn_declared": declared, "unconfirmed": unc, "unconfirmed_more": unc_more,
+                "totals": totals_of(sa["rows"], sa["threshold"]), "warnings": warnings, "notes": notes}
         if wstat:
             data["writer_status"] = wstat
-        if notes:
-            data["notes"] = notes
         if kept:
             data["cold"] = cold
         if unchecked:
             data["unchecked"] = unchecked
         if ctx.get("note"):
             data["note"] = ctx["note"]
-        return text_result("\n".join(lines), data)
+        return result("resolve_asks", data)
 
     def t_open(self, args, ctx=None):
         ctx = ctx or self.who.resolve()
         if ctx.get("error"):
-            return text_result("ledgr: " + ctx["error"], {"ok": False, "error": ctx["error"]}, error=True)
+            return result("open_asks", {"ok": False, "error": ctx["error"]}, error=True)
         sid = ctx["session_id"]
-        items, cold = session_items(sid)
-        open_, dismissed, _ = X.recorded_asks(sid, items=items)
-        by_handle = {it.get("handle"): it for it in items if it.get("direction") == "agent_to_human"}
-        threshold = threshold_of(K.load(create=False))
+        sa = X.session_asks(sid)
+        cold, th = sa["cold"], sa["threshold"]
+        now = C.now_ms()
 
-        def row(h):
-            it = by_handle.get(h) or {}
+        def row(it):
             anc = it.get("anchor") if isinstance(it.get("anchor"), dict) else {}
             lv = level_of(it)
-            r = {"handle": h, "status": it.get("status") or "open", "level": lv, "kind": it.get("kind") or "do",
-                 "text": it.get("text"), "turn": anc.get("turn"), "options": it.get("options") or [],
-                 "suggestion": it.get("promoted") is not True and A.LEVELS.index(lv) < A.LEVELS.index(threshold)}
+            st = state_of(it, th)
+            r = {"handle": it["handle"], "state": st, "status": it.get("status") or "open", "counted": st == "open",
+                 "level": lv, "kind": it.get("kind") or "do", "text": it.get("text"),
+                 "origin": ORIGIN_WORDS.get(it.get("origin"), "declared"), "turn": anc.get("turn"),
+                 "created_turn": it.get("createdTurn"), "options": it.get("options") or [],
+                 "suggestion": it.get("promoted") is not True and A.LEVELS.index(lv) < A.LEVELS.index(th)}
             if it.get("recommended"):
                 r["recommended"] = it["recommended"]
+            if it.get("promoted") is True:
+                r["promoted"] = True
             if it.get("status") == "answered" and isinstance(it.get("answer"), str):
                 r["answer"] = C.squash(it["answer"])[:300]
             return r
 
-        o = sorted((row(h) for h, _ in open_), key=lambda r: handle_num(r["handle"]))
-        d = sorted((row(h) for h, _ in dismissed), key=lambda r: handle_num(r["handle"]))
+        # Asks.md 5.4: counted first (blocking, then the newer created_turn, then the higher handle), then answered,
+        # deferred, suggestions; at most MAX_LIST, never leaving a counted one out.
+        live = [row(it) for it in sa["rows"] if it.get("status") not in CLOSED
+                and state_of(it, th) in ("open", "suggestion", "answered", "deferred")]
+        group = {"open": 0, "answered": 1, "deferred": 2, "suggestion": 3}
+        live.sort(key=lambda r: (group[r["state"]], r["level"] != "blocking", -int(X._num(r.get("created_turn"))),
+                                 -handle_num(r["handle"])))
+        n_counted = sum(1 for r in live if r["counted"])
+        shown = live[:max(MAX_LIST, n_counted)]
+        # The closed ones of the last 7 days (5.5's `closed`), newest first; `dismissed` keeps today's row shape for
+        # older callers (the ones the user dismissed, as the snapshot still holds them).
+        closed = [{"handle": c["h"], "how": c["how"], "turn": c["turn"], "text": c["text"]}
+                  for c in sa["closed"] if now - c["at"] <= RECENT_CLOSED_MS][:MAX_CLOSED]
+        dismissed = sorted((row(it) for it in sa["rows"] if it.get("status") == "dismissed"
+                            and X.closed_how(it) == "dismissed"
+                            and now - X._num(it.get("resolvedAt") if it.get("resolvedAt") is not None
+                                             else it.get("updatedAt")) <= RECENT_CLOSED_MS),
+                           key=lambda r: handle_num(r["handle"]))
+        for r in dismissed:
+            r.pop("state", None), r.pop("counted", None), r.pop("origin", None), r.pop("created_turn", None)
         # Asks.md 5.4: the candidates the extractor's model found in the agent's prose, never among `open`.
-        unc, unc_more = unconfirmed_of(sid, items, UNCONFIRMED_LIST, full=True)
-
-        def line(r):
-            s = f"- {r['handle']} {r['status']} {r['level']}/{r['kind']}: {r['text']}"
-            if r["options"]:
-                s += " (options: " + " | ".join(r["options"]) + ")"
-            if r.get("answer"):
-                s += f" (the user answered: {r['answer']})"
-            if r["suggestion"]:
-                s += " (suggestion)"
-            if (by_handle.get(r["handle"]) or {}).get("dismissedBy") == "lapse":
-                s += " (unconfirmed, closed as not confirmed when its turn ended)"
-            return s
-
-        lines = []
-        if o:
-            lines.append(f"Open asks for this session (turn {ctx['turn']}):")
-            lines += [line(r) for r in o]
-        if unc:
-            lines.append("Unconfirmed: read by ledgr's extractor in your prose, not shown as open, not counted (declare "
-                         "each real one with repeat_of set to its handle; resolve or leave the rest: they close as not "
-                         "confirmed when the turn ends):")
-            lines += [f"- {r['handle']} {r['kind']}: {r['text']} (turn {r['turn']})" for r in unc]
-            if unc_more:
-                lines.append(f"- and {unc_more} more")
-        if d:
-            lines.append("Dismissed by the user in the last 7 days (raise one again only if it truly blocks you, with repeat_of):")
-            lines += [line(r) for r in d]
+        unc, unc_more = unconfirmed_of(sid, sa["rows"], UNCONFIRMED_LIST, full=True)
+        totals = {"counted": n_counted, "blocking": sum(1 for r in live if r["counted"] and r["level"] == "blocking"),
+                  "suggestions": sum(1 for r in live if r["state"] == "suggestion"),
+                  "answered": sum(1 for r in live if r["state"] == "answered"),
+                  "deferred": sum(1 for r in live if r["state"] == "deferred"),
+                  "unconfirmed": len(unc) + unc_more, "listed": len(shown), "omitted": len(live) - len(shown)}
+        warnings = []
         # Retention Phase 2: a cold session reads as a warm one (its file). One whose file cannot be read is
         # said: what is listed may lack its earlier asks, and what the agent sends is kept until it reads.
         if cold and cold.get("error"):
-            lines.append(cold_words(cold, "its earlier asks are not listed here, and what you declare or close is kept"))
+            warnings.append(warning("cold_unreadable", cold_words(cold, "its earlier asks are not listed here, and what "
+                                                                        "you declare or close is kept")))
         elif cold_broken(cold):
-            lines.append(f"Note: ledgr's writer cannot read this session's earlier items ({cold_why(cold)}); they are "
-                         "listed from that file, and what you declare or close is kept and applied once that is fixed "
-                         "(the user's panel offers Try again).")
-        if not lines:
-            lines.append("No open or recently dismissed asks for this session.")
+            warnings.append(warning("cold_unreadable", (
+                f"Note: ledgr's writer cannot read this session's earlier items ({cold_why(cold)}); they are listed from "
+                "that file, and what you declare or close is kept and applied once that is fixed (the user's panel "
+                "offers Try again).")))
         if ctx.get("note"):
-            lines.append(f"Note: {ctx['note']}; this is the terminal's synthetic session {sid}.")
-        data = {"ok": True, "session_id": sid, "turn": ctx["turn"], "synthetic": ctx["synthetic"], "open": o,
-                "unconfirmed": unc, "unconfirmed_more": unc_more, "dismissed": d}
+            warnings.append(warning("synthetic_session", f"Note: {ctx['note']}; this is the terminal's synthetic session {sid}."))
+        data = {"ok": True, "session_id": sid, "turn": ctx["turn"], "synthetic": ctx["synthetic"], "threshold": th,
+                "open": shown, "unconfirmed": unc, "unconfirmed_more": unc_more, "closed": closed, "dismissed": dismissed,
+                "totals": totals, "warnings": warnings, "notes": []}
         if cold_broken(cold):
             data["cold"] = cold
         if ctx.get("note"):
             data["note"] = ctx["note"]
-        return text_result("\n".join(lines), data)
+        return result("open_asks", data)
 
     def t_parked(self, args, ctx=None):
         ctx = ctx or self.who.resolve()
         if ctx.get("error"):
-            return text_result("ledgr: " + ctx["error"], {"ok": False, "error": ctx["error"]}, error=True)
+            return result("parked_questions", {"ok": False, "error": ctx["error"]}, error=True)
         sid = ctx["session_id"]
         items, cold = session_items(sid)              # a cold session's from its file
         flag = any("releasedToAgent" in it for it in snapshot_items() + items if it.get("direction") == "human_to_agent")
@@ -1601,20 +1885,15 @@ class Server:
             qs.append(q)
         qs.sort(key=lambda q: handle_num(q.get("handle") or "Q0"))
         data = {"ok": True, "session_id": sid, "synthetic": ctx["synthetic"], "questions": qs,
-                "flag": "releasedToAgent"}
+                "flag": "releasedToAgent", "warnings": []}
         if cold and cold.get("error"):
             data["cold"] = cold
-            return text_result(cold_words(cold, "its earlier questions are not listed here, and what you declare or close is kept"), data)
-        if not flag:
+            data["warnings"].append(warning("cold_unreadable", cold_words(
+                cold, "its earlier questions are not listed here, and what you declare or close is kept")))
+        elif not flag:
             data["note"] = ("ledgr's store does not expose a release flag yet (expected: releasedToAgent: true on a "
                             "parked question), so no parked question is released to you")
-            return text_result(f"No parked questions released to you. Note: {data['note']}.", data)
-        if not qs:
-            return text_result("No parked questions released to you for this session.", data)
-        lines = ["Parked questions the user released to you (answer each in your reply and name its handle):"]
-        for q in qs:
-            lines.append(f"- {q['handle']}: {q['text']}" + (f" (about: \"{C.squash(q['quote'])[:200]}\")" if q.get("quote") else ""))
-        return text_result("\n".join(lines), data)
+        return result("parked_questions", data)
 
 
 class Err:
