@@ -1,0 +1,117 @@
+{
+ "v": 1,
+ "name": "revised-old-wording-guessed",
+ "green_from": 10,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "about": "A declared ask revised to a new wording, then a reply without a ledgr call whose prose the extractor returns in the old wording: dropped as already recorded (the ask keeps its earlier key), no candidate.",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Import the autumn menu into staging."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "decide",
+     "text": "Approve the menu import",
+     "summary": "Say yes to import the 40 autumn recipes into staging; nothing goes live."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The autumn menu is staged for import. ledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "prompt",
+   "text": "Only staging for now."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Approve the menu import for the staging site",
+     "repeat_of": "A1",
+     "summary": "Say yes to import the 40 autumn recipes into the staging site only; production waits for a separate yes."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Narrowed to the staging site. ledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "prompt",
+   "text": "How long will the import take?"
+  },
+  {
+   "do": "reply",
+   "text": "About four minutes once you approve the menu import; I have the batch ready.",
+   "model_called": true,
+   "unchanged": [
+    "A1"
+   ],
+   "extractor": [
+    {
+     "text": "Approve the menu import",
+     "kind": "decide",
+     "level": "needed",
+     "quote": "once you approve the menu import",
+     "options": [],
+     "recommended": null,
+     "summary": "Approve the menu import so the batch can run.",
+     "repeat_of": null
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "declared",
+    "text": "Approve the menu import for the staging site",
+    "level": "blocking",
+    "state": "open",
+    "counted": true
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1"
+   ],
+   "unconfirmed": []
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

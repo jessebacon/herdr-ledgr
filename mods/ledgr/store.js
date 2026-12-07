@@ -146,6 +146,8 @@ const DAY_MS = 86400e3;
 // days, so a re-raise still finds (and names) the item it repeats; on_asks drops the model's guess of an ask
 // closed within as long (Asks.md 3.3.3).
 const DISMISSED_DAYS = 7;
+// The earlier keys an ask keeps when a declaration changes its text (`keysWas`, on_asks rekey).
+const KEYS_WAS = 5;
 // A copy as store.json holds it (what an archive line is).
 const copy = (o) => JSON.parse(JSON.stringify(o));
 // A count or a number of days from config or a caller: a number (or a numeric string) not below 0, else `d`.
@@ -625,6 +627,14 @@ export class Store {
     s.promptAt = at;
     s.seenAt = at;          // the next prompt marks the chip seen (spec 6.5)
     s.surfaced = false;
+    // The note (Asks.md 3.3.4, 6): `notes` true says this session is in a mode where the hook names candidates at a
+    // prompt (`promptNotes`, overwritten at every prompt), `noted` the handles its note covered; each that is a
+    // candidate of the session gets this turn (`notedTurn`), and the lapse then waits for it.
+    s.promptNotes = ev.notes === true;
+    for (const h of Array.isArray(ev.noted) ? ev.noted : []) {
+      const it = typeof h === "string" ? this.byHandle(s.sessionId, h) : null;
+      if (it && isAgentAsk(it) && it.status === "unconfirmed") it.notedTurn = turn;
+    }
     const head = String(ev.prompt_head ?? "");
     const refs = new Set((Array.isArray(ev.refs) ? ev.refs : []).map((r) => String(r).replace(/[[\]]/g, "").toUpperCase()));
     const nh = norm(head);
@@ -782,7 +792,7 @@ export class Store {
       // item (create); the one it raises again is the newest such closed ask, when there is one.
       if (!declared) {
         if (str(a.repeat_of) || str(a.repeat_of_handle)) return;
-        const like = mine.filter((it) => norm(it.text) === norm(text) || it.key === key);
+        const like = mine.filter((it) => norm(it.text) === norm(text) || it.key === key || (Array.isArray(it.keysWas) && it.keysWas.includes(key)));
         if (like.some((it) => !isClosed(it) || num(it.resolvedAt ?? it.updatedAt) >= at - DISMISSED_DAYS * DAY_MS)) return;
         create(like.sort((x, y) => num(y.createdAt) - num(x.createdAt))[0] ?? null, null);
         return;
@@ -801,16 +811,25 @@ export class Store {
       // a mid-turn tool event (the agent declares it again in the turn) treats it as `prior` below.
       if (same && isClosed(same) && !midTurn) return;
       const closedSame = same && isClosed(same) ? same : null;
+      // The key follows a declaration's text; the earlier one is kept in `keysWas` (the newest KEYS_WAS), which only the
+      // model path's duplicate check reads, so the extractor does not propose an older wording again (Asks.md 3.3.3).
+      const rekey = (it) => {
+        if (typeof it.key === "string" && it.key && it.key !== key) {
+          const was = (Array.isArray(it.keysWas) ? it.keysWas : []).filter((k) => typeof k === "string" && k !== it.key && k !== key);
+          it.keysWas = [...was, it.key].slice(-KEYS_WAS);
+        }
+        it.key = key;
+      };
       // A candidate the agent declares is confirmed (Asks.md 3.3.2): the agent's item from here on, under the
       // candidate's handle, id and creation. Without a usable summary in the event the extractor's goes (a
       // declared item never carries the extractor's words).
       const confirm = (it) => {
         Object.assign(it, fields);
         if (!fields.summary) delete it.summary;
-        it.key = key;
+        rekey(it);
         it.anchor = { ...it.anchor, ...anchor };
         it.origin = origin;
-        delete it.levelHint; delete it.unconfirmedAt;
+        delete it.levelHint; delete it.unconfirmedAt; delete it.notedTurn;
         this.setStatus(it, "open", at);
         it.confirmedTurn = turn; it.confirmedAt = at;
         raised.add(it.id);
@@ -821,7 +840,7 @@ export class Store {
       // `key` from its text: a later declaration of an older wording is then a new ask, not this one rewritten back).
       if (same && !closedSame) {
         raised.add(same.id);
-        Object.assign(same, fields); same.key = key; same.origin = origin; same.updatedAt = at;
+        Object.assign(same, fields); rekey(same); same.origin = origin; same.updatedAt = at;
         if (tool) {
           same.anchor = { ...same.anchor, ...anchor, uuid: uuid ?? same.anchor?.uuid ?? null, promptId: anchor.promptId ?? same.anchor?.promptId ?? null };
           if (!midTurn && same.status === "open" && this.counts(same)) created++;   // the turn ended with it: surface the chip
@@ -843,7 +862,7 @@ export class Store {
       if (prior && isAgentAsk(prior)) {
         raised.add(prior.id);
         if (prior.status === "open" || prior.status === "deferred") {
-          prior.lastSeenTurn = turn; prior.anchor = { ...prior.anchor, ...anchor }; Object.assign(prior, fields); prior.key = key; prior.origin = origin; prior.updatedAt = at;
+          prior.lastSeenTurn = turn; prior.anchor = { ...prior.anchor, ...anchor }; Object.assign(prior, fields); rekey(prior); prior.origin = origin; prior.updatedAt = at;
           return;
         }
         // Answered: reopened as it was (its text, options and summary unchanged; the person's answer stands).
@@ -889,15 +908,19 @@ export class Store {
   // after the current turn's prompt (a slow extraction, the migration while the agent worked, a thaw) waits one turn
   // more, so the agent is told of it first; a `!` reply ends with the same turn number, so nothing is before it and
   // nothing lapses.
-  // A candidate with a parked question about it that is not closed ("Ask about this") does not lapse: the person is
-  // dealing with it.
+  // A candidate with a parked question about it still `open` ("Ask about this", not yet answered) does not lapse: the
+  // person is dealing with it. Where this turn's prompt carried `notes` (s.promptNotes: the hook names candidates), a
+  // candidate is due only once a note named it (`notedTurn` at or before this turn): one the note could not name
+  // (its snapshot was behind the writer) waits, is named at a later prompt and lapses when that turn ends.
   lapse(s, turn, at, raised = new Set()) {
     if (turn < num(s.turn)) return;
     const mine = this.itemsOf(s.sessionId);
-    const asked = new Set(mine.filter((q) => isHuman(q) && !isClosed(q) && typeof q.parentId === "string").map((q) => q.parentId));
+    const asked = new Set(mine.filter((q) => isHuman(q) && q.status === "open" && typeof q.parentId === "string").map((q) => q.parentId));
+    const told = s.promptNotes === true;
     for (const it of mine) {
       if (!isAgentAsk(it) || it.status !== "unconfirmed" || raised.has(it.id) || asked.has(it.id)) continue;
       if (!(num(it.createdTurn) < turn) || !(num(it.unconfirmedAt) < num(s.promptAt))) continue;
+      if (told && !(it.notedTurn !== undefined && it.notedTurn !== null && num(it.notedTurn, Infinity) <= turn)) continue;
       this.setStatus(it, "dismissed", at);
       it.dismissedBy = "lapse";
     }
@@ -1447,6 +1470,7 @@ export class Store {
     it.blocking = level === "blocking";
     it.promoted = true;
     it.promotedAt = at;
+    delete it.notedTurn;   // the note's stamp is a candidate's, not an open ask's
   }
 
   // Deferred items whose time has come open again. Returns true when something changed.
@@ -1491,7 +1515,7 @@ export class Store {
     const s = this.d.sessions[sid];
     if (!s || s.turnSource !== "herdr-status" || s.state === "ended") return false;
     if (status === "working" && s.state !== "working") {
-      s.turn += 1; s.state = "working"; s.promptAt = now; s.seenAt = now; s.surfaced = false;
+      s.turn += 1; s.state = "working"; s.promptAt = now; s.seenAt = now; s.surfaced = false; s.promptNotes = false;
       return true;
     }
     if ((status === "idle" || status === "done") && s.state === "working") {

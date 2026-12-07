@@ -39,6 +39,8 @@
 //                laneOf's now)
 //     check      `expect` as the case's own, at that point (this runner's addition: what the case's table says
 //                holds between two turns, such as "not counted, no chip")
+//     config     {extract}: these keys merged into config.json's `extract`; the store keeps its threshold (a writer
+//                that has not re-read the file)
 //     any step   "unchanged": [handles]: each item's JSON in the store is byte for byte what it was before
 //   expect: ledger, open_asks, panel, chip; only the keys given are checked.
 //     ledger     the session's agent asks, exactly these handles; per row only the keys given, derived from the raw
@@ -420,6 +422,13 @@ class Case {
         return;
       }
       case "check": await this.check(step.expect ?? {}, false); return;
+      case "config": {
+        // The person changes config.json's `extract` keys; the store keeps its threshold, as a writer that has not
+        // re-read the file yet (Asks.md 13: the hold reads config.json, the verdicts the snapshot).
+        this.cfg = { ...this.cfg, extract: { ...this.cfg.extract, ...(step.extract ?? {}) } };
+        writeJson(path.join(DATA, "config.json"), this.cfg);
+        return;
+      }
       default: throw new Harness(`unknown step ${JSON.stringify(step.do)}`);
     }
   }

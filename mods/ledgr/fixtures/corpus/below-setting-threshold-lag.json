@@ -1,0 +1,91 @@
+{
+ "v": 1,
+ "name": "below-setting-threshold-lag",
+ "about": "Asks.md 13.1: at threshold blocking with drop, the person lowers the threshold to needed and the writer has not re-read config.json yet (the snapshot still says blocking): a needed item declared then is recorded, since the hold reads config.json; its verdict still reads the snapshot (a suggestion until the writer catches up). Before, the hold read the snapshot and the item was lost.",
+ "green_from": 10,
+ "threshold": "blocking",
+ "handoff": "ledgr",
+ "below_threshold": "drop",
+ "given": {
+  "turn": 2,
+  "next": {
+   "A": 2
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "config",
+   "extract": {
+    "threshold": "needed"
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Publish the seasonal menu."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "review",
+     "text": "Review the seasonal menu page on staging",
+     "summary": "Read the seasonal menu page on staging and say whether it can go out; it is built and not yet published."
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "item": 1,
+      "handle": "A2",
+      "effect": "new"
+     }
+    ],
+    "below_setting": [],
+    "setting": {
+     "threshold": "needed",
+     "below": "drop"
+    },
+    "threshold": "blocking"
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The seasonal menu page is on staging; it goes out once you have read it.",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A2",
+    "origin": "declared",
+    "level": "needed",
+    "state": "suggestion",
+    "counted": false,
+    "text": "Review the seasonal menu page on staging",
+    "turn": 3,
+    "created_turn": 3
+   }
+  ],
+  "open_asks": {
+   "counted": [],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A2"
+   ],
+   "count": 0,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 0,
+   "b": 0
+  }
+ }
+}

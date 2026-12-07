@@ -25,8 +25,9 @@ provider, usage, ms, error, block_error, extract_request_id, [error_detail], [tr
   2. under 40 characters: source "skip";
   3. a block that parses (parse_block: found and valid): with items, source "block"; an empty JSON array,
      source "skip", gate "block". No model call. A block that does not parse declares nothing and does
-     not gate. With extract.belowThreshold "drop" (Asks.md 13) its items below the verdict's threshold
-     (verdict_threshold) are dropped, each said in `dropped` ("below setting"); none left: source "skip",
+     not gate. With extract.belowThreshold "drop" (Asks.md 13) its items below config.json's threshold
+     (hold_threshold) are dropped, each said in `dropped` ("below setting"), unless one revises a recorded
+     ask (revisable_keys: the text of one neither closed nor unconfirmed); none left: source "skip",
      gate "block";
   4. block-only: "skip". Otherwise the configured provider (bin/providers) on the message with the block
      removed, with the session's recorded asks listed (session_asks, user_text: RECORDED ASKS). Every
@@ -198,14 +199,15 @@ def session_items(sid, snapshot_path=None, now_ms=None):
     return _session_read(sid, snapshot_path, now_ms)[:2]
 
 
-def _session_read(sid, snapshot_path=None, now_ms=None):
+def _session_read(sid, snapshot_path=None, now_ms=None, snap0=None):
     """session_items' (items, cold), the snapshot.json it read last ({} when none) and, for a cold session, the
     file's own items, unfiltered ([] for a warm one): session_asks takes the snapshot's threshold and `asks` map
-    and the file's closed asks from them without reading either again."""
+    and the file's closed asks from them without reading either again. `snap0`: snapshot.json as the caller read it
+    already, used in place of the first read."""
     path = snapshot_path or C.path("snapshot.json")
     now_ms = now_ms or C.now_ms()
     for attempt in range(2):
-        snap = C.read_json(path, {})
+        snap = snap0 if attempt == 0 and snap0 is not None else C.read_json(path, {})
         snap = snap if isinstance(snap, dict) else {}
         items = snap.get("items")
         items = list(items.values()) if isinstance(items, dict) else items if isinstance(items, list) else []
@@ -354,10 +356,19 @@ def threshold_of(snap):
     return K.threshold(C.read_json(C.path("config.json"), {}))
 
 
-def verdict_threshold(snapshot_path=None):
-    """threshold_of() of snapshot.json as it is now (one read): the threshold a block's items are held against when
-    extract.belowThreshold is "drop" (Asks.md 13)."""
-    return threshold_of(C.read_json(snapshot_path or C.path("snapshot.json"), {}))
+def hold_threshold(cfg):
+    """The threshold below which nothing new is recorded with extract.belowThreshold "drop" (Asks.md 13), or None with
+    "fold": config.json's extract.threshold as it is now (the person's setting), never the snapshot's, which lags it
+    while the writer is behind. The verdicts of recorded items keep reading the snapshot's (threshold_of)."""
+    return K.threshold(cfg) if K.below_threshold(cfg) == "drop" else None
+
+
+def revisable_keys(sid, snapshot_path=None):
+    """The norm_key texts of this session's recorded agent asks that a declaration of the same text revises rather
+    than makes anew (Asks.md 5.2, 13): neither closed nor unconfirmed (open, deferred, answered), from session_asks
+    (the snapshot, a cold session's file). A block item below the hold with one of these texts is not dropped."""
+    return {A.norm_key(it["text"]) for it in session_asks(sid, snapshot_path)["rows"]
+            if it.get("status") not in CLOSED_STATES + ("unconfirmed",)} - {""}
 
 
 ARCHIVE_LOOK_FILES = 24                    # Asks.md 5.5: the archive files a handle lookup reads at most
@@ -470,7 +481,26 @@ def unconfirmed_note(sid, snapshot_path=None):
     `- and N more: open_asks lists them`. A snapshot that is missing, unreadable or from a writer that keeps no
     unconfirmed item names nothing. Read-only; the hook (claude_hook.prompt_turn) imports this module only when
     the note is due."""
-    rows = unconfirmed_rows(sid, session_items(sid, snapshot_path)[0])
+    return note_text(unconfirmed_rows(sid, session_items(sid, snapshot_path)[0]))
+
+
+def note_read(sid, snapshot_path=None, now_ms=None):
+    """What the note at a prompt reads (Asks.md 6), from one read of snapshot.json (a cold session's items from its
+    file, as session_items): {"readable": the file exists and parses as an object, "updated_at": its updatedAt (the
+    writer's time of writing it; 0 when none), "rows": every unconfirmed ask of the session, newest first
+    (unconfirmed_rows; the note prints at most NOTE_MAX of them, the prompt event names them all)}. Read-only."""
+    path = snapshot_path or C.path("snapshot.json")
+    snap = C.read_json(path)
+    if not isinstance(snap, dict):
+        return {"readable": False, "updated_at": 0, "rows": []}
+    items, _cold, used, _raw = _session_read(sid, path, now_ms, snap0=snap)
+    return {"readable": True, "updated_at": int(_num((used or {}).get("updatedAt"))),
+            "rows": unconfirmed_rows(sid, items)}
+
+
+def note_text(rows):
+    """The note for these unconfirmed rows (note_read's): lib/asks-note-unconfirmed.txt with its {items} line filled,
+    or "" when there are none or the template cannot be read."""
     if not rows:
         return ""
     tpl = C.read_text(os.path.join(C.LIB, "asks-note-unconfirmed.txt"))
@@ -638,10 +668,10 @@ def _names_handle(text, nxt, handles):
 BELOW_REASON = "below setting"           # Asks.md 13: a drop's reason, a block's or the extractor's
 
 
-def drop_recorded(asks, prose, rec, now_ms=None, below="fold"):
+def drop_recorded(asks, prose, rec, now_ms=None, hold=None):
     """-> (kept, dropped). The extractor never re-raises (R3) and never returns what R4 rules out: an ask
-    is dropped, first match, when (1) its level is optional, (2) `below` is "drop" (extract.belowThreshold,
-    Asks.md 13) and its level is below the threshold (rec's, the verdict's), (3) it is marked repeat_of a
+    is dropped, first match, when (1) its level is optional, (2) `hold` is a threshold (hold_threshold:
+    extract.belowThreshold "drop", Asks.md 13) and its level is below it, (3) it is marked repeat_of a
     recorded handle, (4) its norm_key(text) equals a recorded ask's, (5) its text names an issued handle
     (_names_handle), or (6) its verified quote is in the message but not in outside_fences(prose). A candidate
     whose quote did not verify is kept. `rec` is session_asks' result; each drop is {text, reason}."""
@@ -658,7 +688,7 @@ def drop_recorded(asks, prose, rec, now_ms=None, below="fold"):
         why, key = None, A.norm_key(a.get("text") or "")
         if a.get("level") == "optional":
             why = "optional"
-        elif below == "drop" and K.below(a.get("level"), rec.get("threshold")):
+        elif hold is not None and K.below(a.get("level"), hold):
             why = BELOW_REASON
         elif a.get("repeat_of_handle"):
             why = f"marked {a['repeat_of_handle']}"
@@ -704,7 +734,7 @@ def model_asks(prose, cfg, rec, sid, snapshot_path=None):
     asks = A.validate(items, prose, "extract_model", known, rejected=rejected)
     if rejected:
         r["rejected"] = rejected
-    asks, dropped = drop_recorded(asks, prose, recd, now_ms, below=K.below_threshold(cfg))
+    asks, dropped = drop_recorded(asks, prose, recd, now_ms, hold=hold_threshold(cfg))
     r["dropped"] = dropped[:MAX_DROPPED]
     return asks, r
 
@@ -772,14 +802,18 @@ def extract(msg, cfg, rec, sid, snapshot_path=None, turn=None, turn_text=None):
             res.update(source="skip", gate="block")
             return done()
         kept = pb["asks"]
-        if K.below_threshold(cfg) == "drop":
-            # Asks.md 13: with extract.belowThreshold "drop", a block's items below the verdict's threshold are not
-            # recorded (each said in `dropped`); none left is a block that declared nothing.
-            th = verdict_threshold(snapshot_path)
-            kept = [a for a in pb["asks"] if not K.below(a.get("level"), th)]
-            gone = [{"text": a.get("text"), "reason": BELOW_REASON} for a in pb["asks"] if K.below(a.get("level"), th)]
+        hold = hold_threshold(cfg)
+        low = [a for a in pb["asks"] if hold is not None and K.below(a.get("level"), hold)]
+        if low:
+            # Asks.md 13: with extract.belowThreshold "drop", a block's items below config.json's threshold are not
+            # recorded (each said in `dropped`), except one that revises a recorded ask: its text is that of an ask of
+            # the session neither closed nor unconfirmed (open, deferred, answered), the tool's revise match; none left
+            # is a block that declared nothing.
+            live = revisable_keys(sid, snapshot_path)
+            gone = [a for a in low if A.norm_key(a.get("text") or "") not in live]
+            kept = [a for a in pb["asks"] if not any(a is g for g in gone)]
             if gone:
-                res["dropped"] = gone[:MAX_DROPPED]
+                res["dropped"] = [{"text": a.get("text"), "reason": BELOW_REASON} for a in gone][:MAX_DROPPED]
             if not kept:
                 res.update(source="skip", gate="block")
                 return done()

@@ -45,12 +45,16 @@ wording (the record's instruct_mode; a session from before the modes counts as "
 session that starts in "prose" never gets anything.
 The note (docs/design/Asks.md 6; config instruct_reinject, default on, switches it): what the
 extractor's model finds in a reply is kept `unconfirmed`, and claude_extract.py marks the session
-(unconfirmed_pending). At the session's next real prompt, the space on and the mode not "prose", after
-the landing and any wording, the note names those items (lib/asks-note-unconfirmed.txt filled by
-ledgr_extract.unconfirmed_note from snapshot.json), once per mark, and once at the session's first real
-prompt (the record's asks_note), so items the upgrade's migration made are named too; with no
-unconfirmed item nothing is printed. In "prose" the mark is taken and nothing printed; an off space
-drops it; SessionStart keeps it.
+(unconfirmed_pending: {"turn", "at"}, the ms it was made). At the session's next real prompt, the space on
+and the mode not "prose", after the landing and any wording, the note names those items
+(lib/asks-note-unconfirmed.txt filled by ledgr_extract.note_text from snapshot.json), and once at the
+session's first real prompt (the record's asks_note), so items the upgrade's migration made are named too;
+with no unconfirmed item nothing is printed. snapshot.json is read for it (note_pre) before the prompt event is
+spooled, and only when the note is due, so the event says what was named: `noted` (every unconfirmed ask of the
+session that read found; [] when none was read) and `notes: true` when the session names them at a prompt at
+all. The mark is taken only when the snapshot was written at or after the mark's time; an older one (the writer
+had not applied the turn's asks event) names what it holds and leaves the mark for the next real prompt. In
+"prose" the mark is taken and nothing printed; an off space drops it; SessionStart keeps it.
 Blocking only (docs/design/Asks.md 13): when config extract.belowThreshold is "drop" and extract.threshold is
 blocking (ledgr_config.blocking_only), SessionStart prints lib/asks-instruction-blocking-only.txt after the mode's
 wording (never in "prose" or an off space). A running session learns of a change once, at its next real prompt,
@@ -153,10 +157,10 @@ def recorded(sid):
     return cur if isinstance(cur, dict) else {}
 
 
-def prompt_turn(t, sid, rec, cfg, mode, off, prompt):
+def prompt_turn(t, sid, rec, cfg, mode, off, prompt, pre=None):
     """A real (not local) prompt: tell a change of the space's on/off state once, else as before:
     landing, a change of handoff mode, then the note naming the unconfirmed asks (docs/design/Asks.md
-    6). One record write at most."""
+    6) from what note_pre read before the prompt event. One record write at most."""
     prev_off = rec.get("ledgr_off") is True
     turn = rec.get("turn")
     upd = {}
@@ -185,25 +189,52 @@ def prompt_turn(t, sid, rec, cfg, mode, off, prompt):
         upd.update(blocking_only_told(t, sid, rec, cfg, mode, fresh=worded and mode != "prose"))
         if rec.get("ledgr_off") is None:
             upd["ledgr_off"] = False
-        marked = rec.get("unconfirmed_pending")
         if mode == "prose":
-            if marked is not None:                   # prose: the mark is taken and nothing printed
+            if rec.get("unconfirmed_pending") is not None:      # prose: the mark is taken and nothing printed
                 M.take_unconfirmed(sid)
-        elif cfg.get("instruct_reinject") is not False and (marked is not None or rec.get("asks_note") != 1):
-            # After a marked turn, and once per session. Only a snapshot.json that was read uses the note up: one
-            # missing or unreadable names nothing, so the mark (and the first prompt's note) wait for the next prompt.
-            if not snapshot_readable():
+        elif pre and pre.get("due"):
+            # After a marked turn, and once per session (note_pre read snapshot.json before the prompt event). Only a
+            # snapshot.json that was read uses the note up: one missing or unreadable names nothing, so the mark (and
+            # the first prompt's note) wait for the next prompt. One written before the mark (the writer had not
+            # applied the turn's asks event yet) names what it holds and keeps the mark for the next prompt too.
+            mark = pre.get("mark")
+            if not pre.get("readable"):
                 C.log(f"{t} asks_note {sid} turn={turn}: snapshot.json missing or unreadable, "
-                      + ("the mark kept" if marked is not None else "the first prompt's note kept") + " for the next prompt")
+                      + ("the mark kept" if mark is not None else "the first prompt's note kept") + " for the next prompt")
             else:
-                took = marked is not None and M.take_unconfirmed(sid)
-                n = print_note(sid)
+                fresh = mark is None or pre["updated_at"] >= mark["at"]
+                took = mark is not None and fresh and M.take_unconfirmed(sid, upto=pre["updated_at"])
+                n = print_note(pre["rows"])
                 C.log(f"{t} asks_note {sid} turn={turn} items={n}"
-                      + (f" (after turn {marked})" if took else " (first prompt)"))
+                      + (f" (after turn {mark['turn']})" if took else
+                         f" (snapshot.json written at {pre['updated_at']}, before the mark of turn {mark['turn']} at "
+                         f"{mark['at']}: the mark kept for the next prompt)" if mark is not None and not fresh else
+                         " (first prompt)"))
                 if rec.get("asks_note") != 1:
                     upd["asks_note"] = 1
     if upd:
         M.set_fields(sid, **upd)
+
+
+def note_pre(sid, cfg, mode, off, cur):
+    """Before a real prompt's event is spooled (docs/design/Asks.md 6): whether the session names its unconfirmed asks
+    at a prompt (`notes`: the space on, the mode not prose, instruct_reinject not false), whether the note is due
+    at this one (`due`: it names them, the space was on before too, and the record `cur` has the mark or no
+    asks_note 1), and, only when it is due, one read of snapshot.json (ledgr_extract.note_read, imported here
+    alone): {notes, due, mark (ledgr_map.mark_of), readable, updated_at, rows}. The prompt event carries `notes`
+    and `noted` (the rows' handles); prompt_turn prints the note from `rows` and takes the mark. Never raises."""
+    named = not off and mode != "prose" and cfg.get("instruct_reinject") is not False
+    mark = M.mark_of(cur.get("unconfirmed_pending"))
+    due = named and cur.get("ledgr_off") is not True and (mark is not None or cur.get("asks_note") != 1)
+    out = {"notes": named, "due": due, "mark": mark, "readable": False, "updated_at": 0, "rows": []}
+    if due:
+        try:
+            import ledgr_extract as X
+            out.update(X.note_read(sid))
+        except Exception as ex:                      # the note never fails a prompt: read as unreadable
+            C.log(f"note {sid} read failed: {ex!r}")
+            out.update(readable=False, updated_at=0, rows=[])
+    return out
 
 
 def blocking_only_told(t, sid, rec, cfg, mode, fresh=False):
@@ -226,20 +257,16 @@ def blocking_only_told(t, sid, rec, cfg, mode, fresh=False):
     return {"instruct_blocking_only": True if want else None}
 
 
-def snapshot_readable():
-    """snapshot.json exists and parses as a JSON object: the note can be built from it (Asks.md 6)."""
-    return isinstance(C.read_json(C.path("snapshot.json")), dict)
-
-
-def print_note(sid):
-    """Print the note naming the session's unconfirmed asks (lib/ledgr_extract.unconfirmed_note, which
-    reads snapshot.json: imported here only, when the note is due). Nothing when there are none, or when
-    the snapshot is missing, old or unreadable. Returns how many items it named."""
+def print_note(rows):
+    """Print the note naming these unconfirmed asks (note_pre's rows; lib/ledgr_extract.note_text, imported here
+    only, when the note is due). Nothing when there are none. Returns how many items it named."""
+    if not rows:
+        return 0
     try:
         import ledgr_extract as X
-        txt = X.unconfirmed_note(sid)
+        txt = X.note_text(rows)
     except Exception as ex:                          # the note never fails a prompt
-        C.log(f"note {sid} failed: {ex!r}")
+        C.log(f"note failed: {ex!r}")
         return 0
     if not txt:
         return 0
@@ -311,6 +338,14 @@ def run(event, agent):
         cur = recorded(sid)
         off = M.space_off(cfg, cur.get("space")) or cur.get("ledgr_off") is True
     fields["quiet"] = off
+    mode = K.handoff(cfg)
+    pre = None
+    if event == "UserPromptSubmit" and not fields["local"] and not off:
+        # Asks.md 6: the note's read comes before the prompt event, which says what it named (notes, noted).
+        pre = note_pre(sid, cfg, mode, off, recorded(sid))
+        fields["noted"] = [r["handle"] for r in pre["rows"]]
+        if pre["notes"]:
+            fields["notes"] = True
     if event == "Stop" and not off:                 # the turn file holds the whole turn's assistant text
         msg = fields.get("last_assistant_message") if isinstance(fields.get("last_assistant_message"), str) else ""
         w = None
@@ -325,9 +360,8 @@ def run(event, agent):
     rec = M.handle(event, sid, t, agent or AGENT, fields)
     if rec is None:
         return False
-    mode = K.handoff(cfg)
     if event == "UserPromptSubmit" and not fields.get("local"):
-        prompt_turn(t, sid, rec, cfg, mode, off, fields.get("prompt") if isinstance(fields.get("prompt"), str) else "")
+        prompt_turn(t, sid, rec, cfg, mode, off, fields.get("prompt") if isinstance(fields.get("prompt"), str) else "", pre)
     if event == "SessionStart":
         M.prune(C.path("spool"), SPOOL_DAYS * 86400)
         M.prune(C.path("tmp"), 86400)
