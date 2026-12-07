@@ -9,7 +9,8 @@ every anchor also carries turn + passage_hash.
                           yet), re-reads the whole turn on the same looks; once the transcript holds it,
                           the turn files are rewritten with it. Then it emits `stop` carrying the uuid;
                           the extraction runs meanwhile (a declared turn of a lagged file waits for the
-                          resolver first, its quotes are checked against quote_text); `asks` follows.
+                          resolver first, its quotes are checked against quote_text); `asks` follows, and
+                          the declared entries it re-emitted are then marked settled (Asks.md 5.1).
   --retry <sid> <turn>    Re-run on the turn's final message (turns/<sid>/<turn>.json "message", else
                           the .md) with the .md as the whole turn (a lagged turn gets one more look at
                           the transcript first), emit `asks`, print a JSON summary.
@@ -180,10 +181,14 @@ def hook_mode(input_file):
             S.stop(t, sid, turn=turn, prompt_id=prompt_id, text_path=C.path("turns", sid, f"{turn}.md"),
                    text_head=msg, passage_hash=ph, at=box["stop_at"])
     found = box["found"]
+    settle = res.pop("settle", None)        # the declared entries this event re-emits (Asks.md 5.1)
     # Spool files sort by name (<ms>-<type>-...): asks gets a later millisecond than stop.
     S.asks(t, sid, turn=turn, prompt_id=prompt_id, message_uuid=found.get("uuid"),
            api_message_id=found.get("api_id"), passage_hash=ph, result=res,
            at=max(C.now_ms(), box["stop_at"] + 1))
+    # Spooled: each entry is settled, so a second Stop of the turn (after a `!` reply) re-emits none of them.
+    if settle:
+        X.settle_declared(sid, turn, settle)
     note_uuid(sid, t, turn, ph, found)
     C.log(f"{t} extract {sid} turn={turn} source={res['source']} asks={len(res['asks'])} ms={res['ms']} "
           f"uuid={'yes' if found.get('uuid') else 'no'} err={res.get('error')}"
@@ -216,9 +221,12 @@ def retry_mode(sid, turn, t):
     whole = quote_text(sid, turn, msg, lagged, got, pid) if lagged else whole
     res = X.extract(msg, cfg, rec, sid, turn=turn, turn_text=whole)   # a declared turn is re-settled, not re-extracted
     found = got["found"]
+    settle = res.pop("settle", None)        # as at Stop: what this event re-emits is settled once it is spooled
     S.asks(t, sid, turn=turn, prompt_id=rec.get("prompt_id") if int(rec.get("turn") or 0) == turn else None,
            message_uuid=found.get("uuid"), api_message_id=found.get("api_id"),
            passage_hash=C.passage_hash(msg), result=res)
+    if settle:
+        X.settle_declared(sid, turn, settle)
     print(json.dumps({"ok": res["source"] != "error", "source": res["source"], "asks": len(res["asks"]),
                       "error": res.get("error")}))
 
@@ -238,6 +246,7 @@ def dry_run(args):
     rec = {"session_name": opt("--session-name", "fixture"), "repo": "fixtures",
            "cwd": os.path.dirname(os.path.abspath(text_file)), "turn": 1}
     res = X.extract(msg, cfg, rec, sid, snapshot_path=opt("--snapshot"))
+    res.pop("settle", None)                 # nothing is spooled, so nothing is settled
     res["chars"] = len(msg)
     res["passage_hash"] = C.passage_hash(msg)
     print(json.dumps(res, ensure_ascii=False, indent=2))

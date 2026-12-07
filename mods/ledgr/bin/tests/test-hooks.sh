@@ -733,7 +733,8 @@ mkdir -p "$TD/mcp/$K1"
 printf '%s' '{"v": 1, "session_id": "'$K1'", "terminal": "t85", "turn": 1, "calls": 1, "asks": [{"text": "Paste the staging token", "level": "blocking", "kind": "provide", "hash": "x", "quote": "I stopped before the migration because the staging token is missing.", "repeat_of_handle": null, "summary": "Paste the token from the staging Key Vault.\n\n- I stopped before the migration.\n- With it I run the migration, then the smoke tests."}, {"text": "Pick the release name", "level": "needed", "kind": "decide", "hash": "y", "quote": "A sentence nobody wrote.", "repeat_of_handle": null}]}' >"$TD/mcp/$K1/1.json"
 KJ=$($PYQ -I -c 'import json,sys; print(json.dumps({"session_id":sys.argv[1],"transcript_path":sys.argv[2],"cwd":"/tmp","hook_event_name":"Stop","stop_hook_active":False,"last_assistant_message":"Everything else is ready.\n\nledgr: 2 items for you, 1 blocking"}))' $K1 "$KT")
 rj "$TD" t85 Stop "$KJ"; rwait "$TD" $K1
-t "a tool-declared turn: source tool, no model call, replaces_turn, quotes verified, the pointer read" jq -e '.[0] | .source=="tool" and .provider=="mcp" and .model==null and .replaces_turn==true and .quotes=="verified" and (.asks|length)==2 and .pointer.items==2 and .pointer.blocking==1' <<<"$(rev "$TD" $K1 asks)"
+t "a tool-declared turn: source tool, no model call, replaces_turn false (Asks.md 5.2), quotes verified, the pointer read" jq -e '.[0] | .source=="tool" and .provider=="mcp" and .model==null and .replaces_turn==false and .quotes=="verified" and (.asks|length)==2 and .pointer.items==2 and .pointer.blocking==1 and (has("settle")|not)' <<<"$(rev "$TD" $K1 asks)"
+t "...a v 1 turn file (a server from before the additive declare) is left as it was: nothing marked settled" jq -e '.v==1 and all(.asks[]; has("settled")|not)' "$TD/mcp/$K1/1.json"
 t "...a quote written before the tool call is verified against the whole turn" jq -e '.[0].asks[0] | .quote=="I stopped before the migration because the staging token is missing." and .quote_verified==true and .origin=="tool" and .level=="blocking"' <<<"$(rev "$TD" $K1 asks)"
 t "...an invented quote is dropped; options left out for the writer to keep" jq -e '.[0].asks[1] | .quote==null and (has("options")|not)' <<<"$(rev "$TD" $K1 asks)"
 t "...each declared summary carried through unchanged (line breaks, the list); none declared, no summary key" jq -e '.[0].asks[0].summary=="Paste the token from the staging Key Vault.\n\n- I stopped before the migration.\n- With it I run the migration, then the smoke tests." and (.[0].asks[1]|has("summary")|not)' <<<"$(rev "$TD" $K1 asks)"
@@ -748,6 +749,27 @@ t "...the turn's passage_hash stays the final message's (pending, stop, the reco
 out=$(LEDGR_DATA="$TD" bash "$AD/extract.sh" --retry $K1 1 --terminal t85 2>/dev/null)
 t "--retry of a declared turn: re-settled (source tool, 2 asks)" jq -e '.ok==true and .source=="tool" and .asks==2' <<<"$out"
 t "...from the .json's final message (passage_hash) with the whole .md: the quote before the tool call still verified" jq -e --arg h "$KH" 'length==2 and (.[1] | .source=="tool" and .passage_hash==$h and .message_uuid=="a3" and .asks[0].quote_verified==true and .asks[1].quote==null)' <<<"$(rev "$TD" $K1 asks)"
+# Asks.md 5.1: a v 2 turn file. The Stop re-emits each entry not yet settled, once, and marks it settled; a second Stop
+# of the same turn (a `!` reply: no prompt between) re-emits nothing already settled.
+K2=99999999-0000-0000-0000-0000000000f2
+rstart "$TD" t93 $K2 >/dev/null; rprompt "$TD" t93 $K2 k1 "go" >/dev/null
+$PYQ -I - "$TD/mcp/$K2/1.json" $K2 <<'PY5'
+import json, os, sys
+e = lambda text, level, h, call, settled, quote=None: {"text": text, "level": level, "kind": "decide", "hash": "x", "quote": quote,
+    "repeat_of_handle": None, "summary": f"Summary: {text}", "handle": h, "call": call, "settled": settled}
+os.makedirs(os.path.dirname(sys.argv[1]), exist_ok=True)
+json.dump({"v": 2, "session_id": sys.argv[2], "terminal": "t93", "turn": 1, "calls": 2, "tools": {"declare_asks": 2, "resolve_asks": 1, "open_asks": 0, "parked_questions": 0},
+           "event_ids": ["e1", "e2"], "synthetic": False, "pointer": None, "withdrawn": ["A3"], "handles": ["A2"],
+           "asks": [e("Choose the cache size", "blocking", "A1", 1, False, "I stopped before sizing the cache."),
+                    e("Name the release", "needed", "A2", 2, False), e("Already settled once", "needed", "A4", 1, True)]},
+          open(sys.argv[1], "w"))
+PY5
+rj "$TD" t93 Stop "$(J $K2 "$ROOT/no-such-transcript.jsonl" "I stopped before sizing the cache. Two items are in ledgr.")"; rwait "$TD" $K2
+t "v 2: the Stop re-emits the unsettled entries only (not the settled one), the quote checked, no settle key on the event" jq -e '.[0] | .source=="tool" and .replaces_turn==false and ([.asks[].text]==["Choose the cache size","Name the release"]) and .asks[0].quote_verified==true and (has("settle")|not)' <<<"$(rev "$TD" $K2 asks)"
+t "...and marks them settled in the turn file, the rest of the file as it was" jq -e '.v==2 and ([.asks[].settled]==[true,true,true]) and .withdrawn==["A3"] and .calls==2 and ([.asks[].handle]==["A1","A2","A4"])' "$TD/mcp/$K2/1.json"
+rj "$TD" t93 Stop "$(J $K2 "$ROOT/no-such-transcript.jsonl" "A later reply of the same turn, after a shell command.")"
+for i in $(seq 60); do [ "$(rev "$TD" $K2 asks | jq length)" -ge 2 ] 2>/dev/null && break; sleep 0.25; done
+t "a second Stop of the turn (a \`!\` reply): source tool, no model call, nothing re-emitted" jq -e 'length==2 and (.[1] | .source=="tool" and .gate=="tool" and .asks==[])' <<<"$(rev "$TD" $K2 asks)"
 
 echo "== turn text: the whole turn, and the fallbacks (2026-11-10)"
 WT="$ROOT/wholeturn"; mkdir -p "$WT"; printf '{"extract": {"mode": "block-only"}}\n' >"$WT/config.json"
