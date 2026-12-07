@@ -1,0 +1,93 @@
+{
+ "v": 1,
+ "name": "reopened-and-rewritten",
+ "about": "A declared blocking ask the user answers with a question back; the reply answers it and the extractor returns two asks both marked repeat_of that ask (today the first reopens it, the second rewrites it): its text, summary and level stay as declared, it settles as answered, and nothing new is made. The real turn had no ledgr call.",
+ "green_from": 2,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 18,
+  "next": {
+   "A": 7
+  },
+  "items": [
+   {
+    "handle": "A6",
+    "text": "Run the two live imports under your own account, do one unchanged publish, and let me know when it is done",
+    "turn": 17,
+    "level": "blocking",
+    "summary": "Run these two commands from your terminal, in this order; each changes live data and asks for your password once.\n\n1. `cd ~/imports/plans/tags/20260301 && recipectl apply --host LIVEHOST --as me --batch batch.yaml --report report.md`\n2. `cd ~/imports/plans/inactive/20260301 && recipectl apply --host LIVEHOST --as me --batch batch.yaml --report report.md`\n\nEach refuses to run if the batch's checksum changed since staging. Then open your admin page on the live site, change nothing and click Publish once, and tell me when it is done; I compare the before and after exports then. A batch cannot be undone from here once it has applied."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "[A6] Should I use my own site sign-in or the shared service account for this?",
+   "refs": [
+    "A6"
+   ]
+  },
+  {
+   "do": "reply",
+   "text": "Use the import-tool account, not your site sign-in:\n\n- **Your site sign-in can't be used.** It only exists in the recipe site's own user table, and the import tool has never heard of it.\n- **Preferably an import-tool account made for you personally** on the live server, if one exists. That is the one I meant: the tool then records you as whoever ran the job.\n- **The shared `importer` account is acceptable** when it's your only option. Each row the job touches still carries your site user id as its editor. What you lose is the tool's own run history, which will list the shared account instead. I will mention it in the log.\n\nWith `importer`, run both commands again, swapping `--as me` for `--as importer`. The tool will ask for the password:\n\n```\ncd ~/imports/plans/tags/20260301 && recipectl apply --host LIVEHOST --as importer --batch batch.yaml --report report.md\ncd ~/imports/plans/inactive/20260301 && recipectl apply --host LIVEHOST --as importer --batch batch.yaml --report report.md\n```\n\nAdd `--skip-tls-check` when the tool reports a certificate problem. Then do the unchanged publish on your admin page on the live site, and let me know once it is finished.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Run the two live import commands under the account you choose",
+     "kind": "do",
+     "level": "blocking",
+     "quote": "With `importer`, run both commands again, swapping `--as me` for `--as importer`.",
+     "options": [],
+     "recommended": null,
+     "summary": "Run the two live import commands again under the import-tool account you choose; with the shared importer account, swap --as me for --as importer.",
+     "repeat_of": "A6"
+    },
+    {
+     "text": "Run both live imports under your chosen account, then do one unchanged publish on your admin page on the live site",
+     "kind": "do",
+     "level": "blocking",
+     "quote": "Then do the unchanged publish on your admin page on the live site, and let me know once it is finished.",
+     "options": [],
+     "recommended": null,
+     "summary": "Run both live imports under your own import-tool account if one exists, else the shared importer account (swap --as me for --as importer; add --skip-tls-check if the tool reports a certificate problem). Then do one unchanged publish on your live admin page and tell the agent when it is finished. These commands change live data.",
+     "repeat_of": "A6"
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A6",
+    "origin": "declared",
+    "text": "Run the two live imports under your own account, do one unchanged publish, and let me know when it is done",
+    "summary": "Run these two commands from your terminal, in this order; each changes live data and asks for your password once.\n\n1. `cd ~/imports/plans/tags/20260301 && recipectl apply --host LIVEHOST --as me --batch batch.yaml --report report.md`\n2. `cd ~/imports/plans/inactive/20260301 && recipectl apply --host LIVEHOST --as me --batch batch.yaml --report report.md`\n\nEach refuses to run if the batch's checksum changed since staging. Then open your admin page on the live site, change nothing and click Publish once, and tell me when it is done; I compare the before and after exports then. A batch cannot be undone from here once it has applied.",
+    "level": "blocking",
+    "turn": 17,
+    "state": "closed",
+    "how": "answer",
+    "counted": false
+   }
+  ],
+  "open_asks": {
+   "counted": [],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [],
+   "unconfirmed": [],
+   "count": 0,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 0,
+   "b": 0
+  }
+ },
+ "live": {
+  "reply": 1,
+  "count": 0
+ }
+}

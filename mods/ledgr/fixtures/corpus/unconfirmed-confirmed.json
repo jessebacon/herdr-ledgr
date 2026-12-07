@@ -1,0 +1,134 @@
+{
+ "v": 1,
+ "name": "unconfirmed-confirmed",
+ "about": "An undeclared real ask, extracted as a candidate, then declared by the agent with repeat_of set to its handle after the note names it: the same handle, origin declared, the agent's level, text and summary, counted, and still open after the turn's end.",
+ "green_from": 4,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Add the seasonal tags to the search filters."
+  },
+  {
+   "do": "reply",
+   "text": "The four seasonal tags are in the search filters on staging: Spring, Summer, Autumn and Winter, each with its own icon. Before I switch the filter on for everyone, I need you to tell me whether Winter should include the holiday recipes or keep them as a separate tag; the two give different results for about 140 recipes.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Decide whether the Winter tag includes the holiday recipes",
+     "kind": "decide",
+     "level": "needed",
+     "quote": "Before I switch the filter on for everyone, I need you to tell me whether Winter should include the holiday recipes or keep them as a separate tag; the two give different results for about 140 recipes.",
+     "options": [
+      "Include them",
+      "Keep them separate"
+     ],
+     "recommended": null,
+     "summary": "Decide whether the Winter tag should include the holiday recipes or keep them as a separate tag; the agent waits for this before switching the seasonal filter on for everyone.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "open_asks": {
+     "counted": [],
+     "unconfirmed": [
+      "A3"
+     ]
+    },
+    "chip": {
+     "a": 0,
+     "b": 0
+    },
+    "panel": {
+     "asks": [],
+     "unconfirmed": [
+      "A3"
+     ],
+     "count": 0
+    }
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Carry on with the filter icons for now."
+  },
+  {
+   "do": "note",
+   "expect": [
+    "A3"
+   ]
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A3",
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Choose whether the Winter tag includes the holiday recipes or keeps them separate",
+     "options": [
+      "Include them in Winter",
+      "Keep a separate Holiday tag"
+     ],
+     "recommended": "Keep a separate Holiday tag",
+     "summary": "Pick one, so I can switch the seasonal filter on for everyone:\n\n- Include them in Winter: about 140 holiday recipes also show under Winter.\n- Keep a separate Holiday tag (my recommendation): Winter stays small enough to browse, and Holiday gets its own filter chip.\n\nNothing is live until you choose; either way is a one-line change I can redo later."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The filter icons are done on staging. The Winter question is still open, and it is in ledgr now: I won't switch the seasonal filter on for everyone until you choose.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "blocking",
+    "text": "Choose whether the Winter tag includes the holiday recipes or keeps them separate",
+    "summary": "Pick one, so I can switch the seasonal filter on for everyone:\n\n- Include them in Winter: about 140 holiday recipes also show under Winter.\n- Keep a separate Holiday tag (my recommendation): Winter stays small enough to browse, and Holiday gets its own filter chip.\n\nNothing is live until you choose; either way is a one-line change I can redo later.",
+    "state": "open",
+    "counted": true,
+    "created_turn": 5
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

@@ -1,0 +1,120 @@
+{
+ "v": 1,
+ "name": "two-declares",
+ "about": "Two declare_asks calls in one turn: the second adds to the first, so both handles stay open, and the second call's turn_declared and pointer count both.",
+ "green_from": 5,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 6,
+  "next": {
+   "A": 21
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Set up the image CDN for recipe photos and tell me what you need from me."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send the image-CDN API key for the staging site",
+     "summary": "Paste the image CDN's API key for the staging site (from the CDN dashboard, Settings, API keys, the one named staging). I keep it in the staging secrets only; without it uploads stay on the old path."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A21"
+    ]
+   }
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Choose how many photos a recipe page may carry",
+     "options": [
+      "4",
+      "8",
+      "12"
+     ],
+     "recommended": "8",
+     "summary": "Pick 4, 8 or 12 photos per recipe page; it sets the thumbnail grid and the upload limit.\n\n- 4: one row, the fastest page.\n- 8 (my recommendation): two rows; covers the step-by-step recipes we have.\n- 12: three rows; the page gets noticeably heavier on phones.\n\nI can't finish the upload form until this is chosen."
+    }
+   ],
+   "unchanged": [
+    "A21"
+   ],
+   "expect": {
+    "handles": [
+     "A22"
+    ],
+    "pointer": "ledgr: 2 items for you, 1 blocking",
+    "turn_declared": [
+     {
+      "handle": "A21"
+     },
+     {
+      "handle": "A22"
+     }
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The image CDN is configured for staging and the upload path is switched over, behind a flag. Two things are in ledgr for you: the API key, and how many photos a recipe page may carry, which decides the thumbnail grid.\n\nledgr: 2 items for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A21",
+    "origin": "declared",
+    "level": "needed",
+    "text": "Send the image-CDN API key for the staging site",
+    "state": "open",
+    "counted": true,
+    "turn": 7
+   },
+   {
+    "handle": "A22",
+    "origin": "declared",
+    "level": "blocking",
+    "text": "Choose how many photos a recipe page may carry",
+    "state": "open",
+    "counted": true,
+    "turn": 7
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A21",
+    "A22"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A21",
+    "A22"
+   ],
+   "unconfirmed": [],
+   "count": 2,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 2,
+   "b": 1
+  }
+ }
+}

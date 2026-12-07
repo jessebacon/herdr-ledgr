@@ -1,0 +1,116 @@
+{
+ "v": 1,
+ "name": "declared-reworded-by-mention",
+ "about": "Two declared asks listed by handle in a reply and returned by the extractor reworded, with repeat_of: their text, summary and anchor must stay as declared. The real turn also called open_asks; left out here so the model runs.",
+ "green_from": 2,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 11,
+  "next": {
+   "A": 6
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Run the two nightly-import dry runs in your terminal, look at the staging site at each stop, and send me both outputs",
+    "turn": 7,
+    "summary": "Run both dry runs from your own terminal, one after the other. Each pauses twice so you can look at staging before it undoes itself.\n\n1. `recipectl import --dry-run --batch tags --host staging`: at the first pause open the tag pages and check the renamed tags show; at the second pause check that nothing else moved, then press Enter.\n2. `recipectl import --dry-run --batch inactive-cooks --host staging`: at the first pause open the cooks list as a moderator and check the inactive accounts are hidden; at the second pause press Enter to undo.\n\nSend me both outputs whole, with one line on what you saw at each stop. Nothing is written to the live site, and each run undoes itself at the end. The live import plan waits on both outputs; nothing else does."
+   },
+   {
+    "handle": "A5",
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "turn": 10,
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "You said something was blocking last time. Is anything actually blocking right now?"
+  },
+  {
+   "do": "reply",
+   "text": "You're right, nothing here is blocking, and that was my error. I typed that closing line by hand; ledgr did not generate it, and I had declared nothing in that turn.\n\nledgr currently holds two open items, each at \"needed\":\n- **A3:** run the two import dry runs on staging and send back the outputs. Nothing else is waiting on it, so \"needed\" fits.\n- **A5:** start the search-index session for the ranking work.\n\nThe freshness check for the test cook is not ready yet; nothing is required from you until I hand over its list of what to look for.",
+   "model_called": true,
+   "unchanged": [
+    "A3",
+    "A5"
+   ],
+   "extractor": [
+    {
+     "text": "Run the two import dry runs on staging and send back the outputs",
+     "kind": "do",
+     "level": "needed",
+     "quote": "**A3:** run the two import dry runs on staging and send back the outputs.",
+     "options": [],
+     "recommended": null,
+     "summary": "Run the two staging import dry runs and send back both outputs; nothing else is waiting on it.",
+     "repeat_of": "A3"
+    },
+    {
+     "text": "Begin the ranking work by opening a session in the search-index repo and pasting the prompt",
+     "kind": "do",
+     "level": "needed",
+     "quote": "**A5:** start the search-index session for the ranking work.",
+     "options": [],
+     "recommended": null,
+     "summary": "The message only confirms this item is still open: start the search-index session for the ranking work.",
+     "repeat_of": "A5"
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Run the two nightly-import dry runs in your terminal, look at the staging site at each stop, and send me both outputs",
+    "summary": "Run both dry runs from your own terminal, one after the other. Each pauses twice so you can look at staging before it undoes itself.\n\n1. `recipectl import --dry-run --batch tags --host staging`: at the first pause open the tag pages and check the renamed tags show; at the second pause check that nothing else moved, then press Enter.\n2. `recipectl import --dry-run --batch inactive-cooks --host staging`: at the first pause open the cooks list as a moderator and check the inactive accounts are hidden; at the second pause press Enter to undo.\n\nSend me both outputs whole, with one line on what you saw at each stop. Nothing is written to the live site, and each run undoes itself at the end. The live import plan waits on both outputs; nothing else does.",
+    "turn": 7
+   },
+   {
+    "handle": "A5",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way.",
+    "turn": 10
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3",
+    "A5"
+   ],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A3",
+    "A5"
+   ],
+   "unconfirmed": [],
+   "older": [],
+   "count": 2,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 2,
+   "b": 0
+  }
+ },
+ "live": {
+  "reply": 1,
+  "count": 0
+ }
+}

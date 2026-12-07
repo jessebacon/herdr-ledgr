@@ -1,0 +1,224 @@
+{
+ "v": 1,
+ "name": "audit-table-loop",
+ "about": "Two replies auditing open handles in a table (A3, A5, A7 open, A8 closed), each returned by the extractor as three asks marked repeat_of: every named item stays byte for byte, and nothing new is made. The real turns had no ledgr call.",
+ "green_from": 2,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 10,
+  "next": {
+   "A": 9
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Decide whether the helper also bundles the two import rough spots into a task",
+    "turn": 5,
+    "origin": "extract_model",
+    "level": "optional",
+    "kind": "decide",
+    "options": [
+     "Bundle the two rough spots",
+     "Leave them"
+    ],
+    "summary": "The agent offers to bundle a safer undo order and a script-friendly dry-run flag into a follow-up task."
+   },
+   {
+    "handle": "A5",
+    "text": "Decide whether to merge the 6 pending import fixes",
+    "turn": 6,
+    "origin": "extract_model",
+    "level": "optional",
+    "kind": "confirm",
+    "summary": "Six import fixes are on main but not on origin; the message leaves merging them to you."
+   },
+   {
+    "handle": "A7",
+    "text": "Sign in again and re-publish once on the staging admin",
+    "turn": 7,
+    "origin": "extract_model",
+    "level": "needed",
+    "summary": "Sign in under your own account and click Publish once on the staging Collections admin."
+   },
+   {
+    "handle": "A8",
+    "text": "Run the live import once the agent stages both batches",
+    "turn": 8,
+    "origin": "extract_model",
+    "level": "blocking",
+    "status": "resolved",
+    "resolved_by": "agent",
+    "resolved_turn": 9,
+    "summary": "Run the live import once the agent has staged both batches."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Walk me through the noisy items ledgr made, case by case."
+  },
+  {
+   "do": "reply",
+   "text": "Here is the account of the noisy items, case by case.\n\n**Items ledgr built from my own sentences (none were declared by me):**\n\n| Handle | Turn | What ledgr made | What it really was |\n|---|---|---|---|\n| A3 | 5 | \"Decide whether the helper also bundles the two import rough spots\" | An offer in one line; ledgr's rules already exclude offers. |\n| A5 | 6 | \"Decide whether to merge the 6 pending import fixes\" | A status line saying the merge is yours to choose. |\n| A7 | 7 | \"Sign in again and re-publish once on the staging admin\" | A tidy-up action that is part of a longer procedure. |\n| A8 | 8 | **blocking:** \"Run the live import once the agent stages both batches\" | A conditional step for later, which declared asks repeated afterwards. |\n\nNext, a brief for the agent working in the ledgr repo:\n\n```\nledgr keeps creating asks that are not asks. Tighten the criteria. Propose a plan first and hold until I reply.\n```",
+   "model_called": true,
+   "unchanged": [
+    "A3",
+    "A5",
+    "A7",
+    "A8"
+   ],
+   "extractor": [
+    {
+     "text": "Decide whether the helper also bundles the two import rough spots into a task",
+     "kind": "decide",
+     "level": "optional",
+     "quote": "| A3 | 5 | \"Decide whether the helper also bundles the two import rough spots\" | An offer in one line; ledgr's rules already exclude offers. |",
+     "options": [
+      "Bundle the two rough spots",
+      "Leave them"
+     ],
+     "recommended": null,
+     "summary": "The message calls this item a wrongly extracted offer.",
+     "repeat_of": "A3"
+    },
+    {
+     "text": "Decide whether to merge the 6 pending import fixes",
+     "kind": "decide",
+     "level": "optional",
+     "quote": "| A5 | 6 | \"Decide whether to merge the 6 pending import fixes\" | A status line saying the merge is yours to choose. |",
+     "options": [
+      "Merge the 6 pending import fixes",
+      "Do not merge them"
+     ],
+     "recommended": null,
+     "summary": "The message calls this item a wrongly extracted status line.",
+     "repeat_of": "A5"
+    },
+    {
+     "text": "Sign in again and re-publish once on the staging admin",
+     "kind": "do",
+     "level": "needed",
+     "quote": "| A7 | 7 | \"Sign in again and re-publish once on the staging admin\" | A tidy-up action that is part of a longer procedure. |",
+     "options": [],
+     "recommended": null,
+     "summary": "The message calls this a tidy-up step inside a longer procedure.",
+     "repeat_of": "A7"
+    }
+   ]
+  },
+  {
+   "do": "prompt",
+   "text": "And which of those does ledgr still hold open?"
+  },
+  {
+   "do": "reply",
+   "text": "Three of them are still open in ledgr:\n\n| Handle | What ledgr made | A real ask? |\n|---|---|---|\n| A3 | bundle the two import rough spots | No: an offer |\n| A5 | merge the 6 pending import fixes | No: a status line |\n| A7 | re-publish once on the staging admin | No: a step inside a longer procedure, already done |\n\nA8 is closed. None of the three needs anything from you, and I have declared nothing new.",
+   "model_called": true,
+   "unchanged": [
+    "A3",
+    "A5",
+    "A7",
+    "A8"
+   ],
+   "extractor": [
+    {
+     "text": "Decide whether the helper also bundles the two import rough spots into a task",
+     "kind": "decide",
+     "level": "optional",
+     "quote": "| A3 | bundle the two import rough spots | No: an offer |",
+     "options": [
+      "Bundle the two rough spots",
+      "Leave them"
+     ],
+     "recommended": null,
+     "summary": "The message calls this item a wrongly extracted offer.",
+     "repeat_of": "A3"
+    },
+    {
+     "text": "Decide whether to merge the 6 pending import fixes",
+     "kind": "decide",
+     "level": "optional",
+     "quote": "| A5 | merge the 6 pending import fixes | No: a status line |",
+     "options": [
+      "Merge the 6 pending import fixes",
+      "Do not merge them"
+     ],
+     "recommended": null,
+     "summary": "The message calls this item a wrongly extracted status line.",
+     "repeat_of": "A5"
+    },
+    {
+     "text": "Sign in again and re-publish once on the staging admin",
+     "kind": "do",
+     "level": "needed",
+     "quote": "| A7 | re-publish once on the staging admin | No: a step inside a longer procedure, already done |",
+     "options": [],
+     "recommended": null,
+     "summary": "The message calls this a tidy-up step inside a longer procedure.",
+     "repeat_of": "A7"
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "extracted",
+    "text": "Decide whether the helper also bundles the two import rough spots into a task",
+    "state": "suggestion",
+    "counted": false,
+    "turn": 5
+   },
+   {
+    "handle": "A5",
+    "origin": "extracted",
+    "text": "Decide whether to merge the 6 pending import fixes",
+    "state": "suggestion",
+    "counted": false,
+    "turn": 6
+   },
+   {
+    "handle": "A7",
+    "origin": "extracted",
+    "text": "Sign in again and re-publish once on the staging admin",
+    "state": "open",
+    "counted": true,
+    "turn": 7
+   },
+   {
+    "handle": "A8",
+    "state": "closed",
+    "how": "agent",
+    "counted": false
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A7"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A3",
+    "A5",
+    "A7"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ },
+ "live": {
+  "reply": 1,
+  "count": 0
+ }
+}

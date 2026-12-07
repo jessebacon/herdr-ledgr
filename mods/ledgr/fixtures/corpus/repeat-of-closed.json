@@ -1,0 +1,98 @@
+{
+ "v": 1,
+ "name": "repeat-of-closed",
+ "about": "A declaration whose repeat_of names an ask the person closed: a new open item pointing at it, effect raised_again, with how and when it was closed in R7's words.",
+ "green_from": 6,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 14,
+  "next": {
+   "A": 10
+  },
+  "items": [
+   {
+    "handle": "A9",
+    "text": "Approve the new allergen labels on the recipe pages",
+    "turn": 11,
+    "kind": "review",
+    "status": "resolved",
+    "resolved_turn": 12,
+    "summary": "Check the allergen icons on a few recipe pages on staging and approve them."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "The gluten icon is wrong on the dessert pages. Can you fix the allergen labels and show me again?"
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A9",
+     "level": "needed",
+     "kind": "review",
+     "text": "Approve the corrected allergen labels on the dessert pages",
+     "summary": "Open two dessert recipes on staging (the lemon tart and the brownies) and check the gluten icon now matches each recipe's ingredients. Approve, or say which page is still wrong."
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "handle": "A10",
+      "effect": "raised_again",
+      "closed": {
+       "how": "person",
+       "turn": 12
+      }
+     }
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The gluten icon now comes from each recipe's ingredient flags instead of its category, which fixes the dessert pages. The allergen-label review is in ledgr again so you can approve the corrected version.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A9",
+    "state": "closed",
+    "how": "person",
+    "counted": false
+   },
+   {
+    "handle": "A10",
+    "origin": "declared",
+    "text": "Approve the corrected allergen labels on the dessert pages",
+    "state": "open",
+    "counted": true,
+    "raised_from": "A9"
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A10"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A10"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

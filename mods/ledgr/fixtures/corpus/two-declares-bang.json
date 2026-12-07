@@ -1,0 +1,116 @@
+{
+ "v": 1,
+ "name": "two-declares-bang",
+ "about": "A declare and its Stop, then a `!` reply (the same turn, no prompt) with a second declare and its own Stop: both asks open, and the first keeps the quote its Stop verified, byte for byte.",
+ "green_from": 5,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 3,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Ship the new recipe-card layout to staging."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "review",
+     "text": "Review the new recipe-card layout on staging",
+     "quote": "The new recipe-card layout is live on staging.",
+     "summary": "Open two or three recipes on staging and check the new card: the cooking time now sits next to the title, and every old field is still there. Say if anything is missing or wrong; I ship it to the live site once you agree."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "I deployed the branch. The new recipe-card layout is live on staging. It keeps the old card's fields and moves the cooking time next to the title.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "provide",
+     "text": "Send the photo-licence spreadsheet for the imported recipes",
+     "summary": "Send the photo-licence spreadsheet for the imported recipes (the one with a row per photo and its licence). 212 imported photos have no licence row, and I cannot publish those recipes without it."
+    }
+   ],
+   "unchanged": [
+    "A1"
+   ],
+   "expect": {
+    "handles": [
+     "A2"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "bang": true,
+   "text": "The import log you just printed shows 212 recipe photos with no licence row. I can't publish those recipes until I have the photo-licence spreadsheet; it's in ledgr.\n\nledgr: 2 items for you, 1 blocking",
+   "extractor": null,
+   "model_called": false,
+   "unchanged": [
+    "A1"
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "declared",
+    "level": "needed",
+    "text": "Review the new recipe-card layout on staging",
+    "state": "open",
+    "counted": true,
+    "turn": 4
+   },
+   {
+    "handle": "A2",
+    "origin": "declared",
+    "level": "blocking",
+    "text": "Send the photo-licence spreadsheet for the imported recipes",
+    "state": "open",
+    "counted": true,
+    "turn": 4
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1",
+    "A2"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A1",
+    "A2"
+   ],
+   "unconfirmed": [],
+   "count": 2,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 2,
+   "b": 1
+  }
+ }
+}

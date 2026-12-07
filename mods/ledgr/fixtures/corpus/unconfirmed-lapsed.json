@@ -1,0 +1,119 @@
+{
+ "v": 1,
+ "name": "unconfirmed-lapsed",
+ "about": "An undeclared ask, extracted as a candidate and left alone: closed as not confirmed (how lapsed) when the next turn ends, listed among the closed; the person's Reopen then makes it open and counted.",
+ "green_from": 4,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 6,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Add ingredient substitutions to the recipe pages."
+  },
+  {
+   "do": "reply",
+   "text": "Ingredient substitutions now show under each ingredient on staging, drawn from the substitutions table. Please check the suggestions on the staging page for \"Lemon tart\" before this goes live: the butter and cream swaps come from a source I could not verify.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Check the ingredient-substitution suggestions on the staging page for Lemon tart",
+     "kind": "review",
+     "level": "needed",
+     "quote": "Please check the suggestions on the staging page for \"Lemon tart\" before this goes live: the butter and cream swaps come from a source I could not verify.",
+     "options": [],
+     "recommended": null,
+     "summary": "Open the Lemon tart page on staging and check the ingredient substitutions; the butter and cream swaps come from a source the agent could not verify.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "open_asks": {
+     "counted": [],
+     "unconfirmed": [
+      "A1"
+     ]
+    },
+    "chip": {
+     "a": 0,
+     "b": 0
+    }
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Next, sort the substitutions so the most common swap shows first."
+  },
+  {
+   "do": "reply",
+   "text": "Done: each ingredient's swaps are now sorted by how often cooks pick them, most common first, on staging.",
+   "model_called": true,
+   "extractor": null
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A1",
+      "state": "closed",
+      "how": "lapsed",
+      "counted": false
+     }
+    ],
+    "open_asks": {
+     "counted": [],
+     "unconfirmed": [],
+     "closed": [
+      "A1"
+     ]
+    }
+   }
+  },
+  {
+   "do": "act",
+   "handle": "A1",
+   "action": "reopen"
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "extracted",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Check the ingredient-substitution suggestions on the staging page for Lemon tart"
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A1"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

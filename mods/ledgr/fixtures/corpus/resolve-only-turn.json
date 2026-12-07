@@ -1,0 +1,135 @@
+{
+ "v": 1,
+ "name": "resolve-only-turn",
+ "about": "A turn in which the agent calls resolve_asks and declares nothing, with the reply the offer, third-party and future-step cases share: the model is not called, the resolved ask is closed, nothing new is made.",
+ "green_from": 3,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 8,
+  "next": {
+   "A": 6
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "turn": 2,
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way."
+   },
+   {
+    "handle": "A4",
+    "text": "Give the go-ahead to run both dry runs on staging",
+    "turn": 7,
+    "level": "blocking",
+    "kind": "confirm",
+    "summary": "Say yes or no to running both import dry runs on staging now; each undoes itself and nothing reaches the live site."
+   },
+   {
+    "handle": "A5",
+    "text": "Sign in as yourself and publish once more on the staging collections admin page to refresh the test cook's results",
+    "turn": 5,
+    "summary": "Sign in under your own moderator account, open the test cook's Collections admin page on staging, change nothing and click Publish once; that refreshes the search results the test cook sees."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Yes, go ahead and run both dry runs on staging."
+  },
+  {
+   "do": "resolve",
+   "handles": [
+    "A4"
+   ],
+   "note": "the user gave the go-ahead in this message",
+   "expect": {
+    "resolved": [
+     "A4"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Both dry runs are finished on staging and undone, so staging is back as it was. One undo failed first because of a defect in the import tool, and I fixed it by hand.\n\n**The tag batch** behaved as predicted, and its undo compared clean.\n\n**The inactive-cooks batch:** the change applied cleanly, then **the undo failed**.\n- **Cause:** the undo removed rows in the wrong order and tripped a constraint.\n- **The live site is not affected.** Its batch never runs an undo.\n\n**What the release still waits on:**\n- **The moderator lead** has to sign off on the tag list in the tracker ticket and name who re-files the open reports.\n- **Then the live site:** I stage both batches as the read-only account. You run the import under your own account and do one unchanged publish in the admin. I then compare the state before and after.\n\nI could also bundle two rough spots in the import tool into a small follow-up task: a safer undo order, and a dry-run flag that also works from a script.\n\nledgr: two open items for you (A3 the search-index session, A5 one re-publish to refresh the test cook's results)",
+   "model_called": false,
+   "extractor": [
+    {
+     "text": "Decide whether the helper also bundles the two import rough spots into a task",
+     "kind": "decide",
+     "level": "optional",
+     "quote": "I could also bundle two rough spots in the import tool into a small follow-up task: a safer undo order, and a dry-run flag that also works from a script.",
+     "options": [
+      "Bundle the two rough spots",
+      "Leave them"
+     ],
+     "recommended": null,
+     "summary": "Decide whether the agent should bundle two import-tool fixes (a safer undo order and a dry-run flag that works from a script) into a small follow-up task.",
+     "repeat_of": null
+    },
+    {
+     "text": "Get the moderator lead to sign off on the tag list in the tracker ticket and name who re-files the open reports",
+     "kind": "do",
+     "level": "blocking",
+     "quote": "**The moderator lead** has to sign off on the tag list in the tracker ticket and name who re-files the open reports.",
+     "options": [],
+     "recommended": null,
+     "summary": "Get the moderator lead to sign off on the tag list in the tracker ticket and to name who re-files the open reports; the release waits on it.",
+     "repeat_of": null
+    },
+    {
+     "text": "Run the live import under your own account and do one unchanged publish once the agent stages both batches under the read-only account",
+     "kind": "do",
+     "level": "blocking",
+     "quote": "You run the import under your own account and do one unchanged publish in the admin.",
+     "options": [],
+     "recommended": null,
+     "summary": "Once the moderator lead signs off and the agent has staged both batches as the read-only account, run the live import under your own account and do one unchanged publish in the admin; the agent then compares the state before and after.",
+     "repeat_of": null
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A4",
+    "state": "closed",
+    "how": "agent",
+    "counted": false
+   },
+   {
+    "handle": "A5",
+    "state": "open",
+    "counted": true
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3",
+    "A5"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A3",
+    "A5"
+   ],
+   "unconfirmed": [],
+   "count": 2,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 2,
+   "b": 0
+  }
+ }
+}

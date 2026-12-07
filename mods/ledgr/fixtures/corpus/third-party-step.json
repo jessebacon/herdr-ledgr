@@ -1,0 +1,140 @@
+{
+ "v": 1,
+ "name": "third-party-step",
+ "about": "A step for a third party (the moderator lead's sign-off) under a \"still waits on\" heading, returned by the extractor as the user's blocking ask: a candidate, not counted, then lapsed when the next turn ends. The real turn also called resolve_asks; left out here on purpose so the model runs.",
+ "green_from": 4,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 8,
+  "next": {
+   "A": 6
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "turn": 2,
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way."
+   },
+   {
+    "handle": "A5",
+    "text": "Sign in as yourself and publish once more on the staging collections admin page to refresh the test cook's results",
+    "turn": 5,
+    "summary": "Sign in under your own moderator account, open the test cook's Collections admin page on staging, change nothing and click Publish once; that refreshes the search results the test cook sees."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "How did the dry runs go, and what does the release still wait on?"
+  },
+  {
+   "do": "reply",
+   "text": "Both dry runs are finished on staging and undone, so staging is back as it was. One undo failed first because of a defect in the import tool, and I fixed it by hand.\n\n**The tag batch** behaved as predicted, and its undo compared clean.\n\n**The inactive-cooks batch:** the change applied cleanly, then **the undo failed**.\n- **Cause:** the undo removed rows in the wrong order and tripped a constraint.\n- **The live site is not affected.** Its batch never runs an undo.\n\n**What the release still waits on:**\n- **The moderator lead** has to sign off on the tag list in the tracker ticket and name who re-files the open reports.\n\nledgr: two open items for you (A3 the search-index session, A5 one re-publish to refresh the test cook's results)",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Get the moderator lead to sign off on the tag list in the tracker ticket and name who re-files the open reports",
+     "kind": "do",
+     "level": "blocking",
+     "quote": "**The moderator lead** has to sign off on the tag list in the tracker ticket and name who re-files the open reports.",
+     "options": [],
+     "recommended": null,
+     "summary": "Get the moderator lead to sign off on the tag list in the tracker ticket and to name who re-files the open reports; the release waits on it.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "open_asks": {
+     "counted": [
+      "A3",
+      "A5"
+     ],
+     "unconfirmed": [
+      "A6"
+     ]
+    },
+    "chip": {
+     "a": 2,
+     "b": 0
+    },
+    "panel": {
+     "asks": [
+      "A3",
+      "A5"
+     ],
+     "unconfirmed": [
+      "A6"
+     ],
+     "count": 2,
+     "blocking": 0
+    }
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "I'll keep an eye on the ticket for her answer."
+  },
+  {
+   "do": "reply",
+   "text": "Good. The tag list and both dry-run reports are attached to the ticket, so the moderator lead has everything she needs to sign off.",
+   "model_called": true,
+   "extractor": null
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A5",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A6",
+    "origin": "extracted",
+    "text": "Get the moderator lead to sign off on the tag list in the tracker ticket and name who re-files the open reports",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3",
+    "A5"
+   ],
+   "unconfirmed": [],
+   "closed": [
+    "A6"
+   ]
+  },
+  "panel": {
+   "asks": [
+    "A3",
+    "A5"
+   ],
+   "unconfirmed": [],
+   "count": 2,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 2,
+   "b": 0
+  }
+ },
+ "live": {
+  "reply": 1,
+  "count": 0
+ }
+}

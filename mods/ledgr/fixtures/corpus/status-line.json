@@ -1,0 +1,140 @@
+{
+ "v": 1,
+ "name": "status-line",
+ "about": "A status line ending \"is your call\" in a closing bullet list, returned by the extractor as an ask (scripted needed: the real model said optional, which commit 3 drops and its schema no longer allows): a candidate, then lapsed. The real turn also called resolve_asks; left out here on purpose so the model runs.",
+ "green_from": 4,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 15,
+  "next": {
+   "A": 6
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "turn": 2,
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way."
+   },
+   {
+    "handle": "A5",
+    "text": "Sign in as yourself and publish once more on the staging collections admin page to refresh the test cook's results",
+    "turn": 5,
+    "summary": "Sign in under your own moderator account, open the test cook's Collections admin page on staging, change nothing and click Publish once; that refreshes the search results the test cook sees."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "I read through the findings and the live-site counts. All clear from me; post it for the moderator lead."
+  },
+  {
+   "do": "reply",
+   "text": "The \"all clear\" comment is posted for the moderator lead. I'm adding your read-through to the changelog, then re-checking that it names none of the cooks whose accounts changed.\n\nOnly one line matches: a first name that is also an old username. In the changelog that word stands for the moderator lead, in the sense the brief intends. Closing the import task now.\n\nThe nightly-import task is closed.\n\n- **The moderator lead has the result:** the \"all clear\" comment is on the tracker ticket.\n- **The record:** the changelog records that you read through the findings and the live-site counts. I closed the task on one change and logged it in the tracker.\n- **The clean-up effort** now has three tasks closed. One is left: the rest of the search work, ready to begin.\n- **`main`** has 6 changes that are not on `origin`. Merging them is your call.\n\nledgr also still holds two open items: A3 (the search-index session) and A5 (one re-publish to refresh the test cook's results).",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Decide whether to merge the 6 pending import fixes",
+     "kind": "confirm",
+     "level": "needed",
+     "quote": "Merging them is your call.",
+     "options": [],
+     "recommended": null,
+     "summary": "Six import changes are on main but not on origin; the message leaves merging them to you.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "open_asks": {
+     "counted": [
+      "A3",
+      "A5"
+     ],
+     "unconfirmed": [
+      "A6"
+     ]
+    },
+    "chip": {
+     "a": 2,
+     "b": 0
+    },
+    "panel": {
+     "asks": [
+      "A3",
+      "A5"
+     ],
+     "unconfirmed": [
+      "A6"
+     ],
+     "count": 2,
+     "blocking": 0
+    }
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Thanks. Let's start on the search work tomorrow."
+  },
+  {
+   "do": "reply",
+   "text": "Noted. The search work starts from the hand-off prompt whenever you open that session; nothing else is waiting on you today.",
+   "model_called": true,
+   "extractor": null
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A5",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A6",
+    "origin": "extracted",
+    "text": "Decide whether to merge the 6 pending import fixes",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3",
+    "A5"
+   ],
+   "unconfirmed": [],
+   "closed": [
+    "A6"
+   ]
+  },
+  "panel": {
+   "asks": [
+    "A3",
+    "A5"
+   ],
+   "unconfirmed": [],
+   "count": 2,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 2,
+   "b": 0
+  }
+ },
+ "live": {
+  "reply": 1,
+  "count": 0
+ }
+}

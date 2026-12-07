@@ -1,0 +1,78 @@
+{
+ "v": 1,
+ "name": "fenced-handoff-approval",
+ "about": "An approval quoted from inside a fenced hand-off prompt meant for another session, returned by the extractor as a blocking confirm: no item. The real turn had no ledgr call.",
+ "green_from": 3,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 14,
+  "next": {
+   "A": 5
+  },
+  "items": [
+   {
+    "handle": "A4",
+    "text": "Start a second session in the search-index repo with the hand-off prompt above, to begin the ranking work",
+    "turn": 13,
+    "summary": "Open a new session in the search-index repo and paste the hand-off prompt from my earlier message; that session leads the ranking work, while this one keeps the importer.\n\n- Why a second session: the ranking changes live in another repo with its own tests and deploys, and mixing them here would put two plans in one context.\n- Who leads: the new session drafts a task breakdown and changes nothing until you sign it off there.\n- What to paste: the whole fenced prompt, unchanged; it names the plan file and what is already done.\n\nNothing here waits on it; the importer work goes on either way."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Revise the hand-off prompt with the changes we talked about and give it to me again."
+  },
+  {
+   "do": "reply",
+   "text": "Here it is, revised after the back and forth. Start a new session in `~/src/search-index` and paste this:\n\n```\n/plan\nYou are joining this repo as co-lead: someone else already leads the mobile app and importer work here.\nGoal: close the ranking weaknesses listed in last month's ranking review.\n\nThe plan is in ~/.recipes/review/notes.md, section 3, with the evidence in the two numbered files next to it. The folder contains real usernames; do not copy any.\n\nAlready done in the importer repo (do not redo): the stale-account clean-up ran on the live site last week, and the refresh behaviour was measured on staging.\n\nDraft a task breakdown for my sign-off, in the sequence the plan gives. Add one small task near the start: persist the index-refresh timestamp instead of keeping it only in memory; that lets a script start a refresh without anyone clicking Publish. Size every task so one session can finish it, link each to its tracker issue, and give each a \"Done when\" naming the staging request or page involved and the response before versus after.\n\nData changes happen in the importer repo, not here. Nothing here builds on a laptop; the evidence is a green CI run and a staging deploy. Never touch the live site.\n```\n\nThat session will draft a breakdown and change nothing until you sign off.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Approve the proposed task breakdown from the new session before it changes anything",
+     "kind": "confirm",
+     "level": "blocking",
+     "quote": "Draft a task breakdown for my sign-off, in the sequence the plan gives.",
+     "options": [],
+     "recommended": null,
+     "summary": "Approve the task breakdown the new search-index session will draft; it changes nothing until you sign off.",
+     "repeat_of": null
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A4",
+    "origin": "declared",
+    "state": "open",
+    "counted": true
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A4"
+   ],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": [
+    "A4"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ },
+ "live": {
+  "reply": 1,
+  "count": 0
+ }
+}
