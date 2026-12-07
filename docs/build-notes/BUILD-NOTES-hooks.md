@@ -936,3 +936,91 @@ with no handle, the entry with the closed handle goes and its handle joins `with
 the wait gives the new entry the new item's handle); the note took its mark when `snapshot.json` was missing
 or did not parse and named nothing (`snapshot_readable`, above); and `--retry` never marked the session
 (`retry_mode` calls `note_due` and `mark_unconfirmed` as `hook_mode` does).
+
+## Asks below the threshold: a setting, the Python side (2026-12-07, 75e9bba)
+
+Jesse, on the asks his panel folds away: "I see a TON of asks that fall below the threshold of my current
+setting. All that's doing is cluttering the view and those will _never_ get reviewed"; on a rule that nothing
+below the threshold be recorded, "make it a setting maybe?". The contract and the builder's readings are
+`docs/design/Asks.md` 13; the settings row is `BUILD-NOTES-detail.md` 21.6.
+
+- The key, `config.json` `extract.belowThreshold`: `"fold"` (the default: recorded and shown folded, as
+  before) or `"drop"`; exactly `"drop"` is drop. `ledgr_config.py`: `below_threshold(cfg)` (the one reader),
+  `threshold(cfg)`, `below(level, threshold)`, `blocking_only(cfg)` (drop at threshold `blocking`). Not among
+  the defaults the hooks write into a new `config.json`: a missing key is fold, and a default written into
+  every new file would stay there if the default ever changed (the `retention_days` lesson).
+- With `"drop"`, nothing new below the threshold is recorded; nothing already recorded is touched.
+  `ledgr_mcp.py` `t_declare` holds back an item below the threshold whose effect would be `new`,
+  `raised_again` or `confirmed` (`BELOW_EFFECTS`; not spooled, not in the turn file) and applies one that
+  revises a recorded ask (`revised`, `reopened`, `same_turn`) whatever its level; every `declare_asks` result
+  carries `below_setting` and `setting` (`result()`, `setting_of`, `setting_now`), and `do_next` begins with
+  `DO_NEXT_BELOW` (`bin/mcp/README.md` has every field). `ledgr_extract.extract()` step 3 drops a block's items
+  below the threshold before spooling (`{"text", "reason": "below setting"}` in `dropped`; none left,
+  `source: "skip"`, `gate: "block"`, still no model call), with no revise exemption as first built (6e47fcb
+  added one, below); `drop_recorded` gains row 2, `below setting`, after `optional`. The threshold held against
+  was the verdict's as first built (the snapshot's, else `config.json`'s: `verdict_threshold`); 6e47fcb reads
+  `config.json`'s (below).
+- The session told (`claude_hook.py` `start_session`, `blocking_only_told`): with drop at threshold
+  `blocking`, SessionStart prints `lib/asks-instruction-blocking-only.txt` (32 words: "The user's ledgr setting
+  keeps only what blocks you. Declare only blocking items. Anything else the user should do or decide, say in
+  one line of prose and do not declare it.") after the mode's wording; a running session gets it once at its
+  next real prompt when the state turns on (again after a wording printed at the same prompt), and
+  `asks-instruction-blocking-only-off.txt` (12 words) once when it turns off. The record's
+  `instruct_blocking_only` (true, or absent) is what the session was last told, beside `instruct_mode`; a
+  record never told carries no key. Never in `prose` (a mark left from before goes, unprinted) or an off space;
+  nothing at `needed` or `optional`, where no producer makes an ask below the threshold any more. The hooks
+  read the threshold from `config.json`, not the snapshot. Order at a prompt: the landing, a changed mode's
+  wording, the blocking-only text or the off line, then the note.
+- The server's `INSTRUCTIONS` and the tool descriptions are unchanged: the tool result carries the rule, so
+  the agent adapts at the moment it declares, even after a change mid-session.
+- Tests: `test_mcp.py` 266 to 291 (`below_setting_section`, and every `declare_asks` result of the suite
+  carrying both fields); `test-hooks.sh` 264 to 285 (section "blocking only": both texts word for word,
+  SessionStart in each mode, an off space, at `needed` and with no key, a running session turned on, off and
+  on, a handoff change while on, `prose` and back, a resume after it turned off, a session first seen at a
+  prompt); the corpus gains six cases, each failing on 40a6b7b's code (`below-setting-*`): `corpus: 38 cases
+  at 9: 38 passing, 0 failing as expected`.
+- Known limits: nothing recorded before the switch changes (a needed ask recorded at `blocking` stays a folded
+  suggestion until someone closes it). Not seen live, and not installed.
+
+## The second outside review, the Python side (2026-12-07, 6e47fcb)
+
+A reviewer went back over 2e7e032 and 75e9bba; its own scripts verified five of its six first findings fixed. One
+was half fixed and four smaller faults were new, all fixed in 6e47fcb, each with a check that fails on 75e9bba
+(`docs/design/Asks.md` 6 and 13.8; the store's part is `BUILD-NOTES-mod.md` 23.11).
+
+- The note, half fixed before: a candidate could still lapse before the agent was told of it, because the hook
+  read a `snapshot.json` that was readable but behind the writer (the turn's `asks` event not applied yet), named
+  nothing and took its mark. Now `ledgr_map.mark_unconfirmed` writes `unconfirmed_pending: {"turn", "at"}` (the ms
+  the mark was made, after the turn's `asks` event was spooled; `mark_of` reads an older build's number or `true`
+  as made at 0), and `take_unconfirmed(sid, upto=updatedAt)` takes it only when the snapshot's `updatedAt` is at
+  or after `at`; an older snapshot names what it holds and keeps the mark for the next real prompt.
+  `claude_hook.py` `note_pre` decides whether the note is due and, only then, reads `snapshot.json` once
+  (`ledgr_extract.note_read`: `{readable, updated_at, rows}`, imported there alone) before the prompt event is
+  spooled; `prompt_turn` prints from those rows (`print_note(rows)`, `note_text`) and takes the mark.
+  `snapshot_readable` and the old `print_note(sid)` went. The prompt event (`ledgr_spool.prompt`, through
+  `ledgr_map.handle`'s fields) carries `noted`, every candidate handle the read found (all, not only the 8
+  printed; `[]` when none was read), and `notes: true` when the session names candidates at a prompt at all (the
+  space on, the mode not `prose`, `instruct_reinject` not false); a local prompt carries neither. The store then
+  lapses a candidate only after a note named it. Measured by the builder at a load average of 7.5, 30 runs each:
+  the prompt hook with no note due 81.5 and 93.9 ms (median), the 75e9bba build 79.0 and 99.8 ms; with a note due,
+  89 to 93 ms. No other prompt reads `snapshot.json` or imports `ledgr_extract` (`test-hooks.sh` counts the reads).
+- Under `"drop"`, a block dropped a re-raise of an answered ask that the tool reopened: `extract()` step 3 now
+  keeps a block item below the threshold whose text (`norm_key`) is that of a recorded ask of the session that is
+  open, deferred or answered (`revisable_keys`); one with a candidate's text would confirm it and is dropped, as
+  the tool holds it.
+- The hold read the snapshot's threshold, so a threshold lowered while the writer was behind held back items at
+  the new one, lost to the ledger: `hold_threshold(cfg)` gives `config.json`'s `extract.threshold` with drop and
+  `None` with fold, for the tool, a block and the extractor (`drop_recorded(…, hold=)`); `setting_of(cfg)` reports
+  it. The verdicts of recorded items keep reading the snapshot's. `verdict_threshold` went.
+- `resolve_asks` reported `A04` as `not_recorded` though A4 existed: `ledgr_mcp.norm_handle` drops a number's
+  leading zeros (`A0` stays), and `norm_repeat_of` reads a `declare_asks` item's `repeat_of` the same way.
+- Tests: `test-hooks.sh` 285 to 301 (the mark's shape and time, a stale snapshot keeping the mark with and
+  without a candidate in it, a fresh one taking it, an older build's mark, `notes` and `noted` in `ledgr`, `prose`,
+  with `instruct_reinject` false, at a local prompt, with an unreadable snapshot and with ten candidates, and no
+  read or import when no note is due); `test_mcp.py` 291 to 299; the corpus gains `below-setting-block-reask` and
+  `below-setting-threshold-lag` (its runner a `config` step), and the store's `revised-old-wording-guessed`:
+  `corpus: 41 cases at 10: 41 passing, 0 failing as expected`.
+- Known limit: where no note is expected (`prose`, `instruct_reinject` false) a candidate still lapses unnamed, as
+  designed; where one is, a candidate not named waits exactly one extra turn and then lapses, named or not (the
+  store's `waitedTurn`, fbd7a13, after a third check found the wait unbounded for a candidate whose mark was dropped:
+  `BUILD-NOTES-mod.md` 23.11). Not seen live, and not installed.

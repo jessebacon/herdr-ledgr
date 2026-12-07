@@ -3,11 +3,12 @@
 Date: 2026-12-07. Status: built 2026-12-07 on branch `asks-declared-first`, on top of e07b616, in the
 commits of Section 11: 7cfc8a1 (1), 88d0c29 (2), 1028145 (3), a530f56 (the prompt after its first live
 runs, 8.1), 7ebd731 (4), ddfca98 (5), bca658a (6), 2efc0ec (7), 2e7e032 (the outside review's findings),
-then the documents (8: 40a6b7b), then the setting of Section 13 (asks below the threshold, the corpus's 9);
-not installed, the live check pending. The text below is the contract the builders
-followed, with the places where the build changed it brought in line with the code: 3.3.4's order and 3.7's
-thaw (commit 4), 8.1's tuned prompt (a530f56), and 3.3.1, 3.3.4, 3.4, 3.6, 3.7, 5.1, 6, 8, 10, 11 and 12 after
-the review (2e7e032). File and line numbers are e07b616's, and Section 12's "Not checked" is the contract's
+then the documents (8: 40a6b7b), then the setting of Section 13 (75e9bba, asks below the threshold, the corpus's
+9), then 6e47fcb (the second outside review's findings, the corpus's 10), then fbd7a13 (the third check's one
+finding: an un-named candidate waits one turn, then lapses; the corpus's 11); not installed, the live check pending. The
+text below is the contract the builders followed, with the places where the build changed it brought in line with
+the code: 3.3.4's order and 3.7's thaw (commit 4), 8.1's tuned prompt (a530f56), 3.3.1, 3.3.4, 3.4, 3.6, 3.7, 5.1,
+6, 8, 10, 11 and 12 after the first review (2e7e032), 3.3.3, 3.3.4, 6, 11, 12 and 13 after the second (6e47fcb), and 3.3.4, 10, 11 and 12 after the third (fbd7a13). File and line numbers are e07b616's, and Section 12's "Not checked" is the contract's
 own state before the build (the build notes and `CHANGELOG.md` say what was run). Builds on `Herdr ledger mod design.md` (the store, the hooks),
 `Detail.md` (the list and the dialog), `Retention.md` (what leaves `store.json`) and
 `mods/ledgr/bin/mcp/README.md`. Builders implement it commit by commit (Section 11) and make no design
@@ -156,8 +157,11 @@ A model event creates candidates and does nothing else. `same` (:707), `byKey` (
 (:723-:726) are not consulted for it: the steps below stand in for all three. Per ask, in this order:
 
 1. `a.repeat_of` or `a.repeat_of_handle` is set: drop.
-2. An agent ask of the session has `norm(it.text) === norm(text)` or `it.key === key`, and is not closed, or
-   was closed within `DISMISSED_DAYS` (7) of `at` by `resolvedAt ?? updatedAt`: drop.
+2. An agent ask of the session has `norm(it.text) === norm(text)`, `it.key === key`, or `key` among `it.keysWas`
+   (the newest five earlier keys a declaration replaced), and is not closed, or was closed within `DISMISSED_DAYS`
+   (7) of `at` by `resolvedAt ?? updatedAt`: drop. (`keysWas`, 6e47fcb: after a declared revise the extractor
+   could propose the old wording as a new candidate; `on_asks` `rekey` keeps the earlier key there when a
+   declaration changes an item's text, and only this check reads it.)
 3. Else a new item as :745-:753 builds it, with `status: "unconfirmed"`, `levelHint`, `unconfirmedAt: at`,
    `origin: "extract_model"`, the next `A` handle, no `level`, no `blocking`; `repeatOf` = the id of a
    same-text ask closed longer ago, when there is one.
@@ -173,9 +177,17 @@ lapse(s, turn, at, raised = new Set())   // from on_asks, not mid-turn, every so
 ```
 
 When `turn >= s.turn`: every agent ask of the session with `status === "unconfirmed"`, not in `raised` (what the
-event's declarations named, confirmed by then), with no parked question about it (`parentId` its id) that is not
-closed (the person is dealing with it: "Ask about this"; 2e7e032), `num(it.createdTurn) < turn` and
-`num(it.unconfirmedAt) < num(s.promptAt)` gets `setStatus(it, "dismissed", at)` and `dismissedBy = "lapse"`. So a block, or the Stop's
+event's declarations named, confirmed by then), `num(it.createdTurn) < turn` and `num(it.unconfirmedAt) <
+num(s.promptAt)` gets `setStatus(it, "dismissed", at)` and `dismissedBy = "lapse"`. A candidate with a parked
+question about it whose status is `open` waits. Where the turn's prompt carried `notes: true` (`s.promptNotes`), a
+candidate due by the time rule lapses once a note named it (`notedTurn <= turn`, set by `on_prompt` from `noted`).
+One not named waits one turn: it is stamped `waitedTurn = turn`, once, and lapses at the end of any later turn, named
+or not. A `!` reply's second Stop is not a later turn. Confirm and the promote rule remove both stamps. (2e7e032
+spared a candidate while any question about it was not closed, so one whose question was answered never lapsed;
+6e47fcb: only while it is `open`. The `notes`/`noted` rule is 6e47fcb's too: a candidate could lapse before the note
+named it, when the hook read a snapshot the writer had not caught up with. Its first form waited for a note with no
+bound, so a candidate whose mark was dropped before any note named it, the space turned off and on again or a switch
+to `prose` and back, never lapsed: the third check, fixed in fbd7a13 by the one-turn wait.) So a block, or the Stop's
 tool event, that names a previous turn's candidate confirms it under its own handle. An event of an older turn (a late extraction,
 a re-run) lapses nothing; the current turn's event does. A candidate recorded after the current turn's prompt
 (a slow extraction) waits one turn more, so it is named to the agent first (6). A `!` reply ends with the
@@ -475,9 +487,10 @@ a function of `data` alone. Every sentence today's text adds has a field:
 
 | Part | File | Rule |
 |---|---|---|
-| The mark | `claude_extract.py` (:191, :195), `ledgr_map.py` (:468-:488) | `note_due(cfg, res)`: handoff is not `prose`, `instruct_reinject` is not false, `res["source"] == "model"` and it has at least one ask after the drops. Then `mark_unconfirmed(sid, turn)` sets `unconfirmed_pending` on the session record, at the Stop and, since 2e7e032, after a `--retry` (`retry_mode`) whose model left asks. `mark_reinject`, `take_reinject`, `reinject_due` and `reinject_pending` go (a record that still has the key loses it at its next write) |
-| Due | `claude_hook.py` `prompt_turn` (:163-:175) | A real prompt, the space on, the mode not `prose`, `instruct_reinject` not false, and either the record has `unconfirmed_pending` or its `asks_note` is not 1 (once per session, so candidates the migration made are named). Only a `snapshot.json` that exists and parses as an object (`snapshot_readable`) uses the note up: then the mark is taken (`take_unconfirmed`), the note printed and the record gets `asks_note: 1`; with one missing or unreadable nothing is printed, the mark and the first prompt's note wait for the next prompt, and `hook.log` says so (2e7e032: the mark was taken and nothing named) |
-| The text | `ledgr_extract.py` `unconfirmed_note(sid)`, imported inside the due branch only; `bin/lib/asks-note-unconfirmed.txt` | The file's first paragraph, one line `- A14: <text, 140 characters>` per unconfirmed row of the session (newest first, at most 8, then `- and N more: open_asks lists them`), the file's second paragraph. No unconfirmed row: nothing is printed |
+| The mark | `claude_extract.py` (:191, :195), `ledgr_map.py` (:468-:488) | `note_due(cfg, res)`: handoff is not `prose`, `instruct_reinject` is not false, `res["source"] == "model"` and it has at least one ask after the drops. Then `mark_unconfirmed(sid, turn)` sets `unconfirmed_pending: {"turn", "at"}` on the session record (the turn, and the ms the mark was made, after the turn's `asks` event was spooled; `ledgr_map.mark_of` reads an older build's mark, a turn number or `true`, as made at time 0), at the Stop and, since 2e7e032, after a `--retry` (`retry_mode`) whose model left asks. `mark_reinject`, `take_reinject`, `reinject_due` and `reinject_pending` go (a record that still has the key loses it at its next write) |
+| Due | `claude_hook.py` `note_pre`, `prompt_turn` | A real prompt, the space on (and on at the prompt before), the mode not `prose`, `instruct_reinject` not false, and either the record has `unconfirmed_pending` or its `asks_note` is not 1 (once per session, so candidates the migration made are named). Only then, and before the prompt event is spooled, `note_pre` reads `snapshot.json` once (`ledgr_extract.note_read`, imported there alone). Only a snapshot that exists and parses as an object uses the note up: the note is printed from what it holds and the record gets `asks_note: 1`; the mark is taken (`take_unconfirmed(sid, upto=updatedAt)`) only when the snapshot's `updatedAt` is at or after the mark's `at`. An older one (the review of 75e9bba: readable, but the writer had not applied the turn's `asks` event, so the mark was taken and nothing named) names what it holds, if anything, and keeps the mark for the next real prompt. With one missing or unreadable nothing is printed, the mark and the first prompt's note wait for the next prompt, and `hook.log` says so (2e7e032) |
+| The prompt event | `claude_hook.py` `run`, `ledgr_map.handle`, `ledgr_spool.prompt` | A real prompt in an on space carries `noted: [handles]`, every unconfirmed row of the session that `note_read` found at this prompt (all of them, not only the 8 printed; `[]` when the note was not due or the snapshot could not be read), and `notes: true` when the session names its candidates at a prompt at all (the space on, the mode not `prose`, `instruct_reinject` not false; otherwise the key is left out). A local prompt carries neither. The store uses them to keep a candidate the agent was never told of from lapsing (its builder's part) |
+| The text | `ledgr_extract.py` `note_text(rows)`, from `note_read`'s rows (`unconfirmed_note(sid)` stays for the corpus); `bin/lib/asks-note-unconfirmed.txt` | The file's first paragraph, one line `- A14: <text, 140 characters>` per unconfirmed row of the session (newest first, at most 8, then `- and N more: open_asks lists them`), the file's second paragraph. No unconfirmed row: nothing is printed |
 | Order | `prompt_turn` | The landing first, as today; a changed handoff mode prints its wording as today; then the note |
 | Off, prose | | An off space drops the mark (`unconfirmed_pending=None` where `reinject_pending=None` stands). In `prose` the mark is taken and nothing printed: nobody tells the agent. The lane is then the person's alone: the fold, Promote, Done and the lapse |
 | SessionStart | `start_session` (:190) | Prints the instruction as today and leaves the mark for the next prompt |
@@ -492,7 +505,10 @@ For each one that is a real ask of the user, call declare_asks with repeat_of se
 
 `instruct_reinject` keeps its name and default (true) and now switches the note; the whole instruction is
 printed at SessionStart and after a handoff change only. The hook's cost: one read of `snapshot.json` at a
-session's first real prompt and at each prompt that follows a marked turn; no other prompt reads it.
+session's first real prompt and at each prompt that follows a marked turn, until the mark is taken; no other
+prompt reads it or imports `ledgr_extract` (`test-hooks.sh` counts the reads). Measured on 2026-12-07 at a load
+average of 7.5, 30 runs each: the prompt hook with no note due took 81.5 and 93.9 ms (median), the 75e9bba build
+79.0 and 99.8 ms, so within the noise; with a note due, 89 to 93 ms.
 
 ## 7. The reading copies
 
@@ -714,7 +730,11 @@ handles, the chip and `open_asks` agree.
 `corpus: FAILED at 3: <case>: <first difference>` and exit 1 when a case is on the wrong side. A case that
 turns green early has its `green_from` lowered in that commit, and the commit message says so. Each commit
 raises `at.json`. As built: 23 cases from commit 1, and 9 more with the outside review's fixes (2e7e032, 10.3),
-which raised `at.json` to 8: `corpus: 32 cases at 8: 32 passing, 0 failing as expected`. The review verified on
+which raised `at.json` to 8: `corpus: 32 cases at 8: 32 passing, 0 failing as expected`; then 6 with the setting of
+Section 13 (75e9bba, `at` 9) and 3 with the second review's fixes (6e47fcb, `at` 10, 13.8):
+`corpus: 41 cases at 10: 41 passing, 0 failing as expected`; then 4 with fbd7a13 (`at` 11), which exercise the
+note-gated lapse through the real pieces, the runner's `prompt` step now able to carry `notes` and `noted` as the
+hook sends them: `corpus: 45 cases at 11: 45 passing, 0 failing as expected`. The review verified on
 its own that at 7cfc8a1 all 23 first cases fail for the behaviour each names, and at 2efc0ec all 23 pass.
 
 ### 10.2 Live layer, on demand only, never in `run-all.sh`
@@ -774,6 +794,15 @@ five of green from 8 fail on 2efc0ec):
 | `redeclare-closed-repeat-of` | 8 | The same, the second declaration reworded with `repeat_of` naming the closed handle: a new counted ask raised again from it |
 | `revise-then-old-wording` | 8 | A declared ask revised (`repeat_of`, a new text), then the old wording declared with no `repeat_of`: a new ask; the revised one keeps its text and level |
 
+Added with the second review's fixes (6e47fcb; the two of the below-threshold setting are in 13.8):
+
+| Case | Green from | Expected |
+|---|---|---|
+| `revised-old-wording-guessed` | 10 | A declared ask revised to a new wording, then a reply without a ledgr call whose prose the extractor returns in the old wording: dropped as already recorded (the ask keeps its earlier key in `keysWas`), no candidate |
+
+Added with fbd7a13 (the `prompt` step's `notes` and `noted`; two of the four fail on 6e47fcb): `note-named-lapses`,
+`note-never-named`, `note-unnamed-then-named`, `note-wait-bang`, each green from 11.
+
 ## 11. The commit plan
 
 After each commit `tests/run-all.sh`, `setup/tests` and `herdr-app check` of both mods pass; the corpus runs
@@ -791,7 +820,9 @@ outside `run-all.sh` until commit 7, with the count below.
 | 8 | Docs | `CLAUDE.md`, `CHANGELOG.md`, `bin/mcp/README.md`, `bin/adapters/README.md`, `docs/build-notes/BUILD-NOTES-hooks.md` and `-mod.md`, the design doc's Section 11, `RECIPE.md` | `setup/tests` `test_recipe` | 0 | 7 |
 | 9 | Not planned: the extractor's prompt after its first live runs (a530f56, between 3 and 4; 8.1 holds its text) | `extract-system.txt`, `fixtures/extract/reask.json` | the live fixtures | 15 | — |
 | 10 | Not planned: the outside review's findings (2e7e032, after 7; its cases have `green_from` 8 and it raised `at.json` to 8, so the corpus's 8 is this commit, not the documents) | `store.js`, `writer.js`, `claude_extract.py`, `claude_hook.py`, `ledgr_mcp.py`, 9 corpus cases | `test_store.mjs`, `test_writer.mjs`, `test_seams.mjs`, `test-hooks.sh`, `test_mcp.py` | 0 of 32 | — |
-| 11 | Not planned: asks below the threshold, a setting (Section 13, after the documents; its cases have `green_from` 9 and it raises `at.json` to 9) | `ledgr_config.py`, `ledgr_extract.py`, `ledgr_mcp.py`, `claude_hook.py`, `asks-instruction-blocking-only.txt` and `-off.txt` (new), 6 corpus cases, `test_corpus.mjs` (`below_threshold`); the settings row, built beside it by a second builder: `settings.js`, `config.js`, `words.js` | `test_mcp.py`, `test-hooks.sh`, `test_settings.mjs` | 0 of 38 | — |
+| 11 | Not planned: asks below the threshold, a setting (75e9bba, Section 13, after the documents; its cases have `green_from` 9 and it raises `at.json` to 9) | `ledgr_config.py`, `ledgr_extract.py`, `ledgr_mcp.py`, `claude_hook.py`, `asks-instruction-blocking-only.txt` and `-off.txt` (new), 6 corpus cases, `test_corpus.mjs` (`below_threshold`); the settings row, built beside it by a second builder: `settings.js`, `config.js`, `words.js` | `test_mcp.py`, `test-hooks.sh`, `test_settings.mjs` | 0 of 38 | — |
+| 12 | Not planned: the second outside review's findings (6e47fcb, over 2e7e032 and 75e9bba; its cases have `green_from` 10 and it raises `at.json` to 10) | `store.js` (`notedTurn`, `promptNotes`, `keysWas`, the question rule), `claude_hook.py`, `ledgr_map.py`, `ledgr_spool.py`, `ledgr_extract.py`, `ledgr_mcp.py`, 3 corpus cases, `test_corpus.mjs` (a `config` step) | `test_store.mjs`, `test-hooks.sh`, `test_mcp.py` | 0 of 41 | — |
+| 13 | Not planned: the third check's one finding (fbd7a13: an un-named candidate waits one turn, then lapses, `waitedTurn`; its cases have `green_from` 11 and it raises `at.json` to 11) | `store.js`, 4 corpus cases, `test_corpus.mjs` (the `prompt` step's `notes` and `noted`) | `test_store.mjs` | 0 of 45 | — |
 
 - Only 2 and 3 share no file and can be built side by side; `at.json` is then raised once, by whoever
   integrates. Commit 8 touches nothing under `mods/` but two READMEs and can be drafted beside 7.
@@ -838,12 +869,19 @@ Found by the outside review (2e7e032) and recorded, not fixed:
    candidates (3.7).
 10. **A token that looks like a handle.** A guess whose text holds a token such as "A4" for another reason is
     dropped as naming a handle (4.2, row 4).
-11. **A snapshot that cannot be read.** In the rare turn whose `snapshot.json` cannot be read the note names
-    nothing and keeps its mark (6), and a candidate can lapse at that turn's end without having been named.
+11. **A candidate not named.** Where a note is expected (the prompt carried `notes: true`), a candidate lapses at
+    its due turn's end once a note named it; one not named waits exactly one extra turn (`waitedTurn`) and then
+    lapses, named or not (3.3.4: 6e47fcb, then fbd7a13; as first built it could lapse unnamed in a turn whose
+    snapshot could not be read or was behind the writer, and 6e47fcb's unbounded wait left one whose mark was
+    dropped unconfirmed for good). So a candidate whose mark was dropped (the space turned off and on again, a switch
+    to `prose` and back), or that no note could name two prompts running, lapses without the agent having heard of
+    it. Where no note is expected (`prose`, `instruct_reinject` false) it lapses unnamed, as 12.5
+    says.
 12. **The older build's acts.** Its close and reopen, defer and wake, and archive restore leave no field on an
     item, so an ask the person reopened under the older build looks untouched and converts (3.6).
 13. **A rollback after the marker.** Once `d.unconfirmed` exists, model-made asks an older build adds after a
-    rollback are never converted: they stay open asks (3.7).
+    rollback are never converted: they stay open asks, counted (3.7), the cost of running the migration once
+    (recorded again by the second review, 6e47fcb, not changed).
 14. **The Stop's uuid.** The Stop still writes the turn's message uuid into the anchor of a closed ask anchored
     at that turn (`on_stop`, every item of the turn without one).
 
@@ -872,8 +910,10 @@ Not checked:
 Date: 2026-12-07, after the documents (Section 11, row 11). The owner: "I see a TON of asks that fall below the
 threshold of my current setting. All that's doing is cluttering the view and those will _never_ get reviewed", and
 on how to solve it, "make it a setting maybe?". An ask below `extract.threshold` is recorded and shown folded as a
-suggestion (3.2); with his threshold `blocking`, every needed ask lands there. The setting decides whether such an
-ask is recorded at all. Nothing already recorded changes.
+suggestion (3.2). His threshold that day was `needed`, and what he saw below it were `optional` asks, nearly all of
+them the older extractor's offers (191 of 199 open ones), which this work stops at the source and the migration
+converts; with a threshold of `blocking`, every needed ask would land there. The setting decides whether such an ask
+is recorded at all. Nothing already recorded changes.
 
 ### 13.1 The key
 
@@ -883,24 +923,26 @@ ask is recorded at all. Nothing already recorded changes.
 | Python | `bin/lib/ledgr_config.py`: `below_threshold(cfg)` (the one accessor), `threshold(cfg)` (`extract.threshold` as `store.js` `thresholdOf` reads it), `below(level, threshold)`, `blocking_only(cfg)` (drop with the threshold `blocking`) |
 | JavaScript | `config.js` `belowThresholdOf`, the same reading; the settings dialog's row "Asks below the threshold", directly under Threshold, writes it through `editConfig` (`settings.js`, the second builder's part of this commit). The writer, the store and the panel never read it |
 | Defaults | Not among the defaults the hooks write into a new `config.json`: a missing key is fold, so a new file behaves as an old one, and a default written into every new file would stay there if the default ever changed (the `retention_days` lesson) |
-| The threshold it is held against | The verdict's (4.2): `snapshot.json`'s `threshold`, else `config.json`'s (`ledgr_extract.threshold_of`; `verdict_threshold()` reads the snapshot once). The hooks read `config.json`'s (13.4) |
+| The threshold it is held against | `config.json`'s `extract.threshold` as it is now, the person's setting (`ledgr_extract.hold_threshold(cfg)`: that threshold with drop, `None` with fold), for the tool, a block and the extractor alike. Not the snapshot's, which lags a change while the writer is behind (the review of 75e9bba: a threshold lowered then held back items at the new one, and a held item is lost to the ledger). The verdicts of recorded items keep reading the snapshot's (4.2). The hooks read `config.json`'s too (13.4) |
 
 ### 13.2 With `"drop"`, nothing new below the threshold is recorded
 
 | Producer | What is not recorded | What is still applied | Where |
 |---|---|---|---|
 | `declare_asks` | An accepted item below the threshold whose effect (5.2) would make a new ask (`new`, `raised_again`) or confirm an unconfirmed one (`confirmed`): not spooled, not written to the turn file. A candidate it named is left as it is and lapses (3.3.4) | An item that revises a recorded ask (`revised`: open or deferred; `reopened`: answered; `same_turn`: an item this turn already declared), whatever its level: the ask exists, its level is the agent's to state | `ledgr_mcp.py` `t_declare`, `BELOW_EFFECTS` |
-| A `ledgr-asks` block at Stop | Each item below the threshold, dropped before spooling, `{"text", "reason": "below setting"}` in `res["dropped"]` (and `dropped=N` in `hook.log`); none left: `source: "skip"`, `gate: "block"` (the block still gates: no model call) | The items at or above it | `ledgr_extract.extract`, step 3 |
-| The extractor | A candidate below the threshold: `drop_recorded` row 2, reason `below setting`, right after the `optional` row | Candidates at or above it, as 4.2 | `ledgr_extract.drop_recorded`, `model_asks` |
+| A `ledgr-asks` block at Stop | Each item below the threshold, dropped before spooling, `{"text", "reason": "below setting"}` in `res["dropped"]` (and `dropped=N` in `hook.log`); none left: `source: "skip"`, `gate: "block"` (the block still gates: no model call) | The items at or above it, and one below it that revises a recorded ask: its text (`norm_key`) is that of an ask of the session neither closed nor unconfirmed, open, deferred or answered (`revisable_keys`; a block carries no `repeat_of`, so text is the tool's revise match there). One with a candidate's text would confirm it and is dropped, as the tool holds it | `ledgr_extract.extract`, step 3 |
+| The extractor | A candidate below the threshold: `drop_recorded(…, hold=)` row 2, reason `below setting`, right after the `optional` row | Candidates at or above it, as 4.2 | `ledgr_extract.drop_recorded`, `model_asks` |
 
-The tool's rule and the block's differ on purpose (13.6, 3): the block has no revise exemption.
+The tool and a block treat the same re-raise alike (the review of 75e9bba: an ask the person answered by `[A3]`, raised
+again below the threshold, reopened by `declare_asks` and closed by the answer when a block dropped it).
 
 ### 13.3 What `declare_asks` returns
 
-Every `declare_asks` result carries `below_setting` (empty when none) and `setting: {"threshold", "below"}`:
-the ordinary result, a refusal (no summary, `items` not an array, the identity check, an internal error) and an off
-space's (`result()` fills both; with no session read, `setting_now()` takes the snapshot's threshold, else
-`config.json`'s). An item the setting kept out:
+Every `declare_asks` result carries `below_setting` (empty when none) and `setting: {"threshold", "below"}`, both
+`config.json`'s as it is now (`setting.threshold` is the one the hold used; the result's top-level `threshold` stays
+the verdicts', the snapshot's): the ordinary result, a refusal (no summary, `items` not an array, the identity check,
+an internal error) and an off space's (`result()` fills both; `setting_now()` when no session was read). An item the
+setting kept out:
 
 - in `items`, in its place: `{"item", "handle": null, "level", "kind", "text", "state": "below_setting", "counted":
   false, "suggestion": false, "effect": "below_setting"}`, with `repeat_of`, `repeat_status`, `repeat_match` or
@@ -970,12 +1012,14 @@ prints anything new.
    the turn's pointer (the earlier call's counted items) stands, as an empty call's does at 40a6b7b, because
    `do_next`'s "Nothing this turn counts as needing the user: end your reply without a pointer line." would be false
    there. With nothing else declared in the turn there is no pointer.
-3. **A block's revisions.** The rule drops a block's items below the threshold with no revise exemption: a block item
-   that restates or revises a recorded ask below the threshold is dropped too, and the recorded ask is left as it is
-   (a block event never touches an ask it does not name, 3.3).
+3. **A block's revisions.** First read as no revise exemption for a block (75e9bba: a block item that restated or
+   revised a recorded ask below the threshold was dropped). Changed after the review: a block item with the text of a
+   recorded ask neither closed nor unconfirmed is kept, as the tool's revise is applied (13.2), so an answered ask
+   raised again reopens either way.
 4. **`same_turn` and `reopened`.** Read as revisions of a recorded ask (applied), not as new asks; a kept-out item
    never enters the turn file, so `same_turn` always names one that was recorded.
-5. **The hooks' threshold.** `config.json`'s, not the snapshot's (the writer's snapshot follows the same file).
+5. **The threshold.** `config.json`'s for the hold, the hooks and `setting`; the snapshot's only for the verdicts of
+   recorded items (13.1). As first built (75e9bba) the hold read the snapshot's.
 6. **Telling a resumed session.** The rule names the prompt for a change; SessionStart prints the blocking-only text
    when on and otherwise leaves the record, so a session resumed after the setting turned off learns it at its next
    real prompt.
@@ -1006,3 +1050,35 @@ prints anything new.
 `node tests/test_corpus.mjs --at 9`: `corpus: 38 cases at 9: 38 passing, 0 failing as expected`. The six run against
 40a6b7b's code (`--at 8`): `corpus: 38 cases at 8: 32 passing, 6 failing as expected`, each for the behaviour it names
 (the fold and revise cases on the two new fields alone, their behaviour being unchanged).
+
+### 13.8 The review of 75e9bba
+
+An outside review of the commit found four things on the Python side, fixed in the corpus's 10:
+
+| | Found | Fixed | Where |
+|---|---|---|---|
+| 1 | The note's mark was taken when `snapshot.json` was readable but behind the writer (the turn's `asks` event not applied yet): nothing named, the mark gone, the candidates lapsing unnamed | The mark carries its time and is taken only by a snapshot written at or after it; the prompt event carries `notes` and `noted`, so the store can keep a candidate nobody named from lapsing (Section 6) | `ledgr_map.mark_unconfirmed`, `mark_of`, `take_unconfirmed`; `claude_hook.note_pre`, `prompt_turn`; `ledgr_extract.note_read`, `note_text`; `ledgr_spool.prompt` |
+| 2 | Under drop, a block dropped a re-raise of an answered ask the tool reopened | A block item that revises a recorded ask is kept (13.2) | `ledgr_extract.extract`, `revisable_keys` |
+| 3 | The hold read the snapshot's threshold, so a threshold lowered while the writer was behind held back items at the new one, lost to the ledger | The hold reads `config.json`'s, for the tool, a block and the extractor (13.1) | `ledgr_extract.hold_threshold`, `drop_recorded`; `ledgr_mcp.setting_of`, `t_declare` |
+| 4 | `resolve_asks` reported `A04` as `not_recorded` though A4 existed | A handle argument loses a number's leading zeros (`norm_handle`: `A04` is A4, `A0` stays), in `resolve_asks` and in a `declare_asks` item's `repeat_of` (`norm_repeat_of`, which also takes `[a4]` and ` a4 ` there as resolve_asks does) | `ledgr_mcp.norm_handle`, `norm_repeat_of` |
+
+Tests: `test-hooks.sh` 16 checks more (285 to 301: the mark's shape and time, a stale snapshot keeping the mark with
+and without a candidate in it, a fresh one taking it, an older build's mark, `notes` and `noted` in the prompt event in
+`ledgr`, `prose`, with `instruct_reinject` false, at a local prompt, with an unreadable snapshot and with ten
+candidates, and, in one process through the real entry, no `snapshot.json` read and no `ledgr_extract` import when no
+note is due, one read when one is); `test_mcp.py` 8 checks more (291 to 299: `hold_threshold`, `drop_recorded`
+against `rec`'s threshold, a block at a config threshold the snapshot lags in both directions, a block's revise
+exemption by the recorded ask's status, the tool at a config threshold the snapshot lags in both directions,
+`repeat_of` and `resolve_asks` with `A021`). Against 75e9bba's code with the new tests: 13 of the 16 hook checks and
+10 of the `test_mcp.py` checks fail (in that copy the two calls 75e9bba lacks, `hold=` and `hold_threshold`, were
+mapped to its own), the rest pass. The corpus's runner gains a `config` step (`{extract}` merged into `config.json`,
+the store's threshold kept, as a writer that has not re-read the file), and two cases:
+
+| Case | Green from | Expected |
+|---|---|---|
+| `below-setting-block-reask` | 10 | At `blocking` with drop, a recorded needed ask answered by `[A3]`, raised again by the reply's block at needed: reopened (a suggestion, not closed); at 75e9bba, closed by the answer |
+| `below-setting-threshold-lag` | 10 | At `blocking` with drop, `config.json` lowered to needed with the store's threshold unchanged: a needed item declared then is recorded (`setting` needed, the result's `threshold` blocking), a suggestion until the writer catches up; at 75e9bba, held and lost |
+
+`node tests/test_corpus.mjs --at 10`: `corpus: 41 cases at 10: 41 passing, 0 failing as expected` (the 38, these two, and
+one case of the store's part of the review). On 75e9bba's code with the new runner, `--at 9`: `corpus: 40 cases at 9:
+38 passing, 2 failing as expected`.

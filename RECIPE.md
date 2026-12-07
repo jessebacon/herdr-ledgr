@@ -86,9 +86,8 @@ beside it).
     session's archived items, dim rows with the state word "archived" and no button; each opens in the
     dialog read-only (an ARCHIVED section first, no answer box), its one action Reopen.
   - Off in this space: instead of the lanes, "ledgr is off in this space", a dim line (nothing is
-    captured or extracted here; items are kept), a primary button "ledgr on in this space", and a
-    line pointing at the session menu. A held session whose own space is off reads "ledgr is off in
-    <space name>".
+    captured or extracted here; items are kept) and a primary button "ledgr on in this space".
+    A held session whose own space is off reads "ledgr is off in <space name>".
 - **Detail dialog** (a click or Enter on a row). Centered, 60 % by 75 % of the window, which dims;
   popover fill inside Herdr's dialog frame. Header, 44 px: glyph, Ask 15 (13 px semibold), its pill,
   the facts ("decide · turn 17 · declared by the agent"), the state word, the session,
@@ -99,7 +98,8 @@ beside it).
   OPTIONS (chips, "(rec.)" on the recommended one), ANSWER (a box the column's width and free
   height, at least eight lines, eight in one column; under it a chip per attached image, a PNG's or
   JPEG's thumbnail in 112 × 72, its name, Reveal and Remove, and Paste image; then the hint and Paste
-  answer), RESULT, QUESTIONS ABOUT IT, QUOTE (dim); a question's TEXT, QUOTE, ABOUT, PINS (N), BRANCHES, the Branch
+  answer), RESULT, QUESTIONS ABOUT IT, QUOTE (dim); a question's TEXT, QUOTE, ABOUT, PINS (N),
+  BRANCHES, the Branch
   confirmation; a pin's PASSAGE (badges unverified, clipped, archived), NOTE, ANCHOR, USED IN, ITS
   MESSAGE (or "That message is no longer saved; the pin keeps the passage."); a branch's QUESTION,
   MANIFEST, ASKED IN THIS BRANCH, CONCLUSION, Conclude editor, PREAMBLE. Footer: the status line; the
@@ -110,15 +110,16 @@ beside it).
 - **Settings dialog** (the gear). Centered, 50 % by 70 %, popover fill. Header, 44 px: the gear in
   accent, "ledgr settings" (13 px semibold), Esc. Rows of a semibold label, its control at the right
   and one dim line below: Text scale (− 120 % + and a 100 % reset), Threshold (blocking only,
-  blocking + needed, everything), Who owns the closing list (ledgr, both, prose), Paste into the
+  blocking + needed, everything), Asks below the threshold (Kept, folded; Not recorded), Who owns the
+  closing list (ledgr, both, prose), Paste into the
   prompt, Animations, Fold asks while the agent works, Open the panel on new asks (on or off each),
   Closed items stay in the list (− 3 days +), Idle sessions move out of store.json (− 7 days +,
   "never" at 0), Branch depth (− 2 +, 0 to 4), Open files with, and Off spaces (each Herdr space by
   name, on or off; an id Herdr no longer has, with Drop); the chosen value in accent. Footer: the
-  status line (what the last click saved, or why not) and the path of config.json, "edit anything
+  status line and the path of config.json, "edit anything
   else there".
 - **Text scale** (0.8 to 1.6) multiplies every text size above, the heights of one-line rows and
-  buttons, the glyph column and the checkboxes, to a half pixel; icons keep their size, and the host
+  buttons, the glyph column and the checkboxes; icons keep their size, and the host
   button and the chip stop at 26 px to stay inside their bars.
 - **Capture box** (cmd-J). A popup at the top of the window, 600 by 320, no dimming, so the stream
   stays visible. Title "Park a question", then "t21 · <name> · turn N (working)" and the agent pill;
@@ -127,8 +128,7 @@ beside it).
   characters), else a "Quote (optional)" field and a one-line reason; the hints "Enter park · ⌘Enter
   park + /btw · ⌘S pin · Esc cancel"; "session: t21 ↻ 1/3" to switch. From the PINS lane, pins mode,
   600 by 340: "Ask about 2 pins", up to four pin labels, no quote. Over a pane where ledgr is off:
-  "ledgr is off in this space", "Nothing is parked. The ledgr panel's session menu (›) turns it on
-  again for this space.", no field.
+  "ledgr is off in this space", "Nothing is parked.", no field.
 - **Header chip** (optional), in each pane header, 18 px, 10.5 px text: hidden with nothing open;
   "? 2", dim, while the agent works and you parked questions this turn; "1 blocking · 2 asks · 1
   parked" in blocked on a faint blocked tint while a blocking ask is open, even while the agent
@@ -150,17 +150,18 @@ beside it).
   by what the task needs, never by tone: blocking (the agent stopped or cannot finish without you),
   needed (the task is not done until you act), optional (a suggestion). Declared first, and the
   declaration is the ledger: told at session start, the agent declares each blocking or needed item
-  with ledgr's declare_asks tool when the MCP server is registered (rows appear at once, settled at
-  the turn's end; a second call adds), else in a fenced ledgr-asks block at the end of its reply.
+  with ledgr's declare_asks tool when the MCP server is registered (rows appear at once; a second
+  call adds), else in a fenced ledgr-asks block at the end of its reply.
   Told that ledgr clears what blocks it and never hands you work, the agent does all the task needs
   that it can do itself, stops for a go-ahead before a step that cannot be undone, and declares only
   what only you can give: a step beyond the task is an offer, neither taken nor declared, and status
   or a wait on its own subagents, tools or builds is no ask, even as "I need". Each ask carries a
   summary: exactly what you are to do, readable without the reply. Extracted only as a guess: a turn
-  with no ledgr tool call and no block goes to the provider (Claude Haiku by default), and what it
+  with no ledgr tool call and no block goes to the provider, and what it
   finds is unconfirmed, never counted, until the agent declares it, you promote it, or the next turn
-  ends. The threshold decides which levels are open rows that count; the rest fold as suggestions,
-  and Promote lifts one. An agent ledgr has no adapter for gets the questions lane only.
+  ends. The threshold decides which levels are open rows that count; the rest fold as suggestions
+  (Settings can drop them instead), and Promote lifts one. An agent ledgr has no
+  adapter for gets the questions lane only.
 - **Who owns the closing list.** ledgr, the default: the agent keeps blocking and needed items out
   of its prose and ends with exactly one line, "ledgr: 3 items for you, 1 blocking", so the reply's
   last screen stays the work's. both: the reply lists them as usual and declares them too. prose: no
@@ -169,8 +170,7 @@ beside it).
 - **Following focus.** The host button and cmd-shift-J show or hide the panel. It follows the
   focused agent's session across spaces unless held; a chip click shows the panel on that chip's
   session. A focused agent pane with no ledgr session yet says "no ledgr session yet" and that it
-  joins at its next prompt (a second config folder needs its own hook entries); a shell keeps the
-  last session.
+  joins at its next prompt; a shell keeps the last session.
 - **The list's keyboard.** A click gives the list the keyboard: Up and Down move one, PageUp and
   PageDown eight, Home and End to either end, over every row, lane head and fold line; Enter does
   what a click there does (a row opens its dialog); Space checks a pin; Esc clears the cursor. Up
@@ -183,7 +183,7 @@ beside it).
   show the next or previous item of its lane in place, in the panel's order (asks by turn, newest
   first, blocking first, below the threshold last; questions; pins), posting the typed answer first;
   the panel's cursor follows, and at either end nothing moves. A several-line answer is read back as
-  one; the box holds 4,000 characters, and a sheet over 24,000 is refused. On close, a typed answer
+  one. On close, a typed answer
   is posted, the cursor returns to the row, the dialog's last words show in the status line, and the
   keyboard returns to the list after Esc or a closing act, stays in the pane after a paste or Go to
   anchor, and stays where you clicked otherwise. A Conclude text being edited is kept for a day.
@@ -323,12 +323,14 @@ beside it).
   writes `terminals/<t>.json` (terminal to session id, transcript path, cwd, turn, space) and
   `sessions/<sid>.json` (`config_dir`, `profile`, `space`, `ledgr_off`, `instruct_mode`), spools
   `session_start` (a fork carrying `LEDGR_PARENT` also `branch_started`, a compact `compacted`), and
-  prints the mode's instruction (`lib/asks-instruction-ledgr.txt` or `-both.txt`). UserPromptSubmit
+  prints the mode's instruction (`lib/asks-instruction-ledgr.txt` or `-both.txt`; then `-blocking-only.txt`
+  with `extract.belowThreshold` drop at `blocking`). UserPromptSubmit
   counts the turn, spools `prompt` with its `[A5]` / `[Q3]` refs, then one `answers_landed`,
   `confluence_landed` or `pins_asked` per marker message; it prints a note naming unconfirmed asks
   after a turn whose model call found any (`instruct_reinject`), the new wording once after an
   `asks.handoff` change (`asks-instruction-off.txt` for `prose`), `asks-instruction-space-off.txt`
-  once when the space went off. Stop part A writes `turns/<sid>/<turn>.md` (every assistant text
+  once when the space went off, `-blocking-only.txt` or `-blocking-only-off.txt` once when that
+  changes. Stop part A writes `turns/<sid>/<turn>.md` (every assistant text
   block of the turn, `last_assistant_message` last; that message alone, marked `lagged`, while the
   transcript lags) and `<turn>.json`, and spools `pending`; part B (`extract.sh`, in the background)
   finds the message uuid (at 0, 1, 2, 4 s, rewriting lagged files), spools `stop`, settles the turn
@@ -348,7 +350,7 @@ beside it).
   refs.
 - **The MCP server** (`bin/mcp/ledgr_mcp.py`, stdio JSON-RPC; tools only when `HC_TERMINAL_ID` or
   `LEDGR_TERMINAL` is set): `declare_asks` (items with level, kind, text, summary, quote, options,
-  recommended, `repeat_of`; an item without a summary refuses the whole call, nothing recorded;
+  recommended, `repeat_of`; an item without a summary refuses the call;
   spools `asks` with `source: "tool"`; a second call adds; returns handles, effects and the pointer
   line), `resolve_asks` (one `act` event per ask, `actor: "agent"`; a result per handle: resolved,
   already_closed with how, not_recorded, unknown), `open_asks` (open asks with their verdict, the
@@ -405,6 +407,7 @@ beside it).
 
 ```
 extract.threshold     needed            blocking | needed | optional  [Threshold]
+extract.belowThreshold fold             drop: not recorded  [Asks below the threshold]
 extract.provider      anthropic         anthropic | openai-compatible | cli
 extract.model         claude-haiku-5-5
 extract.mode          block-first       block-only (provider none)
@@ -509,8 +512,8 @@ adding it):
 - **Claude Code hooks** in each Claude settings file the person chooses (the entries above). Outside
   a Herdr terminal (`HC_TERMINAL_ID` unset) they do nothing. Their only output into the model's
   context is the instruction (about 687 words for `ledgr`, 625 for `both`, none for `prose`) and a
-  95-word note naming unconfirmed asks at the moments listed under The hooks, and in an off space
-  the three-line off text, once.
+  95-word note naming unconfirmed asks (32 more words at drop with blocking) at the moments listed
+  under The hooks, and in an off space the three-line off text, once.
 - **One network endpoint.** At each turn's end with no ledgr tool call and no valid block, the
   extractor sends that turn's last assistant message (at most 60,000 characters) and the session's
   recorded asks to the chosen provider: the Anthropic Messages API

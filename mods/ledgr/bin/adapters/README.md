@@ -18,7 +18,7 @@ The panel reads it to say, per agent, how asks arrive: **declares asks**, **extr
 |---|---|---|
 | `identity` | Herdr terminal to session id, transcript, cwd, turn number; optionally the agent's config folder and profile (`config_dir`, `profile`: the panel shows "claude · work") | `session-start.sh` and `user-prompt-submit.sh` hooks, which inherit `HC_TERMINAL_ID`; `lib/ledgr_map.py` writes `terminals/<t>.json` and `sessions/<sid>.json`; profile from `CLAUDE_CONFIG_DIR` (else the transcript path): `~/.claude` is "default", `~/.claude-work` is "work" |
 | `turn_signal` | the moment a turn ends | `stop.sh` (Stop hook): part A at once, then the detached extractor |
-| `instruction` | the ledgr-asks instruction (`lib/asks-instruction-ledgr.txt` or `-both.txt`, by `asks.handoff`; none in `prose`) in the model's context. Its preferred partner is the MCP server (`bin/mcp/`): an engine that can call tools declares with `declare_asks` and ends with the pointer line it returns; the block is the fallback | SessionStart hook stdout (startup, resume, clear, compact), plus a short note at a real prompt (UserPromptSubmit) naming the session's unconfirmed asks: once after a turn (or a `--retry`) whose reply the extractor's model found asks in, and once at the session's first real prompt, each waiting while `snapshot.json` cannot be read (`instruct_reinject`; `lib/asks-note-unconfirmed.txt`, `ledgr_extract.unconfirmed_note`; none in `prose`). The whole instruction is not printed again there |
+| `instruction` | the ledgr-asks instruction (`lib/asks-instruction-ledgr.txt` or `-both.txt`, by `asks.handoff`; none in `prose`) in the model's context. Its preferred partner is the MCP server (`bin/mcp/`): an engine that can call tools declares with `declare_asks` and ends with the pointer line it returns; the block is the fallback | SessionStart hook stdout (startup, resume, clear, compact), plus a short note at a real prompt (UserPromptSubmit) naming the session's unconfirmed asks: once after a turn (or a `--retry`) whose reply the extractor's model found asks in, and once at the session's first real prompt, each waiting while `snapshot.json` cannot be read or, for the mark, is older than it (`instruct_reinject`; `lib/asks-note-unconfirmed.txt`, `claude_hook.note_pre`, `ledgr_extract.note_read` and `note_text`; none in `prose`). With `extract.belowThreshold` `"drop"` at threshold `blocking`, `lib/asks-instruction-blocking-only.txt` after the instruction, and at a prompt when that changes. The whole instruction is not printed again there |
 | `turn_text` | the turn's last assistant message, where the block is read; when it can, the whole turn's assistant text for `turns/<sid>/<turn>.md` (`fields` `turn_text`, `turn_blocks`, `turn_source` to `lib/ledgr_map.handle`; else the last message is saved, with `turn_lagged` when the whole turn may still come: the adapter's own Stop part B re-reads it and calls `ledgr_map.rewrite_turn`) | Stop hook `last_assistant_message`; the whole turn and the record uuid from the transcript JSONL (`last_assistant.py` `whole_turn`, `find`) |
 | `fork`, `resume` (optional) | Branch and Resume session | `claude --resume <sid> --fork-session`, `claude --resume <sid>` |
 
@@ -44,9 +44,15 @@ waits unconfirmed for the person's Promote or Done, or lapses when the next turn
   optional; `extract.threshold` applies to declared asks; the extractor's forced output allows
   blocking and needed only, kept as an unconfirmed candidate's `levelHint`, never a level).
 - The note naming unconfirmed asks: `lib/asks-note-unconfirmed.txt` filled by
-  `lib/ledgr_extract.unconfirmed_note(sid)` from `snapshot.json`; the mark is
-  `lib/ledgr_map.mark_unconfirmed` / `take_unconfirmed` (`unconfirmed_pending` on the session
-  record). An adapter's part is printing it into the engine's context at the next real prompt.
+  `lib/ledgr_extract.note_text` from one read of `snapshot.json` (`note_read`: readable or not, its
+  `updatedAt`, the session's candidates); the mark is `lib/ledgr_map.mark_unconfirmed`, `mark_of` and
+  `take_unconfirmed` (`unconfirmed_pending: {"turn", "at"}` on the session record, the time it was made;
+  taken with `upto` the snapshot's `updatedAt`, so only a snapshot at least as new as the mark takes it).
+  An adapter's part (6e47fcb): when the note is due, read the snapshot before it spools the real
+  prompt's event and pass `fields["notes"]` (true when the session names candidates at a prompt) and
+  `fields["noted"]` (every candidate handle it read) to `ledgr_map.handle`, which put them on the
+  `prompt` event, so the store lapses only a candidate a note has named; then print the note into the
+  engine's context and take the mark.
 - The ask's `summary` (2026-11-23): what the user must do, precisely, readable without the reply
   (`ledgr_asks.summary_of`: markdown, line breaks kept, at most 1,000 characters). Required on
   `declare_asks` (a call with an item without one is refused whole), an optional last bullet field

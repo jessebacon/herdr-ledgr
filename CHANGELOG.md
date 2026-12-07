@@ -4,7 +4,77 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks below the threshold: a setting (2026-12-07)
+### Asks: the documents for the setting and the two later reviews (2026-12-07)
+
+- The documents brought in line with 75e9bba, 6e47fcb and fbd7a13; no code or test changed. `CLAUDE.md`: the status row
+  (the setting, the two commits, the final numbers, the proposal no longer open, a third check in progress),
+  Architecture lines 1, 4 and 8, Runtime locations (`extract.belowThreshold`, the session record's
+  `instruct_blocking_only`, the two text files; the note's mark `{turn, at}`, the prompt event's `notes` and
+  `noted`, `promptNotes`, `notedTurn`, `keysWas`; the maintainer's live `config.json` holds no
+  `extract.belowThreshold`, so it reads as `fold`), Testing (41 cases at 10, hooks 301), Vocabulary ("below the
+  setting"), and the 2026-12-07 log entry (what became of the owner's idea, the second review, the state; the limit
+  of a candidate lapsing unnamed taken out of "Recorded, not fixed").
+- `docs/design/Asks.md`: 3.3.3 step 2 (`keysWas`), 3.3.4 (the open question, `notes`/`notedTurn`, the one-turn
+  wait, `waitedTurn`), 10 (45 cases, the `prompt` step's `notes` and `noted`), 11 (rows 12 and 13, 6e47fcb and
+  fbd7a13), 12 (a candidate not named waits one extra turn; the rollback limit), the status line.
+- `mods/ledgr/bin/mcp/README.md`: `declare_asks`' `below_setting`, `setting`, the held item's row, `do_next`'s
+  first sentence, the hold's threshold from `config.json`, a handle's leading zeros, the lapse, the tests.
+  `bin/adapters/README.md`: the note's read, the mark `{turn, at}` and the prompt event's fields as an adapter's
+  part. `BUILD-NOTES-hooks.md` "Asks below the threshold: a setting, the Python side" and "The second outside
+  review, the Python side"; `BUILD-NOTES-mod.md` 23.11; `BUILD-NOTES-detail.md` 21.6, the settings row.
+  `README.md`: the settings list, the key's row, the threshold paragraph, what reaches the model's context.
+  `RECIPE.md`: the settings row, the key, the threshold sentence, the hooks' new texts and the disclosure of what
+  reaches the model's context, other sentences shortened to fit (57,328 to 57,329 bytes).
+
+### fbd7a13: asks, an un-named candidate waits one turn, then lapses
+
+- A third check of 6e47fcb verified all five of its fixes by running them (and `run-all.sh` at that commit) and
+  found one new minor fault: a candidate whose mark was dropped before any note named it (the space turned off and
+  on again before the next prompt; a switch to `prose` and back) was never named, and since every later prompt
+  carried `notes: true` with `noted: []` it never lapsed (still unconfirmed after seven turns in the reviewer's
+  run; never counted, but in the fold and in every tool result).
+- `store.js` `lapse`: where the turn's prompt carried `notes: true`, a candidate due by the time rule lapses once a
+  note named it (`notedTurn <= turn`); one not named waits one turn: it is stamped `waitedTurn = turn`, once, and
+  lapses at the end of any later turn, named or not; a `!` reply's second Stop is not a later turn. Confirm and the
+  promote rule remove both stamps.
+- The corpus's `prompt` step can carry `notes` and `noted`, and four cases exercise the note-gated rule with the
+  real pieces (`note-named-lapses`, `note-never-named`, `note-unnamed-then-named`, `note-wait-bang`; two fail on
+  6e47fcb): `45 cases at 11, 45 passing`. Suites: store 2,296 to 2,326. On fbd7a13 with the documents in the tree,
+  the lead's run: hooks 301, store 2,326, writer 1,226, no keystrokes 1,200, nav 364, list 709, detail 1,822,
+  settings 956, seams 240, MCP 299, corpus 45 of 45 at 11, installer 395, `herdr-app check` of both mods passing.
+- Three outside review passes, each smaller than the last (one blocker, two major and three minor; then one major
+  and four minor; then one minor); the review stopped there by the lead's decision.
+
+### 6e47fcb: asks, the second outside review's findings
+
+- The reviewer went back over 2e7e032 and 75e9bba. Its own scripts verified five of its six first findings fixed;
+  one was half fixed and four smaller faults were new. All fixed here, each with a check that fails on 75e9bba.
+- The note, half fixed before: a candidate could still lapse before the agent was told of it (the hook read a
+  snapshot the writer had not caught up with, named nothing and took its mark). The mark now carries its time
+  (`unconfirmed_pending: {"turn", "at"}`) and is taken only once the snapshot read is at least that new. The prompt
+  event carries `notes: true` (the session names candidates at a prompt) and `noted` (every candidate handle the
+  hook read for the note); the store keeps `promptNotes` per prompt and `notedTurn` per candidate, and where a note
+  is expected a candidate lapses only after a note has named it. The hook reads `snapshot.json` only when the note
+  is due, before it spools the prompt event (measured by the builder: no note due about 80 to 95 ms, as before; a
+  note due about 90 ms).
+- A candidate with an answered question about it never lapsed and was named in every later note: it is spared only
+  while the question is `open`.
+- After a revise the extractor could propose the old wording as a new candidate: an item keeps its last five
+  earlier keys (`keysWas`) for the model path's duplicate check only.
+- Under `"drop"`, a block's item below the threshold that matches a recorded ask that is open, deferred or answered
+  is kept, as the tool's is (`revisable_keys`).
+- The hold reads the threshold from `config.json` (`hold_threshold`), the person's setting as it is now, not from a
+  snapshot that may be behind.
+- A handle with leading zeros (`A04`) is read as A4, in `resolve_asks` and `repeat_of`.
+- Recorded, not changed: once the migration has run, asks an older build's extractor adds after a rollback stay
+  open and counted (the cost of running it once).
+- Suites: hooks 285 to 301, store 2,272 to 2,296, MCP 291 to 299. The corpus gains three cases
+  (`below-setting-block-reask`, `below-setting-threshold-lag`, `revised-old-wording-guessed`): `41 cases at 10, 41
+  passing`. On 6e47fcb with the documents in the tree, the lead's run: hooks 301, store 2,296, writer 1,226, no
+  keystrokes 1,200, nav 364, list 709, detail 1,822, settings 956, seams 240, MCP 299, corpus 41 of 41 at 10,
+  installer 395, `herdr-app check` of both mods passing.
+
+### 75e9bba: asks below the threshold, a setting
 
 - Jesse, on the asks his panel folds away: "I see a TON of asks that fall below the threshold of my current
   setting. All that's doing is cluttering the view and those will _never_ get reviewed"; and on a rule that

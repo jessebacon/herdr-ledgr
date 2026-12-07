@@ -1488,3 +1488,18 @@ the panel's drawn rows and lane count against `chips()` and `open_asks` on one s
 - Not seen drawn: the fold, the candidate's row and dialog, the lapsed row. They are checked through the test stubs
   and `herdr-app check` only; the build is not installed.
 
+### 21.6 The settings row "Asks below the threshold" (2026-12-07, 75e9bba)
+
+The settings dialog's row for `config.json` `extract.belowThreshold` (`docs/design/Asks.md` 13), directly under
+Threshold: two choices, Kept, folded (`"fold"`, the default) and Not recorded (`"drop"`) (`words.js`
+`BELOW_THRESHOLD_WORDS`), and a line that says what the value shown does (`BELOW_THRESHOLD_LINES`, picked by
+`settings.js` `settingRows` by the value; `SETTING_WORDS.belowThreshold` carries the fold line): "An ask below the
+threshold is kept and shown folded." or "An ask below the threshold is not kept: the agent is told and says it in a
+line of prose. What is already recorded stays." `settings.js` adds `belowThreshold` to `SETTING_KEYS` and
+`SETTING_PATHS` and writes the value inside `extract` through `editConfig`, every other key of `extract` kept;
+`config.js` `belowThresholdOf` reads it (exactly `"drop"` is drop; a missing, unknown or misspelt value, or an
+`extract` that is not an object, reads as fold). Only the Python side acts on the key: the writer, the store and the
+panel never read it, so the lists draw as before whatever it says. Tests: `test_settings.mjs` 876 to 956 (the row's
+place, its two values and lines, `belowThresholdOf` on odd inputs, `editFor` with bad values refused and an `extract`
+that is not an object replaced, the saved line, a click writing that key and nothing else). Not seen drawn.
+

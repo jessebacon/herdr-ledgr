@@ -214,7 +214,8 @@ Input: `{"items": [{level, kind, text, summary, quote?, options?, recommended?, 
 ledgr-asks item schema. `level` is `blocking` or `needed` (the schema's enum; an `optional` item still
 passes the shared validator, is kept as a suggestion and is not counted). `kind` is one of decide,
 confirm, do, provide, review. `repeat_of` takes the handle of a recorded ask: one this item revises (an
-open one), confirms (an unconfirmed one) or raises again (a closed one). There are at most 20 items a
+open one), confirms (an unconfirmed one) or raises again (a closed one); it is read as `resolve_asks` reads a handle
+(`norm_repeat_of`, 6e47fcb: `A04`, ` a4 ` and `[A4]` name A4). There are at most 20 items a
 call, not a turn.
 
 - `summary` (2026-11-23) is required on every item: what the user must do, precisely, readable without
@@ -300,6 +301,27 @@ call, not a turn.
   usual and end it with the pointer line."; no pointer, "Nothing this turn counts as needing the user:
   end your reply without a pointer line."; a stalled writer or an unreadable cold file, "Tell the user
   what the warnings say, list these items in your reply, then end it with the pointer line."
+- The user's setting (2026-12-07, `docs/design/Asks.md` 13): `config.json` `extract.belowThreshold`,
+  `"fold"` (the default; a missing or unknown value reads so) or `"drop"`. With `"drop"`, an accepted item
+  below the threshold (`config.json`'s `extract.threshold` as it is now, the person's setting: `hold_threshold`;
+  as first built, 75e9bba, the snapshot's, which lags a change while the writer is behind, so a threshold just
+  lowered held back items at the new one) whose effect would be `new`, `raised_again` or
+  `confirmed` (`BELOW_EFFECTS`) is held back: not spooled, not written to the turn file, a candidate it named
+  left as it is (it lapses). An item that revises a recorded ask (`revised`, `reopened`, `same_turn`) is
+  applied whatever its level. A held item stays in `items`, in its place, as `{item, handle: null, level,
+  kind, text, state: "below_setting", counted: false, suggestion: false, effect: "below_setting"}` (with its
+  `repeat_of` fields when it named a handle), `handles` null there; it is listed in `below_setting` (`{item,
+  level, kind, text}`) and never in `turn_declared`, the pointer, `pointer_counts` or `totals`; `do_next`
+  begins with "The user's setting keeps only <threshold> asks in ledgr: say each item listed in
+  below_setting in one line of prose, and do not call it an ask." and goes on with its usual sentence; the
+  text lists them under "Not recorded, below the user's setting (ledgr keeps only <threshold> asks):". A
+  call whose every item is held back spools nothing (`call` 0, `event_id` null, the turn only marked) and
+  returns no pointer of its own; when an earlier call of the turn declared a counted item, the turn's pointer
+  stands. Such a call is `ok`, not an error. Every `declare_asks` result, refusals and an off space's included, carries
+  `below_setting` (empty when none) and `setting: {threshold, below}`, both `config.json`'s as it is now
+  (`setting.threshold` is the one the hold used; the result's top-level `threshold` stays the verdicts', the
+  snapshot's; `result()` fills both, `setting_now()` when no session was read). The server's instructions and the tool descriptions are unchanged: the result
+  carries the rule. With `"fold"` nothing else differs from before.
 - `unconfirmed` and `unconfirmed_more`: the session's unconfirmed asks as they stand after the call (one
   this call confirmed is gone), at most 8, newest first, each `{handle, turn, origin: "extracted",
   text}`, and how many more. `totals: {counted, blocking, unconfirmed}`: the session's, as the chip
@@ -323,7 +345,8 @@ The result:
  "pointer": "ledgr: 3 items for you, 1 blocking", "pointer_counts": {"items": 3, "blocking": 1}, "handoff": "ledgr",
  "do_next": "End your reply with the pointer line; do not list these items in prose or in a ledgr-asks block.",
  "unconfirmed": [{"handle": "A20", "turn": 13, "origin": "extracted", "text": "Run the nightly export and paste the row count"}],
- "unconfirmed_more": 0, "totals": {"counted": 5, "blocking": 2, "unconfirmed": 1}, "writer": "applied", "warnings": []}
+ "unconfirmed_more": 0, "totals": {"counted": 5, "blocking": 2, "unconfirmed": 1}, "writer": "applied", "warnings": [],
+ "below_setting": [], "setting": {"threshold": "needed", "below": "fold"}}
 ```
 
 `writer_status`, `note` (a synthetic session) and `cold` are added when they apply. The text is rendered
@@ -364,7 +387,8 @@ prompt).
 ## resolve_asks
 
 Input: `{"handles": ["A4", …], "note"?: "one line"}`. A handle is matched the way `store.js`
-`byHandle` matches it (brackets and spaces dropped, upper case, so `[a4]` is `A4`); duplicates count
+`byHandle` matches it (brackets and spaces dropped, upper case, so `[a4]` is `A4`), and since 6e47fcb a number's
+leading zeros are dropped too (`norm_handle`: `A04` is A4, `A0` stays; before, `A04` read as `not_recorded`); duplicates count
 once, and at most 30 are read (a note says so). A single string, or the array sent as JSON text, is read
 as the list.
 
@@ -481,7 +505,8 @@ Its handle is known to every tool. `declare_asks` with `repeat_of` naming it (or
 it: the writer makes it a declared ask under the same handle, with the agent's level, text and summary
 (`effect: "confirmed"`). `resolve_asks` closes one that is not a real ask. Left alone, it lapses when the
 next turn ends (`already_closed`, `how: "lapsed"`), unless the person has a parked question about it that is
-not closed. The session's next real prompt carries a short note
+still open; where the session names candidates at a prompt, once a note has named it (6e47fcb), or, not named,
+one turn later (fbd7a13). The session's next real prompt carries a short note
 naming the candidates (the hooks; `lib/asks-note-unconfirmed.txt`); the three tools list them as they
 stand after the call.
 
@@ -500,6 +525,7 @@ says beyond the rows has a field:
 | `notes` | "quotes are checked against your reply when the turn ends, so keep them verbatim", a cut text or summary, an unknown kind, a recommendation not among the options, a `Q` handle |
 | `explain` | why a call was refused |
 | `effect`, `closed`, `suggestion`, `repeat_result` | what each row's bracketed tail says |
+| `below_setting`, `setting` | on every `declare_asks` result (2026-12-07): the items the user's setting kept out, and `{threshold, below}` |
 
 Kept for older callers: `handles`, `repeats`, `rejected`, `notes`, `pointer`, `handoff`, `writer`,
 `writer_status`, `call`, `event_id`, `replaces_turn` (always false), `items[].suggestion`; `resolved`,
@@ -644,7 +670,7 @@ runtime first probes stdio servers for revision 2026-07-28, and the v1 runtime (
 
 ## Tests
 
-`tests/test_mcp.py` (266 checks, in `tests/run-all.sh`) spawns the server over real stdio with a
+`tests/test_mcp.py` (299 checks, in `tests/run-all.sh`) spawns the server over real stdio with a
 scratch `LEDGR_DATA` and covers the following:
 
 - both handshakes, `tools/list`, the error codes, a batch;
@@ -699,6 +725,12 @@ scratch `LEDGR_DATA` and covers the following:
   unreadable case, `open_asks`, `declare_asks` and `resolve_asks` warm, cold, thawed and held (ok,
   `writer: "held"`, `cold`, the warning, the pointer; `resolve_asks` by handle, `item: null`), a resolved
   ask of a cold file reading `already_closed`;
+- the user's setting (`below_setting_section`, 2026-12-07): the accessors, `drop_recorded`, a block through
+  `extract()` with drop, with fold and at the snapshot's threshold, and the server with a recording fake writer
+  (a mixed call, an all-below call, one after a counted call, a confirm and a raise-again held beside a revise
+  applied, a refusal, fold); and that every `declare_asks` result of the whole suite carries both fields; since
+  6e47fcb `hold_threshold`, a block and the tool at a `config.json` threshold the snapshot lags in both
+  directions, a block's revise exemption by the recorded ask's status, `repeat_of` and `resolve_asks` with `A021`;
 - stdout purity, exit on EOF, no bytecode, the log.
 
 ```sh

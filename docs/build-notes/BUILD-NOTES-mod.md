@@ -1531,7 +1531,8 @@ An `asks` event whose `source` is `tool` or `block` is a declaration; any other 
 0 is mid-turn), whatever its source, `skip` and `error` included: before the return for an event with no asks to loop
 over, after the loop otherwise. Only when `turn >= s.turn`: every agent ask of the session with status
 `unconfirmed`, not in `raised`, with no parked question about it (`parentId` its id) that is not closed (2e7e032:
-the person who asked about it is dealing with it), with `createdTurn < turn` and `unconfirmedAt < s.promptAt`, becomes `dismissed`,
+the person who asked about it is dealing with it; since 6e47fcb only a question still `open`, and, where a note is
+expected, only once a note named it: 23.11), with `createdTurn < turn` and `unconfirmedAt < s.promptAt`, becomes `dismissed`,
 `dismissedBy: "lapse"` ("not confirmed"). So a block or the Stop's tool event that names a previous turn's candidate
 confirms it under its own handle first: a builder found that the contract's first order, the lapse before the loop,
 lapsed it (Asks.md now says after). A late extraction or a re-run of an older turn lapses nothing; a candidate
@@ -1683,5 +1684,35 @@ and `--retry`, the same; the lapse with an open question, 23.2), each fixed and 
 2efc0ec all pass; the corpus gained nine cases (`BUILD-NOTES-hooks.md`). The lead's run on 2e7e032 with the
 documents in the tree: hooks 264, store 2,272, writer 1,226, no keystrokes 1,200, nav 364, list 709, detail 1,822,
 seams 240, MCP 266, corpus 32 of 32 at 8, installer 395, `herdr-app check` of both mods passing.
+
+### 23.11 The second outside review, the store's part (6e47fcb)
+
+A reviewer went back over 2e7e032 and 75e9bba (the Python side is `BUILD-NOTES-hooks.md`, "The second outside
+review"). The store's three, each with a check that fails on 75e9bba:
+
+- A candidate could lapse before the agent was told of it. `on_prompt` sets `s.promptNotes = ev.notes === true`
+  (the hook says the session names candidates at a prompt; reset to false at every new turn) and, for each handle
+  in `ev.noted` that is a candidate of the session, `it.notedTurn = turn`. The lapse then needs, where
+  `s.promptNotes` is true, `notedTurn` at or before the turn: a candidate the note could not name (its snapshot
+  was behind the writer) waits, is named at a later prompt and lapses when that turn ends. `confirm` and `adopt`
+  delete `notedTurn`. Where no note is expected (`prose`, `instruct_reinject` false) the lapse is as before.
+  The third check of 6e47fcb (which verified its five fixes by running them, and `run-all.sh` at that commit)
+  found that wait unbounded: a candidate whose mark was dropped before any note named it (the space turned off and
+  on again before the next prompt; a switch to `prose` and back) was never named, every later prompt carried
+  `notes: true` with `noted: []`, and it never lapsed (still unconfirmed after seven turns in the reviewer's run;
+  never counted, but in the fold and every tool result). fbd7a13: a candidate due by the time rule and not named
+  is stamped `waitedTurn = turn`, once, and lapses at the end of any later turn, named or not; turns are compared,
+  never passes, so a `!` reply's second Stop does not shorten the wait; `confirm` and `adopt` delete both stamps.
+  `test_store.mjs` 2,296 to 2,326; the corpus's `prompt` step carries `notes` and `noted`, and four cases
+  (`note-named-lapses`, `note-never-named`, `note-unnamed-then-named`, `note-wait-bang`; two fail on 6e47fcb)
+  bring it to `45 cases at 11: 45 passing`.
+- A candidate with an answered question about it never lapsed (2e7e032 spared it while any question about it was
+  not closed) and was named in every later note: it is spared only while the question's status is `open`.
+- After a declared revise the extractor could propose the old wording as a new candidate. `on_asks` `rekey(it)`,
+  used wherever a declaration sets an item's key (`confirm`, a `same` settle, an open or deferred revise), keeps
+  the earlier key in `it.keysWas`, the newest `KEYS_WAS` (5), and the model path's duplicate check reads it (a
+  guess whose key is among an ask's `keysWas` is dropped); nothing else reads it.
+- Tests: `test_store.mjs` 2,272 to 2,296 (2,326 after fbd7a13). Recorded again, not changed: once the migration has run, asks an older
+  build's extractor adds after a rollback stay open and counted, the cost of running it once.
 
 Pins (2026-11-07: the PINS lane, search, Ask here, the hold control, the box's ⌘S): `BUILD-NOTES-pins.md`.
