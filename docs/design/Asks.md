@@ -507,7 +507,7 @@ assume the reporting job can be paused during the cutover; tell me if not."); A1
 
 ## 8. Wording
 
-Word counts (`wc -w`, from drafts): `extract-system.txt` 1,084 → 1,218; `asks-instruction-ledgr.txt` 596 →
+Word counts (`wc -w`, from drafts): `extract-system.txt` 1,084 → 1,312; `asks-instruction-ledgr.txt` 596 →
 688; `asks-instruction-both.txt` 534 → 626; the server's `INSTRUCTIONS` 381 → 443; the `declare_asks`
 description 225 → 238; `resolve_asks` 68 → 102; `open_asks` 44 → 68.
 
@@ -519,7 +519,7 @@ Shown one paragraph or bullet a line; in the file, wrapped at 100 columns as tod
 You read one message that an AI coding agent has just written to its user, and list what it asks of the USER and leaves waiting on them: something the user must decide, confirm, provide, do or review. Reply with JSON only, matching the schema. Most messages ask nothing: return an empty asks array. What you return is shown to the user as an unconfirmed guess, so a wrong ask costs their attention and a missed one costs little: when unsure whether something is asked of the user at all, leave it out.
 
 An ask is one of:
-- decide: a decision the agent leaves to the user, with the options it offers and the one it recommends;
+- decide: a decision the agent needs from the user before it can go on or call the work finished, with the options it offers and the one it recommends;
 - confirm: a yes or no the agent needs from the user before it acts ("Shall I delete X?", "OK to push?");
 - provide: information only the user has (a value, a credential, a location, a name, a preference);
 - do: an action outside the agent's reach (a portal step, a sign-in, an approval, contacting a person);
@@ -527,16 +527,16 @@ An ask is one of:
 
 Never an ask:
 - an offer or a suggestion: something more the agent could do, or the user might like ("Want me to also ...?", "I can add ... if you like", "Consider ...", "You may want to ..."), a general invitation to look the work over, and a closing line that only offers to go on, waits for a go-ahead or invites a look ("ready when you are", "let me know", "your call", "have a look", "say the word"). It is an ask only when the message states that the agent stopped, or cannot proceed, without that answer;
-- a statement of what is done, pending, uncommitted, chosen or left open: that is status, not a request. Do not infer an ask from a status line;
+- a statement of what is done, pending, uncommitted, chosen or left open: that is status, not a request. Do not infer an ask from a status line. A decision the agent only leaves open or hands over ("merging is your call", "up to you whether to push") is status too, unless the message says the work stops or is unfinished without it;
 - work the agent says it will do itself, summaries of finished work, rhetorical questions, and generic closers ("let me know if you have questions", "happy to help with anything else");
-- a step for someone other than the user (a colleague, a reviewer, another team, a vendor) or for another session or agent, including an approval or an answer to be given there;
+- a step for someone other than the user (a colleague, a reviewer, another team, a vendor) or for another session or agent, including an approval or an answer to be given there, even when the work waits on it: waiting on someone else is status. Do not turn it into "get X to approve" or "ask X" unless the message itself asks the user to do exactly that;
 - anything inside a code fence or a block quote, and any prompt, message or hand-off text the agent wrote for someone or something else to read: it is addressed to its reader, not to the user;
 - a conditional or future step: what the user will have to do later, after something else happens, or only if it happens ("once the review is in you will need to ...", "if the check fails, re-run it", "at some point we should ...");
 - anything the message itself says needs nothing from the user yet ("no action needed", "nothing for you to do yet", "I will come back to you when ...");
 - what the agent is waiting on from its own subagents, tools, builds, tests or processes, even when it writes "I need" or says nothing can proceed until it arrives.
 Example: "I need only the agent's fix report now, and nothing else can be requested until it lands" -> no ask (the agent waits on its own subagent). Contrast: "I need the domain name from you before I can configure DNS" -> provide, blocking.
 
-One procedure is one ask. When the message gives the user several steps toward one result ("run this, paste what it prints, then delete the file"), return one ask for the result and put the steps in its summary; never one ask per step.
+One procedure is one ask. When the message gives the user several steps toward one result, in one list or spread over the message, a later clean-up step included ("run this, paste what it prints, then delete the file"), return one ask for the result and put the steps in its summary; never one ask per step.
 
 RECORDED ASKS, listed before the message, are already in ledgr for this session, each with an id such as A5. A message often mentions them again: it restates one, reports on it, or lists them in a table. That is not a new ask. When something you would return is the same request as a recorded ask, even if worded differently, set repeat_of to that id; ledgr then leaves it out. Never return a recorded ask without repeat_of, and never return an ask whose text names a recorded id.
 

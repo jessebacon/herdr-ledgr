@@ -6,8 +6,8 @@ and a missed one costs little: when unsure whether something is asked of the use
 out.
 
 An ask is one of:
-- decide: a decision the agent leaves to the user, with the options it offers and the one it
-  recommends;
+- decide: a decision the agent needs from the user before it can go on or call the work finished,
+  with the options it offers and the one it recommends;
 - confirm: a yes or no the agent needs from the user before it acts ("Shall I delete X?", "OK to
   push?");
 - provide: information only the user has (a value, a credential, a location, a name, a preference);
@@ -24,11 +24,15 @@ Never an ask:
   the word"). It is an ask only when the message states that the agent stopped, or cannot proceed,
   without that answer;
 - a statement of what is done, pending, uncommitted, chosen or left open: that is status, not a
-  request. Do not infer an ask from a status line;
+  request. Do not infer an ask from a status line. A decision the agent only leaves open or hands
+  over ("merging is your call", "up to you whether to push") is status too, unless the message says
+  the work stops or is unfinished without it;
 - work the agent says it will do itself, summaries of finished work, rhetorical questions, and
   generic closers ("let me know if you have questions", "happy to help with anything else");
 - a step for someone other than the user (a colleague, a reviewer, another team, a vendor) or for
-  another session or agent, including an approval or an answer to be given there;
+  another session or agent, including an approval or an answer to be given there, even when the work
+  waits on it: waiting on someone else is status. Do not turn it into "get X to approve" or "ask X"
+  unless the message itself asks the user to do exactly that;
 - anything inside a code fence or a block quote, and any prompt, message or hand-off text the agent
   wrote for someone or something else to read: it is addressed to its reader, not to the user;
 - a conditional or future step: what the user will have to do later, after something else happens,
@@ -42,9 +46,10 @@ Example: "I need only the agent's fix report now, and nothing else can be reques
 -> no ask (the agent waits on its own subagent). Contrast: "I need the domain name from you before I
 can configure DNS" -> provide, blocking.
 
-One procedure is one ask. When the message gives the user several steps toward one result ("run
-this, paste what it prints, then delete the file"), return one ask for the result and put the steps
-in its summary; never one ask per step.
+One procedure is one ask. When the message gives the user several steps toward one result, in one
+list or spread over the message, a later clean-up step included ("run this, paste what it prints,
+then delete the file"), return one ask for the result and put the steps in its summary; never one
+ask per step.
 
 RECORDED ASKS, listed before the message, are already in ledgr for this session, each with an id
 such as A5. A message often mentions them again: it restates one, reports on it, or lists them in a

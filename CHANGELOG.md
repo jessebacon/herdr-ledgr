@@ -4,7 +4,21 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks, declared first (3 of 8): no extraction in a turn where the agent used ledgr, and a prompt that asks for less (2026-12-07)
+### Asks, declared first: the extractor's prompt after its first live runs (2026-12-07)
+
+- Three rules of `extract-system.txt` are tightened where the first live runs missed (1,218 to 1,312
+  words; `docs/design/Asks.md` 8.1 holds the same text). `decide` is now "a decision the agent needs from
+  the user before it can go on or call the work finished", and a decision the agent only leaves open or
+  hands over ("merging is your call") is status. A step for someone else stays status "even when the work
+  waits on it", and is not to be turned into "get X to approve". One procedure is one ask whether its
+  steps are in one list or spread over the message, a later clean-up step included.
+- Live after the change (four runs, under one cent): the corpus's live layer 12 of 13, the five changed
+  fixtures 5 of 5, nothing that passed before failing. Still missed on every run: `procedure-cleanup-step`,
+  whose numbered list of two steps comes back as two asks where one is expected. Its expectation is left
+  as it is; from commit 4 such a pair is two uncounted candidates that lapse.
+- `reask` requires no ask and no more: the model leaving a recorded ask out is as good as marking it.
+
+### 1028145: asks, declared first (3 of 8), no extraction in a turn where the agent used ledgr, and a prompt that asks for less
 
 - The gate (`ledgr_extract.py` `extract()`): every ledgr tool call of a session now marks the turn's file
   (`ledgr_mcp.py` `mark_turn`: `resolve_asks`, `open_asks` and `parked_questions` as well as
