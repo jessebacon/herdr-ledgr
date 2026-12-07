@@ -1189,23 +1189,25 @@ try {
     // A12 below the threshold (2026-12-07: the demo's A13 is a candidate in its own fold and A14 a lapsed one in
     // CLOSED, so turn 17 has no suggestion of its own); it sorts last in its turn.
     d.viewStore().item(by("A12").id).level = "optional";
-    const order = ["A6", "A15", "A5", "A7", "A8", "A9", "A10", "A11", "A12"].map((h) => by(h).id);
+    // Then turn 12's A3: two days old and counted, so in its lane (Asks.md 7.1, commit 7), never under OLDER THAN A DAY.
+    const order = ["A6", "A15", "A5", "A7", "A8", "A9", "A10", "A11", "A12", "A3"].map((h) => by(h).id);
     draw(d, cx);
-    A.equal(pos(), "2 of 9", "the counter: A15 is the second of turn 17's 9 asks (blocking first, the suggestion included; the candidate A13 and the lapsed A14 are not in the lane)");
+    A.equal(pos(), "2 of 10", "the counter: A15 is the second of 10 (turn 17's 9, blocking first, the suggestion included; turn 12's A3; the candidate A13 and the lapsed A14 are not in the lane)");
     A.ok(UI().ids.get("dt-prev")._h.on_click && UI().ids.get("dt-next")._h.on_click, "← prev and next → both live in the middle");
     click("dt-prev", cx); A.equal(d.target.id, order[0], "← prev: Ask 6");
-    draw(d, cx); A.equal(pos(), "1 of 9"); A.equal(UI().ids.get("dt-prev")._h.on_click, undefined, "the first: ← prev dimmed, no click");
+    draw(d, cx); A.equal(pos(), "1 of 10"); A.equal(UI().ids.get("dt-prev")._h.on_click, undefined, "the first: ← prev dimmed, no click");
     A.equal(d.step(-1, cx), false, "the first: it stops (no wrap)"); A.equal(d.target.id, order[0]);
     const seen = [d.target.id];
     while (d.step(1, cx)) seen.push(d.target.id);
-    A.deepEqual(seen, order, "⌘↓ walks the asks lane as the panel lists it, the suggestion A12 last");
-    draw(d, cx); A.equal(pos(), "9 of 9"); A.equal(UI().ids.get("dt-next")._h.on_click, undefined, "the last: next → dimmed, no click");
+    A.deepEqual(seen, order, "⌘↓ walks the asks lane as the panel lists it: turn 17 with the suggestion A12 last, then turn 12's A3 (two days old, counted)");
+    draw(d, cx); A.equal(pos(), "10 of 10"); A.equal(UI().ids.get("dt-next")._h.on_click, undefined, "the last: next → dimmed, no click");
     A.equal(d.step(1, cx), false, "the last: it stops");
     d.keys.is_focused = () => true;   // the dialog holds the keyboard (a step puts it there)
-    d.command("detail-prev", cx); A.equal(d.target.id, order[7], "detail-prev (⌘↑)");
-    d.command("detail:next", cx); A.equal(d.target.id, order[8], "detail:next (a script)");
-    A.equal(H().shared["ledgr.detail"].open.id, order[8], "the open record follows (the panel's cursor with it)");
-    A.equal(d.answerFor, order[8], "the new ask's answer box made"); await drain(cx); A.equal(d.answer._focused, 0, "...but the keyboard stays on the dialog (Tab enters the box)");
+    d.command("detail-prev", cx); A.equal(d.target.id, order[8], "detail-prev (⌘↑)");
+    d.command("detail:next", cx); A.equal(d.target.id, order[9], "detail:next (a script)");
+    A.equal(H().shared["ledgr.detail"].open.id, order[9], "the open record follows (the panel's cursor with it)");
+    A.equal(d.answerFor, order[9], "the new ask's answer box made"); await drain(cx); A.equal(d.answer._focused, 0, "...but the keyboard stays on the dialog (Tab enters the box)");
+    d.command("detail-prev", cx); A.equal(d.target.id, order[8], "back to the suggestion A12");
     d.setDraft(d.viewStore().item(order[8]), "maybe later", cx);
     draw(d, cx); A.ok(texts(UI().ids.get("dt-head")).includes("drafted"), "a suggestion with an answer not sent: the header says drafted");
     d.step(-8, cx); A.equal(d.target.id, order[7], "a step is one record whatever the sign's size");
@@ -1611,6 +1613,23 @@ try {
       A.equal(texts(UI().ids.get("unc-line")).join(""), "unconfirmed (2)", "demo-ask:needed is declared: an open ask, not a candidate");
       A.ok(!pn.fx.has(`unc:${DS}`), "...and the line is not lit again"); }
   }
+
+  // A3 (two days old, counted: Asks.md 7.1 and 7.3, commit 7): drawn in its lane under turn 12, never under OLDER
+  // THAN A DAY, whose fold the demo's open items no longer reach.
+  { const PNm = await import(`${dir}/panel.js`); reset(); H().props = { view: "panel", demo: true };
+    const cx = mkcx(), pn = new PNm.Panel({}, cx); await drain(cx); pn.folds.older = true;
+    const A3 = by("A3").id, at = { threshold: "needed", now: Date.now() };
+    A.equal(LSm.placeOf(pn.demoStore.item(A3), at), "asks", "A3: placeOf asks");
+    draw(pn, cx);
+    const ks = pn.entries.map((e) => e.key);
+    A.ok(ks.includes("group:12") && !UI().ids.has(`row-${A3}`), "A3's turn 12 group drawn, folded (not the newest, no blocker)");
+    A.ok(texts(UI().ids.get("fold-older")).join("").includes("older than a day (0)"), "OLDER THAN A DAY: nothing of the demo's (A3 was its one item)");
+    pn.cursor = "group:12"; pn.focusList(); pn.listKey("enter", cx); draw(pn, cx);
+    const ks2 = pn.entries.map((e) => e.key);
+    A.ok(UI().ids.has(`row-${A3}`) && ks2.indexOf(`item:${A3}`) > ks2.indexOf("group:12"), "unfolded: A3's row under turn 12");
+    const laneN = Number((texts(UI().ids.get("lane-asks")).find((x) => /^\d+ open$/.test(x)) ?? "").split(" ")[0]);
+    A.equal(laneN, pn.demoStore.itemsOf(FX.DEMO_SESSION).filter((it) => pn.demoStore.counts(it) && LSm.placeOf(it, at) === "asks").length, "the lane's count is counts' over the lane (A3 in it)");
+    A.ok(pn.demoStore.counts(pn.demoStore.item(A3)), "A3 counts"); }
 
   // ── links (2026-11-10) ─────────────────────────────────────────────────
   const LK = await import(`${dir}/links.js`);
@@ -2250,12 +2269,18 @@ try {
     A.ok(!UI().ids.has("lane-mine") && !UI().ids.has("lane-asks"), "no lanes yet");
     await until(cx, () => pn.live.isMerged(CSID)); r = draw(pn, cx);
     for (const id of [C1, C2, C3, CQ]) A.ok(UI().ids.has(`row-${id}`), `merged: its row ${id}`);
-    A.ok(r.all.includes("OLDER THAN A DAY (4)"), "its open items (all older than a day: it went cold for that) under OLDER THAN A DAY, open on its own");
+    // Asks.md 7.1 (commit 7): its counted asks (C1 blocking, C2 needed) in ASKED OF YOU under their turn, however old;
+    // OLDER THAN A DAY holds its old suggestion (C3) and, as before, its old parked question (CQ).
+    A.ok(r.all.includes("OLDER THAN A DAY (2)"), "its old suggestion and old parked question under OLDER THAN A DAY, open on its own");
+    { const ks = pn.entries.map((e) => e.key), ix = (id) => ks.indexOf(`item:${id}`);
+      A.ok(ks.indexOf("lane:asks") < ks.indexOf("group:6") && ks.indexOf("group:6") < ix(C1) && ix(C1) < ix(C2), "its counted rows in ASKED OF YOU, under turn 6, blocking first");
+      A.ok(!ks.includes("sug:6") && ix(C2) < ix(C3) && ix(C3) < ix(CQ) && ks.indexOf("lane:mine") < ix(C1), "...the old suggestion and question after them, in the fold (not in turn 6, not in YOUR QUESTIONS)"); }
     A.ok(UI().ids.has("fold-closed") && texts(UI().ids.get("fold-closed")).join("").includes("closed (1)"), "the footer counts the merged items");
-    A.ok(texts(UI().ids.get("fold-older")).join("").includes("older than a day (4) ▾"), "...its OLDER THAN A DAY fold open");
+    A.ok(texts(UI().ids.get("fold-older")).join("").includes("older than a day (2) ▾"), "...its OLDER THAN A DAY fold open");
     A.equal(pn.folds.older, false, "the person's own fold for every other session unchanged");
-    click("fold-older", cx); r = draw(pn, cx); A.ok(!UI().ids.has(`row-${C1}`) && pn.olderShut.has(CSID), "a click shuts it for this session");
-    click("fold-older", cx); r = draw(pn, cx); A.ok(UI().ids.has(`row-${C1}`), "...and opens it again");
+    click("fold-older", cx); r = draw(pn, cx); A.ok(!UI().ids.has(`row-${C3}`) && !UI().ids.has(`row-${CQ}`) && pn.olderShut.has(CSID), "a click shuts it for this session");
+    A.ok(UI().ids.has(`row-${C1}`) && UI().ids.has(`row-${C2}`), "...its counted asks stay in their lane");
+    click("fold-older", cx); r = draw(pn, cx); A.ok(UI().ids.has(`row-${C3}`), "...and opens it again");
     A.ok(UI().ids.has("lg-older-pill"), "still marked older (read, not brought back)"); A.equal(pn.fx.size, 0, "a merge is not a motion");
     A.ok(!UI().ids.has("cold-reading"));
     A.equal(H().writes.length, 0, "showing it wrote nothing (no event: not brought back)");
@@ -2389,7 +2414,14 @@ try {
     await until(cx, () => pn.live.isMerged(big)); draw(pn, cx);
     A.equal(pn.live.itemsOf(big).length, done.find((x) => x.sid === big).record.items.length, "shown: its 34 items read from its file");
     A.deepEqual(pn.live.countsOf(big), before[big], "...counting as they did warm");
-    A.ok(pn.live.itemsOf(big).filter((it) => it.status === "open").every((it) => UI().ids.has(`row-${it.id}`)), "...each open one a row (OLDER THAN A DAY, open on its own)");
+    // Asks.md 7.1 (commit 7): an old suggestion or parked question is a row of OLDER THAN A DAY (open on its own); a
+    // counted ask is in ASKED OF YOU under its turn, a row when its turn group is open, else in that group, folded.
+    { const at = { threshold: pn.viewStore().threshold, now: Date.now() }, ks = pn.entries.map((e) => e.key), open = pn.live.itemsOf(big).filter((it) => it.status === "open");
+      const olderOnes = open.filter((it) => LSm.placeOf(it, at) === "older"), asked = open.filter((it) => LSm.placeOf(it, at) === "asks");
+      A.equal(olderOnes.length + asked.length + open.filter((it) => LSm.placeOf(it, at) === "mine").length, open.length, "...each open one placed: older, asks or mine");
+      A.ok(olderOnes.every((it) => UI().ids.has(`row-${it.id}`)), `...each old suggestion and parked question a row of OLDER THAN A DAY (${olderOnes.length})`);
+      A.ok(asked.every((it) => it.direction === "agent_to_human" && (UI().ids.has(`row-${it.id}`) || ks.includes(`group:${it.anchor?.turn}`))), `...each counted ask in ASKED OF YOU under its turn (${asked.length})`);
+      A.ok(asked.length > 0, "...the fixture has counted asks idle a week"); }
     A.equal(JSON.parse(fs.readFileSync(path.join(APP, "ledgr-data/store.json"), "utf8")).sessions[big].cold.file, done.find((x) => x.sid === big).file, "store.json untouched: still cold");
     fs.rmSync(COLDDIR, { recursive: true, force: true }); fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText);
   } else stubs.push("fixture_cold.mjs missing: the live-shape seam check skipped");
@@ -2411,9 +2443,10 @@ try {
     await until(cx, () => { draw(d, cx); return d.live.isMerged(CSID) && d.preparedFor === C2; }); r = draw(d, cx);
     A.ok(UI().ids.has(`dt-answer-${C2}`) && d.answerFor === C2, "read: the item as usual, its answer box made (late record path)");
     A.ok(r.all.includes("Choose the backfill window") && r.all.includes("Next weekend, after the quarter closes"), "its text and options");
-    A.deepEqual(LSm.laneOf(d.viewStore(), "ask", d.viewStore().item(C2), { threshold: "needed" }), { lane: "older", ids: [C1, C2, C3, CQ] }, "its lane, from the merged items: OLDER THAN A DAY");
-    A.equal(pos(), "2 of 4", "the header says where it stands");
-    A.equal(d.step(1, cx), true); A.equal(d.target.id, C3); A.equal(d.step(-1, cx) && d.step(-1, cx), true); A.equal(d.target.id, C1, "⌘↑ twice: Ask 1");
+    A.deepEqual(LSm.laneOf(d.viewStore(), "ask", d.viewStore().item(C2), { threshold: "needed" }), { lane: "asks", ids: [C1, C2] }, "its lane, from the merged items: ASKED OF YOU (counted, however old: Asks.md 7.1)");
+    A.deepEqual(LSm.laneOf(d.viewStore(), "ask", d.viewStore().item(C3), { threshold: "needed" }), { lane: "older", ids: [C3, CQ] }, "its old suggestion's: OLDER THAN A DAY, with the old parked question");
+    A.equal(pos(), "2 of 2", "the header says where it stands");
+    A.equal(d.step(1, cx), false, "the last of its lane"); A.equal(d.step(-1, cx), true); A.equal(d.target.id, C1, "⌘↑: Ask 1");
     d.step(1, cx); draw(d, cx); click(`dt-done-${C2}`, cx); await drain(cx);
     const acts = spoolOf("act").filter((e) => e.action === "resolve"); A.deepEqual(acts.map((e) => [e.session_id, e.item]), [[CSID, C2]], "Done: its act names the cold session (the writer brings it back)");
     A.ok(H().writes.every(([p]) => p.includes("/spool/")), "nothing else written"); }
@@ -2457,7 +2490,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's left column (WHAT TO DO, the box fitted to the column, one column at its least, measures by item), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous, candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views, the live shape across store.js's freeze, the dialog)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's left column (WHAT TO DO, the box fitted to the column, one column at its least, measures by item), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (A3, two days old and counted, in its lane), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);

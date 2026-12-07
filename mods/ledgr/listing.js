@@ -6,7 +6,7 @@
 // colors. The archive's reading rule (retention, 2026-11-19: archiveRecords) is here too, so the panel's
 // archived rows and the dialog's archived record are read the same way (reader.js loadArchive reads the
 // files; this decides which line counts). Not an engine file.
-import { isAgentAsk, isHuman, isClosed, isSuggestion, isBlocking, levelOf, coldRecordError } from "./store.js";
+import { isAgentAsk, isHuman, isClosed, isSuggestion, isBlocking, levelOf, coldRecordError, itemVerdict } from "./store.js";
 import { handleWords, branchWords, agoWords, pinsWords, dismissedByWords } from "./words.js";
 
 // A branch's live word (branch.js liveStatus, or the demo's), as the list and the dialog say it.
@@ -35,15 +35,32 @@ export const summaryOf = (it) => (isAgentAsk(it) && typeof it.summary === "strin
 // A candidate: an agent ask in status `unconfirmed`, what ledgr's extractor read in the agent's prose and
 // the agent did not declare. Neither open nor closed; never counted; no answer, no Defer; Promote and Done
 // settle it. It carries the model's level as `levelHint` and no `level` of its own.
-export const isUnconfirmed = (it) => isAgentAsk(it) && it.status === "unconfirmed";
+export const isUnconfirmed = (it) => isAgentAsk(it) && itemVerdict(it).state === "unconfirmed";
 // An agent ask whose only level is the model's guess: a candidate, or one closed (lapsed, done, not needed)
 // before it ever had a level of its own (`levelHint`, no `level`). Its level is never shown (store.js levelOf
 // would read "needed" for it).
-export const hintOnly = (it) => isAgentAsk(it) && (it.status === "unconfirmed" || (it.levelHint != null && it.level == null));
+export const hintOnly = (it) => isAgentAsk(it) && (isUnconfirmed(it) || (it.levelHint != null && it.level == null));
 // The level Promote gives a candidate (Asks.md 3.4): its hint when blocking or needed, else needed.
 export const promoteLevel = (it) => (it?.levelHint === "blocking" || it?.levelHint === "needed" ? it.levelHint : "needed");
 // The level a row or the dialog may name for an agent ask: none for one whose level is only the model's guess.
 export const shownLevel = (it) => (!isAgentAsk(it) || hintOnly(it) ? null : levelOf(it));
+// Where a row is drawn (docs/design/Asks.md 7.1, R9): "closed" | "deferred" | "unconfirmed" | "older" | "asks" |
+// "mine", the first match, the state from store.js itemVerdict (the one definition the chip, the snapshot and the
+// MCP server read): closed; deferred; a candidate; a suggestion (below the threshold, not promoted) whose
+// updatedAt is over a day old, and, as before, an open parked question over a day old: OLDER THAN A DAY; any
+// other agent ask: ASKED OF YOU; any other parked question: YOUR QUESTIONS. A counted ask stays in ASKED OF YOU
+// under its turn however old it is (it is on the chip). The only age rule of the lanes (laneOf, panel.js body,
+// classOf, the footer folds); `now` is the caller's clock.
+export function placeOf(it, { threshold, now = Date.now() } = {}) {
+  const v = itemVerdict(it, threshold);
+  if (v.state === "closed") return "closed";
+  if (v.state === "deferred") return "deferred";
+  if (v.state === "unconfirmed") return "unconfirmed";
+  const old = now - (Number(it?.updatedAt) || 0) > DAY;
+  if (v.state === "suggestion" && old) return "older";
+  if (isHuman(it) && v.state === "open" && old) return "older";
+  return isAgentAsk(it) ? "asks" : "mine";
+}
 // A session's candidates in the order the fold lists them (and the dialog steps through them): newest
 // createdTurn first (its anchor's turn when it has none), then the message's order (seq).
 export function candidatesOf(items) {
@@ -134,7 +151,7 @@ export function stateOf(kind, x, ctx = {}) {
   // deferred or below the threshold.
   if (it.status === "deferred") return k === "ask" && draftPending(it) ? w("drafted", "dim") : w("deferred", "muted");
   if (k === "ask") {
-    if (it.status === "unconfirmed") return w("unconfirmed", "dim");
+    if (isUnconfirmed(it)) return w("unconfirmed", "dim");
     if (it.status === "answered") return w("answered", "accent");
     if (it.status === "open") {
       if (isSuggestion(it, ctx.threshold)) return draftPending(it) ? w("drafted", "dim") : w("below threshold", "dim");
@@ -196,7 +213,7 @@ export function rowModel(kind, x, ctx = {}) {
   }
   const it = x ?? {}, ask = k === "ask", closed = isClosed(it);
   // A candidate (unconfirmed) is no suggestion whatever the threshold: its own fold, its own Promote.
-  const guess = ask && it.status === "unconfirmed";
+  const guess = ask && isUnconfirmed(it);
   const sug = ask && !guess && isSuggestion(it, ctx.threshold);
   let pill = null;
   if (ask) {
@@ -306,7 +323,7 @@ export function archivedCount(count, list = null) {
 // first then in the message's order, then its asks below the threshold; YOUR QUESTIONS newest first; the
 // session's branches newest first (a refused or failed one an hour old is not drawn); a session's pins
 // newest first, the archived ones apart; the OLDER THAN A DAY, DEFERRED and CLOSED folds, asks and
-// questions together, the most recently changed first. Child questions are in YOUR QUESTIONS only. An
+// questions together, the most recently changed first. Which lane an item is in is placeOf's (Asks.md 7.1). Child questions are in YOUR QUESTIONS only. An
 // archived record (archiveFile, retention 2026-11-19): the Closed fold's archived rows, as read (opts.archive,
 // archiveRecords' order: newest first; without it, the record alone). A candidate (unconfirmed, 2026-12-07):
 // the session's candidates in the fold's order (candidatesOf); a lapsed one is closed.
@@ -326,15 +343,13 @@ export function laneOf(store, kind, x, { threshold, now = Date.now(), archive = 
     return { lane: "branches", ids: ids(store.branchesOf(x.parentSessionId).filter(shown)) };
   }
   const items = store.itemsOf(x.anchor?.sessionId);
-  const stale = (it) => it.status === "open" && now - (it.updatedAt ?? 0) > DAY;
-  const active = (it) => (it.status === "open" || it.status === "answered" || it.status === "rejoin_pending") && !stale(it);
+  // Where each item is drawn (placeOf, Asks.md 7.1: the lanes' one age rule); an item's lane is its place's.
+  const at = { threshold, now }, place = placeOf(x, at), inPlace = (p) => items.filter((it) => placeOf(it, at) === p);
   const changed = (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
-  if (stale(x)) return { lane: "older", ids: ids(items.filter(stale).sort(changed)) };
-  if (x.status === "deferred") return { lane: "deferred", ids: ids(items.filter((it) => it.status === "deferred").sort(changed)) };
-  if (isUnconfirmed(x)) return { lane: "unconfirmed", ids: ids(candidatesOf(items)) };
-  if (isClosed(x)) return { lane: "closed", ids: ids(items.filter(isClosed).sort(changed)) };
-  if (k === "question") return { lane: "mine", ids: ids(items.filter((it) => isHuman(it) && active(it)).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))) };
-  const asks = items.filter((it) => isAgentAsk(it) && active(it));
+  if (place === "older" || place === "deferred" || place === "closed") return { lane: place, ids: ids(inPlace(place).sort(changed)) };
+  if (place === "unconfirmed") return { lane: "unconfirmed", ids: ids(candidatesOf(items)) };
+  if (place === "mine") return { lane: "mine", ids: ids(inPlace("mine").sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))) };
+  const asks = inPlace("asks");
   const out = [];
   for (const turn of [...new Set(asks.map((it) => it.anchor?.turn))].sort((a, b) => b - a)) {
     const all = asks.filter((it) => it.anchor?.turn === turn);

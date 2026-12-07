@@ -1821,7 +1821,7 @@ let coldSizes = "";
     A.deepEqual(r.session, st.d.sessions[S0]); A.notEqual(r.session, st.d.sessions[S0], "copies");
     A.deepEqual(r.items, st.itemsOf(S0), "the items in itemsOf order"); A.notEqual(r.items[0], st.itemsOf(S0)[0]);
     A.deepEqual(r.turns, st.d.turns[S0]); A.notEqual(r.turns, st.d.turns[S0]);
-    A.deepEqual(r.n, { q: 1, qNew: 0, blocking: 1, needed: 0, optional: 0, promoted: 0, answered: 1, closed: 0, items: 3, turns: 2 }, "the counts by level");
+    A.deepEqual(r.n, { q: 1, qNew: 0, blocking: 1, needed: 0, optional: 0, promoted: 0, answered: 1, closed: 0, unconfirmed: 0, items: 3, turns: 2 }, "the counts by level (Asks.md 3.2: unconfirmed too)");
     const st2 = mk(); st2.d.sessions[S0].promptAt = T10 - 2 * DAY;
     A.equal(st2.coldCounts(S0).qNew, 1, "qNew: the open questions created at or after the last prompt");
     A.equal(plan[0].sig, JSON.stringify({ items: st.itemsOf(S0), turns: st.d.turns[S0] }), "sig: the items and turn records as one text");
@@ -2148,7 +2148,7 @@ let coldSizes = "";
   coldSizes = `, live shape ${(orig.length / 1e6).toFixed(2)} MB to ${(after.length / 1e6).toFixed(2)} MB (${frozen.length} sessions cold, ${(total / 1e3).toFixed(0)} KB in files, largest ${(largest / 1e3).toFixed(1)} KB)`;
   {
     const snap = big.snapshot(NOW);
-    A.deepEqual(Object.keys(snap), ["v", "updatedAt", "items", "cold", "asks"], "snapshot keys (Asks.md 3.5: the asks map)");
+    A.deepEqual(Object.keys(snap), ["v", "updatedAt", "threshold", "items", "cold", "asks"], "snapshot keys (Asks.md 3.5: the threshold, the asks map)");
     A.ok(fx.sids.cold.every((sid) => !snap.asks[sid] || Object.keys(snap.asks[sid]).join() === "next"), "snapshot.asks: a cold session's entry is next only");
     A.equal(snap.items.some((it) => coldSet.has(it.sessionId)), false, "snapshot: no cold session's items");
     A.equal(snap.items.some((it) => "summary" in it), false, "snapshot: no summary (2026-11-23), though warm items hold one");
@@ -2958,7 +2958,65 @@ const summaryChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolCheck
     asksSizes.push(`${label} ${(JSON.stringify(snap.asks).length / 1e3).toFixed(1)} KB (${n} closed, ${Object.keys(snap.asks).length} sessions)`);
   }
 }
+
+// ── Asks.md 3.2, 3.5 (commit 7): itemVerdict, the one definition; counts, countsOf, coldCounts and snapshot() through it ─
+{
+  const { itemVerdict } = await import(`${dir}/store.js`);
+  const ag = (x) => ({ direction: "agent_to_human", ...x }), hu = (x) => ({ direction: "human_to_agent", ...x });
+  const V = (state, counted, level) => ({ state, counted, level });
+  for (const [it, th, want, why] of [
+    [ag({ status: "resolved", level: "blocking" }), "needed", V("closed", false, "blocking"), "closed (an agent ask keeps its level)"],
+    [ag({ status: "dismissed", dismissedBy: "lapse", levelHint: "needed" }), "needed", V("closed", false, "needed"), "a lapsed candidate: closed"],
+    [ag({ status: "deferred", level: "needed" }), "needed", V("deferred", false, "needed"), "deferred"],
+    [ag({ status: "answered", level: "needed" }), "needed", V("answered", false, "needed"), "answered"],
+    [hu({ status: "rejoin_pending" }), "needed", V("rejoining", false, null), "rejoin_pending: rejoining"],
+    [ag({ status: "unconfirmed", levelHint: "blocking" }), "needed", V("unconfirmed", false, null), "a candidate: no level"],
+    [ag({ status: "open", level: "blocking" }), "blocking", V("open", true, "blocking"), "open, at the threshold"],
+    [ag({ status: "open", level: "needed" }), "blocking", V("suggestion", false, "needed"), "below the threshold: a suggestion"],
+    [ag({ status: "open", level: "needed", promoted: true }), "blocking", V("open", true, "needed"), "promoted: counted whatever the threshold"],
+    [ag({ status: "open", level: "optional" }), "needed", V("suggestion", false, "optional"), "optional at needed"],
+    [ag({ status: "open", level: "optional" }), "optional", V("open", true, "optional"), "optional at optional"],
+    [ag({ status: "open", blocking: true }), "blocking", V("open", true, "blocking"), "a legacy item: blocking from `blocking: true`"],
+    [ag({ level: "needed" }), "needed", V("open", true, "needed"), "no status: open"],
+    [hu({ status: "open" }), "blocking", V("open", true, null), "a parked question: open, counted, no level"],
+    [ag({ status: "open", level: "needed" }), "bogus", V("open", true, "needed"), "an unknown threshold reads as needed"],
+    [ag({ status: "weird", level: "needed" }), "needed", V("weird", false, "needed"), "any other status as itself"],
+  ]) A.deepEqual(itemVerdict(it, th), want, `itemVerdict: ${why}`);
+  A.deepEqual(itemVerdict(ag({ status: "open", level: "optional" })), V("suggestion", false, "optional"), "the default threshold is needed");
+  // counts, countsOf and the snapshot read the same verdict
+  const VS = "a5a5a5a5-0000-4000-8000-0000000000a7", VT = "t73";
+  let vn = 0, vat = 1798000000000;
+  const vev = (type, p) => ({ v: 1, id: `vd${++vn}`, type, at: (vat += 1000), terminal: VT, session_id: VS, ...p });
+  const sv = Store.fromText(null);
+  sv.apply(vev("session_start", { agent: "claude-code", source: "startup", cwd: "/v", session_name: "verdict", turn: 0 }));
+  sv.apply(vev("prompt", { turn: 1, prompt_id: "v1", local: false, prompt_head: "go", refs: [] }));
+  sv.apply(vev("asks", { turn: 1, source: "block", asks: [ask("Pick the region", "decide", { level: "blocking" }), ask("Send the key", "provide", { level: "needed" }),
+    ask("Consider a digest", "do", { level: "optional" })] }));
+  sv.apply(vev("asks", { turn: 1, source: "model", asks: [ask("Run the export", "do", { level: "needed" })] }));
+  sv.apply(vev("capture", { turn: 1, agent: "claude-code", request: req("rq_vq1", "is the cache warm?", null, {}, VS, 1) }));
+  const vh = (h) => sv.byHandle(VS, h);
+  for (const th of ["blocking", "needed", "optional"]) {
+    sv.threshold = th;
+    for (const h of ["A1", "A2", "A3", "A4", "Q1"]) A.equal(sv.counts(vh(h)), itemVerdict(vh(h), th).counted, `counts(${h}) at ${th}: the verdict's`);
+    const c = sv.countsOf(VS), snap = sv.snapshot(vat);
+    A.equal(snap.threshold, th, `snapshot.threshold ${th}`);
+    for (const x of snap.items.filter((i) => i.sessionId === VS)) {
+      const v = itemVerdict(sv.item(x.id), th);
+      A.ok(x.state === v.state && x.counted === v.counted && (v.level === null ? !("level" in x) || x.level === sv.item(x.id).level : x.level === v.level),
+        `snapshot item ${x.handle} at ${th}: state ${x.state}, counted ${x.counted}`);
+    }
+    const counted = snap.items.filter((i) => i.sessionId === VS && i.direction === "agent_to_human" && i.counted);
+    A.equal(c.a, counted.length, `countsOf.a at ${th} is the snapshot's counted asks`);
+    A.equal(c.b, counted.filter((i) => i.level === "blocking").length, `countsOf.b at ${th}`);
+    A.equal(c.unconfirmed, 1, "countsOf.unconfirmed: the candidate"); A.equal(c.q, 1);
+    A.equal(sv.chips(vat)[VT]?.a ?? 0, c.a, `chips().a at ${th} is countsOf.a`);
+  }
+  sv.threshold = "needed";
+  A.equal(vh("A4").status, "unconfirmed"); A.ok(!("level" in sv.snapshot(vat).items.find((x) => x.handle === "A4")), "a candidate's snapshot copy has no level");
+  A.equal(sv.snapshot(vat).items.some((x) => "summary" in x), false, "(no summary in the snapshot)");
+  A.equal(sv.coldCounts(VS).unconfirmed, 1, "coldCounts: the candidate counted as unconfirmed");
+}
 const asksChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks;
 const asksMapSizes = asksSizes.length ? `; the snapshot's asks map: ${asksSizes.join(", ")}` : "";
 
-console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}), 0 failure(s)`);
+console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}, itemVerdict), 0 failure(s)`);

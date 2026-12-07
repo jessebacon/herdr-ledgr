@@ -1,6 +1,6 @@
 // ledgr demo data: a store with both lanes, every status, a decide with options and a draft,
 // a blocking ask, a clarification thread, an unsettled capture, a bookmark, an extraction
-// error line, an item older than a day, a deferred and closed fold, a dismissed ask raised
+// error line, a counted ask two days old (A3, turn 12), a deferred and closed fold, a dismissed ask raised
 // again, a second agent kind with extraction pending; Phase 2: a branch of Q3 (depth 1, its own
 // ask and a ledgr-conclusion), a compaction after the anchor, a refused depth-3 request; Phase 3: a
 // branch of Q2 that rejoined (its confluence landed at turn 12, Q2 resolved by it, terminal closed).
@@ -11,7 +11,8 @@
 // (2026-12-07, docs/design/Asks.md 7.3): A13 unconfirmed (the extractor's guess, its hint "needed", no level:
 // the folded "unconfirmed (1)" line at the bottom of ASKED OF YOU, Promote and Done), its passage in turn 17;
 // A14 lapsed (closed as not confirmed at turn 18: CLOSED, "not confirmed"); A8, found by the extractor too, was
-// promoted (an open ask that counts).
+// promoted (an open ask that counts). A3, two days old and counted, is drawn in its lane under turn 12, not
+// under OLDER THAN A DAY (Asks.md 7.1: only old suggestions and old parked questions fold there).
 // Pins (docs/design/Pins.md 4.10): three, Pin 1 and Pin 2 (with a note) of the demo session and Pin 1
 // of the release-notes session, and Q9, parked with two of them (one from each session), asked in the
 // trunk at turn 16 and answered, so the PINS lane, a usage line and a question with pins all show.

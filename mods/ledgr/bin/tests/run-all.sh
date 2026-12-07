@@ -1,5 +1,5 @@
 #!/bin/bash
-# ledgr: every offline test (hooks half, the mod's store, nav, list and detail under Node, the no-keystroke rule, the cold-session seams, the MCP server). No Claude, no Herdr window,
+# ledgr: every offline test (hooks half, the mod's store, nav, list and detail under Node, the no-keystroke rule, the cold-session seams, the MCP server, the asks corpus). No Claude, no Herdr window,
 # no API call, no Keychain read.
 #   bash tests/run-all.sh
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -22,4 +22,5 @@ bash tests/test-nav.sh | tail -1 || rc=1          # nav.js under Node with a rec
 bash tests/test-detail.sh | tail -1 || rc=1       # the list's rows and the detail dialog's helpers under Node (skipped without node)
 bash tests/test-seams.sh | tail -1 || rc=1        # cold sessions across the writer, the panel, the MCP server and the doctor (skipped without node)
 "$PY" -I -B tests/test_mcp.py | tail -1 || rc=1    # the MCP server over stdio (scratch ledgr-data, a fake writer)
+bash tests/test-corpus.sh | tail -1 || rc=1       # the asks regression corpus (Asks.md 10.1) at fixtures/corpus/at.json (skipped without node)
 exit $rc

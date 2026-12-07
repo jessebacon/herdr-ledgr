@@ -317,6 +317,27 @@ try {
   A.equal(LS.keepPlace(["a"], ["b"], "zzz"), null, "a cursor never listed");
   A.equal(LS.keepPlace(["a", "zzz"], ["zzz", "b"], "zzz"), "zzz");
 
+  // ── placeOf (docs/design/Asks.md 7.1, commit 7): where a row is drawn, the first match, the state from itemVerdict ──
+  { const P = (x, th = "needed", now = NOW) => LS.placeOf(x, { threshold: th, now });
+    const OLD = NOW - 2 * DAY, NEW = NOW - 3600e3;
+    A.equal(P(ask("A1", { status: "resolved", updatedAt: OLD })), "closed"); A.equal(P(ask("A1", { status: "dismissed", dismissedBy: "lapse", updatedAt: NEW })), "closed", "a lapsed one: closed");
+    A.equal(P(q("Q1", { status: "dismissed", updatedAt: OLD })), "closed");
+    A.equal(P(ask("A1", { status: "deferred", updatedAt: OLD })), "deferred"); A.equal(P(q("Q1", { status: "deferred", updatedAt: OLD })), "deferred");
+    { const c = ask("A1", { status: "unconfirmed", levelHint: "needed", updatedAt: OLD }); delete c.level; A.equal(P(c), "unconfirmed", "a candidate, however old"); }
+    A.equal(P(ask("A1", { level: "optional", updatedAt: OLD })), "older", "an old suggestion: OLDER THAN A DAY");
+    A.equal(P(ask("A1", { level: "optional", updatedAt: NEW })), "asks", "a fresh one: its turn's fold in ASKED OF YOU");
+    for (const o of [{ level: "needed" }, { level: "blocking" }, { level: "optional", promoted: true }, { level: undefined, blocking: true }])
+      A.equal(P(ask("A1", { ...o, updatedAt: OLD })), "asks", `a counted ask two days old stays in ASKED OF YOU (${JSON.stringify(o)})`);
+    A.equal(P(ask("A1", { level: "needed", updatedAt: OLD }), "blocking"), "older", "...unless the threshold makes it a suggestion");
+    A.equal(P(ask("A1", { level: "optional", updatedAt: OLD }), "optional"), "asks", "...and an optional one counts at threshold optional");
+    A.equal(P(ask("A1", { status: "answered", level: "optional", updatedAt: OLD })), "asks", "answered (a suggestion too): its lane, however old, as before");
+    A.equal(P(q("Q1", { updatedAt: OLD })), "older", "an open parked question over a day old: OLDER THAN A DAY, as before");
+    A.equal(P(q("Q1", { updatedAt: NEW })), "mine");
+    for (const status of ["answered", "rejoin_pending"]) A.equal(P(q("Q1", { status, updatedAt: OLD })), "mine", `a ${status} question, however old: YOUR QUESTIONS, as before`);
+    A.equal(P(q("Q1", { updatedAt: NOW - DAY })), "mine", "exactly a day: not yet older (over a day, as before)");
+    A.equal(P(q("Q1", { updatedAt: undefined })), "older", "no updatedAt reads as 0, as before");
+    A.equal(LS.placeOf(ask("A1", { level: "optional", updatedAt: Date.now() - 2 * DAY })), "older", "no options: the default threshold and the clock now"); }
+
   // ── laneOf, neighbors (the dialog's previous and next, 2026-11-11) ────────
   {
     const L2 = "bbbbbbbb-1111-4222-8333-000000000002", T0 = NOW - 3600e3;
@@ -329,6 +350,7 @@ try {
       mk("A8", { seq: 9, status: "answered" }), mk("A9", { seq: 5, updatedAt: NOW - 2 * DAY }), mk("A10", { status: "deferred", updatedAt: T0 + 5 }),
       mk("A11", { status: "resolved", updatedAt: T0 + 9 }), mq("Q1", { createdAt: T0 + 1 }), mq("Q2", { createdAt: T0 + 3, parentId: "rq_la1" }), mq("Q3", { createdAt: T0 + 2, status: "rejoin_pending" }),
       mq("Q4", { status: "deferred", updatedAt: T0 + 7 }), mq("Q5", { status: "dismissed", updatedAt: T0 + 20 }),
+      mq("Q6", { createdAt: NOW - 3 * DAY, updatedAt: NOW - 3 * DAY }),   // an open parked question three days old
     ];
     const ls = new Store({ v: 1, items: Object.fromEntries(its.map((it) => [it.id, it])), sessions: { [L2]: { sessionId: L2, turn: 9 } },
       branches: { br_a: { id: "br_a", parentSessionId: L2, requestId: "rq_lq1", status: "running", createdAt: T0 + 2 }, br_b: { id: "br_b", parentSessionId: L2, requestId: "rq_lq1", status: "refused", createdAt: T0 - DAY, updatedAt: T0 - DAY },
@@ -337,13 +359,18 @@ try {
     const H_ = (r) => r.ids.map((id) => ls.item(id)?.handle ?? ls.pin(id)?.handle ?? id);
     const lane = (h, c = { threshold: "needed", now: NOW }) => LS.laneOf(ls, "item", ls.byHandle(L2, h), c);
     A.equal(lane("A1").lane, "asks");
-    A.deepEqual(H_(lane("A1")), ["A2", "A3", "A1", "A5", "A8", "A4", "A6", "A7"], "asks: newest turn first; blocking first, then the message's order; a promoted ask counts; answered stays; below the threshold last in its turn; the stale A9 is not here");
+    // Asks.md 7.1 (commit 7): a counted ask stays in its lane however old (A9, needed, two days old); OLDER THAN A DAY
+    // holds old suggestions and, as before, old parked questions.
+    A.deepEqual(H_(lane("A1")), ["A2", "A3", "A1", "A5", "A9", "A8", "A4", "A6", "A7"], "asks: newest turn first; blocking first, then the message's order; a promoted ask counts; answered stays; below the threshold last in its turn; A9, counted and two days old, in its turn");
     A.deepEqual(H_(lane("A4")), H_(lane("A1")), "a suggestion steps through the same lane");
-    A.deepEqual(H_(lane("A1", { threshold: "optional", now: NOW })), ["A2", "A3", "A1", "A4", "A5", "A8", "A6", "A7"], "threshold optional: no suggestions, the message's order");
-    A.deepEqual(H_(lane("A1", { threshold: "blocking", now: NOW })), ["A2", "A5", "A3", "A1", "A4", "A8", "A6", "A7"], "threshold blocking: the needed ones are suggestions, after the open rows (A5 promoted stays one)");
-    A.deepEqual(H_(lane("Q1")), ["Q2", "Q3", "Q1"], "YOUR QUESTIONS: newest first, rejoin_pending and a child question too");
+    A.deepEqual(H_(lane("A1", { threshold: "optional", now: NOW })), ["A2", "A3", "A1", "A4", "A5", "A9", "A8", "A6", "A7"], "threshold optional: no suggestions, the message's order");
+    A.deepEqual(H_(lane("A1", { threshold: "blocking", now: NOW })), ["A2", "A5", "A3", "A1", "A4", "A8", "A6", "A7"], "threshold blocking: the needed ones are suggestions, after the open rows (A5 promoted stays one); A9 is then an old suggestion, not here");
+    A.deepEqual(H_(lane("Q1")), ["Q2", "Q3", "Q1"], "YOUR QUESTIONS: newest first, rejoin_pending and a child question too; the old Q6 not here");
     A.equal(lane("Q1").lane, "mine");
-    A.deepEqual([lane("A9").lane, H_(lane("A9"))], ["older", ["A9"]], "a stale ask: the OLDER THAN A DAY fold");
+    A.equal(lane("A9").lane, "asks", "A9 (counted, two days old): ASKED OF YOU");
+    A.deepEqual([lane("A9", { threshold: "blocking", now: NOW }).lane, H_(lane("A9", { threshold: "blocking", now: NOW }))], ["older", ["A9", "Q6"]], "an old suggestion (A9 below a blocking threshold): OLDER THAN A DAY, with the old parked question");
+    A.deepEqual([lane("Q6").lane, H_(lane("Q6"))], ["older", ["Q6"]], "an old parked question: OLDER THAN A DAY, as before");
+    for (const th of ["optional", "needed", "blocking"]) A.equal(lane("Q6", { threshold: th, now: NOW }).lane, "older", `...at every threshold (${th})`);
     A.deepEqual([lane("A10").lane, H_(lane("A10"))], ["deferred", ["Q4", "A10"]], "DEFERRED: asks and questions, most recently changed first");
     A.deepEqual([lane("Q5").lane, H_(lane("Q5"))], ["closed", ["Q5", "A11"]], "CLOSED");
     A.deepEqual(H_(LS.laneOf(ls, "pin", ls.pin("pn_lane-pin-0001"), {})), ["P2", "P1"], "pins: newest first, the archived one apart");
@@ -352,10 +379,10 @@ try {
     A.deepEqual(LS.laneOf(ls, "branch", ls.d.branches.br_b, { now: NOW }).ids, ["br_a", "br_c", "br_b"], "...unless it is the one shown");
     A.deepEqual(LS.laneOf(null, "item", its[0]), { lane: null, ids: [] }); A.deepEqual(LS.laneOf(ls, "item", null), { lane: null, ids: [] });
     const ids = lane("A1").ids;
-    A.deepEqual(LS.neighbors(ids, ids[2]), { at: 3, of: 8, prev: ids[1], next: ids[3] }, "the third of eight");
-    A.deepEqual(LS.neighbors(ids, ids[0]), { at: 1, of: 8, prev: null, next: ids[1] }, "the first: no previous (no wrap)");
-    A.deepEqual(LS.neighbors(ids, ids[7]), { at: 8, of: 8, prev: ids[6], next: null }, "the last: no next (no wrap)");
-    A.deepEqual(LS.neighbors(ids, "rq_none"), { at: 0, of: 8, prev: null, next: null }, "not in the lane"); A.deepEqual(LS.neighbors(null, "x"), { at: 0, of: 0, prev: null, next: null });
+    A.deepEqual(LS.neighbors(ids, ids[2]), { at: 3, of: 9, prev: ids[1], next: ids[3] }, "the third of nine");
+    A.deepEqual(LS.neighbors(ids, ids[0]), { at: 1, of: 9, prev: null, next: ids[1] }, "the first: no previous (no wrap)");
+    A.deepEqual(LS.neighbors(ids, ids[8]), { at: 9, of: 9, prev: ids[7], next: null }, "the last: no next (no wrap)");
+    A.deepEqual(LS.neighbors(ids, "rq_none"), { at: 0, of: 9, prev: null, next: null }, "not in the lane"); A.deepEqual(LS.neighbors(null, "x"), { at: 0, of: 0, prev: null, next: null });
   }
 
   // ── candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): an `unconfirmed` ask and a lapsed one ──
@@ -424,17 +451,25 @@ try {
     const bd = methodOf("body\\(t, st, s\\)"), uf = methodOf("unconfirmedFold\\(out, t, st, s, list\\)"), co = methodOf("classOf\\(st, it, now\\)"), ob = methodOf("observe\\(st, shown, fallback, cx\\)");
     A.ok(bd.indexOf("const unc = candidatesOf(items);") > bd.indexOf('"Nothing asked of you in this session."') && bd.indexOf("if (unc.length) this.unconfirmedFold(out, t, st, s, unc);") > 0
       && bd.indexOf("this.unconfirmedFold(") < bd.indexOf('["older", "OLDER THAN A DAY"'), "body: the fold after the turn groups, inside ASKED OF YOU, before the footer folds; only when there are candidates");
-    A.ok(/const asks = items\.filter\(\(it\) => isAgentAsk\(it\) && active\(it\)\);/.test(bd) && /\(it\.status === "open" \|\| it\.status === "answered" \|\| it\.status === "rejoin_pending"\) && !stale\(it\)/.test(bd),
-      "body: the asks lane takes open, answered and rejoining asks only (no candidate), and the age rule is as it was");
+    // Asks.md 7.1 (commit 7): every place is placeOf's; body, classOf and the footer hold no age rule of their own.
+    A.ok(/const at = \{ threshold: st\.threshold, now \}, placed = \(p\) => \(it\) => placeOf\(it, at\) === p;/.test(bd)
+      && /const asks = items\.filter\(placed\("asks"\)\);/.test(bd) && /const mine = items\.filter\(placed\("mine"\)\);/.test(bd),
+      "body: the asks lane and YOUR QUESTIONS are placeOf's asks and mine (no candidate, no old suggestion)");
+    A.ok(/\["older", "OLDER THAN A DAY", placed\("older"\)\],\s*\["deferred", "DEFERRED", placed\("deferred"\)\],\s*\["closed", "CLOSED", placed\("closed"\)\],/.test(bd), "body: the folds pick by placeOf, title and key unchanged");
     A.ok(/this\.put\(out, h_flex\(\)\.id\("unc-line"\)/.test(uf) && /\.tooltip\(UNCONFIRMED_TIP\)/.test(uf) && /, "unc", \(\) => tog\(\)\);/.test(uf), "unconfirmedFold: one line, its tooltip, the cursor key unc (Enter toggles it)");
     A.ok(/const sid = s\.sessionId, open = this\.uncOpen\.has\(sid\);/.test(uf) && /if \(open\) for \(const it of list\) this\.rowEntry\(out, t, st, s, "item", it\);/.test(uf), "...per session, its rows only when open");
     A.ok(/this\.fxOf\(`unc:\$\{sid\}`\)/.test(uf) && /unconfirmedLineWords\(list\.length\)/.test(uf), "...lit by unc:<session>, saying unconfirmed (N)");
     A.ok(/^    this\.uncOpen = new Set\(\);/m.test(ps), "closed by default: an empty set");
     A.ok(/else if \(c === "unconfirmed"\) \{/.test(ps), "the panel command `unconfirmed`");
-    A.ok(/if \(isAgentAsk\(it\) && it\.status === "unconfirmed"\) return "unc";/.test(co) && co.indexOf('return "unc"') < co.indexOf('return "stale"'), "classOf: unc");
+    A.ok(/const place = placeOf\(it, \{ threshold: st\.threshold, now \}\);/.test(co) && /if \(place === "unconfirmed"\) return "unc";/.test(co) && /if \(place === "older"\) return "stale";/.test(co)
+      && co.indexOf('return "unc"') < co.indexOf('return "stale"'), "classOf: unc and stale from placeOf");
     A.ok(/else if \(n\.c === "unc" && !p\) \{\s*\/\/[^\n]*\n[^\n]*\n\s*this\.fx\.set\(`unc:\$\{n\.sid\}`, \{ kind: "sug"/.test(ob), "observe: a new candidate lights its line once, as a suggestion's");
     const fo = methodOf("footer\\(t, st, s\\)");
-    A.ok(/older: items\.filter\(\(it\) => it\.status === "open" && now - \(it\.updatedAt \?\? 0\) > DAY\)\.length/.test(fo), "the footer's counts take no candidate");
+    A.ok(/for \(const it of items\) \{ const p = placeOf\(it, at\); if \(p in counts\) counts\[p\]\+\+; \}/.test(fo), "the footer's counts are placeOf's (no candidate, no counted ask in older)");
+    for (const [name, text] of [["body", bd], ["classOf", co], ["footer", fo]]) A.ok(!/now - \(?[\w.?]*updatedAt|> DAY\b|86400/.test(text), `panel.js ${name}: no age rule of its own`);
+    A.ok(!/^const DAY\b/m.test(ps), "panel.js keeps no DAY constant (olderAuto's day after a thaw is its own, unchanged)");
+    const lo = (src("listing.js").match(/^export function laneOf\([\s\S]*?^\}$/m) ?? [""])[0];
+    A.ok(lo.includes("placeOf(x, at)") && !/it\.updatedAt \?\? 0\) > DAY|stale/.test(lo), "listing.js laneOf: placeOf, no age rule of its own");
   }
 
   // ── the archive (retention, 2026-11-19): the reading rule, the rows, the line's count, the lane ──
@@ -550,7 +585,7 @@ try {
   const lsrc = src("listing.js");
   A.ok(!/from "herdr"|from "gpui-|from "\.\/(nav|reader|panel|detail|views|fixtures|writer|spool)\.js"/.test(lsrc), "listing.js is pure: store.js and words.js only");
   for (const e of ["BR_WORD", "firstLine", "glyphOf", "stateOf", "rowModel", "entryKey", "moveCursor", "keepPlace", "draftPending", "laneOf", "neighbors", "archiveRecords", "archivedCount", "closedAtOf", "parseCold", "touchedOf",
-    "isUnconfirmed", "hintOnly", "promoteLevel", "shownLevel", "candidatesOf"]) A.ok(new RegExp(`^export (const|function) ${e}\\b`, "m").test(lsrc), `listing.js exports ${e}`);
+    "isUnconfirmed", "hintOnly", "promoteLevel", "shownLevel", "candidatesOf", "placeOf"]) A.ok(new RegExp(`^export (const|function) ${e}\\b`, "m").test(lsrc), `listing.js exports ${e}`);
   A.ok(!/ARCHIVE_ITEMS =|ARCHIVE_LEGACY =|safe_name.*=>|replace\(\/\[\^A-Za-z0-9\._-\]/.test(lsrc), "listing.js keeps no copy of the archive's names (spool.js's are passed in)");
   const rsrc = src("reader.js");
   A.ok(/^export class Reader \{/m.test(rsrc), "reader.js exports class Reader");
@@ -699,7 +734,7 @@ try {
     } else sheetNote = "; the layout-blocks.json width check skipped (not in the repo)";
   }
 
-  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, the row's widths at 280 px, entryKey, moveCursor, keepPlace, laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
+  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, the row's widths at 280 px, entryKey, moveCursor, keepPlace, placeOf (the lanes' one age rule, Asks.md 7.1); laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
 } finally {
   if (own) fs.rmSync(dir, { recursive: true, force: true });
 }

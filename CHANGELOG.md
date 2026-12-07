@@ -4,7 +4,31 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks, declared first (6 of 8): a closed handle is reported as closed, and everything is in the JSON (2026-12-07)
+### Asks, declared first (7 of 8): one definition of open and counted, and the panel shows what the chip counts (2026-12-07)
+
+- `store.js` `itemVerdict(it, threshold)` is the one definition: an item's `state` (open, suggestion,
+  answered, deferred, rejoining, unconfirmed, closed), whether it is `counted` (state open only) and its
+  level. `Store.counts`, `countsOf` and `coldCounts` go through it, and `snapshot()` writes `state`,
+  `counted` and `level` per item and `threshold` at the top, so Python reads the verdict. Python's one
+  `verdict` reads what the snapshot wrote and computes the same rule only for an item without it (an older
+  snapshot, a cold file's item); its other copies of the rule (`threshold_of`, `suggestion`, `state_of`,
+  `verdict_of`, `OPEN_STATES`, `recorded_asks`, the caps) are gone.
+- The panel: `listing.js` `placeOf` decides where every item is drawn, and `laneOf`, `panel.js` `body`,
+  `classOf`, the fold picks and the footer hold no age rule of their own. A counted ask stays in ASKED OF
+  YOU under its turn however old it is; OLDER THAN A DAY keeps suggestions older than a day and, exactly
+  as before, parked questions older than a day. In the session a blocking ask three days old sat in that
+  closed fold while the chip and `open_asks` counted it. An older turn's group still folds by default
+  (one holding a blocking ask stays open), so a needed ask from an old turn is counted and one click away.
+- `open_asks` rows take state, counted and level from the verdict; its `totals` are what the chip counts.
+- The seam test (`test_seams.mjs` i): on one store through the real writer, at `needed` and `blocking`,
+  the panel's drawn rows and lane count, `chips()` and `open_asks` name the same counted handles with the
+  same levels and states, the same candidates, and equal counts. Section e holds Python's `verdict` and
+  `closed_how` equal to `itemVerdict` and `closedHow`.
+- The corpus joins `tests/run-all.sh`, and from here every case also asserts that the panel's counted
+  handles, the chip and `open_asks` agree: `corpus: 23 cases at 7: 23 passing, 0 failing as expected`.
+- Suites: store 2,164 to 2,233, MCP 260 to 264, seams 141 to 224, list 675 to 709, detail 1,809 to 1,822.
+
+### bca658a: asks, declared first (6 of 8), a closed handle is reported as closed, and everything is in the JSON
 
 - `resolve_asks` answers per handle (`results`): `resolved`; `already_closed` with `how` (person, agent,
   answer, lapsed, dismissed, cleared, branch) and the turn when known; `not_recorded` (issued once, found

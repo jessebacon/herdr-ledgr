@@ -59,12 +59,7 @@ import parse_block  # noqa: E402
 import providers  # noqa: E402
 
 MIN_CHARS = 40
-# recorded_asks' caps, for its callers in bin/mcp (declare_asks, open_asks) and tool_asks; the extractor
-# reads session_asks, which has none (Asks.md 4.2).
-MAX_OPEN = 30
-MAX_DISMISSED = 15
 DISMISSED_DAYS = 7
-OPEN_STATES = (None, "open", "deferred", "answered")
 CLOSED_STATES = ("resolved", "dismissed")           # store.js isClosed
 RECORDED_DAYS = 7                                   # a closed ask counts as recorded this long (Asks.md 4.2, 12.1)
 MAX_SHOWN = 40                                      # recorded asks listed to the model
@@ -241,6 +236,40 @@ def _handle_num(h):
         return 0
 
 
+# store.js itemVerdict's state for a status that is neither closed nor open (Asks.md 3.2).
+VERDICT_STATES = {"deferred": "deferred", "answered": "answered", "rejoin_pending": "rejoining", "unconfirmed": "unconfirmed"}
+
+
+def verdict(it, threshold=None):
+    """An item's verdict, {state, counted, level} (Asks.md 3.2, 4.2, R9): what snapshot.json wrote for it (store.js
+    snapshot() writes itemVerdict's `state` and `counted` on every item, and `level` when the verdict has one), else,
+    for an item without them (a snapshot from an older writer, a cold file's item, which the writer never rewrites),
+    store.js itemVerdict(it, threshold)'s rule: first match, closed; deferred; answered; rejoin_pending as
+    "rejoining"; unconfirmed; open or no status: for an agent ask "suggestion" when below the threshold (an unknown one
+    reads as needed) and not promoted, else "open", and for a parked question "open"; any other status as itself.
+    `counted` only for "open"; `level` for an agent ask that is not unconfirmed (its level, else blocking for a legacy
+    `blocking: true`, else needed), else None. The one place Python computes a verdict; test_seams.mjs holds it
+    equal to itemVerdict."""
+    it = it if isinstance(it, dict) else {}
+    agent = it.get("direction") == "agent_to_human"
+    status = it.get("status")
+    lv = it.get("level") if it.get("level") in A.LEVELS else "blocking" if it.get("blocking") is True else "needed"
+    level = lv if agent and status != "unconfirmed" else None
+    if isinstance(it.get("state"), str) and isinstance(it.get("counted"), bool):
+        return {"state": it["state"], "counted": it["counted"], "level": level}
+    th = threshold if threshold in A.LEVELS else "needed"
+    if status in CLOSED_STATES:
+        state = "closed"
+    elif status in VERDICT_STATES:
+        state = VERDICT_STATES[status]
+    elif status in (None, "open"):
+        below = agent and it.get("promoted") is not True and A.LEVELS.index(lv) < A.LEVELS.index(th)
+        state = "suggestion" if below else "open"
+    else:
+        state = str(status)
+    return {"state": state, "counted": state == "open", "level": level}
+
+
 def closed_how(it):
     """Who closed an agent ask, in R7's words: store.js closedHow, its mirror (Asks.md 3.2). resolved: resolvedBy
     agent, answer or branch, else person; dismissed: dismissedBy lapse is lapsed, clear is cleared, else dismissed;
@@ -276,10 +305,12 @@ def session_asks(sid, snapshot_path=None, now_ms=None):
     newest first by `at` (resolvedAt, else updatedAt): a warm session's from snapshot.json's asks[sid].closed (every
     closed agent ask the store holds); a cold session's built from its file's closed agent asks (closed_how). next:
     asks[sid].next, the session's handle counter (a handle at or past it was never issued). threshold: the
-    snapshot's, else config.json's extract.threshold, else needed. cold: session_items'.
+    snapshot's, else config.json's extract.threshold, else needed. cold: session_items'. A row's verdict is
+    verdict(row, threshold): the snapshot's own (Asks.md 3.5), or, for a cold file's item or an older snapshot's,
+    the same rule computed.
     A snapshot.json from a writer before Asks.md commit 6 carries no `asks` map: closed is then the session's
     dismissed rows alone (that snapshot carries no resolved item) and next is None; a cold session's closed asks
-    still come from its file."""
+    still come from its file. One before commit 7 carries no `threshold`, `state` or `counted`."""
     now_ms = now_ms or C.now_ms()
     items, cold, snap, raw = _session_read(sid, snapshot_path, now_ms)
     rows = [it for it in items if it.get("direction") == "agent_to_human" and (not sid or session_of(it) == sid)
@@ -407,41 +438,6 @@ def recorded_of(rec, now_ms=None):
         out.append({"h": h, "text": c.get("text") if isinstance(c.get("text"), str) else row.get("text") or "",
                     "id": row.get("id"), "status": row.get("status") or "closed"})
     return out
-
-
-def recorded_asks(sid, snapshot_path=None, now_ms=None, items=None):
-    """This session's agent asks from the mod's snapshot.json (through session_items, so a cold session's
-    come from its file; `items`: that list when the caller has read it already):
-    (open [(handle, text)], recently dismissed [(handle, text)], known {handle: {id, status}}).
-    An `unconfirmed` ask (Asks.md 3.1: a candidate the extractor's model found) is in neither list but is
-    a known handle, status "unconfirmed": declare_asks with repeat_of naming it confirms it, and
-    resolve_asks closes it by handle (unconfirmed_rows lists them)."""
-    now_ms = now_ms or C.now_ms()
-    if items is None:
-        items = session_items(sid, snapshot_path, now_ms)[0]
-    open_, dismissed, known = [], [], {}
-    for it in items if isinstance(items, list) else []:
-        if not isinstance(it, dict) or it.get("direction") != "agent_to_human":
-            continue
-        anc = it.get("anchor") if isinstance(it.get("anchor"), dict) else {}
-        if sid and anc.get("sessionId") != sid:
-            continue
-        h, text, st = it.get("handle"), it.get("text"), it.get("status")
-        if not (isinstance(h, str) and A.HANDLE.match(h) and isinstance(text, str)):
-            continue
-        if st == "unconfirmed":
-            pass                                    # known, listed by neither (unconfirmed_rows)
-        elif st in OPEN_STATES and len(open_) < MAX_OPEN:
-            open_.append((h, C.squash(text)[:200]))
-        elif st == "dismissed" and len(dismissed) < MAX_DISMISSED:
-            when = it.get("resolvedAt") or it.get("updatedAt")
-            if isinstance(when, (int, float)) and now_ms - when > DISMISSED_DAYS * 86400_000:
-                continue
-            dismissed.append((h, C.squash(text)[:200]))
-        else:
-            continue
-        known[h] = {"id": it.get("id"), "status": st or "open"}
-    return open_, dismissed, known
 
 
 def unconfirmed_rows(sid, items):
