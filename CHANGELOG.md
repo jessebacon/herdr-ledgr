@@ -4,7 +4,33 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks, declared first (2 of 8): the extractor can no longer change a recorded ask (2026-12-07)
+### Asks, declared first (3 of 8): no extraction in a turn where the agent used ledgr, and a prompt that asks for less (2026-12-07)
+
+- The gate (`ledgr_extract.py` `extract()`): every ledgr tool call of a session now marks the turn's file
+  (`ledgr_mcp.py` `mark_turn`: `resolve_asks`, `open_asks` and `parked_questions` as well as
+  `declare_asks`), and a marked turn gets no model call. In the session, seven of the ten undeclared items
+  came from turns in which the agent had called `resolve_asks`. A block that parses gates as before; one
+  that does not parse declares nothing and does not gate. `extract.mode: "always-model"` reads as
+  `block-first`.
+- The model is shown RECORDED ASKS (handles and texts, open and recently closed, no state) in place of
+  OPEN ASKS and RECENTLY DISMISSED.
+- Dropped after the model, each with a reason (`drop_recorded`): an `optional` ask; one the model marked
+  as recorded; one with a recorded ask's text; one whose text names an issued handle; one whose quote sits
+  only inside a code fence or a block quote.
+- `extract-system.txt`, whole: an offer or a suggestion is no longer an ask (this reverses 2026-11-05's
+  "offers as optional"; the schema's levels are blocking and needed), nor is a status line, a step for
+  someone else or another session, fenced or quoted text, a conditional or future step, text that says
+  nothing is needed yet, or a mention of a recorded ask; one procedure is one ask.
+- The fixtures `offer` and `closer` now expect no ask; `mixed`, `politeblocker` and `reask` no offer and
+  no re-raise. Suites: hooks 235 to 239, MCP 181 to 189.
+- Live, the new prompt's first runs (three, under one cent in all): the changed fixtures return no offer;
+  of the corpus's 13 live cases, 10 pass and three still come back on every run: a status line worded
+  "your call", a third party's sign-off, and one procedure returned in two parts. `reask` returns nothing
+  but fails its `dropped_min`, because the model left one out where the fixture expected a mark. The
+  wording is tuned in a later commit.
+- Corpus: `23 cases at 3: 8 passing, 15 failing as expected`.
+
+### 88d0c29: asks, declared first (2 of 8), the extractor can no longer change a recorded ask
 
 - `store.js` `on_asks`: an `asks` event that is not a declaration (`tool`, `block`) now makes a new item or
   does nothing. It no longer updates an open ask in place, moves its anchor, refreshes `updatedAt` or

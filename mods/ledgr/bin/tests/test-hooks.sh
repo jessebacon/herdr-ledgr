@@ -154,20 +154,22 @@ t "recorded pid alive but now another program (pid reuse): accepted" test "$(jq 
 
 echo "== extractor (no key)"
 S2=33333333-0000-0000-0000-000000000002; S3=33333333-0000-0000-0000-000000000003; S4=33333333-0000-0000-0000-000000000004
-S7=33333333-0000-0000-0000-000000000007; S8=33333333-0000-0000-0000-000000000008
+S7=33333333-0000-0000-0000-000000000007; S8=33333333-0000-0000-0000-000000000008; S9=33333333-0000-0000-0000-000000000009
 LONG="I finished the migration and the tests pass. Before I merge, decide whether to squash the 14 commits or keep them, and send me the staging URL."
 T0=$(now); run Stop "$(J $S2 "$TP" "$LONG")"; T1=$(now)
 run Stop "$(J $S3 "$TP" "$(cat "$BIN/tests/fixtures/blocks/valid.md")")"
 run Stop "$(J $S4 "$TP" "Short reply.")"
 run Stop "$(J $S7 "$TP" "$(cat "$BIN/tests/fixtures/blocks/empty4.md") Then decide whether to keep the old cron job running.")"
 run Stop "$(J $S8 "$TP" "$(cat "$BIN/tests/fixtures/blocks/broken.md")")"
+run Stop "$(J $S9 "$TP" "$(cat "$BIN/tests/fixtures/blocks/empty4.md")"$'\n'"Then decide whether to keep the old cron job running.")"
 ms=$($PYQ -I -c "print(int(($T1-$T0)*1000))")
 t "Stop hook returns at once (${ms} ms incl. two python timers)" test "$ms" -lt 600
-for s in $S2 $S3 $S4 $S7 $S8; do wait_ev $s asks; done
+for s in $S2 $S3 $S4 $S7 $S8 $S9; do wait_ev $s asks; done
 t "no key, no block: source error, 'no credential', detail names the Keychain item" jq -e '.[0] | .source=="error" and .error=="no credential" and (.error_detail|test("no keychain item")) and .asks==[] and (.passage_hash|length)==12 and .provider=="anthropic"' <<<"$(ev $S2 asks)"
 t "no key, valid non-empty block: block asks processed (3, hash, origin)" jq -e '.[0] | .source=="block" and (.asks|length)==3 and all(.asks[]; (.hash|length)==12 and .origin=="extract_block") and .error==null' <<<"$(ev $S3 asks)"
 t "short message: source skip" jq -e '.[0].source=="skip"' <<<"$(ev $S4 asks)"
 t "empty block falls through to the model (here: no credential)" jq -e '.[0] | .source=="error" and .error=="no credential"' <<<"$(ev $S7 asks)"
+t "an empty block ([]) that closes parses and gates (Asks.md 4.1): source skip, gate block, no model call" jq -e '.[0] | .source=="skip" and .gate=="block" and .block_found==true and .error==null and .provider==null and .asks==[]' <<<"$(ev $S9 asks)"
 t "invalid block falls through to the model, block_error kept" jq -e '.[0] | .source=="error" and .error=="no credential" and (.block_error|startswith("block:"))' <<<"$(ev $S8 asks)"
 t "extractor left no temp files" test -z "$(find "$D/tmp" \( -name '.stop.*' -o -name '.req.*' \) 2>/dev/null)"
 
@@ -511,8 +513,9 @@ t "...prompt_id null when not given" jq -e '.prompt_id==null and .session_id=="s
 echo "== hybrid re-injection (instruct_reinject)"
 # A fake OpenAI-compatible server stands in for the model: a message with BLOCKER yields one blocking
 # ask, one with NEEDED one needed ask, anything else none.
-R="$ROOT/reinject"; RO="$ROOT/reinject-off"; mkdir -p "$R" "$RO"; PORTF="$ROOT/fake-port"
-$PYQ -I - "$PORTF" <<'PY' &
+R="$ROOT/reinject"; RO="$ROOT/reinject-off"; mkdir -p "$R" "$RO"; PORTF="$ROOT/fake-port"; FAKEREQ="$ROOT/fake-requests"
+: >"$FAKEREQ"
+$PYQ -I - "$PORTF" "$FAKEREQ" <<'PY' &
 import json, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 class H(BaseHTTPRequestHandler):
@@ -520,6 +523,8 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
         msg = body["messages"][-1]["content"]
+        with open(sys.argv[2], "a") as f:                     # every request the fake provider receives
+            f.write(json.dumps(msg) + "\n")
         asks = []
         if "BLOCKER" in msg:
             asks = [{"text": "Give me the production database password.", "kind": "provide", "level": "blocking",
@@ -587,6 +592,17 @@ out=$(rstart "$R" t75 $RC compact)
 t "SessionStart (compact) with a mark: prints the instruction once and clears the mark" test "$out" = "$INSTR" -a "$(flag "$R" $RC)" = none
 out=$(rprompt "$R" t75 $RC c2 "next")
 t "...so the next prompt prints nothing" test -z "$out"
+# The gate (Asks.md 4.1, 5.1): a turn in which the agent called a ledgr tool (here resolve_asks alone: the server's
+# mark, a turn file with no asks) is never extracted, though its reply would give the model a blocker.
+RG=99999999-0000-0000-0000-0000000000b6
+rstart "$R" t76 $RG >/dev/null; rprompt "$R" t76 $RG g1 "yes, go ahead" >/dev/null
+mkdir -p "$R/mcp/$RG"
+printf '{"v": 1, "session_id": "%s", "terminal": "t76", "turn": 1, "calls": 0, "tools": {"declare_asks": 0, "resolve_asks": 1, "open_asks": 0, "parked_questions": 0}, "event_ids": [], "synthetic": false, "pointer": null, "asks": [], "handles": null}' $RG >"$R/mcp/$RG/1.json"
+nreq=$(( $(wc -l <"$FAKEREQ") ))
+rstop "$R" t76 $RG "GATEDTURN closed. I stopped here. I need the production database password (BLOCKER). Nothing else is left to do."; rwait "$R" $RG
+t "a turn file with no asks (the agent called resolve_asks, declared nothing): source tool, gate tool, no asks" jq -e '.[0] | .source=="tool" and .gate=="tool" and .provider=="mcp" and .model==null and .asks==[] and .error==null' <<<"$(rev "$R" $RG asks)"
+t "...and the fake provider received no request (none at all since, none naming the turn)" bash -c 'test "$(( $(wc -l <"$1") ))" -eq "$2" && ! grep -q GATEDTURN "$1"' _ "$FAKEREQ" "$nreq"
+t "...hook.log counts it: source=tool asks=0" grep -q "t76 extract $RG turn=1 source=tool asks=0" "$R/log/hook.log"
 kill $FAKE 2>/dev/null; wait $FAKE 2>/dev/null
 
 echo "== handoff modes (asks.handoff: ledgr | both | prose)"

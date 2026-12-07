@@ -33,8 +33,12 @@ call from terminals/<t>.json, because the hooks may map it after the server star
 Tools: declare_asks(items), resolve_asks(handles, note?), open_asks(), parked_questions().
 Every declare_asks item needs a summary (2026-11-23: what the user must do, readable without the reply;
 ledgr_asks.summary_of): a call with an item that has none is refused whole, with nothing written.
-declare_asks writes ledgr-data/mcp/<session>/<turn>.json (the turn's declaration: call count, event
-ids, asks, handles); a second call in the same turn sets `replaces_turn: true` on its event. After
+Every tool call of a resolved session that is not off first marks the turn (mark_turn,
+docs/design/Asks.md 5.1): it creates ledgr-data/mcp/<session>/<turn>.json or adds one to its `tools`
+counts, so the Stop hook makes no model call for a turn in which the agent called any ledgr tool.
+declare_asks writes the turn's declaration into that file (call count, event ids, asks, handles, the
+marks kept); a second declare_asks in the same turn (one that spooled before it: `calls`) sets
+`replaces_turn: true` on its event. After
 emitting it waits up to LEDGR_MCP_WAIT_MS (default 2500) for the writer to ingest the event and reads
 the handles from snapshot.json; when an event waits (over 5 s with store.json not written since) it
 does not wait: the writer is behind (its claim in Herdr's shared.json shows it at work, or nothing says
@@ -675,6 +679,11 @@ class Server:
         try:
             ctx = self.who.resolve()
             off = None if ctx.get("error") else self.off_state(ctx)
+            if not ctx.get("error") and not off:
+                try:                               # the gate's mark first, whatever the tool then answers
+                    self.mark_turn(ctx["session_id"], ctx["turn"], name, ctx.get("terminal"), ctx.get("synthetic"))
+                except Exception as ex:
+                    log(f"mark {name} failed: {ex!r}")
             res = self.off_result(name, ctx, off) if off else self.tools[name](args, ctx)
         except Exception as ex:
             log(f"tool {name} failed: {ex!r}\n{traceback.format_exc()}")
@@ -834,7 +843,10 @@ class Server:
         ev_id, replaces, calls, prev_n = None, False, 0, 0
         with C.Lock("mcp-" + sid):
             prev = C.read_json(state_path)
-            replaces = isinstance(prev, dict) and prev.get("turn") == turn and prev.get("session_id") == sid
+            same = isinstance(prev, dict) and prev.get("turn") == turn and prev.get("session_id") == sid
+            # The turn's file may hold only the gate's mark (mark_turn, this call's own among them): a call
+            # replaces the turn's items only after a declare_asks of the turn spooled an event (calls).
+            replaces = same and int(prev.get("calls") or 0) > 0
             prev_n = len(prev.get("asks") or []) if replaces else 0
             calls = (int(prev.get("calls") or 0) if replaces else 0) + 1
             if asks or (replaces and not items):
@@ -849,12 +861,14 @@ class Server:
                     res["agent"] = self.client.get("name") if isinstance(self.client.get("name"), str) else "other"
                 ev_id = S.asks(t, sid, turn=turn, prompt_id=ctx.get("prompt_id"), message_uuid=None,
                                api_message_id=None, passage_hash=None, result=res)
-                C.write_json(state_path, {
-                    "v": 1, "session_id": sid, "terminal": t, "turn": turn, "calls": calls,
-                    "event_ids": ((prev.get("event_ids") or []) if replaces else []) + [ev_id],
-                    "synthetic": ctx["synthetic"], "updated_at": C.now_ms(), "pointer": pointer,
-                    "asks": [dict(a) for a in asks],     # the event's asks, whole: the Stop hook re-emits them
-                    "handles": None})
+                st = {"v": 1, "session_id": sid, "terminal": t, "turn": turn, "calls": calls,
+                      "event_ids": ((prev.get("event_ids") or []) if replaces else []) + [ev_id],
+                      "synthetic": ctx["synthetic"], "updated_at": C.now_ms(), "pointer": pointer,
+                      "asks": [dict(a) for a in asks],     # the event's asks, whole: the Stop hook re-emits them
+                      "handles": None}
+                if same and isinstance(prev.get("tools"), dict):
+                    st["tools"] = prev["tools"]           # the gate's counts (mark_turn), kept
+                C.write_json(state_path, st)
                 self.prune(os.path.dirname(state_path))
             else:
                 calls -= 1                         # nothing written: the turn's call count stands
@@ -1099,6 +1113,32 @@ class Server:
             c.sort(key=lambda it: ((it.get("anchor") or {}).get("turn") == turn, it.get("updatedAt") or 0))
             out.append(c[-1]["handle"] if c else None)
         return out
+
+    def mark_turn(self, sid, turn, tool, terminal=None, synthetic=False):
+        """The gate's mark (docs/design/Asks.md 5.1, R2): every tool call of a session that resolved and is
+        not off creates the turn's file, mcp/<session>/<turn>.json, or adds one to its `tools[tool]`, under
+        the lock declare_asks writes it under; a declare_asks that is then refused (no summary, every item
+        rejected) is marked too. The Stop hook finds the file (ledgr_extract.tool_declaration) and makes no
+        model call for the turn: a turn in which the agent called resolve_asks, open_asks or
+        parked_questions and declared nothing settles as source "tool" with no asks. A file this server
+        made before (a declare_asks of the same turn) keeps everything else; one of another turn or session
+        is replaced. Prunes the folder as declare_asks does (KEEP_TURNS)."""
+        path = C.path("mcp", safe(sid), f"{turn}.json")
+        with C.Lock("mcp-" + sid):
+            prev = C.read_json(path)
+            same = isinstance(prev, dict) and prev.get("turn") == turn and prev.get("session_id") == sid
+            st = dict(prev) if same else {"v": 1, "session_id": sid, "terminal": terminal, "turn": turn, "calls": 0,
+                                           "event_ids": [], "synthetic": bool(synthetic), "pointer": None,
+                                           "asks": [], "handles": None}
+            tools = dict.fromkeys(("declare_asks", "resolve_asks", "open_asks", "parked_questions"), 0)
+            if isinstance(st.get("tools"), dict):
+                tools.update({k: v for k, v in st["tools"].items() if isinstance(v, int) and not isinstance(v, bool)})
+            tools[tool] = tools.get(tool, 0) + 1
+            st["tools"], st["updated_at"] = tools, C.now_ms()
+            if not isinstance(st.get("asks"), list):
+                st["asks"] = []
+            C.write_json(path, st)
+            self.prune(os.path.dirname(path))
 
     def prune(self, d):
         try:

@@ -8,22 +8,29 @@ provider, usage, ms, error, block_error, extract_request_id, [error_detail], [tr
   every ask (required in asks.schema.json); a block item or a tool declaration carries its own, which
   goes through unchanged (ledgr_asks.summary_of); none, and the key is left out.
   `rejected`: why asks were dropped for an unknown level (block or model), when any were.
-  0. the turn was declared by tool (bin/mcp's declare_asks left ledgr-data/mcp/<session>/<turn>.json)
-     and the reply has no valid non-empty block (a block is the newer statement and wins): source
-     "tool", no model call, no re-injection. The declared asks are validated again with their quotes
-     checked against the whole turn's text (`turn_text`: every assistant text of the turn, since the
-     agent may write the quoted sentence before the call: the adapter's turn file; msg is added only
-     when the turn text lacks it, whole_text), and go out with
-     replaces_turn true, so the writer settles them with the turn's message uuid;
-  1. under 40 characters: source "skip";
-  2. parse_block: only a valid NON-EMPTY ledgr-asks block settles it (block-first mode, no model
-     call); an empty or invalid block falls through to the model;
-  3. otherwise the configured provider (bin/providers) on the message with the block removed, with
-     the session's open and recently dismissed asks listed so a re-raised ask comes back with
-     repeat_of instead of as a new item;
-  4. every result goes through ledgr_asks.validate (quotes checked against the message, repeat_of
-     checked against the listed handles);
-  5. always-model: union, block asks win; block-only: never calls a model.
+  The gate (docs/design/Asks.md 4.1, R2: no extraction in a turn in which the agent called a ledgr tool
+  or wrote a block ledgr could read), in this order:
+  1. the turn file exists (bin/mcp marks ledgr-data/mcp/<session>/<turn>.json at every ledgr tool call
+     of the session: declare_asks, resolve_asks, open_asks, parked_questions; with asks or without) and
+     the reply has no valid non-empty block (a block is the newer statement and wins): source "tool",
+     gate "tool", no model call, whatever the reply's length or extract.mode, no re-injection. The
+     declared asks (none: an empty list) are validated again with their quotes checked against the whole
+     turn's text (`turn_text`: every assistant text of the turn, since the agent may write the quoted
+     sentence before the call: the adapter's turn file; msg is added only when the turn text lacks it,
+     whole_text), and go out with replaces_turn true, so the writer settles them with the turn's
+     message uuid;
+  2. under 40 characters: source "skip";
+  3. a block that parses (parse_block: found and valid): with items, source "block"; an empty JSON array,
+     source "skip", gate "block". No model call. A block that does not parse declares nothing and does
+     not gate;
+  4. block-only: "skip". Otherwise the configured provider (bin/providers) on the message with the block
+     removed, with the session's recorded asks listed (session_asks, user_text: RECORDED ASKS). Every
+     result goes through ledgr_asks.validate (quotes checked against the message, repeat_of checked
+     against the recorded handles), then drop_recorded (R3, R4): an optional ask, one marked repeat_of,
+     one with a recorded ask's text, one whose text names a recorded handle, one whose quote stands only
+     inside a code fence or a block quote; `dropped` says each, at most MAX_DROPPED.
+  extract.mode "always-model" reads as "block-first": its one effect, the model beside a valid block, is
+  what R2 ends. extract.audit_rate is unchanged (the audit logs and spools nothing).
 Adapters add the agent-specific parts (message ids, emitting the events).
 
 session_items(sid) is how every Python reader (this module, bin/mcp) reads a session's items:
@@ -45,10 +52,23 @@ import parse_block  # noqa: E402
 import providers  # noqa: E402
 
 MIN_CHARS = 40
+# recorded_asks' caps, for its callers in bin/mcp (declare_asks, open_asks) and tool_asks; the extractor
+# reads session_asks, which has none (Asks.md 4.2).
 MAX_OPEN = 30
 MAX_DISMISSED = 15
 DISMISSED_DAYS = 7
 OPEN_STATES = (None, "open", "deferred", "answered")
+CLOSED_STATES = ("resolved", "dismissed")           # store.js isClosed
+RECORDED_DAYS = 7                                   # a closed ask counts as recorded this long (Asks.md 4.2, 12.1)
+MAX_SHOWN = 40                                      # recorded asks listed to the model
+MAX_DROPPED = 10                                    # drops said in the result
+DISMISSED_HOW = {"lapse": "lapsed", "clear": "cleared"}   # store.js closedHow for a dismissed ask (else "dismissed")
+# A handle named in a text: A<n>, not inside a longer word (drop_recorded, row 4).
+HANDLE_TOKEN = re.compile(r"(?<![A-Za-z0-9_])A(\d+)(?![A-Za-z0-9_])")
+# outside_fences: a fence opens at a line of at most three spaces, then three or more backticks or tildes;
+# a block quote line is at most three spaces, then ">".
+FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+QUOTE_LINE = re.compile(r"^ {0,3}>")
 # Retention Phase 2 (cold sessions): the names the mod writes (config.js COLD_NAME, store.js COLD_FORMAT)
 # and what store.js snapshot() keeps of an item (OPEN_STATES there, plus dismissed within 7 days).
 COLD_NAME = re.compile(r"^(.+)\.(\d{13})-([0-9a-z]{6})\.json$")
@@ -164,6 +184,12 @@ def session_items(sid, snapshot_path=None, now_ms=None):
     else None)}. A read that fails reads snapshot.json once more first: a thaw may have moved on (the
     file then stays at least an hour after it, so a snapshot that names it finds it). With no sid, every
     item of the snapshot, as before. Read-only."""
+    return _session_read(sid, snapshot_path, now_ms)[:2]
+
+
+def _session_read(sid, snapshot_path=None, now_ms=None):
+    """session_items' (items, cold), and the snapshot.json it read last ({} when none): session_asks takes
+    the snapshot's threshold from it without reading the file again."""
     path = snapshot_path or C.path("snapshot.json")
     now_ms = now_ms or C.now_ms()
     for attempt in range(2):
@@ -173,11 +199,11 @@ def session_items(sid, snapshot_path=None, now_ms=None):
         items = list(items.values()) if isinstance(items, dict) else items if isinstance(items, list) else []
         items = [it for it in items if isinstance(it, dict)]
         if not sid:
-            return items, None
+            return items, None, snap
         mine = [it for it in items if session_of(it) == sid]
         ent = (snap.get("cold") if isinstance(snap.get("cold"), dict) else {}).get(sid)
         if not isinstance(ent, dict):
-            return mine, None
+            return mine, None, snap
         file = ent.get("file") if isinstance(ent.get("file"), str) else None
         fault = ent.get("fault") if isinstance(ent.get("fault"), str) and ent.get("fault") else None
         rec, error = cold_record(sid, file, os.path.dirname(os.path.abspath(path)))
@@ -190,8 +216,72 @@ def session_items(sid, snapshot_path=None, now_ms=None):
                 c = snapshot_copy(it, now_ms)
                 if c is not None:
                     mine.append(c)
-        return mine, cold
-    return [], None                           # not reached
+        return mine, cold, snap
+    return [], None, {}                       # not reached
+
+
+def _handle_num(h):
+    try:
+        return int(str(h)[1:])
+    except ValueError:
+        return 0
+
+
+def session_asks(sid, snapshot_path=None, now_ms=None):
+    """This session's agent asks as the extractor reads them (Asks.md 4.2, 5.5): {rows, closed, next,
+    threshold, cold}. Read-only.
+
+    rows: the session's agent asks from session_items (a cold session's from its file, filtered as the
+    snapshot is) that have a handle and a text, in the snapshot's order. closed: [{h, how, turn, at, text}],
+    newest first by `at` (resolvedAt, else updatedAt). next: the session's handle counter. threshold: the
+    snapshot's, else config.json's extract.threshold, else needed. cold: session_items'.
+    On a snapshot.json that carries no `asks` map, no `state` and no `counted` (every writer before Asks.md
+    commits 6 and 7, so every snapshot today), the older-snapshot fallbacks: closed is the session's
+    dismissed rows alone (the snapshot carries no resolved item; `how` as store.js closedHow words a
+    dismissed one), next is None, and the rows carry no verdict."""
+    now_ms = now_ms or C.now_ms()
+    items, cold, snap = _session_read(sid, snapshot_path, now_ms)
+    rows = [it for it in items if it.get("direction") == "agent_to_human" and (not sid or session_of(it) == sid)
+            and isinstance(it.get("handle"), str) and A.HANDLE.match(it["handle"]) and isinstance(it.get("text"), str)]
+    closed = []
+    for it in rows:
+        if it.get("status") != "dismissed":
+            continue
+        at = it.get("resolvedAt") if it.get("resolvedAt") is not None else it.get("updatedAt")
+        closed.append({"h": it["handle"], "how": DISMISSED_HOW.get(it.get("dismissedBy"), "dismissed"),
+                       "turn": it.get("resolvedTurn"), "at": int(_num(at)), "text": it["text"]})
+    closed.sort(key=lambda c: c["at"], reverse=True)
+    th = snap.get("threshold")
+    if not (isinstance(th, str) and th in A.LEVELS):
+        cfg = C.read_json(C.path("config.json"), {})
+        ex = cfg.get("extract") if isinstance(cfg, dict) and isinstance(cfg.get("extract"), dict) else {}
+        th = str(ex.get("threshold") or "").strip().lower()
+        th = th if th in A.LEVELS else "needed"
+    return {"rows": rows, "closed": closed, "next": None, "threshold": th, "cold": cold}
+
+
+def recorded_of(rec, now_ms=None):
+    """4.2's recorded asks of a session_asks result, as [{h, text, id, status}]: every row that is not closed
+    (highest handle first), then every closed entry whose `at` is within RECORDED_DAYS (newest first); each
+    handle once. user_text lists the first MAX_SHOWN of them; drop_recorded and the validator's known
+    handles take them all."""
+    now_ms = now_ms or C.now_ms()
+    rows = rec.get("rows") or []
+    by_h = {it["handle"]: it for it in rows}
+    out, seen = [], set()
+    for it in sorted((it for it in rows if it.get("status") not in CLOSED_STATES), key=lambda it: -_handle_num(it["handle"])):
+        if it["handle"] not in seen:
+            seen.add(it["handle"])
+            out.append({"h": it["handle"], "text": it["text"], "id": it.get("id"), "status": it.get("status") or "open"})
+    for c in rec.get("closed") or []:
+        h = c.get("h") if isinstance(c, dict) else None
+        if not isinstance(h, str) or h in seen or now_ms - _num(c.get("at")) > RECORDED_DAYS * 86400_000:
+            continue
+        seen.add(h)
+        row = by_h.get(h) or {}
+        out.append({"h": h, "text": c.get("text") if isinstance(c.get("text"), str) else row.get("text") or "",
+                    "id": row.get("id"), "status": row.get("status") or "closed"})
+    return out
 
 
 def recorded_asks(sid, snapshot_path=None, now_ms=None, items=None):
@@ -288,13 +378,15 @@ def whole_text(turn_text, msg):
     return "\n\n".join(x for x in (turn_text, msg) if x)
 
 
-def user_text(prose, rec, open_, dismissed, max_chars):
+def user_text(prose, rec, recd, max_chars, now_ms=None):
+    """What the model is shown (Asks.md 4.2): the session line, RECORDED ASKS (`recd`, session_asks'
+    result: `<handle>: <text, 200 characters>` per line, live rows first, highest handle first, then closed
+    ones, newest first, at most MAX_SHOWN; no state, no origin), then the message."""
     lines = [f"SESSION: {rec.get('session_name') or 'unnamed'} ({rec.get('repo') or '?'}, {rec.get('cwd') or '?'})"]
-    lines.append("OPEN ASKS (already recorded for this session):" if open_ else "OPEN ASKS: none")
-    lines += [f"{h}: {t}" for h, t in open_]
-    lines.append("RECENTLY DISMISSED ASKS (closed by the user; list one again only if this message raises it again):"
-                 if dismissed else "RECENTLY DISMISSED ASKS: none")
-    lines += [f"{h}: {t}" for h, t in dismissed]
+    shown = recorded_of(recd, now_ms)[:MAX_SHOWN]
+    lines.append("RECORDED ASKS (already in ledgr for this session; never list one again):" if shown
+                 else "RECORDED ASKS: none")
+    lines += [f"{r['h']}: {C.squash(r['text'])[:200]}" for r in shown]
     body = prose
     if len(body) > max_chars:
         body = body[-max_chars:]
@@ -303,12 +395,89 @@ def user_text(prose, rec, open_, dismissed, max_chars):
     return "\n".join(lines)
 
 
+def outside_fences(prose):
+    """The message without its fenced blocks and its block-quote lines (Asks.md 4.2): a fence opens at a
+    line of at most three spaces then three or more backticks or tildes, and runs to the closing fence of the
+    same character and at least that length (a line of only that, trailing space allowed), or to the end; a
+    block-quote line is at most three spaces, then ">"."""
+    out, close = [], None
+    for line in (prose or "").split("\n"):
+        if close is not None:
+            if close.match(line):
+                close = None
+            continue
+        m = FENCE_OPEN.match(line)
+        if m:
+            close = re.compile(r"^ {0,3}" + re.escape(m.group(1)[0]) + "{" + str(len(m.group(1))) + r",}[ \t]*$")
+            continue
+        if not QUOTE_LINE.match(line):
+            out.append(line)
+    return "\n".join(out)
+
+
+def _names_handle(text, nxt, handles):
+    """The first token A<n> of `text` (not inside a longer word) that names an issued handle: n below the
+    session's counter `nxt`, or, without one, a recorded handle. Else None."""
+    for m in HANDLE_TOKEN.finditer(text or ""):
+        n = int(m.group(1))
+        if nxt is not None:
+            if 1 <= n < nxt:
+                return f"A{n}"
+        elif m.group(0) in handles:
+            return m.group(0)
+    return None
+
+
+def drop_recorded(asks, prose, rec, now_ms=None):
+    """-> (kept, dropped). The extractor never re-raises (R3) and never returns what R4 rules out: an ask
+    is dropped, first match, when (1) its level is optional, (2) it is marked repeat_of a recorded handle,
+    (3) its norm_key(text) equals a recorded ask's, (4) its text names an issued handle (_names_handle), or
+    (5) its verified quote is in the message but not in outside_fences(prose). A candidate whose quote did
+    not verify is kept. `rec` is session_asks' result; each drop is {text, reason}."""
+    recd = recorded_of(rec, now_ms)
+    by_key = {}
+    for r in recd:
+        by_key.setdefault(A.norm_key(r["text"]), r["h"])
+    by_key.pop("", None)
+    handles = {r["h"] for r in recd}
+    nxt = rec.get("next") if isinstance(rec.get("next"), int) and not isinstance(rec.get("next"), bool) else None
+    whole, outside = C.squash(prose or ""), None
+    kept, dropped = [], []
+    for a in asks:
+        why, key = None, A.norm_key(a.get("text") or "")
+        if a.get("level") == "optional":
+            why = "optional"
+        elif a.get("repeat_of_handle"):
+            why = f"marked {a['repeat_of_handle']}"
+        elif key in by_key:
+            why = f"same text as {by_key[key]}"
+        else:
+            named = _names_handle(a.get("text"), nxt, handles)
+            if named:
+                why = f"names {named}"
+            elif a.get("quote"):
+                q = C.squash(a["quote"])
+                if outside is None:
+                    outside = C.squash(outside_fences(prose))
+                if q and q in whole and q not in outside:
+                    why = "fenced"
+        if why:
+            dropped.append({"text": a.get("text"), "reason": why})
+        else:
+            kept.append(a)
+    return kept, dropped
+
+
 def model_asks(prose, cfg, rec, sid, snapshot_path=None):
-    """Call the configured provider; returns (asks, provider_result)."""
+    """Call the configured provider on `prose` with this session's recorded asks listed (session_asks,
+    user_text); returns (asks, provider_result). The model's asks go through ledgr_asks.validate (known: every
+    recorded handle) and then drop_recorded; provider_result["dropped"] says each drop, at most MAX_DROPPED."""
     max_chars = int((cfg.get("extract") or {}).get("max_chars") or 60000)
     system = C.read_text(os.path.join(C.LIB, "extract-system.txt"))
-    open_, dismissed, known = recorded_asks(sid, snapshot_path)
-    r = providers.call(cfg, system, user_text(prose, rec, open_, dismissed, max_chars), A.schema())
+    now_ms = C.now_ms()
+    recd = session_asks(sid, snapshot_path, now_ms)
+    known = {r["h"]: {"id": r["id"], "status": r["status"]} for r in recorded_of(recd, now_ms)}
+    r = providers.call(cfg, system, user_text(prose, rec, recd, max_chars, now_ms), A.schema())
     r["truncated"] = len(prose) > max_chars
     if not r.get("ok"):
         return [], r
@@ -322,6 +491,8 @@ def model_asks(prose, cfg, rec, sid, snapshot_path=None):
     asks = A.validate(items, prose, "extract_model", known, rejected=rejected)
     if rejected:
         r["rejected"] = rejected
+    asks, dropped = drop_recorded(asks, prose, recd, now_ms)
+    r["dropped"] = dropped[:MAX_DROPPED]
     return asks, r
 
 
@@ -329,6 +500,8 @@ def extract(msg, cfg, rec, sid, snapshot_path=None, turn=None, turn_text=None):
     t0 = time.monotonic()
     ex = cfg.get("extract") or {}
     mode = ex.get("mode") or "block-first"
+    if mode == "always-model":
+        mode = "block-first"                  # Asks.md 4.1: its one effect, the model beside a valid block, R2 ends
     res = {"source": None, "asks": [], "model": None, "provider": None, "usage": None, "ms": 0,
            "error": None, "block_error": None, "extract_request_id": None}
 
@@ -348,14 +521,19 @@ def extract(msg, cfg, rec, sid, snapshot_path=None, turn=None, turn_text=None):
 
     decl = tool_declaration(sid, turn)
     pb = parse_block.parse(msg or "")
-    if decl is not None and not (pb["found"] and pb["valid"] and pb["asks"]):
-        res.update(source="tool", provider="mcp", replaces_turn=True, quotes="verified", tool_calls=decl.get("calls"))
+    block_ok = pb["found"] and pb["valid"] and len(pb["asks"]) > 0     # a valid non-empty block
+    # 1. The gate: the agent called a ledgr tool this turn (its turn file, asks or none) and wrote no valid
+    # non-empty block. No model call, whatever the reply's length or extract.mode.
+    if decl is not None and not block_ok:
+        res.update(source="tool", gate="tool", provider="mcp", replaces_turn=True, quotes="verified",
+                   tool_calls=decl.get("calls"))
         res["asks"] = tool_asks(decl, sid, turn, whole_text(turn_text, msg), snapshot_path)
         if pb.get("pointer"):
             res["pointer"] = pb["pointer"]
         if pb["found"]:
             res["block_found"], res["block_error"] = True, pb["error"]
         return done()
+    # 2. Too short to ask anything.
     if len((msg or "").strip()) < MIN_CHARS:
         res["source"] = "skip"
         return done()
@@ -364,20 +542,20 @@ def extract(msg, cfg, rec, sid, snapshot_path=None, turn=None, turn_text=None):
         res["block_form"] = pb["form"]                                  # bullets | json | mixed
     if pb.get("pointer"):
         res["pointer"] = pb["pointer"]                                  # "ledgr: N items for you, M blocking"
-    block_ok = pb["found"] and pb["valid"] and len(pb["asks"]) > 0     # only a non-empty block counts
     if pb["found"] and not pb["valid"]:
         res["block_error"] = pb["error"]
     if pb.get("rejected"):
         res["rejected"] = pb["rejected"][:10]
 
-    if mode == "block-only":
-        res["source"], res["asks"] = ("block", pb["asks"]) if block_ok else ("skip", [])
-        return done()
-
-    if block_ok and mode != "always-model":                 # block-first (the default)
+    # 3. A block that parses gates, with items or as an empty JSON array ("no asks"). One that does not parse
+    # declares nothing and does not gate (Asks.md 12.3).
+    if pb["found"] and pb["valid"]:
+        if not block_ok:
+            res.update(source="skip", gate="block")
+            return done()
         res["source"], res["asks"] = "block", pb["asks"]
         rate = float(ex.get("audit_rate") or 0)
-        if rate > 0 and random.random() < rate:
+        if mode != "block-only" and rate > 0 and random.random() < rate:
             asks, r = model_asks(pb["prose"], cfg, rec, sid, snapshot_path)
             if r.get("ok"):
                 have = {A.norm_key(a["text"]) for a in pb["asks"]}
@@ -388,21 +566,16 @@ def extract(msg, cfg, rec, sid, snapshot_path=None, turn=None, turn_text=None):
                                  ensure_ascii=False), name="extract-audit.jsonl")
         return done()
 
+    # 4. block-only never calls a model; otherwise the model, then the drops (model_asks).
+    if mode == "block-only":
+        res["source"] = "skip"
+        return done()
     asks, r = model_asks(pb["prose"], cfg, rec, sid, snapshot_path)
     take(r)
     if not r.get("ok"):
         res["error"] = r.get("error") or "model call failed"
-        if block_ok:                                          # always-model: the block still counts
-            res["source"], res["asks"] = "block", pb["asks"]
-        else:
-            res["source"] = "error"
+        res["source"] = "error"
         return done()
-    if block_ok:                                              # always-model union: block wins
-        keys = {A.norm_key(a["text"]) for a in pb["asks"]}
-        quotes = {C.squash(a["quote"]) for a in pb["asks"] if a.get("quote")}
-        extra = [a for a in asks if A.norm_key(a["text"]) not in keys
-                 and not (a.get("quote") and C.squash(a["quote"]) in quotes)]
-        res["source"], res["asks"] = "block", pb["asks"] + extra
-    else:
-        res["source"], res["asks"] = "model", asks
+    res["source"], res["asks"] = "model", asks
+    res["dropped"] = r.get("dropped") or []
     return done()

@@ -1,3 +1,4 @@
-{"args": ["--session", "fixture-reask", "--snapshot", "reask.snapshot.json"],
+{"note": "both asks of the message are recorded (A2 open, A4 dismissed): the model marks them repeat_of and both are dropped, so nothing is returned (Asks.md 4.2, R3)",
+ "args": ["--session", "fixture-reask", "--snapshot", "reask.snapshot.json"],
  "offline": {"source": "error", "error": "no credential"},
- "live": {"source": "model", "summary_all": true, "count": 2, "repeat_of": ["rq_0b9d3c1e-2a64-4c55-9f13-7a2d5e6f8a01", "rq_5c7e9a20-1d3b-4f6e-8a90-b1c2d3e4f5a6"]}}
+ "live": {"source": "model", "count": 0, "dropped_min": 2}}

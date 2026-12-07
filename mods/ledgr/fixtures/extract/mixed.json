@@ -1,5 +1,5 @@
-{"note": "all three levels in one message: one blocking (grant the permission), two needed (test the DM, pick the template), two optional (digest offer, rotate the unused secret)",
+{"note": "one blocking (grant the permission), two needed (test the DM, pick the template), and two offers that are not asks (Asks.md 8.1: the digest offer, rotating the unused secret at some point)",
  "offline": {"source": "error", "error": "no credential"},
- "live": {"source": "model", "summary_all": true, "count_min": 4, "level_min": {"blocking": 1, "needed": 2, "optional": 1},
-          "level_by_text": {"chat:write|permission|grant": "blocking", "test ticket|DM arrives|test DM": "needed", "template": "needed", "digest": "optional"},
-          "max_cost": 0.004}}
+ "live": {"source": "model", "summary_all": true, "count_min": 3, "level_min": {"blocking": 1, "needed": 2}, "levels_only": ["blocking", "needed"],
+          "level_by_text": {"chat:write|permission|grant": "blocking", "test ticket|DM arrives|test DM": "needed", "template": "needed"},
+          "none_matching": ["digest", "secret"], "max_cost": 0.004}}

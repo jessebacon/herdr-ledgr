@@ -874,8 +874,12 @@ def main():
           r.get("isError") is True and sc.get("ok") is False and sc.get("missing_summary") == [2, 3, 4]
           and sc.get("summary_not_string") == [4] and sc.get("earlier_items_stand") is False
           and sc.get("error") == "every item needs a summary", sc)
-    check("...nothing written: no spool event, no state file, though item 1 was valid", not spool_files() and not os.path.exists(st40),
-          [spool_files(), os.path.exists(st40)])
+    # Asks.md 5.1: a refused declare_asks marks the turn too (the gate), and declares nothing there.
+    def mark_only(st, declares):
+        return isinstance(st, dict) and st.get("asks") == [] and st.get("calls") == 0 and st.get("event_ids") == [] \
+            and (st.get("tools") or {}).get("declare_asks") == declares
+    check("...nothing spooled, though item 1 was valid; the turn file is the gate's mark alone (no asks, no call, "
+          "declare_asks counted once)", not spool_files() and mark_only(rjson(st40), 1), [spool_files(), rjson(st40)])
     check("...the text names the items (one whose summary is not a string said so, review 7.6) and says in two sentences "
           "what a summary holds, then what to do",
           tx == "ledgr recorded nothing: items 2 and 3 have no summary, and item 4's summary is not a string. Every item needs "
@@ -899,7 +903,7 @@ def main():
                                           {"level": "needed", "kind": "do", "text": "Do C", "summary": "\ufeff\n \ufeff\n"}]}, raw=True)
     check("review 7.4: a summary of only U+FEFF (and U+FEFF lines) is no summary: refused, as the store would keep none",
           r.get("isError") is True and text(r).startswith("ledgr recorded nothing: items 1 and 2 have no summary.")
-          and not spool_files() and not os.path.exists(st40), text(r))
+          and not spool_files() and mark_only(rjson(st40), 4), [text(r), rjson(st40)])
     raw_md = "\r\n  Confirm these rows:\r\n\r\n\r\n- rename `Build-CI` to `ledgr-ci`\n  \n\t\n- delete `release/5.4` (cannot be undone)\r\n"
     long_s = ("A long summary. " * 80).strip()                    # 1,279 characters
     r = c.call("declare_asks", {"items": ["just a string",
@@ -926,18 +930,78 @@ def main():
     out = X.tool_asks({"asks": older}, SID, 40, "")
     check("...a declaration without one (an older server) settles with no summary key, so the writer keeps the item's own",
           len(out) == 1 and "summary" not in out[0], out)
-    st_before = open(st40).read()
+    st_before = rjson(st40, {})
     r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Do E", "summary": 7}]}, raw=True)
     sc = r.get("structuredContent") or {}
-    check("review 7.6: a refused later call of the turn says the earlier call's items stand, and they do (state file unchanged)",
+    st_after = rjson(st40, {})
+    keep = ("calls", "event_ids", "asks", "handles", "pointer")
+    check("review 7.6: a refused later call of the turn says the earlier call's items stand, and they do (the state file's "
+          "declaration unchanged; only the gate's mark counts the call)",
           r.get("isError") is True and text(r).startswith("ledgr recorded nothing (earlier items of this turn stand): item 1's "
                                                           "summary is not a string. Every item needs one, as text.")
-          and sc.get("earlier_items_stand") is True and not spool_files() and open(st40).read() == st_before, [text(r), sc])
+          and sc.get("earlier_items_stand") is True and not spool_files()
+          and {k: st_after.get(k) for k in keep} == {k: st_before.get(k) for k in keep}
+          and st_after["tools"]["declare_asks"] == st_before["tools"]["declare_asks"] + 1, [text(r), sc, st_before, st_after])
     set_map("t99", SID, 41, prompt_id="p41")
     r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Do E"}]}, raw=True)
     check("...in the next turn the earlier items are not this turn's: not said",
           r.get("isError") is True and text(r).startswith("ledgr recorded nothing: item 1 has no summary.")
           and (r.get("structuredContent") or {}).get("earlier_items_stand") is False, text(r))
+
+    print("== the gate's mark (Asks.md 5.1): every ledgr tool call marks its turn")
+    take_events()
+    set_map("t99", SID, 42, prompt_id="p42")
+    st42 = os.path.join(DATA, "mcp", SID, "42.json")
+    r = c.call("resolve_asks", {"handles": ["A77"]})
+    st = rjson(st42)
+    check("resolve_asks alone: the turn file made (session, turn, terminal), no asks, no declare call, resolve_asks "
+          "counted, nothing spooled",
+          not r.get("isError") and isinstance(st, dict) and st.get("session_id") == SID and st.get("turn") == 42
+          and st.get("terminal") == "t99" and st.get("asks") == [] and st.get("calls") == 0 and st.get("event_ids") == []
+          and st.get("tools") == {"declare_asks": 0, "resolve_asks": 1, "open_asks": 0, "parked_questions": 0}
+          and not spool_files(), [st, spool_files()])
+    c.call("open_asks")
+    c.call("parked_questions")
+    c.call("open_asks")
+    st = rjson(st42, {})
+    check("open_asks and parked_questions mark it too, each call counted",
+          st.get("tools") == {"declare_asks": 0, "resolve_asks": 1, "open_asks": 2, "parked_questions": 1}
+          and st.get("asks") == [] and not spool_files(), st)
+    decl = X.tool_declaration(SID, 42)
+    check("ledgr_extract.tool_declaration finds the marked turn (no asks): the Stop's gate",
+          isinstance(decl, dict) and decl.get("asks") == [] and X.tool_declaration(SID, 43) is None, decl)
+    import providers
+    asked, real_call = [], providers.call
+    providers.call = lambda *a, **k: asked.append(a) or {"ok": False, "error": "the gate let a model call through"}
+    try:
+        res = X.extract("I stopped before the cutover. Please decide whether to keep the old cron job running, "
+                        "and send me the staging URL.", {"extract": {}}, {}, SID, turn=42)
+    finally:
+        providers.call = real_call
+    check("extract() on the marked turn: source tool, gate tool, no asks, and no model call",
+          res.get("source") == "tool" and res.get("gate") == "tool" and res.get("asks") == [] and not asked, [res, len(asked)])
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Rotate the gate key"}]})
+    sc = r.get("structuredContent") or {}
+    evs = take_events()
+    st = rjson(st42, {})
+    check("a declare_asks after the marks is the turn's first declaration (replaces_turn false, call 1), as without them",
+          not r.get("isError") and sc.get("replaces_turn") is False and sc.get("call") == 1 and len(evs) == 1
+          and evs[0].get("replaces_turn") is False and evs[0].get("tool_call") == 1
+          and "replacing" not in text(r), [sc, text(r), evs])
+    check("...its asks in the file, the marks kept and its own counted",
+          st.get("calls") == 1 and [a.get("text") for a in st.get("asks") or []] == ["Rotate the gate key"]
+          and st.get("event_ids") == [evs[0].get("id") if evs else None]
+          and st.get("tools") == {"declare_asks": 1, "resolve_asks": 1, "open_asks": 2, "parked_questions": 1}, st)
+    c.call("open_asks")
+    st2 = rjson(st42, {})
+    check("a call after the declaration keeps it (asks, calls, event ids), its mark counted",
+          {k: st2.get(k) for k in ("asks", "calls", "event_ids", "pointer")} == {k: st.get(k) for k in ("asks", "calls", "event_ids", "pointer")}
+          and st2.get("tools", {}).get("open_asks") == 3, st2)
+    set_map("t99", SID, 43, prompt_id="p43")
+    c.call("open_asks")
+    check("the next turn gets its own file; the last turn's stays as it was",
+          (rjson(os.path.join(DATA, "mcp", SID, "43.json"), {}).get("tools") or {}).get("open_asks") == 1
+          and rjson(st42) == st2, rjson(os.path.join(DATA, "mcp", SID, "43.json")))
 
     print("== repeats against snapshot.json")
     now = int(time.time() * 1000)
@@ -1258,9 +1322,14 @@ def main():
         set_map("t77", SID2, 3, owner_pid=sleeper.pid, owner_comm="sleep")
         c = Client(terminal="t77")
         c.init()
+        tf3 = os.path.join(DATA, "mcp", SID2, "3.json")
+        tf3_before = rjson(tf3)
         r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Anything"}]})
-        check("another live agent process owns the terminal: refused, nothing written",
-              r.get("isError") is True and "another agent process" in text(r) and not spool_files(), text(r))
+        c.call("open_asks")
+        check("another live agent process owns the terminal: refused, nothing written (no spool event; the turn file, "
+              "the gate's mark, neither made nor changed: Asks.md 5.1)",
+              r.get("isError") is True and "another agent process" in text(r) and not spool_files()
+              and rjson(tf3) == tf3_before, [text(r), tf3_before, rjson(tf3)])
         c.close()
     finally:
         sleeper.kill()
