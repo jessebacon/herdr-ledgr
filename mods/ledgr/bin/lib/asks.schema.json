@@ -13,7 +13,7 @@
           "text": { "type": "string" },
           "kind": { "type": "string", "enum": ["decide", "confirm", "do", "provide", "review"] },
           "quote": { "type": "string" },
-          "level": { "type": "string", "enum": ["blocking", "needed", "optional"] },
+          "level": { "type": "string", "enum": ["blocking", "needed"] },
           "options": { "type": "array", "items": { "type": "string" } },
           "recommended": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
           "summary": { "type": "string" },

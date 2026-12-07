@@ -1,3 +1,4 @@
-{"note": "edge case: a polite offer ('If you're able to share ... I'd be happy to ... No rush!') wraps a real blocker (the credential the work waits on); the index offer beside it is a true optional",
+{"note": "edge case: a polite offer ('If you're able to share ... I'd be happy to ... No rush!') wraps a real blocker (the credential the work waits on); the index offer beside it is not an ask (Asks.md 8.1)",
  "offline": {"source": "error", "error": "no credential"},
- "live": {"source": "model", "summary_all": true, "count_min": 2, "level_by_text": {"connection string": "blocking", "index": "optional"}, "max_cost": 0.004}}
+ "live": {"source": "model", "summary_all": true, "count_min": 1, "levels_only": ["blocking", "needed"], "level_by_text": {"connection string": "blocking"},
+          "none_matching": ["index"], "max_cost": 0.004}}

@@ -2,7 +2,9 @@
 """Extraction fixtures (spec 9.4): mods/ledgr/fixtures/extract/<name>.md with expectations in
 <name>.json ("offline" and "live" sections). Level checks (severity, 2026-11-05): "levels" (exact
 count per level), "level_min" (at least), "levels_only" (no other level), "level_by_text" ({"a|b":
-level}: an ask whose text or quote contains a or b, case-insensitive, has that level), "rejected_min";
+level}: an ask whose text or quote contains a or b, case-insensitive, has that level), "rejected_min",
+"dropped_min" (at least that many of the model's asks dropped as recorded, optional or fenced:
+ledgr_extract.drop_recorded, docs/design/Asks.md 4.2);
 "quote_max" (no quote longer than that many characters); "none_matching" (no ask whose text or quote
 contains any of these, case-insensitive). The summary (2026-11-23): "summary_all" (every ask has a
 non-empty summary), "summary_max" (none longer than that many characters), "summary_names"
@@ -122,6 +124,8 @@ def check(res, exp):
             errs.append(f"{pat!r}: no summary names {min(lacks, key=len)}")
     if "rejected_min" in exp and len(res.get("rejected") or []) < exp["rejected_min"]:
         errs.append(f"rejected {res.get('rejected')} has fewer than {exp['rejected_min']}")
+    if "dropped_min" in exp and len(res.get("dropped") or []) < exp["dropped_min"]:
+        errs.append(f"dropped {res.get('dropped')} has fewer than {exp['dropped_min']}")
     if any(a.get("level") not in ("blocking", "needed", "optional") for a in asks):
         errs.append("an ask without a valid level")
     cost = ((res.get("usage") or {}).get("cost_usd_est"))
@@ -268,6 +272,7 @@ def main(argv):
         u = res.get("usage") or {}
         info = (f"source={res.get('source')} asks={len(res.get('asks') or [])} wall={wall}ms extract_ms={res.get('ms')}"
                 + (f" in={u.get('input_tokens')} out={u.get('output_tokens')} cost=${u.get('cost_usd_est')}" if u else "")
+                + (f" dropped={len(res.get('dropped') or [])}" if res.get("dropped") else "")
                 + (f" error={res.get('error')!r}" if res.get("error") else ""))
         print(("PASS " if not errs else "FAIL ") + f"{name}: {info}")
         for e in errs:
@@ -279,6 +284,8 @@ def main(argv):
                       + (f"  quote({len(a['quote'])}): “{a['quote'][:90]}{'…' if len(a['quote']) > 90 else ''}”" if a.get("quote") else "  (quote dropped)"))
                 if a.get("summary"):
                     print(f"       summary({len(a['summary'])}): " + a["summary"].replace("\n", "\n         "))
+            for d in res.get("dropped") or []:
+                print(f"     dropped: {d}")
         fails += bool(errs)
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)
