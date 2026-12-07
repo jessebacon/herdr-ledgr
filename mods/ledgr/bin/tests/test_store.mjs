@@ -3194,6 +3194,96 @@ const asksChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
   prompt(K, 7); end(K, 7, [nAsk("Send the release notes")]);
   A.equal(ns.byHandle(K, "A4"), null, "...and the model's guess of it is dropped");
 }
+// ── The third review (2026-12-07): under notes, a candidate no note names waits one turn, bounded (`waitedTurn`), then
+// lapses named or not; a `!` reply's second Stop is not a later turn; the question guard first; confirm and adopt
+// remove the stamp; the migration's and a thaw's candidates get their full first turn ──
+{
+  const W = "a5a5a5a5-0000-4000-8000-0000000000fe", WT = "t87";
+  let wn = 0, wat = 1796100000000;
+  const wv = (type, p, sid = W) => ({ v: 1, id: `wv${++wn}`, type, at: (wat += 1000), terminal: WT, session_id: sid, ...p });
+  const ws = Store.fromText(null);
+  const wAsk = (text) => ({ text, kind: "do", level: "needed", options: [], recommended: null, quote: null, repeat_of: null, repeat_of_handle: null, hash: passageHash(text) });
+  const start = (sid) => ws.apply(wv("session_start", { agent: "claude-code", source: "startup", cwd: "/w", turn: 0 }, sid));
+  const prompt = (sid, turn, extra = {}) => ws.apply(wv("prompt", { turn, prompt_id: `w${turn}`, local: false, prompt_head: "go", refs: [], ...extra }, sid));
+  const end = (sid, turn, asks = [], source = "model") => ws.apply(wv("asks", { turn, prompt_id: `w${turn}`, source, asks }, sid));
+  const notes = (noted = []) => ({ notes: true, noted });
+  // 1. never named (its mark dropped: prose then ledgr again): it waits one turn, then lapses; a `!` reply does not count
+  start(W); prompt(W, 1); end(W, 1, [wAsk("Check the staging page"), wAsk("Check the cache size")]);   // A1, A2 (no notes: prose)
+  const w1 = ws.byHandle(W, "A1"), w2 = ws.byHandle(W, "A2");
+  ws.apply(wv("capture", { turn: 1, agent: "claude-code", request: req("rq_wv_q1", "which size?", null, { parentId: w2.id }, W, 1) }));
+  prompt(W, 2, notes()); end(W, 2, [], "tool");
+  A.equal(w1.status, "unconfirmed", "not named under notes: it waits"); A.equal(w1.waitedTurn, 2, "...stamped with the turn it waited");
+  A.equal(w2.status, "unconfirmed"); A.equal("waitedTurn" in w2, false, "a candidate with an open question about it: the guard first, no stamp");
+  end(W, 2, [], "tool");                                       // a `!` reply: a second Stop of turn 2
+  A.equal(w1.status, "unconfirmed", "a `!` reply's second Stop is not a later turn"); A.equal(w1.waitedTurn, 2, "...the stamp kept, once");
+  prompt(W, 3, notes()); end(W, 3, [], "tool");
+  A.equal(w1.dismissedBy, "lapse", "never named: it lapses at the end of the next turn"); A.equal(w2.status, "unconfirmed", "(the question still open)");
+  // 2. not named, then named at the following prompt: it lapses at that turn's end (as it would have anyway)
+  end(W, 3, [wAsk("Rotate the token")]);                                   // A3 at turn 3
+  prompt(W, 4, notes()); end(W, 4);
+  A.equal(ws.byHandle(W, "A3").waitedTurn, 4); A.equal(ws.byHandle(W, "A3").status, "unconfirmed");
+  prompt(W, 5, notes(["A3"])); end(W, 5);
+  A.equal(ws.byHandle(W, "A3").dismissedBy, "lapse", "named at the following prompt: it lapses at that turn's end");
+  // 3. confirm and adopt remove the stamp
+  end(W, 5, [wAsk("Name the owner"), wAsk("Pick the region")]);            // A4, A5 at turn 5
+  prompt(W, 6, notes()); end(W, 6);
+  A.equal(ws.byHandle(W, "A4").waitedTurn, 6); A.equal(ws.byHandle(W, "A5").waitedTurn, 6);
+  prompt(W, 7, notes());
+  ws.apply(wv("asks", { turn: 7, prompt_id: "w7", source: "tool", provider: "mcp", tool_call: 1, asks: [{ ...wAsk("Name the new owner"), repeat_of_handle: "A4" }] }));
+  A.equal(ws.byHandle(W, "A4").status, "open"); A.equal("waitedTurn" in ws.byHandle(W, "A4"), false, "confirmed: waitedTurn goes");
+  ws.act(ws.byHandle(W, "A5").id, "promote", null, wat);
+  A.equal("waitedTurn" in ws.byHandle(W, "A5"), false, "adopted: waitedTurn goes");
+  // 4. the migration's candidates (an old createdTurn, unconfirmedAt the start): their full first turn. Named at the
+  // session's first prompt: lapse at that turn's end; not named: wait one more; converted while the agent worked: that
+  // turn is not theirs (the time rule), the next is.
+  const mg = Store.fromText(null), M = "a5a5a5a5-0000-4000-8000-0000000000ff", MW = "a5a5a5a5-0000-4000-8000-000000000100";
+  let mn = 0, mat = 1796200000000;
+  const mv = (type, p, sid) => ({ v: 1, id: `mw${++mn}`, type, at: (mat += 1000), terminal: sid === M ? "t88" : "t89", session_id: sid, ...p });
+  const oldAsk = (sid, h) => {
+    const id = `rq_mw-${sid.slice(-3)}-${h.toLowerCase()}`, text = `an older build's guess ${h}`;
+    mg.d.items[id] = { id, key: `${sid}|a|${norm(text)}`, handle: h, direction: "agent_to_human", text, kind: "do", level: "needed", blocking: false, options: [], recommended: null,
+      status: "open", origin: "extract_model", anchor: { sessionId: sid, turn: 1, promptId: "m1", uuid: null, quote: null, quoteSource: "model", hash: passageHash(text), settled: true },
+      createdTurn: 1, createdAt: mat, updatedAt: mat, seq: 0 };
+    return id;
+  };
+  for (const sid of [M, MW]) {
+    mg.apply(mv("session_start", { agent: "claude-code", source: "startup", cwd: "/m", turn: 0 }, sid));
+    mg.apply(mv("prompt", { turn: 1, prompt_id: "m1", local: false, prompt_head: "go", refs: [] }, sid));
+    mg.apply(mv("stop", { turn: 1, prompt_id: "m1", text_path: null, text_head: "", passage_hash: "m1" }, sid));
+  }
+  mg.apply(mv("prompt", { turn: 2, prompt_id: "m2", local: false, prompt_head: "working", refs: [] }, MW));   // MW: working at the upgrade
+  const ma = oldAsk(M, "A1"), mb = oldAsk(M, "A2"), mc = oldAsk(MW, "A1");
+  mg.d.sessions[M].nextHandle.A = 3; mg.d.sessions[MW].nextHandle.A = 2;
+  A.equal(mg.migrateUnconfirmed(mat += 1000), 3);
+  mg.apply(mv("asks", { turn: 2, prompt_id: "m2", source: "tool", asks: [] }, MW));
+  A.equal(mg.item(mc).status, "unconfirmed", "converted while the agent worked: that turn's end is not theirs"); A.equal("waitedTurn" in mg.item(mc), false, "...and no stamp");
+  mg.apply(mv("prompt", { turn: 2, prompt_id: "m2", local: false, prompt_head: "go", refs: [], notes: true, noted: ["A1"] }, M));   // the first prompt names A1 only
+  mg.apply(mv("asks", { turn: 2, prompt_id: "m2", source: "tool", asks: [] }, M));
+  A.equal(mg.item(ma).dismissedBy, "lapse", "the migration's candidate named at the session's first prompt: it lapses at that turn's end");
+  A.equal(mg.item(mb).status, "unconfirmed", "...one not named waits"); A.equal(mg.item(mb).waitedTurn, 2);
+  mg.apply(mv("prompt", { turn: 3, prompt_id: "m3", local: false, prompt_head: "go", refs: [], notes: true, noted: [] }, M));
+  mg.apply(mv("asks", { turn: 3, prompt_id: "m3", source: "tool", asks: [] }, M));
+  A.equal(mg.item(mb).dismissedBy, "lapse", "...and lapses one turn later");
+  // A thawed session's candidates (converted at the thaw, unconfirmedAt the thaw's time) get the same first turn.
+  mg.d.retention = { v: 1, at: mat }; mg.d.unconfirmed = { v: 1, at: mat + 30 * 86400e3, n: 0 };
+  mg.apply(mv("prompt", { turn: 3, prompt_id: "m3", local: false, prompt_head: "go", refs: [] }, MW));
+  mg.apply(mv("asks", { turn: 3, prompt_id: "m3", source: "tool", asks: [] }, MW));
+  A.equal(mg.item(mc).dismissedBy, "lapse", "(MW's own candidate lapses by time: no notes)");
+  const td = oldAsk(MW, "A2"); mg.d.sessions[MW].nextHandle.A = 3;
+  const FZ = mat + 10 * 86400e3, fp = mg.planFreeze(7, FZ).filter((p) => p.sid === MW);
+  A.equal(fp.length, 1, "(MW goes cold with an older build's guess)");
+  const tf = CFG.coldName(MW, FZ, "w4it3d");
+  mg.commitFreeze([{ ...fp[0], file: tf }], FZ);
+  const trec = JSON.parse(JSON.stringify(fp[0].record));
+  A.equal(mg.thaw(MW, trec, tf, FZ + 5).ok, true); A.equal(mg.item(td).status, "unconfirmed", "(converted at the thaw)");
+  mat = FZ + 10;
+  mg.apply(mv("prompt", { turn: 4, prompt_id: "m4", local: false, prompt_head: "back", refs: [], notes: true, noted: [] }, MW));
+  mg.apply(mv("asks", { turn: 4, prompt_id: "m4", source: "tool", asks: [] }, MW));
+  A.equal(mg.item(td).status, "unconfirmed", "a thawed session's candidate not named at its first prompt waits"); A.equal(mg.item(td).waitedTurn, 4);
+  mg.apply(mv("prompt", { turn: 5, prompt_id: "m5", local: false, prompt_head: "on", refs: [], notes: true, noted: ["A2"] }, MW));
+  mg.apply(mv("asks", { turn: 5, prompt_id: "m5", source: "tool", asks: [] }, MW));
+  A.equal(mg.item(td).dismissedBy, "lapse", "...and lapses at the next turn's end");
+}
 const reviewChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks - asksChecks;
 const asksMapSizes = asksSizes.length ? `; the snapshot's asks map: ${asksSizes.join(", ")}` : "";
 

@@ -26,7 +26,8 @@
 //     answered_turn?, resolved_by?, resolved_turn?, dismissed_by?}; `archive` the same, written as one
 //     archive/<safe sid>/items-<ms>-c0rpus.jsonl (the session's `archived` count set to match).
 //   steps, in order:
-//     prompt     a `prompt` event (the session's turn plus one, prompt_head = text, refs as given, else none)
+//     prompt     a `prompt` event (the session's turn plus one, prompt_head = text, refs as given, else none; `notes`
+//                and `noted` passed into it only when the step gives them)
 //     reply      the Stop: turn files, pending, stop, asks (corpus_extract.py); `extractor` is what the fake
 //                model returns when called (null: no asks); `model_called` (true | false) is checked when given;
 //                "bang": true is a `!` reply: no prompt before it, the same turn
@@ -367,7 +368,9 @@ class Case {
         this.turn = turn;
         const at = this.clk.stamp();
         this.putEvent({ v: 1, id: `corpus-ev-${at}-${this.evn}`, type: "prompt", at, terminal: T, session_id: sid, turn, prompt_id: `p${turn}`, local: false,
-          prompt_head: String(step.text ?? "").slice(0, 2000), refs: Array.isArray(step.refs) ? step.refs : [], config_dir: null, profile: null });
+          prompt_head: String(step.text ?? "").slice(0, 2000), refs: Array.isArray(step.refs) ? step.refs : [], config_dir: null, profile: null,
+          // The hook's note (Asks.md 3.3.4, 6), only when the case gives it: `notes` and the handles it `noted`.
+          ...(step.notes !== undefined ? { notes: step.notes } : {}), ...(Array.isArray(step.noted) ? { noted: step.noted } : {}) });
         this.writeRecords(turn, "working");
         this.drain();
         return;

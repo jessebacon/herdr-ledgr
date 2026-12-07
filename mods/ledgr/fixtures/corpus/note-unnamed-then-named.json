@@ -1,0 +1,111 @@
+{
+ "v": 1,
+ "green_from": 10,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 6,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "name": "note-unnamed-then-named",
+ "about": "A candidate the note could not name at the next prompt (its snapshot was behind) survives that turn; named at the following prompt, it lapses when that turn ends.",
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Add ingredient substitutions under each ingredient."
+  },
+  {
+   "do": "reply",
+   "text": "Ingredient substitutions now show under each ingredient on staging. Please check the suggestions on the staging page for \"Lemon tart\" before this goes live.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Check the ingredient-substitution suggestions on the staging page for Lemon tart",
+     "kind": "review",
+     "level": "needed",
+     "quote": "Please check the suggestions on the staging page for \"Lemon tart\" before this goes live.",
+     "options": [],
+     "recommended": null,
+     "summary": "Open the staging page for Lemon tart and say whether the butter and cream swaps look right.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "open_asks": {
+     "counted": [],
+     "unconfirmed": [
+      "A1"
+     ]
+    }
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Now sort the swaps by popularity.",
+   "notes": true,
+   "noted": []
+  },
+  {
+   "do": "reply",
+   "text": "Done: each ingredient's swaps are sorted by how often cooks pick them.",
+   "model_called": true,
+   "extractor": null
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A1",
+      "state": "unconfirmed",
+      "counted": false
+     }
+    ],
+    "open_asks": {
+     "unconfirmed": [
+      "A1"
+     ]
+    }
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "And hide swaps with no ratings.",
+   "notes": true,
+   "noted": [
+    "A1"
+   ]
+  },
+  {
+   "do": "reply",
+   "text": "Swaps with no ratings are hidden on staging.",
+   "model_called": true,
+   "extractor": null
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "extracted",
+    "state": "closed",
+    "how": "lapsed",
+    "counted": false
+   }
+  ],
+  "open_asks": {
+   "counted": [],
+   "unconfirmed": [],
+   "closed": [
+    "A1"
+   ]
+  }
+ }
+}
