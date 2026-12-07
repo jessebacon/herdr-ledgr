@@ -498,6 +498,9 @@ class Case {
       chip ??= this.chipOf();
       if (oa && !sameList(pn.counted, oa.counted)) this.diff(`agreement: the panel counts ${show(sortH(pn.counted))}, open_asks ${show(sortH(oa.counted))}`);
       if (chip.a !== pn.count || chip.b !== pn.blocking) this.diff(`agreement: the chip says a ${chip.a}, b ${chip.b}; the panel ${pn.count}, ${pn.blocking}`);
+      // Asks.md 5.4: open_asks' totals are what the chip counts.
+      const tt = oa?.sc?.totals;
+      if (oa && tt && (tt.counted !== chip.a || tt.blocking !== chip.b)) this.diff(`agreement: open_asks totals counted ${tt.counted}, blocking ${tt.blocking}; the chip a ${chip.a}, b ${chip.b}`);
     }
   }
 }

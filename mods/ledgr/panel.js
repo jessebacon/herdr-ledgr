@@ -92,14 +92,13 @@ import { THRESHOLD_WORDS, itemWords as H, paneWords as P, sessionWords, stageLab
 import { loadAdapters, adapterOf, asksMode } from "./adapters.js";
 import { thenRequest, thenStale } from "./pinning.js";
 import { Reader, ARCHIVE_RETRY_MS, COLD_ARM_MS } from "./reader.js";
-import { rowModel, entryKey, moveCursor, keepPlace, ROW, archivedCount, touchedOf, candidatesOf, promoteLevel } from "./listing.js";
+import { rowModel, entryKey, moveCursor, keepPlace, ROW, archivedCount, touchedOf, candidatesOf, promoteLevel, isUnconfirmed, placeOf } from "./listing.js";
 import { detailSpec, settingsSpec } from "./detailing.js";
 
 const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
 // The panel's one indent: a child question's row (under the ask it is about) hangs here, the status
 // glyph's width plus its gap.
 const IND = 18;
-const DAY = 86400e3;
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const HOUR = 3600e3;
 // extract.threshold as the ASKED OF YOU control names it.
@@ -446,7 +445,7 @@ export class Panel extends Reader {
       const it = s ? st.byHandle(sid, h) : null;
       if (!it || !isAgentAsk(it)) this.flash = `No ask ${h} in this session.`;
       else if (this.detailOn(it.id)) { /* the dialog does it */ }
-      else if (it.status === "unconfirmed") this.flash = unconfirmedNoAnswerWords(it);
+      else if (isUnconfirmed(it)) this.flash = unconfirmedNoAnswerWords(it);
       else if (c.startsWith("pick:")) { const o = (it.options ?? [])[Number(n)]; if (o === undefined) this.flash = `${h} has no option ${n}.`; else this.typeDraft(it.id, o, cx); }
       else this.copyAnswer(it, s, cx);
     }
@@ -691,13 +690,13 @@ export class Panel extends Reader {
   animOn() { return this.cfg.ui?.animations !== false; }
 
   // Where an item is drawn: in its lane, as a suggestion, answered, a candidate (the "unconfirmed (N)" line),
-  // or out of the lanes. Staleness (older than a day) moves rows by the clock, not by a state change: it never
-  // animates.
+  // or out of the lanes (listing.js placeOf: closed, deferred, OLDER THAN A DAY as "stale"). Staleness (an old
+  // suggestion or parked question) moves rows by the clock, not by a state change: it never animates.
   classOf(st, it, now) {
-    if (isClosed(it)) return "closed";
-    if (it.status === "deferred") return "deferred";
-    if (isAgentAsk(it) && it.status === "unconfirmed") return "unc";
-    if (it.status === "open" && now - (it.updatedAt ?? 0) > DAY) return "stale";
+    const place = placeOf(it, { threshold: st.threshold, now });
+    if (place === "closed" || place === "deferred") return place;
+    if (place === "unconfirmed") return "unc";
+    if (place === "older") return "stale";
     if (isAgentAsk(it) && isSuggestion(it, st.threshold)) return "sug";
     if (it.status === "answered") return "answered";
     return "lane";
@@ -1046,7 +1045,7 @@ export class Panel extends Reader {
     const f = inert || !isItem ? null : this.fxOf(m.id);
     const closed = isItem && isClosed(x);
     // A candidate (unconfirmed): muted as a suggestion is; its Promote names the level it would get.
-    const guess = m.kind === "ask" && x.status === "unconfirmed";
+    const guess = m.kind === "ask" && isUnconfirmed(x);
     const sug = m.kind === "ask" && (guess || isSuggestion(x, st.threshold));
     const dimmed = m.kind === "ask" && x.origin === "extract_model" && this.cfg.extract?.mode === "always-model";
     const tone = (n) => t[n] ?? t.muted;
@@ -1668,10 +1667,11 @@ export class Panel extends Reader {
   body(t, st, s) {
     const now = Date.now(), L = stageLabels(this.pasteOn());
     const items = st.itemsOf(s.sessionId);
-    const stale = (it) => it.status === "open" && now - (it.updatedAt ?? 0) > DAY;
-    const active = (it) => (it.status === "open" || it.status === "answered" || it.status === "rejoin_pending") && !stale(it);
-    const asks = items.filter((it) => isAgentAsk(it) && active(it));
-    const mine = items.filter((it) => isHuman(it) && active(it));
+    // Where each item is drawn (listing.js placeOf, Asks.md 7.1): the lanes' one age rule. A counted ask stays
+    // in ASKED OF YOU under its turn however old; OLDER THAN A DAY holds old suggestions and old parked questions.
+    const at = { threshold: st.threshold, now }, placed = (p) => (it) => placeOf(it, at) === p;
+    const asks = items.filter(placed("asks"));
+    const mine = items.filter(placed("mine"));
     // Rows that just left a lane are drawn in place for their fade (ghostRow), never counted.
     const gh = this.ghostItems(s.sessionId);
     const out = [];
@@ -1771,9 +1771,9 @@ export class Panel extends Reader {
     }
 
     for (const [key, title, pick] of [
-      ["older", "OLDER THAN A DAY", (it) => stale(it)],
-      ["deferred", "DEFERRED", (it) => it.status === "deferred"],
-      ["closed", "CLOSED", (it) => isClosed(it)],
+      ["older", "OLDER THAN A DAY", placed("older")],
+      ["deferred", "DEFERRED", placed("deferred")],
+      ["closed", "CLOSED", placed("closed")],
     ]) {
       if (!this.foldOpen(key, st, s)) continue;
       const list = items.filter(pick).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
@@ -1919,11 +1919,9 @@ export class Panel extends Reader {
   footer(t, st, s) {
     const now = Date.now();
     const items = st.itemsOf(s.sessionId);
-    const counts = {
-      older: items.filter((it) => it.status === "open" && now - (it.updatedAt ?? 0) > DAY).length,
-      deferred: items.filter((it) => it.status === "deferred").length,
-      closed: items.filter(isClosed).length,
-    };
+    // Each fold's count from placeOf, as body draws them (Asks.md 7.1).
+    const at = { threshold: st.threshold, now }, counts = { older: 0, deferred: 0, closed: 0 };
+    for (const it of items) { const p = placeOf(it, at); if (p in counts) counts[p]++; }
     const fold = (key, label) => { const open = this.foldOpen(key, st, s); return div().id(`fold-${key}`).px(5).py(1).rounded(5).cursor_pointer()
       .text_color(open ? t.foreground : t.dim).when(open, (el) => el.bg(t.selected))
       .hover((x) => x.bg(t.hover)).on_click((_e, cx) => { this.toggleFold(key, st, s); cx.notify(); })
@@ -1932,9 +1930,10 @@ export class Panel extends Reader {
       .child(fold("older", "older than a day")).child(fold("deferred", "deferred")).child(fold("closed", "closed"));
   }
 
-  // A footer fold, open: the person's choice (this.folds, every session). A cold session's open items are all
-  // older than a day (it went cold for being untouched), so its OLDER THAN A DAY fold is open unless the person
-  // shut it for that session (olderShut): showing one shows its items, as the menu's count promised. The same
+  // A footer fold, open: the person's choice (this.folds, every session). A cold session's open suggestions and
+  // parked questions are all older than a day (it went cold for being untouched; its counted asks are in ASKED OF
+  // YOU, placeOf), so its OLDER THAN A DAY fold is open unless the person shut it for that session (olderShut):
+  // showing one shows its items, as the menu's count promised. The same
   // for a day after it came back (s.thawedAt; integration, 2026-11-19): the first act on a cold session thaws it,
   // and its rows must not fold away under the person's hand.
   olderAuto(st, s) {

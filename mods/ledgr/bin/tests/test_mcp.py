@@ -377,7 +377,7 @@ class ColdWriter(FakeWriter):
 
 def cold_section():
     """Retention Phase 2: sessions moved out of store.json into ledgr-data/cold/<file> (snapshot.json's
-    `cold` map). The library (session_items, cold_record, snapshot_copy, recorded_asks, tool_asks) in
+    `cold` map). The library (session_items, cold_record, snapshot_copy, session_asks, verdict, tool_asks) in
     process, then the server over stdio: a cold session answers as a warm one; one whose file cannot be
     read (the writer's fault, or this server's read) keeps what it is sent and says so."""
     import ledgr_extract as X
@@ -445,11 +445,14 @@ def cold_section():
     check("session_items: another session's items from the snapshot, warm (cold None)",
           X.session_items(SID2, snap_p, now) == ([X.snapshot_copy(other, now)], None))
     check("session_items with no session: every warm item of the snapshot, as before", X.session_items(None, snap_p, now)[0] == cold_snap["items"])
-    rc = X.recorded_asks(SC, snap_p, now)
+    view = lambda sa: ([(r["handle"], X.verdict(r, sa["threshold"])) for r in sa["rows"]], [c["h"] for c in sa["closed"]])
+    rc = view(X.session_asks(SC, snap_p, now))
     wjson(snap_p, warm_snap)
-    rw = X.recorded_asks(SC, snap_p, now)
-    check("recorded_asks: the same open, dismissed and known handles warm and cold",
-          rc == rw and [h for h, _ in rw[0]] == ["A1", "A2", "A6", "A10", "A11", "A12"] and [h for h, _ in rw[1]] == ["A4", "A9"], [rc, rw])
+    rw = view(X.session_asks(SC, snap_p, now))
+    check("session_asks: the same rows and verdicts warm and cold (a cold file's items, and an older snapshot's, get the "
+          "verdict computed: Asks.md 4.2)",
+          [h for h, v in rw[0] if v["state"] in ("open", "answered", "deferred")] == ["A1", "A2", "A6", "A10", "A11", "A12"]
+          and [h for h, v in rw[0] if v["state"] == "closed"] == ["A4", "A9"] and rc[0] == rw[0], [rc, rw])
     check("session_items, warm: the snapshot's items, cold None", X.session_items(SC, snap_p, now) == (expected, None))
     decl = {"asks": [{"text": "Cold item A1", "level": "blocking", "kind": "decide", "quote": "Pick it."},
                      {"text": "Something new", "level": "needed", "kind": "do", "repeat_of_handle": "A4"}]}
@@ -736,10 +739,10 @@ def unconfirmed_section():
              ask("A23", "Check the staging page", "dismissed", dismissedBy="lapse", resolvedAt=now - 3600e3, resolvedTurn=8,
                  levelHint="needed", origin="extract_model"),
              cand("A24", "Another session's candidate", sid=OTHER)]
-    o, d, known = X.recorded_asks(SID, items=items)
-    check("recorded_asks: an unconfirmed ask is a known handle (status unconfirmed), in neither the open nor the dismissed list",
-          [h for h, _ in o] == ["A22"] and [h for h, _ in d] == ["A23"] and known.get("A20") == {"id": "rq_a20", "status": "unconfirmed"}
-          and known.get("A21", {}).get("status") == "unconfirmed" and "A24" not in known, [o, d, known])
+    vs = {it["handle"]: X.verdict(it, "needed") for it in items if X.session_of(it) == SID}
+    check("verdict: an unconfirmed ask is neither counted nor closed (state unconfirmed, no level); a lapsed one closed",
+          vs.get("A20") == {"state": "unconfirmed", "counted": False, "level": None} and vs.get("A21", {}).get("state") == "unconfirmed"
+          and vs.get("A22") == {"state": "open", "counted": True, "level": "needed"} and vs.get("A23", {}).get("state") == "closed", vs)
     check("unconfirmed_rows: the session's candidates, newest first (turn, then handle)",
           [it["handle"] for it in X.unconfirmed_rows(SID, items + [cand("A19", "Older", turn=7), cand("A25", "Newer", turn=9)])]
           == ["A25", "A21", "A20", "A19"])
@@ -1040,6 +1043,34 @@ def results_section():
     check("open_asks: at most 40 rows, the counted first (blocking first) and never left out; totals.omitted",
           len(hs) == 40 and hs[:2] == ["A301", "A300"] and sc.get("totals", {}).get("omitted") == 7
           and sc.get("totals", {}).get("listed") == 40 and "- and 7 more" in text(r), [hs[:3], sc.get("totals")])
+    # Asks.md 3.5, 4.2, 5.4 (commit 7): the snapshot's own verdict and threshold are read, not recomputed; an item
+    # without them (an older writer's snapshot, a cold file's item) gets the same rule computed.
+    check("verdict: what snapshot.json wrote is read", X.verdict({"direction": "agent_to_human", "status": "open", "level": "needed",
+                                                                  "state": "suggestion", "counted": False}, "optional")
+          == {"state": "suggestion", "counted": False, "level": "needed"})
+    check("verdict: computed for an item without it", X.verdict({"direction": "agent_to_human", "status": "open", "level": "needed"}, "blocking")
+          == {"state": "suggestion", "counted": False, "level": "needed"}
+          and X.verdict({"direction": "agent_to_human", "status": "open", "level": "needed", "promoted": True}, "blocking")["counted"] is True
+          and X.verdict({"direction": "human_to_agent", "status": "open"}, "blocking") == {"state": "open", "counted": True, "level": None})
+    judged = [dict(ask("A1", "Send the key"), state="suggestion", counted=False),
+              dict(ask("A2", "Pick the region", level="blocking"), state="open", counted=True),
+              dict(ask("A3", "Promoted one", promoted=True), state="open", counted=True)]
+    wjson(snap_path, {"v": 1, "updatedAt": now, "threshold": "blocking", "items": judged, "cold": {}, "asks": {S3: {"next": 4, "closed": []}}})
+    r = c.call("open_asks")
+    sc = r.get("structuredContent") or {}
+    check("open_asks on a snapshot the writer judged at blocking (config.json says nothing): its threshold, each row's state, "
+          "counted and level as written, totals the chip's (counted 2, blocking 1)",
+          sc.get("threshold") == "blocking"
+          and [(x["handle"], x["state"], x["counted"], x["level"]) for x in sc.get("open", [])]
+          == [("A2", "open", True, "blocking"), ("A3", "open", True, "needed"), ("A1", "suggestion", False, "needed")]
+          and sc.get("totals", {}).get("counted") == 2 and sc.get("totals", {}).get("blocking") == 1, sc)
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Below the snapshot's threshold"}]})
+    sc = r.get("structuredContent") or {}
+    check("declare_asks reads the same threshold: a needed item at blocking is a suggestion (pending, not counted), no pointer",
+          sc.get("threshold") == "blocking" and sc.get("items", [{}])[0].get("suggestion") is True
+          and sc.get("items", [{}])[0].get("counted") is False and sc.get("pointer") is None
+          and sc.get("totals") == {"counted": 2, "blocking": 1, "unconfirmed": 0}, sc)
+    take_events()
     c.close()
     take_events()
     shutil.rmtree(os.path.join(DATA, "archive", X.safe_name(S3)), ignore_errors=True)

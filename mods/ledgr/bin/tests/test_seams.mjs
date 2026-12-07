@@ -19,7 +19,11 @@
 //      commits; written after a run committed: every session comes back, and the panel lists none as older;
 //   e. Python's snapshot_copy and cold_record_error (bin/lib) and the doctor's cold_days_of agree with store.js
 //      snapshot(), coldRecordError and config.js coldDaysOf on shared fixtures; and (2026-11-23) an ask's summary:
-//      neither snapshot keeps it, and bin/lib ledgr_asks.summary_of makes the same text as store.js cleanSummary.
+//      neither snapshot keeps it, and bin/lib ledgr_asks.summary_of makes the same text as store.js cleanSummary;
+//      and (Asks.md commit 7) ledgr_extract.verdict equals itemVerdict, closed_how equals closedHow;
+//   i. one definition (Asks.md R9): for thresholds needed and blocking, the real panel's drawn rows and ASKED OF YOU
+//      count, chips() and the MCP server's open_asks on the real writer's snapshot.json name the same counted asks,
+//      levels, states and candidates, with equal counts.
 //   node tests/test_seams.mjs        (tests/test-seams.sh; a scratch folder of its own, removed at the end)
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -153,7 +157,10 @@ fs.writeFileSync(path.join(APP, "AGENTS.md"), "x");      // config.js liveHome: 
 globalThis.__herdr = { props: {}, shared: {}, runs: [], overlays: [], closed: [], n: 0 };
 globalThis.localStorage = (() => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; })();
 
-const { Store, coldRecordError, cleanSummary } = await import(`${dir}/store.js`);
+const { Store, coldRecordError, cleanSummary, itemVerdict, closedHow } = await import(`${dir}/store.js`);
+// Asks.md 3.5: snapshot() writes each item's verdict (state, counted, and level when it has one); a cold file's item, read
+// through bin/lib snapshot_copy, carries none (ledgr_extract.verdict computes it). The copy less what the verdict added.
+const unjudged = (c, raw) => { const x = { ...c }; delete x.state; delete x.counted; if (!raw || !("level" in raw)) delete x.level; return x; };
 const C = await import(`${dir}/config.js`);
 const SP = await import(`${dir}/spool.js`);
 const { Writer } = await import(`${dir}/writer.js`);
@@ -161,6 +168,7 @@ const { Reader, editConfig } = await import(`${dir}/reader.js`);
 const { Panel } = await import(`${dir}/panel.js`);
 const { editFor } = await import(`${dir}/settings.js`);
 const W = await import(`${dir}/words.js`);
+const L = await import(`${dir}/listing.js`);
 const { liveShape } = await import(path.join(HERE, "fixture_cold.mjs"));
 
 // ── helpers ───────────────────────────────────────────────────────────────
@@ -306,7 +314,9 @@ try {
   // store.js snapshot() would have written it warm, and a warm one from snapshot.json as it is.
   {
     const tNow = Date.now(), warmSnap = ref.snapshot(tNow).items;
-    const want = (sid) => JSON.parse(JSON.stringify(warmSnap.filter((it) => it.sessionId === sid)));
+    // A cold session's items come from its file, unjudged; a warm one's from the writer's snapshot.json, judged.
+    const want = (sid) => JSON.parse(JSON.stringify(warmSnap.filter((it) => it.sessionId === sid)
+      .map((it) => (fx.sids.cold.includes(sid) ? unjudged(it, ref.item(it.id)) : it))));
     const probe = [fx.sids.cold[0], fx.sids.cold[3], fx.sids.active[0]];
     const got = python(PYPATH + `import ledgr_extract as X
 d = json.load(sys.stdin)
@@ -348,7 +358,18 @@ print(json.dumps({sid: X.session_items(sid, now_ms=d["now"]) for sid in d["sids"
   A.deepEqual(wasRows, ref.itemsOf(S).map((it) => [it.id, it.handle, it.status]), "its items, ids, handles and statuses in their order, as they were warm");
   draw(pn, cx);
   const openIds = pn.live.itemsOf(S).filter((it) => it.status === "open").map((it) => it.id);
-  A.ok(openIds.length > 0 && openIds.every((id) => UI().ids.has(`row-${id}`)), `each open item a row (${openIds.length})`);
+  // Asks.md 7.1, R9: where a row is drawn is listing.js placeOf: a counted ask in its lane however old (it is on the
+  // chip), an old suggestion in the OLDER THAN A DAY fold.
+  const placed = (id) => L.placeOf(pn.live.item(id), { threshold: pn.live.threshold, now: Date.now() });
+  const countedIds = openIds.filter((id) => pn.live.counts(pn.live.item(id))), oldIds = openIds.filter((id) => placed(id) === "older");
+  A.ok(openIds.length > 0 && countedIds.length > 0 && countedIds.every((id) => placed(id) === "asks"), `each counted open ask in ASKED OF YOU, however old (${countedIds.length} of ${openIds.length})`);
+  A.ok(oldIds.every((id) => L.placeOf(pn.live.item(id), { threshold: pn.live.threshold, now: 0 }) !== "older" && !pn.live.counts(pn.live.item(id))),
+    `the fold holds only its old suggestions (${oldIds.length}), none counted`);
+  // Drawn in ASKED OF YOU under its turn: the turn's group is drawn (a group folds unless it is the newest or holds a
+  // blocker: store.js groupOpen), and an open group's counted rows are drawn.
+  const turnOf = (id) => pn.live.item(id).anchor?.turn;
+  const drawnInLane = () => countedIds.every((id) => UI().ids.has(`grp-${turnOf(id)}`)) && countedIds.some((id) => UI().ids.has(`row-${id}`));
+  A.ok(drawnInLane(), "each counted ask drawn in ASKED OF YOU under its turn's group, the open groups' rows drawn");
   A.equal(storeOf().isCold(S), true, "showing it brought nothing back (store.json: still cold)");
   // The act: the panel's Done on its first open ask (Reader act: one spool event naming the cold session).
   const target = pn.live.itemsOf(S).find((it) => it.status === "open" && it.direction === "agent_to_human");
@@ -378,7 +399,10 @@ print(json.dumps({sid: X.session_items(sid, now_ms=d["now"]) for sid in d["sids"
   A.equal(pn.coldOf(S), null, "the panel: warm"); A.equal(pn.live.isMerged(S), false);
   A.deepEqual(pn.live.itemsOf(S).map((it) => [it.id, it.handle]), wasRows.map(([id, h]) => [id, h]), "the panel's items: the same ids and handles, in order");
   draw(pn, cx);
-  A.ok(openIds.filter((id) => id !== target.id).every((id) => UI().ids.has(`row-${id}`)), "the same rows (the one closed aside): its OLDER THAN A DAY fold stays open a day after the thaw");
+  A.ok(countedIds.filter((id) => id !== target.id).every((id) => UI().ids.has(`grp-${turnOf(id)}`))
+    && countedIds.some((id) => id !== target.id && UI().ids.has(`row-${id}`)),
+    "the same rows (the one closed aside): its counted rows in their lanes after the thaw");
+  A.ok(oldIds.filter((id) => id !== target.id).every((id) => placed(id) === "older"), "...and the fold holds its old suggestions");
   A.ok(!UI().ids.has("lg-older-pill"), "no older pill");
   pn.menu = true; draw(pn, cx);
   A.equal(texts(UI().ids.get("lg-older")).join(""), W.olderSessionsWords(19, true), "OLDER SESSIONS (19), still open as the person left it");
@@ -608,7 +632,8 @@ if os.path.exists(os.path.join(os.environ["LEDGR_SETUP"], "ledgr_setup.py")):
 print(json.dumps({"snap": snap, "errs": errs, "days": days, "sums": sums}, ensure_ascii=False))`,
       { now: t, items: JSON.parse(JSON.stringify(items)), bad: bad.map((r) => JSON.parse(JSON.stringify(r ?? null))), sids,
         days: days.map((v) => (v === undefined ? "__undef__" : Number.isFinite(v) || typeof v !== "number" ? v : null)), sums });
-    A.deepEqual(py.snap, JSON.parse(JSON.stringify(js)), "snapshot_copy keeps, drops and shapes every item as store.js snapshot() does");
+    A.deepEqual(py.snap, JSON.parse(JSON.stringify(js.map((c) => unjudged(c, st.item(c.id))))),
+      "snapshot_copy keeps, drops and shapes every item as store.js snapshot() does (less the verdict snapshot() adds)");
     A.ok(items.filter((it) => it.summary).length === 2 && !js.some((c) => "summary" in c), "(two of them carry a summary, which neither snapshot keeps)");
     A.deepEqual(py.sums, sums.map(cleanSummary), "ledgr_asks.summary_of and store.js cleanSummary make the same summary of every input");
     A.ok(py.sums.every((s) => s === null || cleanSummary(s) === s), "...and the store's second pass changes none of the validator's");
@@ -620,6 +645,52 @@ print(json.dumps({"snap": snap, "errs": errs, "days": days, "sums": sums}, ensur
     // 1e400 is Infinity: JSON carries it as null on both sides, so the JavaScript side reads null too.
     const jsDaysJson = days.map((v, i) => (v === 1e400 ? C.coldDaysOf({ retention: { coldDays: null } }) : jsDays[i]));
     if (HAVE_SETUP) A.deepEqual(py.days, jsDaysJson, "the doctor's cold_days_of reads retention.coldDays as config.js coldDaysOf does");
+
+    // Asks.md 3.2, 4.2, R9 (commit 7): ledgr_extract.verdict equals store.js itemVerdict, at each threshold, on the items
+    // snapshot() wrote stripped of state and counted (an older writer's snapshot) and on a cold file's items read
+    // through snapshot_copy; and it reads what snapshot() wrote rather than recompute it. closed_how equals closedHow.
+    const ag = (i, o) => mk(100 + i, o), hu = (i, o) => ({ ...mk(200 + i, o), direction: "human_to_agent", handle: `Q${i}`, level: undefined });
+    const vitems = [ag(1, { level: "blocking" }), ag(2, { level: "needed" }), ag(3, { level: "optional" }), ag(4, { level: "needed", promoted: true }),
+      ag(5, { level: undefined, blocking: true }), ag(6, { level: undefined }), ag(7, { status: "unconfirmed", level: undefined, levelHint: "blocking" }),
+      ag(8, { status: "dismissed", dismissedBy: "lapse", level: undefined, levelHint: "needed", resolvedAt: t - DAY }), ag(9, { status: "dismissed", dismissedBy: "clear", resolvedAt: t - DAY }),
+      ag(10, { status: "resolved", resolvedBy: "agent" }), ag(11, { status: "resolved", resolvedBy: "answer" }), ag(12, { status: "resolved", resolvedBy: "branch" }),
+      ag(13, { status: "answered", level: "optional" }), ag(14, { status: "deferred", level: "blocking" }), ag(15, { status: "rejoin_pending" }), ag(16, { status: undefined, level: "needed" }),
+      ag(17, { status: "odd", level: "needed" }), ag(18, { level: "bogus" }), hu(1, {}), hu(2, { status: "rejoin_pending" }), hu(3, { status: "dismissed", resolvedAt: t - DAY })]
+      .map((it) => JSON.parse(JSON.stringify(it)));
+    const ths = ["blocking", "needed", "optional"];
+    const vjs = {}, written = {};
+    for (const th of ths) {
+      const vs = new Store({ v: 1, items: Object.fromEntries(vitems.map((it) => [it.id, it])), sessions: { [Z]: { sessionId: Z, turn: 1 } }, branches: {}, terminals: {},
+        turns: {}, ingested: [], forgotten: {}, pins: {} });
+      vs.threshold = th;
+      written[th] = JSON.parse(JSON.stringify(vs.snapshot(t).items));
+      vjs[th] = Object.fromEntries(vitems.map((it) => [it.id, itemVerdict(it, th)]));
+    }
+    const vpy = python(PYPATH + `import ledgr_extract as X
+d = json.load(sys.stdin)
+out = {}
+for th in d["ths"]:
+    strip = [dict((k, v) for k, v in c.items() if k not in ("state", "counted")) for c in d["written"][th]]
+    cold = [c for c in (X.snapshot_copy(it, d["now"]) for it in d["items"]) if c is not None]
+    out[th] = {"strip": {c["id"]: X.verdict(c, th) for c in strip}, "cold": {c["id"]: X.verdict(c, th) for c in cold},
+               "raw": {it["id"]: X.verdict(it, th) for it in d["items"]},
+               "read": {c["id"]: X.verdict(c, "optional" if th != "optional" else "blocking") for c in d["written"][th]}}
+out["how"] = {it["id"]: X.closed_how(it) for it in d["items"]}
+print(json.dumps(out))`, { ths, written, now: t, items: vitems });
+    for (const th of ths) {
+      for (const k of ["strip", "cold", "raw"]) {
+        const ids = Object.keys(vpy[th][k]);
+        A.ok(ids.length >= (k === "raw" ? vitems.length : 12), `(${ids.length} items compared, ${k}, ${th})`);
+        A.deepEqual(Object.fromEntries(ids.map((id) => [id, vpy[th][k][id]])), Object.fromEntries(ids.map((id) => [id, vjs[th][id]])),
+          `ledgr_extract.verdict equals itemVerdict at ${th}: ${k === "strip" ? "a snapshot stripped of state and counted" : k === "cold" ? "a cold file's items" : "the store's items"}`);
+      }
+      const rd = vpy[th].read;
+      A.deepEqual(Object.fromEntries(Object.keys(rd).map((id) => [id, rd[id]])), Object.fromEntries(Object.keys(rd).map((id) => [id, vjs[th][id]])),
+        `verdict reads what snapshot() wrote at ${th} (asked at another threshold, it does not recompute)`);
+    }
+    A.ok(vitems.some((it) => vjs.blocking[it.id].state === "suggestion") && vitems.some((it) => vjs.needed[it.id].state === "rejoining")
+      && vitems.some((it) => vjs.needed[it.id].state === "unconfirmed") && vitems.some((it) => vjs.needed[it.id].state === "odd"), "(every state among them)");
+    A.deepEqual(vpy.how, Object.fromEntries(vitems.map((it) => [it.id, closedHow(it)])), "closed_how equals store.js closedHow on every item");
   }
   // ══ f. the review's blocker across the seam: a store.json the writer could not parse at a start; the session
   // used again; the sweep keeps its file for good and the doctor lists it as recoverable ══
@@ -697,6 +768,103 @@ print(json.dumps({"rc": rc, "out": out}))`], { env: { PATH: "/usr/bin:/bin:/usr/
     wg.release();
   }
 
+  // ══ i. one definition (Asks.md R9, 3.2, 7.1; Section 9's seam test): one store with a blocking declared ask two days
+  // old, a fresh needed one, a fresh and an old suggestion, a promoted one, an answered one, a deferred one, a
+  // candidate, a lapsed one, a resolved one and a parked question three days old. For thresholds needed and blocking:
+  // the real panel's drawn rows and lane count, chips(), and the MCP server's open_asks on the snapshot the real writer
+  // wrote name the same counted handles with the same levels and states, the same candidates, and equal counts ══
+  {
+    const t = Date.now(), I = "c0dec0de-0000-4000-8000-000000000009", TI = "t79", b0 = t - 3 * DAY, d2 = t - 2 * DAY, h1 = t - 3600e3;
+    const ask = (text, level) => ({ text, level, kind: "do", options: [], recommended: null, quote: null, repeat_of: null, repeat_of_handle: null });
+    let ni = 0;
+    const ev = (type, at, p) => ({ v: 1, id: `seam-i-${++ni}`, type, at, terminal: TI, session_id: I, ...p });
+    const q1 = { id: "rq_seam_i_q1", key: "rq_seam_i_q1", handle: null, direction: "human_to_agent", text: "is the cache warm?", kind: "question",
+      anchor: { sessionId: I, turn: 1, promptId: "p1", uuid: null, quote: null, hash: "qh", settled: true }, status: "open", origin: "capture", terminal: TI,
+      createdTurn: 1, createdAt: b0 + 2, updatedAt: b0 + 2, seq: 0 };
+    const events = [
+      ev("session_start", b0, { agent: "claude-code", source: "startup", cwd: "/tmp/i", session_name: "one definition", turn: 0 }),
+      ev("prompt", b0 + 1, { turn: 1, prompt_id: "p1", local: false, prompt_head: "go", refs: [] }),
+      ev("capture", b0 + 2, { turn: 1, agent: "claude-code", request: q1 }),                                      // Q1, three days old
+      ev("asks", d2, { turn: 1, source: "block", asks: [ask("Pick the region", "blocking")] }),                // A1, two days old
+      ev("prompt", d2 + 10, { turn: 2, prompt_id: "p2", local: false, prompt_head: "on", refs: [] }),
+      ev("asks", d2 + 20, { turn: 2, source: "block", asks: [ask("Consider a digest", "optional"), ask("Send the key", "needed"),
+        ask("Approve the copy", "needed"), ask("Rotate the token", "needed")] }),                                // A2 old suggestion, A3, A4, A5
+      ev("asks", d2 + 21, { turn: 2, source: "model", asks: [ask("Run the export", "needed")] }),               // A6: a candidate, lapsed at turn 3
+      ev("prompt", h1, { turn: 3, prompt_id: "p3", local: false, prompt_head: "more", refs: [] }),
+      ev("asks", h1 + 10, { turn: 3, source: "block", asks: [ask("Fresh needed one", "needed"), ask("Fresh suggestion", "optional"),
+        ask("Promote me", "optional")] }),                                                                       // A7, A8, A9
+      ev("asks", h1 + 11, { turn: 3, source: "model", asks: [ask("Check the logs", "needed")] }),               // A10: a candidate
+    ];
+    const acts = (st) => [
+      ev("act", d2 + 30, { item: st.byHandle(I, "A4").id, action: "defer", arg: "next_session" }),
+      ev("act", d2 + 31, { item: st.byHandle(I, "A5").id, action: "resolve", arg: null }),
+      ev("act", h1 + 20, { item: st.byHandle(I, "A9").id, action: "promote", arg: null }),
+      ev("prompt", h1 + 30, { turn: 4, prompt_id: "p4", local: false, prompt_head: "[A3] tok-123", refs: ["A3"] }),   // A3 answered
+    ];
+    let ran = 0;
+    for (const th of ["needed", "blocking"]) {
+      home({ v: 1, items: {}, sessions: {}, branches: {}, terminals: {}, turns: {}, ingested: [], forgotten: {}, pins: {}, retention: { v: 1, at: t } },
+        { ...CFG, extract: { threshold: th } });
+      const w = await writer(`seam-i-${th}`);
+      for (const e of events) putEvent(e);
+      await w.reader.drain(wcx);
+      for (const e of acts(storeOf())) putEvent(e);
+      await w.reader.drain(wcx);
+      const disk = storeOf(), h = (x) => disk.byHandle(I, x);
+      A.deepEqual(["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"].map((x) => h(x)?.status),
+        ["open", "open", "answered", "deferred", "resolved", "dismissed", "open", "open", "open", "unconfirmed"], `i (${th}): the store as built`);
+      A.equal(h("A6").dismissedBy, "lapse"); A.equal(h("A9").promoted, true);
+      const snap = snapOf();
+      A.equal(snap.threshold, th, `i (${th}): snapshot.json says the writer's threshold`);
+      // The panel: the real copy reads store.json and draws.
+      const { pn, cx } = await panel(I);
+      const { all } = draw(pn, cx);
+      const live = pn.live;
+      A.equal(live.threshold, th, `i (${th}): the panel reads the same threshold`);
+      const items = live.itemsOf(I).filter((it) => it.direction === "agent_to_human");
+      const place = (it) => L.placeOf(it, { threshold: th, now: Date.now() });
+      const panelCounted = items.filter((it) => place(it) === "asks" && itemVerdict(it, th).counted);
+      const lanes = {};
+      for (const it of live.itemsOf(I)) (lanes[place(it)] ??= []).push(it.handle);
+      A.ok(panelCounted.every((it) => UI().ids.has(`row-${it.id}`)), `i (${th}): every counted ask drawn as a row in ASKED OF YOU`);
+      const laneHead = texts(UI().ids.get("lane-asks")).join(" ");
+      const laneCount = Number((laneHead.match(/(\d+) open/) ?? [])[1]);
+      A.equal(laneCount, panelCounted.length, `i (${th}): the ASKED OF YOU head counts ${panelCounted.length} (${laneHead.trim()})`);
+      // chips() as the writer publishes them (its live store, at the threshold it read from config.json)
+      A.equal(w.live.threshold, th, `i (${th}): the writer's threshold`);
+      const chip = w.live.chips(Date.now())[TI] ?? {};
+      A.equal(chip.a ?? 0, panelCounted.length, `i (${th}): chips().a is the panel's count`);
+      A.equal(chip.b ?? 0, panelCounted.filter((it) => itemVerdict(it, th).level === "blocking").length, `i (${th}): chips().b is the panel's blocking`);
+      // The MCP server's open_asks on the snapshot the writer wrote
+      mapTerminal(TI, I, 4);
+      const mcp = new Mcp(TI);
+      await mcp.init();
+      const r = await mcp.call("open_asks");
+      mcp.close();
+      const sc = r.structuredContent ?? {};
+      const oaCounted = (sc.open ?? []).filter((x) => x.counted);
+      A.deepEqual(oaCounted.map((x) => x.handle).sort(), panelCounted.map((it) => it.handle).sort(), `i (${th}): open_asks counts the panel's handles`);
+      for (const x of sc.open ?? []) {
+        const v = itemVerdict(live.byHandle(I, x.handle), th);
+        A.deepEqual([x.state, x.counted, x.level], [v.state, v.counted, v.level], `i (${th}): open_asks ${x.handle}: the panel's verdict`);
+      }
+      A.deepEqual((sc.unconfirmed ?? []).map((x) => x.handle).sort(), (lanes.unconfirmed ?? []).sort(), `i (${th}): the same candidates (${lanes.unconfirmed})`);
+      A.equal(sc.totals?.counted, chip.a ?? 0, `i (${th}): totals.counted is chips().a`);
+      A.equal(sc.totals?.blocking, chip.b ?? 0, `i (${th}): totals.blocking is chips().b`);
+      A.deepEqual((sc.closed ?? []).map((x) => [x.handle, x.how]).sort(), [["A5", "person"], ["A6", "lapsed"]], `i (${th}): the closed ones, with how`);
+      // What each threshold makes of it
+      const want = th === "needed" ? ["A1", "A7", "A9"] : ["A1", "A9"];
+      A.deepEqual(panelCounted.map((it) => it.handle).sort(), want.sort(), `i (${th}): counted ${want}`);
+      A.ok((lanes.older ?? []).includes("A2") && (lanes.older ?? []).includes("Q1"), `i (${th}): the old suggestion and the old parked question in OLDER THAN A DAY (${lanes.older})`);
+      A.equal(chip.q, 1, `i (${th}): the parked question on the chip`);
+      A.ok(lanes.asks.includes("A1"), `i (${th}): the two-day-old blocking ask in ASKED OF YOU`);
+      A.ok(all.length > 0);
+      w.retire?.();
+      ran++;
+    }
+    A.equal(ran, 2, "i: both thresholds");
+  }
+
   // ══ h. an older build (optional: LEDGR_OLD_BUILD names a folder with its store.js and the modules it imports, a
   // build before cold sessions) takes a store with stubs, then the re-upgrade: nothing lost, handles unique, turn
   // records merged ══
@@ -730,5 +898,5 @@ print(json.dumps({"rc": rc, "out": out}))`], { env: { PATH: "/usr/bin:/bin:/usr/
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }
-console.log(`OK: seams, ${checks} checks (cold sessions across the writer, the panel and its Reader, the settings writer, the MCP server, the Python readers and the doctor: a freeze read back and thawed by an act; a lost file held, said by the MCP server and the doctor, replayed in order once; archived, cold, reopened while cold; coldDays 0 during and after a run; Python and JavaScript agree (an ask's summary too: held, replayed, out of both snapshots, one cleaning); a corrupt store's restart keeps the only copy and the doctor lists it; --thaw-all against the real writer; ${oldRan ? "an older build's round trip" : "no older build given (LEDGR_OLD_BUILD)"}${HAVE_SETUP ? "" : "; the doctor's checks left out: no setup/ beside this mod"}), 0 failure(s)`);
+console.log(`OK: seams, ${checks} checks (cold sessions across the writer, the panel and its Reader, the settings writer, the MCP server, the Python readers and the doctor: a freeze read back and thawed by an act; a lost file held, said by the MCP server and the doctor, replayed in order once; archived, cold, reopened while cold; coldDays 0 during and after a run; Python and JavaScript agree (an ask's summary too: held, replayed, out of both snapshots, one cleaning); a corrupt store's restart keeps the only copy and the doctor lists it; --thaw-all against the real writer; one verdict (Python's verdict and closed_how equal store.js's; the panel, the chip and open_asks agree at needed and blocking); ${oldRan ? "an older build's round trip" : "no older build given (LEDGR_OLD_BUILD)"}${HAVE_SETUP ? "" : "; the doctor's checks left out: no setup/ beside this mod"}), 0 failure(s)`);
 process.exit(0);

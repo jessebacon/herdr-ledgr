@@ -228,6 +228,24 @@ export const thresholdOf = (cfg) => {
 export const isSuggestion = (it, threshold = DEFAULT_THRESHOLD) =>
   isAgentAsk(it) && it.promoted !== true && levelRank(levelOf(it)) < levelRank(LEVELS.includes(threshold) ? threshold : DEFAULT_THRESHOLD);
 export const isBlocking = (it) => isAgentAsk(it) && levelOf(it) === "blocking";
+// The one definition of "open and counted" (Asks.md 3.2, R9): the chip, the lane, the host, snapshot.json and the
+// Python readers (bin/lib ledgr_extract.verdict, its mirror for an item the snapshot did not judge) read this verdict.
+// First match: closed; deferred; answered; rejoin_pending as "rejoining"; unconfirmed; open or no status: for an agent
+// ask "suggestion" when it is below the threshold and not promoted (isSuggestion), else "open", and for a parked
+// question "open"; any other status as itself. `counted` only for "open"; `level` (levelOf) for an agent ask that is
+// not unconfirmed, else null.
+export function itemVerdict(it, threshold = DEFAULT_THRESHOLD) {
+  const st = it?.status;
+  let state;
+  if (isClosed(it)) state = "closed";
+  else if (st === "deferred") state = "deferred";
+  else if (st === "answered") state = "answered";
+  else if (st === "rejoin_pending") state = "rejoining";
+  else if (st === "unconfirmed") state = "unconfirmed";
+  else if (st === "open" || st === undefined || st === null) state = isAgentAsk(it) && isSuggestion(it, threshold) ? "suggestion" : "open";
+  else state = String(st);
+  return { state, counted: state === "open", level: isAgentAsk(it) && st !== "unconfirmed" ? levelOf(it) : null };
+}
 // An extractor's guess never adopted (Asks.md 3.1): an agent ask with a `levelHint` and no `level` (a candidate,
 // lapsed or closed or not). The person's Reopen adopts it (act).
 const isGuess = (it) => isAgentAsk(it) && it.levelHint !== undefined && it.level === undefined;
@@ -331,7 +349,7 @@ export class Store {
   }
 
   // An open item that counts: on the chip, for "surfaced", in the lanes' "N open" (not a suggestion).
-  counts(it) { return it?.status === "open" && !isSuggestion(it, this.threshold); }
+  counts(it) { return itemVerdict(it, this.threshold).counted; }   // Asks.md 3.2: the one definition
 
   // From store.json text. Throws on text that is not a store (the caller keeps it aside).
   static fromText(text) {
@@ -1663,8 +1681,14 @@ export class Store {
   snapshot(now = Date.now()) {
     const recent = (it) => it.status === "dismissed" && num(it.resolvedAt ?? it.updatedAt) >= now - 7 * 86400e3;
     const merged = this.mergedIds();
+    const th = LEVELS.includes(this.threshold) ? this.threshold : DEFAULT_THRESHOLD;
     const items = this.items().filter((it) => !merged.has(it.id) && (OPEN_STATES.has(it.status) || recent(it))).map((it) => {
       const c = { ...it, sessionId: it.anchor?.sessionId ?? null, anchor: { ...it.anchor } };
+      // Asks.md 3.5, R9: the verdict every reader reads (itemVerdict at the store's threshold), so Python never
+      // recomputes it for a warm item; `level` only when the verdict has one.
+      const v = itemVerdict(it, th);
+      c.state = v.state; c.counted = v.counted;
+      if (v.level) c.level = v.level;
       if (c.anchor.quote && c.anchor.quote.length > 200) delete c.anchor.quote;
       delete c.draft;
       delete c.pins;
@@ -1694,7 +1718,7 @@ export class Store {
       if (!(next > 1)) continue;
       asks[sid] = s.cold ? { next } : { next, closed: (closedOf[sid] ?? []).sort((x, y) => y.at - x.at) };
     }
-    return { v: 1, updatedAt: now, items, cold, asks };
+    return { v: 1, updatedAt: now, threshold: th, items, cold, asks };
   }
 
   // ── the asks migration (Asks.md 3.6, 2026-12-07) ─────────────────────
@@ -1790,19 +1814,22 @@ export class Store {
   // the open promoted asks below blocking, answered, closed (resolved or dismissed), and the totals in the
   // file, items and turns. By level, so any threshold can be counted from them (countsOf).
   coldCounts(sid) {
-    const n = { q: 0, qNew: 0, blocking: 0, needed: 0, optional: 0, promoted: 0, answered: 0, closed: 0, items: 0, turns: 0 };
+    const n = { q: 0, qNew: 0, blocking: 0, needed: 0, optional: 0, promoted: 0, answered: 0, closed: 0, unconfirmed: 0, items: 0, turns: 0 };
     const s = own(this.d.sessions, sid) ? this.d.sessions[sid] : null;
     for (const it of this.itemsOf(sid)) {
       n.items++;
-      if (it.status === "answered") n.answered++;
-      else if (isClosed(it)) n.closed++;
-      if (it.status !== "open") continue;
+      // Through the one verdict (Asks.md 3.2) at the lowest threshold, so an open ask is "open" whatever its level
+      // and the stub's counts can be read at any threshold (countsOf).
+      const v = itemVerdict(it, "optional");
+      if (v.state === "answered") n.answered++;
+      else if (v.state === "closed") n.closed++;
+      else if (v.state === "unconfirmed") n.unconfirmed++;
+      if (v.state !== "open") continue;
       if (isHuman(it)) { n.q++; if (num(it.createdAt) >= num(s?.promptAt)) n.qNew++; }
       else if (isAgentAsk(it)) {
-        const lv = levelOf(it);
-        if (lv === "blocking") n.blocking++;
+        if (v.level === "blocking") n.blocking++;
         else if (it.promoted === true) n.promoted++;
-        else n[lv]++;
+        else n[v.level]++;
       }
     }
     const all = own(this.d.turns, sid) ? this.d.turns[sid] : null;
@@ -1816,23 +1843,24 @@ export class Store {
   // from its stub's `n` (plus anything an older build added beside it); any other from its items.
   countsOf(sid) {
     const th = LEVELS.includes(this.threshold) ? this.threshold : DEFAULT_THRESHOLD;
-    const out = { q: 0, a: 0, b: 0, below: 0, answered: 0, closed: 0, open: 0 };
+    const out = { q: 0, a: 0, b: 0, below: 0, answered: 0, closed: 0, unconfirmed: 0, open: 0 };
     const s = own(this.d.sessions, sid) ? this.d.sessions[sid] : null;
     if (s?.cold && !this.isMerged(sid)) {
-      const n = isObj(s.cold.n) ? s.cold.n : {}, c = (k) => tally(n[k]);
-      out.q = c("q"); out.b = c("blocking"); out.answered = c("answered"); out.closed = c("closed");
+      const n = isObj(s.cold.n) ? s.cold.n : {}, c = (k) => tally(n[k]);   // a stub frozen before Asks.md: no unconfirmed, 0
+      out.q = c("q"); out.b = c("blocking"); out.answered = c("answered"); out.closed = c("closed"); out.unconfirmed = c("unconfirmed");
       out.a = out.b + c("promoted") + (th !== "blocking" ? c("needed") : 0) + (th === "optional" ? c("optional") : 0);
       out.below = (th === "blocking" ? c("needed") : 0) + (th !== "optional" ? c("optional") : 0);
     }
+    // Warm items through the one verdict (Asks.md 3.2): a and b are what counts, below the suggestions.
     for (const it of this.itemsOf(sid)) {
-      if (it.status === "answered") out.answered++;
-      else if (isClosed(it)) out.closed++;
-      else if (it.status === "open") {
+      const v = itemVerdict(it, th);
+      if (v.state === "answered") out.answered++;
+      else if (v.state === "closed") out.closed++;
+      else if (v.state === "unconfirmed") out.unconfirmed++;
+      else if (v.state === "suggestion") out.below++;
+      else if (v.state === "open") {
         if (isHuman(it)) out.q++;
-        else if (isAgentAsk(it)) {
-          if (isSuggestion(it, th)) out.below++;
-          else { out.a++; if (isBlocking(it)) out.b++; }
-        }
+        else if (isAgentAsk(it)) { out.a++; if (v.level === "blocking") out.b++; }
       }
     }
     out.open = out.q + out.a;

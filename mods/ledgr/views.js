@@ -15,7 +15,7 @@
 // linkify) and every click goes to it (detail.js openLink). Not an engine file.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, Textarea, TextView, Popup } from "gpui-base";
-import { isClosed } from "./store.js";
+import { isClosed, itemVerdict } from "./store.js";
 import { manifestLines } from "./branch.js";
 import { confluenceMessage, extractConclusion, forkTurnOf, wrapperWords } from "./confluence.js";
 import { itemWords as H, paneWords as P, trunkWords, branchWords, stageLabels } from "./words.js";
@@ -186,7 +186,7 @@ export function manifestView(t, m, frozen = false) {
 // recommended one. A click makes it the answer (host.setDraft). An archived record's and a candidate's
 // (unconfirmed: no answer until promoted) are shown, never picked.
 export function optionChips(host, t, it) {
-  const closed = isClosed(it) || Boolean(it.archiveFile) || it.status === "unconfirmed";
+  const closed = isClosed(it) || Boolean(it.archiveFile) || itemVerdict(it).state === "unconfirmed";
   return h_flex().id(`dt-opts-${it.id}`).flex_wrap().gap(6).children((it.options ?? []).map((o, i) => {
     const chosen = String(it.draft ?? "").trim() === o;
     return div().id(`dt-opt-${it.id}-${i}`).min_w(0).px(8).py(2).rounded(6).border_1().border_color(chosen ? t.accent : t.border)

@@ -491,12 +491,6 @@ def span_words(s):
 session_of = X.session_of
 
 
-def level_of(it):
-    """store.js levelOf: a recorded level, else blocking for a legacy `blocking: true`, else needed."""
-    lv = it.get("level")
-    return lv if lv in A.LEVELS else ("blocking" if it.get("blocking") is True else "needed")
-
-
 def handle_num(h):
     try:
         return int(str(h)[1:])
@@ -507,11 +501,6 @@ def handle_num(h):
 def norm_handle(h):
     """store.js byHandle: brackets and spaces dropped, upper case ("[a4]" is A4)."""
     return re.sub(r"[\[\]\s]", "", h).upper() if isinstance(h, str) else ""
-
-
-def threshold_of(cfg):
-    v = str(((cfg or {}).get("extract") or {}).get("threshold") or "").strip().lower()
-    return v if v in A.LEVELS else "needed"
 
 
 def handoff_of(cfg):
@@ -575,10 +564,6 @@ def unconfirmed_words(rows, more):
 # ---------- the turn file (docs/design/Asks.md 5.1) ----------
 
 TOOL_NAMES = ("declare_asks", "resolve_asks", "open_asks", "parked_questions")
-# A recorded ask's state in turn_declared, from its status (store.js itemVerdict's words; open: "open" or
-# "suggestion" by the threshold).
-STATE_OF_STATUS = {"deferred": "deferred", "answered": "answered", "rejoin_pending": "rejoining",
-                   "unconfirmed": "unconfirmed"}
 
 
 def new_turn_state(sid, terminal, turn, synthetic):
@@ -663,25 +648,14 @@ def fill_handles(entries, rows, turn):
     return n
 
 
-def state_of(it, threshold):
-    """A recorded agent ask's state, from what snapshot.json holds today (store.js itemVerdict's rule; the
-    snapshot carries no verdict yet): open, or suggestion when below the threshold and not promoted; deferred,
-    answered, rejoining, unconfirmed; any other status as itself."""
-    st = it.get("status")
-    if st in (None, "open"):
-        below = A.LEVELS.index(level_of(it)) < A.LEVELS.index(threshold if threshold in A.LEVELS else "needed")
-        return "suggestion" if below and it.get("promoted") is not True else "open"
-    return STATE_OF_STATUS.get(st, str(st))
-
-
 def turn_declared(st, rows, threshold, readable=True):
     """Asks.md 5.2: every entry of the turn's declarations (the turn file `st`) still open, in the file's order:
     {handle, level, state, counted, text}, level and text as the entry holds them. Left out: an entry withdrawn by
     resolve_asks, and one whose ask is closed: dismissed in snapshot.json, or not there at all (the snapshot keeps
-    no resolved ask). `state` and `counted` from the session's row with that handle (session_asks' `rows`; counted
-    only when open); an entry whose handle is pending (none yet: the writer has not applied it), or one not found
-    while this session's items could not be read (`readable` false), has state "pending" and counts by its level
-    against `threshold`."""
+    no resolved ask). `state` and `counted` are the verdict of the session's row with that handle (declared_verdict);
+    an entry whose handle is pending (none yet: the writer has not applied it), or one not found while this
+    session's items could not be read (`readable` false), has state "pending" and counts as an open ask of its
+    level would."""
     by_h = rows_by_handle(rows)
     withdrawn = set(st.get("withdrawn") or []) if isinstance(st, dict) else set()
     out = []
@@ -689,11 +663,10 @@ def turn_declared(st, rows, threshold, readable=True):
         h = e.get("handle") if isinstance(e.get("handle"), str) else None
         if h and h in withdrawn:
             continue
-        lv = e.get("level") if e.get("level") in A.LEVELS else ("blocking" if e.get("blocking") is True else "needed")
-        state, counted = verdict_of(h, lv, by_h, threshold, readable)
-        if state == "closed":
+        v = declared_verdict(h, e, by_h, threshold, readable)
+        if v["state"] == "closed":
             continue
-        out.append({"handle": h, "level": lv, "state": state, "counted": counted, "text": e.get("text")})
+        out.append({"handle": h, "level": v["level"], "state": v["state"], "counted": v["counted"], "text": e.get("text")})
     return out
 
 
@@ -911,37 +884,33 @@ def render_parked(data):
     return "\n".join(lines)
 
 
-def verdict_of(h, level, by_h, threshold, readable=True):
-    """(state, counted) for a declared item by its handle (Asks.md 5.2), from what snapshot.json holds today (the
-    rule turn_declared uses; commit 7 brings the snapshot's own verdict): the session's row with that handle
-    (state_of; "closed" when it is closed), else "pending", counted by its level against the threshold: no handle
-    yet, or this session's items could not be read. A handle the snapshot does not hold while it could be read is
-    closed (the snapshot keeps no resolved ask)."""
-    th = threshold if threshold in A.LEVELS else "needed"
+def declared_verdict(h, ask, by_h, threshold, readable=True):
+    """A declared item's verdict by its handle (Asks.md 5.2): {state, counted, level, suggestion}. The session's row
+    with that handle gives it (ledgr_extract.verdict: the snapshot's own, else the one rule computed), "closed" when
+    it is closed; a handle the snapshot does not hold while it could be read is closed too (the snapshot keeps no
+    resolved ask). With no handle yet, or when this session's items could not be read, the state is "pending" and
+    the rest is the verdict an open ask of the declared level would get. `level` is the declaration's (`ask`)."""
+    lv = X.verdict(dict(direction="agent_to_human", status="open", level=ask.get("level"), blocking=ask.get("blocking")),
+                   threshold)
     it = by_h.get(h) if h else None
     if it is None:
         if h and readable:
-            return "closed", False
-        lv = level if level in A.LEVELS else "needed"
-        return "pending", A.LEVELS.index(lv) >= A.LEVELS.index(th)
-    if it.get("status") in CLOSED:
-        return "closed", False
-    st = state_of(it, th)
-    return st, st == "open"
+            return {"state": "closed", "counted": False, "level": lv["level"], "suggestion": False}
+        return {"state": "pending", "counted": lv["counted"], "level": lv["level"], "suggestion": lv["state"] == "suggestion"}
+    v = X.verdict(it, threshold)
+    return {"state": v["state"], "counted": v["counted"], "level": lv["level"], "suggestion": v["state"] == "suggestion"}
 
 
 def totals_of(rows, threshold):
-    """The session's counts (Asks.md 5.2 `totals`): its counted asks, the blocking ones among them, its
-    unconfirmed ones."""
+    """The session's counts (Asks.md 5.2 `totals`), as the chip counts them: its agent asks whose verdict counts, the
+    blocking ones among them, its unconfirmed ones."""
     t = {"counted": 0, "blocking": 0, "unconfirmed": 0}
     for it in rows or []:
-        if it.get("status") in CLOSED:
-            continue
-        st = state_of(it, threshold)
-        if st == "open":
+        v = X.verdict(it, threshold)
+        if v["counted"]:
             t["counted"] += 1
-            t["blocking"] += level_of(it) == "blocking"
-        elif st == "unconfirmed":
+            t["blocking"] += v["level"] == "blocking"
+        elif v["state"] == "unconfirmed":
             t["unconfirmed"] += 1
     return t
 
@@ -1320,9 +1289,8 @@ class Server:
             accepted.append((n, a))
 
         cfg = K.load(create=False)
-        threshold, mode = threshold_of(cfg), handoff_of(cfg)
-        counted = [a for _, a in accepted if A.LEVELS.index(a["level"]) >= A.LEVELS.index(threshold)]
-        counted_ids = {id(a) for a in counted}
+        # The threshold every verdict here is read at: snapshot.json's (the writer's), else config.json's.
+        threshold, mode = sa0["threshold"], handoff_of(cfg)
         asks = [a for _, a in accepted]
         ev_id, calls, earlier = None, 0, 0
         with C.Lock("mcp-" + sid):
@@ -1391,7 +1359,7 @@ class Server:
                 st.setdefault("withdrawn", [])
                 C.write_json(state_path, st)
         log(f"declare {sid} turn={turn} call={calls} accepted={len(asks)} rejected={len(rejected)} "
-            f"counted={len(counted)} turn_declared={len(declared)} pointer_counted={n_counted} blocking={blocking} "
+            f"turn_declared={len(declared)} pointer_counted={n_counted} blocking={blocking} "
             f"handles={handles} applied={applied} event={ev_id}")
         # The session's unconfirmed asks as they stand now (Asks.md 5.2): after the wait, so one this call
         # confirmed is no longer among them.
@@ -1399,9 +1367,9 @@ class Server:
         by_h = rows_by_handle(sa["rows"])
         rows = []
         for (n, a), h in zip(accepted, handles):
-            state, cnt = verdict_of(h, a["level"], by_h, sa["threshold"], readable)
+            v = declared_verdict(h, a, by_h, sa["threshold"], readable)
             row = {"item": n, "handle": h, "level": a["level"], "kind": a["kind"], "text": a["text"],
-                   "state": state, "counted": cnt, "suggestion": id(a) not in counted_ids}
+                   "state": v["state"], "counted": v["counted"], "suggestion": v["suggestion"]}
             x = extra[id(a)]
             row["effect"] = x["effect"]
             if a.get("repeat_of_handle"):
@@ -1799,14 +1767,14 @@ class Server:
         now = C.now_ms()
 
         def row(it):
+            # Asks.md 5.4, R9: the row's state, counted and level are its verdict (the snapshot's own, else the rule).
             anc = it.get("anchor") if isinstance(it.get("anchor"), dict) else {}
-            lv = level_of(it)
-            st = state_of(it, th)
-            r = {"handle": it["handle"], "state": st, "status": it.get("status") or "open", "counted": st == "open",
-                 "level": lv, "kind": it.get("kind") or "do", "text": it.get("text"),
+            v = X.verdict(it, th)
+            r = {"handle": it["handle"], "state": v["state"], "status": it.get("status") or "open", "counted": v["counted"],
+                 "level": v["level"], "kind": it.get("kind") or "do", "text": it.get("text"),
                  "origin": ORIGIN_WORDS.get(it.get("origin"), "declared"), "turn": anc.get("turn"),
                  "created_turn": it.get("createdTurn"), "options": it.get("options") or [],
-                 "suggestion": it.get("promoted") is not True and A.LEVELS.index(lv) < A.LEVELS.index(th)}
+                 "suggestion": v["state"] == "suggestion"}
             if it.get("recommended"):
                 r["recommended"] = it["recommended"]
             if it.get("promoted") is True:
@@ -1817,8 +1785,7 @@ class Server:
 
         # Asks.md 5.4: counted first (blocking, then the newer created_turn, then the higher handle), then answered,
         # deferred, suggestions; at most MAX_LIST, never leaving a counted one out.
-        live = [row(it) for it in sa["rows"] if it.get("status") not in CLOSED
-                and state_of(it, th) in ("open", "suggestion", "answered", "deferred")]
+        live = [row(it) for it in sa["rows"] if X.verdict(it, th)["state"] in ("open", "suggestion", "answered", "deferred")]
         group = {"open": 0, "answered": 1, "deferred": 2, "suggestion": 3}
         live.sort(key=lambda r: (group[r["state"]], r["level"] != "blocking", -int(X._num(r.get("created_turn"))),
                                  -handle_num(r["handle"])))
