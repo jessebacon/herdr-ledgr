@@ -2,8 +2,11 @@
 
 An adapter connects one agent engine to ledgr. The agent declaring its own asks, with the MCP
 server's `declare_asks` tool (`bin/mcp/`) or else in a fenced `ledgr-asks` block at the end of a
-reply, is the primary channel; the model extractor is the fallback for a reply with neither. So an adapter's main job is to get the ledgr-asks instruction into the
-engine's context and to report its turns. Everything else in ledgr is agent-neutral.
+reply, is the primary channel and the ledger; the model extractor is the fallback for a reply with
+neither, and only proposes: what it finds is kept `unconfirmed`, never counted, until the agent
+declares it or the person promotes it (2026-12-07, `docs/design/Asks.md`). So an adapter's main job is
+to get the ledgr-asks instruction into the engine's context and to report its turns. Everything else in
+ledgr is agent-neutral.
 
 ## The contract: five capabilities
 
@@ -15,25 +18,35 @@ The panel reads it to say, per agent, how asks arrive: **declares asks**, **extr
 |---|---|---|
 | `identity` | Herdr terminal to session id, transcript, cwd, turn number; optionally the agent's config folder and profile (`config_dir`, `profile`: the panel shows "claude · work") | `session-start.sh` and `user-prompt-submit.sh` hooks, which inherit `HC_TERMINAL_ID`; `lib/ledgr_map.py` writes `terminals/<t>.json` and `sessions/<sid>.json`; profile from `CLAUDE_CONFIG_DIR` (else the transcript path): `~/.claude` is "default", `~/.claude-work` is "work" |
 | `turn_signal` | the moment a turn ends | `stop.sh` (Stop hook): part A at once, then the detached extractor |
-| `instruction` | the ledgr-asks instruction (`lib/asks-instruction-ledgr.txt` or `-both.txt`, by `asks.handoff`; none in `prose`) in the model's context. Its preferred partner is the MCP server (`bin/mcp/`): an engine that can call tools declares with `declare_asks` and ends with the pointer line it returns; the block is the fallback | SessionStart hook stdout (startup, resume, clear, compact), plus one UserPromptSubmit reminder after a turn whose blocking ask only the extractor found (`instruct_reinject`) |
+| `instruction` | the ledgr-asks instruction (`lib/asks-instruction-ledgr.txt` or `-both.txt`, by `asks.handoff`; none in `prose`) in the model's context. Its preferred partner is the MCP server (`bin/mcp/`): an engine that can call tools declares with `declare_asks` and ends with the pointer line it returns; the block is the fallback | SessionStart hook stdout (startup, resume, clear, compact), plus a short note at a real prompt (UserPromptSubmit) naming the session's unconfirmed asks: once after a turn (or a `--retry`) whose reply the extractor's model found asks in, and once at the session's first real prompt, each waiting while `snapshot.json` cannot be read (`instruct_reinject`; `lib/asks-note-unconfirmed.txt`, `ledgr_extract.unconfirmed_note`; none in `prose`). The whole instruction is not printed again there |
 | `turn_text` | the turn's last assistant message, where the block is read; when it can, the whole turn's assistant text for `turns/<sid>/<turn>.md` (`fields` `turn_text`, `turn_blocks`, `turn_source` to `lib/ledgr_map.handle`; else the last message is saved, with `turn_lagged` when the whole turn may still come: the adapter's own Stop part B re-reads it and calls `ledgr_map.rewrite_turn`) | Stop hook `last_assistant_message`; the whole turn and the record uuid from the transcript JSONL (`last_assistant.py` `whole_turn`, `find`) |
 | `fork`, `resume` (optional) | Branch and Resume session | `claude --resume <sid> --fork-session`, `claude --resume <sid>` |
 
 Without `turn_text` the block cannot be read: the session gets the parked-questions lane only.
-Without `instruction` but with `turn_text`, the extractor is the only channel.
+Without `instruction` but with `turn_text`, the extractor is the only channel, and everything it finds
+waits unconfirmed for the person's Promote or Done, or lapses when the next turn ends.
 
 ## Agent-neutral, never per adapter
 
 - The spool contract: `lib/ledgr_spool.py` builds every event; the writer applies them.
-- The MCP server (`bin/mcp/ledgr_mcp.py`, any MCP client): `declare_asks` writes an `asks` event with
-  `source: "tool"` mid-turn (`replaces_turn` on a later call of the same turn), and the turn's Stop
-  re-emits the declaration from `ledgr-data/mcp/<session>/<turn>.json` with its quotes checked against
-  the whole turn's text and the message uuid (`lib/ledgr_extract.tool_declaration`). `resolve_asks`
-  closes asks the user's message answered or dropped (one `act` event each, `actor: "agent"`); both
+- The MCP server (`bin/mcp/ledgr_mcp.py`, any MCP client): every tool call marks the turn
+  (`ledgr-data/mcp/<session>/<turn>.json`), and a marked turn is never extracted. `declare_asks`
+  writes an `asks` event with `source: "tool"` mid-turn; a second call in the same turn adds to the
+  first (the turn file is the union of its declarations), and the turn's Stop re-emits each entry not
+  yet settled, once, with its quotes checked against the whole turn's text and the message uuid
+  (`lib/ledgr_extract.tool_declaration`, `tool_asks`; the adapter marks them settled with
+  `settle_declared` after it spools the event). `resolve_asks` closes asks the user's message
+  answered or dropped (one `act` event each, `actor: "agent"`) and answers per handle; both
   instruction wordings tell the agent to call it before declaring anything new. An adapter's only
-  part is giving `extract()` the turn and, when it can, the turn's full assistant text.
+  part is giving `extract()` the turn and, when it can, the turn's full assistant text, and calling
+  `settle_declared` with the result's `settle` once the event is spooled.
 - The block grammar and the levels: `lib/parse_block.py`, `lib/ledgr_asks.py` (blocking, needed,
-  optional; `extract.threshold` applies to declared and extracted asks alike).
+  optional; `extract.threshold` applies to declared asks; the extractor's forced output allows
+  blocking and needed only, kept as an unconfirmed candidate's `levelHint`, never a level).
+- The note naming unconfirmed asks: `lib/asks-note-unconfirmed.txt` filled by
+  `lib/ledgr_extract.unconfirmed_note(sid)` from `snapshot.json`; the mark is
+  `lib/ledgr_map.mark_unconfirmed` / `take_unconfirmed` (`unconfirmed_pending` on the session
+  record). An adapter's part is printing it into the engine's context at the next real prompt.
 - The ask's `summary` (2026-11-23): what the user must do, precisely, readable without the reply
   (`ledgr_asks.summary_of`: markdown, line breaks kept, at most 1,000 characters). Required on
   `declare_asks` (a call with an item without one is refused whole), an optional last bullet field
