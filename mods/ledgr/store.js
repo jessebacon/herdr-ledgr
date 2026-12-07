@@ -130,7 +130,8 @@ const ITEM_ID = /^rq_[A-Za-z0-9_-]{1,80}$/;
 const own = (o, k) => Boolean(o) && Object.prototype.hasOwnProperty.call(o, k);
 const DAY_MS = 86400e3;
 // A dismissed item stays this long at least: the extractor's dismissed list and snapshot() look back 7
-// days, so a re-raise still finds (and names) the item it repeats.
+// days, so a re-raise still finds (and names) the item it repeats; on_asks drops the model's guess of an ask
+// closed within as long (Asks.md 3.3.3).
 const DISMISSED_DAYS = 7;
 // A copy as store.json holds it (what an archive line is).
 const copy = (o) => JSON.parse(JSON.stringify(o));
@@ -659,6 +660,9 @@ export class Store {
     if (ev.source === "skip" && !midTurn) this.settleAnswered(s, turn, new Set(), at);
     if (ev.source === "skip" || ev.source === "error" || !Array.isArray(ev.asks)) return;
     const tool = ev.source === "tool";
+    // Declared (the agent's tool call or its block) or a guess (the extractor's model, and any other source):
+    // a guess never changes a recorded ask (docs/design/Asks.md 3.3.3, R1 and R3).
+    const declared = tool || ev.source === "block";
     const origin = tool ? "tool" : ev.source === "block" ? "extract_block" : "extract_model";
     // replaces_turn: a later declaration of the same turn is the turn's whole list. This turn's tool
     // asks it no longer names go, unless the person has touched them (not open, promoted, answered
@@ -701,7 +705,34 @@ export class Store {
       const anchor = { sessionId: s.sessionId, turn, promptId: ev.prompt_id ?? null, uuid, apiMessageId: ev.api_message_id ?? null,
         quote, quoteSource, hash, settled: true };
       const mine = this.itemsOf(s.sessionId).filter(isAgentAsk);
-      // Same turn and passage: the same item (a replayed or re-run extraction).
+      // A new item: the next A handle, open, pointing at the closed ask it raises again (`again`) or at the
+      // id the declaration named (`rid`, kept as given: an archived one is not looked up).
+      const create = (again, rid) => {
+        const id = newId("rq");
+        this.d.items[id] = {
+          id, key, handle: `A${s.nextHandle.A++}`, direction: AGENT, ...fields, anchor, status: "open",
+          parentId: again?.status === "resolved" ? again.id : undefined,
+          repeatOf: again ? again.id : rid ?? undefined,
+          origin, terminal: ev.terminal ?? s.terminal ?? undefined, createdTurn: turn, createdAt: at, updatedAt: at, seq: i,
+        };
+        if (!hasOpts) Object.assign(this.d.items[id], { options: [], recommended: null });
+        if (this.counts(this.d.items[id])) created++;   // a new suggestion alone does not surface the chip
+      };
+      // The model path (Asks.md 3.3.3, steps 1 and 2): a guess makes a new item or nothing, and changes no
+      // recorded ask (no field, anchor, updatedAt or lastSeenTurn; an answered one is not reopened, and it is
+      // never in `raised`, so it settles). Dropped: an ask the model marked as one already recorded (repeat_of,
+      // repeat_of_handle), and one whose text or key a recorded ask of the session has, unless that ask closed
+      // more than DISMISSED_DAYS before this event. What survives is made open, as a declared ask is; the one
+      // it raises again is the newest such closed ask, when there is one.
+      if (!declared) {
+        if (str(a.repeat_of) || str(a.repeat_of_handle)) return;
+        const like = mine.filter((it) => norm(it.text) === norm(text) || it.key === key);
+        if (like.some((it) => !isClosed(it) || num(it.resolvedAt ?? it.updatedAt) >= at - DISMISSED_DAYS * DAY_MS)) return;
+        create(like.sort((x, y) => num(y.createdAt) - num(x.createdAt))[0] ?? null, null);
+        return;
+      }
+      // The declared path (a tool call or a block): only the agent's own declaration changes a recorded ask
+      // (R1; the person's acts aside). Same turn and passage: the same item (a replayed or re-run event).
       // A tool ask declared again (or settled at Stop) keeps its item whatever its quote became.
       // Either way `fields` lands on it: a usable summary replaces the stored one, none keeps it.
       const same = mine.find((it) => num(it.anchor?.turn) === turn && norm(it.text) === norm(text)
@@ -717,9 +748,10 @@ export class Store {
       }
       // The newest item with this key decides (an older one may be resolved, a newer dismissed).
       const byKey = mine.filter((it) => it.key === key).sort((x, y) => num(y.createdAt) - num(x.createdAt))[0] ?? null;
-      // repeat_of (a Request id) / repeat_of_handle ("A5") from the extractor: the same request
-      // as a recorded ask. Open: updated in place. Dismissed or resolved: a new open item marked
-      // "raised again" (dismiss is not permanent across re-raises).
+      // repeat_of (a Request id) / repeat_of_handle ("A5") in a declaration: the same request as a
+      // recorded ask. Open: updated in place. Dismissed or resolved: a new open item marked "raised
+      // again" (dismiss is not permanent across re-raises). The extractor's marks never get here: the
+      // model path above drops them.
       const rid = str(a.repeat_of), rh = str(a.repeat_of_handle);
       let repeat = rid ? this.item(rid) : null;
       if (repeat && repeat.anchor?.sessionId !== s.sessionId) repeat = null;
@@ -741,18 +773,9 @@ export class Store {
         // resolved or dismissed: the agent raised it again — a new item pointing at the old one (its own text
         // and summary, the event's; nothing carried from the old item).
       }
-      const again = prior && isAgentAsk(prior) && (prior.status === "resolved" || prior.status === "dismissed") ? prior : null;
-      const id = newId("rq");
-      this.d.items[id] = {
-        id, key, handle: `A${s.nextHandle.A++}`, direction: AGENT, ...fields, anchor, status: "open",
-        parentId: again?.status === "resolved" ? again.id : undefined,
-        repeatOf: again ? again.id : rid ?? undefined,
-        origin, terminal: ev.terminal ?? s.terminal ?? undefined, createdTurn: turn, createdAt: at, updatedAt: at, seq: i,
-      };
-      if (!hasOpts) Object.assign(this.d.items[id], { options: [], recommended: null });
-      if (this.counts(this.d.items[id])) created++;   // a new suggestion alone does not surface the chip
+      create(prior && isAgentAsk(prior) && (prior.status === "resolved" || prior.status === "dismissed") ? prior : null, rid);
     });
-    // After the re-raise rules (a re-raised answered ask has reopened in place): the rest settle.
+    // After the re-raise rules (a re-raised answered ask has reopened in place; a guess raises none): the rest settle.
     if (!midTurn) this.settleAnswered(s, turn, raised, at);
     if (created && s.state !== "working" && !midTurn) s.surfaced = true;
   }
