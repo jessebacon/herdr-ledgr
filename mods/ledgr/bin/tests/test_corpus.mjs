@@ -18,7 +18,8 @@
 //     that adapter does at a Stop), with providers.call replaced by the case's scripted extractor output and the
 //     transcript lookup by a fixed message uuid. Python always runs as python3 -I -B.
 //
-// A case: {v, name, about, green_from, threshold, handoff, given, steps, expect, live}.
+// A case: {v, name, about, green_from, threshold, handoff, below_threshold, given, steps, expect, live}.
+//   below_threshold: config.json's extract.belowThreshold ("fold" or "drop", Asks.md 13), written only when given.
 //   given: {turn, next: {A}, items, archive}. The session's turn and handle counter; items in a compact form the
 //     runner fills to the shape store.js saves: {handle, text, kind="do", level="needed", status="open",
 //     origin="tool", turn, created_turn=turn, summary?, options?, recommended?, quote?, promoted?, answer?,
@@ -281,7 +282,8 @@ class Case {
     fs.rmSync(DATA, { recursive: true, force: true });
     fs.mkdirSync(SPOOL, { recursive: true });
     this.cfg = { v: 1, instruct_block: c.handoff !== "prose", instruct_reinject: true, asks: { handoff: c.handoff ?? "ledgr" },
-      extract: { mode: "block-first", provider: "anthropic", threshold: c.threshold ?? "needed" }, retention_days: 3, retention: { turns: 12, coldDays: 7 } };
+      extract: { mode: "block-first", provider: "anthropic", threshold: c.threshold ?? "needed", ...(c.below_threshold !== undefined ? { belowThreshold: c.below_threshold } : {}) },
+      retention_days: 3, retention: { turns: 12, coldDays: 7 } };
     writeJson(path.join(DATA, "config.json"), this.cfg);
     const t0 = this.clk.stamp();
     const st = this.st = Store.fromText(null);

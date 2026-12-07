@@ -170,6 +170,13 @@ class Client:
             rendered[0] += 1
             if text(res) != MCP.render(name, sc) or not isinstance(sc.get("warnings"), list):
                 render_bad.append([name, text(res)[:200], sc.get("warnings")])
+            # Asks.md 13: every declare_asks result carries below_setting (a list) and setting ({threshold, below}).
+            if name == "declare_asks":
+                declared[0] += 1
+                st = sc.get("setting")
+                if not (isinstance(sc.get("below_setting"), list) and isinstance(st, dict) and set(st) == {"threshold", "below"}
+                        and st["threshold"] in A.LEVELS and st["below"] in ("fold", "drop")):
+                    setting_bad.append([sc.get("below_setting"), st, text(res)[:120]])
         return res
 
     def init(self, version="2025-06-18"):
@@ -206,7 +213,8 @@ def _server_module():
 
 MCP = _server_module()
 rendered, render_bad = [0], []
-resolve_example, declare_example = [None], [None]
+declared, setting_bad = [0], []
+resolve_example, declare_example, below_example = [None], [None], [None]
 
 
 def strip_entries(entries):
@@ -1105,6 +1113,225 @@ def results_section():
         wjson(snap_path, saved)
 
 
+def below_setting_section():
+    """Asks.md 13: config.json extract.belowThreshold. With "drop", nothing new below the threshold is recorded: a
+    declare_asks item below it that would make a new ask (new, raised_again) or confirm an unconfirmed one is not
+    spooled and not written to the turn file, and is said in `items` (handle null, effect below_setting, counted
+    false), `below_setting` and do_next; one that revises a recorded ask is applied. A block's items below it are
+    dropped at Stop; so is a model candidate (drop_recorded). With "fold" (the default) nothing changes but the two
+    fields every result carries. The accessors in ledgr_config."""
+    import ledgr_config as K
+    import ledgr_extract as X
+    print("== below the threshold: a setting (Asks.md 13)")
+    snap_path, cfg_path = os.path.join(DATA, "snapshot.json"), os.path.join(DATA, "config.json")
+    saved, saved_cfg = rjson(snap_path), rjson(cfg_path)
+    now = int(time.time() * 1000)
+    S4 = "55555555-6666-7777-8888-999999999999"
+    BELOW = ("The user's setting keeps only blocking asks in ledgr: say each item listed in below_setting in one line "
+             "of prose, and do not call it an ask.")
+
+    # The accessors: exactly "drop" is drop; the threshold as store.js thresholdOf reads it.
+    bt = [K.below_threshold(c) for c in ({"extract": {"belowThreshold": "drop"}}, {"extract": {"belowThreshold": "fold"}},
+                                         {"extract": {"belowThreshold": "DROP"}}, {"extract": {"belowThreshold": None}},
+                                         {"extract": {}}, {}, None, {"extract": "drop"})]
+    check("below_threshold: exactly \"drop\" is drop; fold, another spelling, null, a missing key or no extract is fold",
+          bt == ["drop", "fold", "fold", "fold", "fold", "fold", "fold", "fold"], bt)
+    th = [K.threshold(c) for c in ({"extract": {"threshold": " Blocking "}}, {"extract": {"threshold": "optional"}},
+                                   {"extract": {"threshold": "urgent"}}, {}, None)]
+    check("threshold: trimmed, any case; anything else needed (store.js thresholdOf)",
+          th == ["blocking", "optional", "needed", "needed", "needed"], th)
+    check("below: needed below blocking, blocking not, needed not below needed, optional below needed",
+          K.below("needed", "blocking") and not K.below("blocking", "blocking") and not K.below("needed", "needed")
+          and K.below("optional", "needed") and not K.below("blocking", "nonsense"))
+    bo = [K.blocking_only(c) for c in ({"extract": {"belowThreshold": "drop", "threshold": "blocking"}},
+                                       {"extract": {"belowThreshold": "drop", "threshold": "needed"}},
+                                       {"extract": {"belowThreshold": "fold", "threshold": "blocking"}}, {})]
+    check("blocking_only: drop with the threshold blocking, nothing else", bo == [True, False, False, False], bo)
+    check("the defaults written into a new config.json do not carry belowThreshold (a missing key is fold)",
+          "belowThreshold" not in K.DEFAULT_CONFIG["extract"] and K.below_threshold(K.defaults()) == "fold")
+
+    # The extractor's drops (Asks.md 13, 4.2): below setting right after optional, only with drop.
+    cands = [{"text": "Offer one", "level": "optional"}, {"text": "Check the menu page", "level": "needed"},
+             {"text": "Approve the bill", "level": "blocking"}]
+    rec = {"rows": [], "closed": [], "next": 1, "threshold": "blocking", "cold": None}
+    kept, dropped = X.drop_recorded(cands, "", rec, now, below="drop")
+    check("drop_recorded with drop at blocking: optional first, then the needed one \"below setting\"; the blocking one kept",
+          [a["text"] for a in kept] == ["Approve the bill"]
+          and dropped == [{"text": "Offer one", "reason": "optional"}, {"text": "Check the menu page", "reason": "below setting"}], dropped)
+    kept, dropped = X.drop_recorded(cands, "", rec, now)
+    check("drop_recorded without the setting (fold): the needed one kept, as before",
+          [a["text"] for a in kept] == ["Check the menu page", "Approve the bill"] and dropped == [{"text": "Offer one", "reason": "optional"}])
+
+    # A block at Stop (extract(), no turn file): its items below the verdict's threshold are dropped with drop.
+    blk = ("Wired the signup.\n\n```ledgr-asks\n- blocking · provide · Send the sender address for the newsletter\n"
+           "- needed · review · Read the welcome email on staging\n```\n")
+    only_needed = "Wired the signup.\n\n```ledgr-asks\n- needed · review · Read the welcome email on staging\n```\n"
+    sp = os.path.join(ROOT, "below-snapshot.json")
+    wjson(sp, {"v": 1, "threshold": "blocking", "items": []})
+    drop_cfg = {"extract": {"mode": "block-first", "belowThreshold": "drop"}}
+    r = X.extract(blk, drop_cfg, {}, S4, snapshot_path=sp, turn=None)
+    check("a block with drop at blocking: source block, the blocking item alone, the needed one in dropped (below setting)",
+          r["source"] == "block" and [a["text"] for a in r["asks"]] == ["Send the sender address for the newsletter"]
+          and r.get("dropped") == [{"text": "Read the welcome email on staging", "reason": "below setting"}], r)
+    r = X.extract(only_needed, drop_cfg, {}, S4, snapshot_path=sp, turn=None)
+    check("a block whose every item is below: source skip, gate block, no asks, the drop said",
+          r["source"] == "skip" and r.get("gate") == "block" and r["asks"] == []
+          and r.get("dropped") == [{"text": "Read the welcome email on staging", "reason": "below setting"}], r)
+    r = X.extract(blk, {"extract": {"mode": "block-first"}}, {}, S4, snapshot_path=sp, turn=None)
+    check("a block with fold (the default): both items, no dropped key (as before)",
+          r["source"] == "block" and len(r["asks"]) == 2 and "dropped" not in r, r)
+    wjson(sp, {"v": 1, "threshold": "needed", "items": []})
+    r = X.extract(blk, drop_cfg, {}, S4, snapshot_path=sp, turn=None)
+    check("...the threshold is the snapshot's: at needed, drop keeps a needed item", r["source"] == "block" and len(r["asks"]) == 2
+          and "dropped" not in r, r)
+    os.unlink(sp)
+
+    # The server: threshold blocking, drop.
+    take_events()
+    wjson(cfg_path, {"extract": {"threshold": "blocking", "belowThreshold": "drop"}})
+    cand = {"id": "rq_b20", "handle": "A20", "direction": "agent_to_human", "text": "Approve the allergen labels",
+            "status": "unconfirmed", "levelHint": "blocking", "origin": "extract_model", "kind": "review",
+            "anchor": {"sessionId": S4, "turn": 1, "hash": "x"}, "sessionId": S4, "createdTurn": 1,
+            "createdAt": now - 3600e3, "updatedAt": now - 3600e3, "unconfirmedAt": now - 3600e3}
+    opn = {"id": "rq_b21", "handle": "A21", "direction": "agent_to_human", "text": "Choose the ratings layout",
+           "status": "open", "level": "blocking", "origin": "tool", "kind": "decide",
+           "anchor": {"sessionId": S4, "turn": 1, "hash": "y"}, "sessionId": S4, "createdTurn": 1,
+           "createdAt": now - 3600e3, "updatedAt": now - 3600e3}
+    wjson(snap_path, FakeWriter.judge({"v": 1, "updatedAt": now, "items": [cand, opn], "cold": {},
+                                       "asks": {S4: {"next": 22, "closed": [
+                                           {"h": "A19", "how": "person", "turn": 1, "at": now - 3600e3, "text": "Pick the font"}]}}}))
+    class Recording(FakeWriter):
+        """The fake writer, keeping each asks event it applied (it unlinks the spool file, so take_events misses it)."""
+        def __init__(self):
+            super().__init__()
+            self.seen = []
+
+        def apply(self, ev):
+            self.seen.append(ev)
+            super().apply(ev)
+
+    fw = Recording()
+    fw.start()
+    mark = [0]
+
+    def take_applied():
+        """The asks events the fake writer applied since the last call, and any still in the spool."""
+        out = fw.seen[mark[0]:]
+        mark[0] = len(fw.seen)
+        return out + [ev for ev in take_events() if ev.get("type") == "asks"]
+
+    c = Client(wait_ms=3000)
+    c.init()
+    pay = {"level": "blocking", "kind": "decide", "text": "Choose the payment provider", "options": ["north", "south"],
+           "summary": "Pick one; checkout waits on it."}
+    copy = {"level": "needed", "kind": "review", "text": "Review the recipe card footer", "summary": "Read it on staging."}
+    set_map("t99", S4, 2)
+    r = c.call("declare_asks", {"items": [pay, copy]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    evs = take_applied()
+    tf = rjson(os.path.join(DATA, "mcp", S4, "2.json"), {})
+    below_example[0] = sc
+    check("drop: a blocking and a needed item: one event with the blocking ask alone; the turn file holds it alone",
+          len(evs) == 1 and [a["text"] for a in evs[0].get("asks", [])] == ["Choose the payment provider"]
+          and [e.get("text") for e in tf.get("asks", [])] == ["Choose the payment provider"] and tf.get("calls") == 1, [evs, tf])
+    it2 = (sc.get("items") or [{}, {}])[1:2] or [{}]
+    check("...the needed item in items: handle null, effect below_setting, counted false (state below_setting, not a "
+          "suggestion); handles aligned with items",
+          not r.get("isError") and sc.get("ok") is True and len(sc.get("items") or []) == 2
+          and sc["items"][0].get("effect") == "new" and sc["items"][0].get("counted") is True
+          and it2[0] == {"item": 2, "handle": None, "level": "needed", "kind": "review", "text": "Review the recipe card footer",
+                         "state": "below_setting", "counted": False, "suggestion": False, "effect": "below_setting"}
+          and len(sc.get("handles") or []) == 2 and sc["handles"][1] is None and sc["handles"][0], sc)
+    check("...below_setting names it, setting says blocking and drop, turn_declared and the pointer count one",
+          sc.get("below_setting") == [{"item": 2, "level": "needed", "kind": "review", "text": "Review the recipe card footer"}]
+          and sc.get("setting") == {"threshold": "blocking", "below": "drop"}
+          and [x.get("text") for x in sc.get("turn_declared", [])] == ["Choose the payment provider"]
+          and sc.get("pointer") == "ledgr: 1 item for you, 1 blocking" and sc.get("pointer_counts") == {"items": 1, "blocking": 1}, sc)
+    check("...do_next begins with the setting's sentence, then the one it would otherwise be",
+          sc.get("do_next") == BELOW + " " + MCP.DO_NEXT["ledgr"], sc.get("do_next"))
+    check("...the text: one recorded, the item kept out under its own line, the do_next and the pointer last",
+          "ledgr recorded 1 item for the user" in tx and "Not recorded, below the user's setting (ledgr keeps only blocking asks):" in tx
+          and "- item 2 needed/review: Review the recipe card footer" in tx and BELOW in tx
+          and tx.splitlines()[-1] == "ledgr: 1 item for you, 1 blocking", tx)
+    # A call whose every item is below: nothing spooled, no pointer (nothing else declared this turn), not an error.
+    set_map("t99", S4, 3)
+    r = c.call("declare_asks", {"items": [copy]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    evs = take_applied()
+    tf = rjson(os.path.join(DATA, "mcp", S4, "3.json"), {})
+    check("drop: a call whose every item is below: no event, the turn file only marked (no asks, calls 0), no pointer, "
+          "ok and not an error, call 0",
+          evs == [] and tf.get("asks") == [] and tf.get("calls") == 0 and (tf.get("tools") or {}).get("declare_asks") == 1
+          and sc.get("pointer") is None and sc.get("ok") is True and not r.get("isError") and sc.get("call") == 0
+          and sc.get("event_id") is None and sc.get("turn_declared") == [] and sc.get("handles") == [None], [evs, tf, sc])
+    check("...do_next: the setting's sentence, then: nothing counts, no pointer line; the text says nothing was recorded",
+          sc.get("do_next") == BELOW + " " + MCP.DO_NEXT["none"] and tx.startswith("ledgr recorded nothing.")
+          and not tx.splitlines()[-1].startswith("ledgr: "), [sc.get("do_next"), tx])
+    # ...in a turn whose earlier call declared a counted item: that item's pointer stands, as for an empty call.
+    set_map("t99", S4, 4)
+    c.call("declare_asks", {"items": [dict(pay, text="Choose the shipping carrier")]})
+    take_applied()
+    r = c.call("declare_asks", {"items": [copy]})
+    sc = r.get("structuredContent") or {}
+    check("drop: an all-below call after a counted one in the same turn: no event, the turn's pointer (the earlier item's) "
+          "and do_next with the setting's sentence first",
+          take_applied() == [] and sc.get("pointer") == "ledgr: 1 item for you, 1 blocking"
+          and [x.get("text") for x in sc.get("turn_declared", [])] == ["Choose the shipping carrier"]
+          and sc.get("do_next") == BELOW + " " + MCP.DO_NEXT["ledgr"] and sc.get("earlier_items_stand") is True, sc)
+    # Confirming a candidate, raising a closed ask again: below, not recorded. Revising an open ask: applied.
+    set_map("t99", S4, 5)
+    r = c.call("declare_asks", {"items": [{"repeat_of": "A20", "level": "needed", "kind": "review",
+                                           "text": "Look over the allergen labels", "summary": "When convenient."},
+                                          {"repeat_of": "A19", "level": "needed", "kind": "decide", "text": "Pick the font again",
+                                           "summary": "Serif or sans."},
+                                          {"repeat_of": "A21", "level": "needed", "kind": "decide", "text": "Choose the ratings layout",
+                                           "summary": "Grid or list; the pages are built with the list."}]})
+    sc = r.get("structuredContent") or {}
+    evs = take_applied()
+    a20 = next((it for it in rjson(snap_path, {}).get("items", []) if it.get("handle") == "A20"), {})
+    a21 = next((it for it in rjson(snap_path, {}).get("items", []) if it.get("handle") == "A21"), {})
+    check("drop: a candidate confirmed and a closed ask raised again, both below: not recorded (below_setting, items 1 and 2, "
+          "each with what it named); the candidate left as it was, still listed unconfirmed",
+          [x["item"] for x in sc.get("below_setting", [])] == [1, 2]
+          and [(x.get("effect"), x.get("repeat_of"), x.get("handle")) for x in sc.get("items", [])[:2]]
+          == [("below_setting", "A20", None), ("below_setting", "A19", None)]
+          and a20.get("status") == "unconfirmed" and a20.get("text") == "Approve the allergen labels"
+          and [x["handle"] for x in sc.get("unconfirmed", [])] == ["A20"], [sc, a20])
+    check("drop: an open blocking ask revised to needed (repeat_of A21): applied as declared, effect revised, the same "
+          "handle, now a suggestion; one event with it alone",
+          len(evs) == 1 and [a["text"] for a in evs[0]["asks"]] == ["Choose the ratings layout"]
+          and evs[0]["asks"][0]["level"] == "needed" and evs[0]["asks"][0].get("repeat_of_handle") == "A21"
+          and (sc.get("items") or [{}, {}, {}])[2].get("effect") == "revised" and sc["items"][2].get("handle") == "A21"
+          and sc["items"][2].get("state") == "suggestion" and a21.get("level") == "needed", [evs, sc["items"], a21])
+    # A declare_asks refused for a missing summary carries the two fields too.
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "No summary"}]}, raw=True)
+    sc = r.get("structuredContent") or {}
+    check("a refused call (no summary) carries below_setting [] and the setting as config.json and snapshot.json say",
+          r.get("isError") and sc.get("below_setting") == [] and sc.get("setting") == {"threshold": "blocking", "below": "drop"}, sc)
+    # fold (the default): the same call as the first records both; the needed one a suggestion.
+    wjson(cfg_path, {"extract": {"threshold": "blocking"}})
+    set_map("t99", S4, 6)
+    r = c.call("declare_asks", {"items": [dict(pay, text="Choose the tax display"), dict(copy, text="Review the tax footer")]})
+    sc = r.get("structuredContent") or {}
+    evs = take_applied()
+    check("fold (no belowThreshold): both spooled, the needed one a suggestion, below_setting [], setting blocking and fold, "
+          "do_next as before",
+          len(evs) == 1 and len(evs[0]["asks"]) == 2 and sc.get("below_setting") == []
+          and sc.get("setting") == {"threshold": "blocking", "below": "fold"}
+          and [(x.get("effect"), x.get("suggestion")) for x in sc.get("items", [])] == [("new", False), ("new", True)]
+          and sc.get("do_next") == MCP.DO_NEXT["ledgr"] and "Not recorded" not in text(r), [evs, sc])
+    fw.stop = True
+    fw.join(2)
+    check("below-setting server exits 0", c.close() == 0)
+    take_events()
+    for p, v in ((snap_path, saved), (cfg_path, saved_cfg)):
+        if v is None:
+            if os.path.exists(p):
+                os.unlink(p)
+        else:
+            wjson(p, v)
+
+
 def main():
     os.makedirs(os.path.join(DATA, "terminals"), exist_ok=True)
 
@@ -1843,6 +2070,7 @@ def main():
     take_events()
     unconfirmed_section()
     results_section()
+    below_setting_section()
 
     print("== the writer not applying events (2026-11-19)")
     # The writer held a fresh claim and applied nothing for hours, and declare_asks still said the items
@@ -2189,9 +2417,12 @@ def main():
     check("every server exited", all(s.p.poll() is not None for s in servers))
     check(f"every tool result's text is render(name, structuredContent), with warnings ({rendered[0]} calls; Asks.md 5.6)",
           rendered[0] > 100 and not render_bad, render_bad[:3])
+    check(f"every declare_asks result carries below_setting and setting {{threshold, below}} ({declared[0]} calls: refused, "
+          "off, cold and ordinary ones; Asks.md 13)", declared[0] > 40 and not setting_bad, setting_bad[:3])
     if os.environ.get("LEDGR_TEST_EXAMPLES"):
         with open(os.environ["LEDGR_TEST_EXAMPLES"], "w") as f:
-            json.dump({"resolve_asks": resolve_example[0], "declare_asks": declare_example[0]}, f, indent=1)
+            json.dump({"resolve_asks": resolve_example[0], "declare_asks": declare_example[0],
+                       "declare_asks_below_setting": below_example[0]}, f, indent=1)
     pyc = [os.path.join(dp, n) for dp, dn, fn in os.walk(BIN) for n in dn + fn if n == "__pycache__" or n.endswith(".pyc")]
     check("no bytecode in the mod folder (the server ran without -B)", not pyc, pyc)
     lg = open(os.path.join(DATA, "log", "mcp.log")).read() if os.path.exists(os.path.join(DATA, "log", "mcp.log")) else ""

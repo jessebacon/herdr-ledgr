@@ -955,6 +955,52 @@ printf '{"address":"t92","labels":{"where":"x"}}\n' >"$FAKE_HC_DIR/t92.json"; ou
 t "a terminal without the herdr.space label: space null, on" test "$out" = "$WL" -a "$(srec $X8 .space)" = null
 t "no hook errors in the disabled-space runs" test ! -s "$SPD/log/hook.err"
 
+echo "== blocking only (Asks.md 13: extract.belowThreshold drop at threshold blocking)"
+BOD="$ROOT/blocking-only"; mkdir -p "$BOD"
+# bset <handoff> <threshold> [belowThreshold] [a disabled space]
+bset() { printf '{"instruct_block": true, "asks": {"handoff": "%s"}, "extract": {"mode": "block-only", "threshold": "%s"%s}, "spaces": {"disabled": [%s]}}\n' "$1" "$2" "${3:+, \"belowThreshold\": \"$3\"}" "${4:+\"$4\"}" >"$BOD/config.json"; }
+brun() { printf '%s' "$3" | LEDGR_DATA="$BOD" HC_TERMINAL_ID="$1" bash "$(script "$2")"; }          # brun <t> <event> <json>
+bstart() { brun "$1" SessionStart "{\"session_id\":\"$2\",\"cwd\":\"/tmp\",\"source\":\"${3:-startup}\"}"; }
+bprompt() { brun "$1" UserPromptSubmit "$(up "$2" "$3" "$4")"; }                                     # bprompt <t> <sid> <prompt id> <text>
+bo() { jq -r '.instruct_blocking_only // "none"' "$BOD/sessions/$1.json"; }
+WBO="$(cat "$BIN/lib/asks-instruction-blocking-only.txt")"; WBF="$(cat "$BIN/lib/asks-instruction-blocking-only-off.txt")"
+t "the blocking-only text, word for word, one line" test "$WBO" = "The user's ledgr setting keeps only what blocks you. Declare only blocking items. Anything else the user should do or decide, say in one line of prose and do not declare it." -a "$(wc -l <"$BIN/lib/asks-instruction-blocking-only.txt" | tr -d ' ')" = 1
+t "the off line, word for word, one line" test "$WBF" = "ledgr: the user's setting keeps needed items again. Declare them as before." -a "$(wc -l <"$BIN/lib/asks-instruction-blocking-only-off.txt" | tr -d ' ')" = 1
+B1=99999999-0000-0000-0000-0000000006b1; B2=99999999-0000-0000-0000-0000000006b2; B3=99999999-0000-0000-0000-0000000006b3
+B4=99999999-0000-0000-0000-0000000006b4; B5=99999999-0000-0000-0000-0000000006b5; B6=99999999-0000-0000-0000-0000000006b6
+B7=99999999-0000-0000-0000-0000000006b7
+bset ledgr blocking drop; out=$(bstart t93 $B1)
+t "drop at blocking, ledgr: SessionStart prints the ledgr wording, then the blocking-only text; the record says it was told" test "$out" = "$WL"$'\n'"$WBO" -a "$(bo $B1)" = true
+out=$(bprompt t93 $B1 b1 "go"); t "...the next real prompt prints nothing" test -z "$out"
+bset ledgr blocking fold; out=$(bprompt t93 $B1 b2 "go")
+t "the setting turned off (fold): the next real prompt prints the one off line, the record's mark goes" test "$out" = "$WBF" -a "$(bo $B1)" = none
+out=$(bprompt t93 $B1 b3 "go"); t "...once" test -z "$out"
+bset ledgr blocking drop; out=$(bprompt t93 $B1 b4 "go")
+t "turned on in a running session: the next real prompt prints the blocking-only text once" test "$out" = "$WBO" -a "$(bo $B1)" = true
+out=$(bprompt t93 $B1 b5 "go"); out+=$(bprompt t93 $B1 b5b "/btw why"); t "...once; a local /btw never prints" test -z "$out"
+bset both blocking drop; out=$(bprompt t93 $B1 b6 "go")
+t "a handoff change while on: the new wording, then the blocking-only text again" test "$out" = "$WB"$'\n'"$WBO" -a "$(bo $B1)" = true
+bset prose blocking drop; out=$(bprompt t93 $B1 b7 "go")
+t "a switch to prose: only the off text of the handoff (no blocking-only line), the mark goes" test "$out" = "$WO" -a "$(bo $B1)" = none
+bset ledgr blocking drop; out=$(bprompt t93 $B1 b8 "go")
+t "prose back to ledgr while on: the ledgr wording, then the blocking-only text" test "$out" = "$WL"$'\n'"$WBO" -a "$(bo $B1)" = true
+bset ledgr blocking fold; out=$(bstart t93 $B1 resume)
+t "a resume after the setting turned off: SessionStart prints the wording alone and keeps the mark for the next prompt" test "$out" = "$WL" -a "$(bo $B1)" = true
+out=$(bprompt t93 $B1 b9 "go"); t "...which prints the off line once" test "$out" = "$WBF" -a "$(bo $B1)" = none
+bset both blocking drop; out=$(bstart t94 $B2); t "drop at blocking, both: the both wording, then the blocking-only text" test "$out" = "$WB"$'\n'"$WBO"
+bset prose blocking drop; out=$(bstart t95 $B3); out+=$(bprompt t95 $B3 c1 "go")
+t "prose: nothing at SessionStart or the prompt, no mark" test -z "$out" -a "$(bo $B3)" = none
+bset ledgr needed drop; out=$(bstart t96 $B4); out2=$(bprompt t96 $B4 d1 "go")
+t "drop at threshold needed: the wording alone, nothing at the prompt, no mark" test "$out" = "$WL" -a -z "$out2" -a "$(bo $B4)" = none
+bset ledgr blocking; out=$(bstart t97 $B5); out2=$(bprompt t97 $B5 e1 "go")
+t "no belowThreshold (fold) at blocking: exactly as before, the wording alone, and the record carries no such key" test "$out" = "$WL" -a -z "$out2" -a "$(jq -r 'has("instruct_blocking_only")' "$BOD/sessions/$B5.json")" = false
+hcl t98 "$SPB"; bset ledgr blocking drop "$SPB"; out=$(bstart t98 $B6); out+=$(bprompt t98 $B6 f1 "go")
+t "a disabled space: nothing at SessionStart or the prompt, no mark" test -z "$out" -a "$(bo $B6)" = none
+bset ledgr blocking drop; out=$(bprompt t99 $B7 g1 "go")
+t "a session first seen at a prompt (no SessionStart): the ledgr wording, then the blocking-only text" test "$out" = "$WL"$'\n'"$WBO" -a "$(bo $B7)" = true
+t "hook.log says each time it told a session" test "$(grep -c "blocking-only $B1 .*: told" "$BOD/log/hook.log")" = 3 -a "$(grep -c "blocking-only $B1 .*: off, told" "$BOD/log/hook.log")" = 2
+t "no hook errors in the blocking-only runs" test ! -s "$BOD/log/hook.err"
+
 echo "== layout"
 $PYQ -I -B -S -c 'import sys; sys.path[:0]=[sys.argv[1]]; import ledgr_spool; bad=[m for m in sys.modules if m.startswith(("claude_","last_assistant","providers"))]; sys.exit(1 if bad else 0)' "$BIN/lib"
 ok $? "lib/ledgr_spool imports with no Claude-specific or provider modules"

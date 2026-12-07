@@ -211,6 +211,15 @@ export function handoffOf(cfg) {
   return HANDOFF_MODES.includes(m) ? m : "ledgr";
 }
 
+// extract.belowThreshold (2026-12-07): what becomes of an ask below extract.threshold. "fold" (the default, and
+// what a missing, unknown or hand-misspelt value reads as): it is recorded and shown folded, one click from
+// Promote. "drop": it is not recorded (the agent's tool tells the agent to say it in one line of prose, the
+// extractor's guesses below the threshold are dropped); items already recorded stay. Only the Python side
+// acts on it (bin/lib, the MCP server); the settings row "Asks below the threshold" shows and writes it.
+// Exactly "drop" is drop, as the Python reading takes it.
+export const BELOW_THRESHOLD_MODES = ["fold", "drop"];
+export const belowThresholdOf = (cfg) => (cfg?.extract?.belowThreshold === "drop" ? "drop" : "fold");
+
 // The mode as a person reads it, for the asks lane's tooltip.
 export const HANDOFF_WORDS = {
   ledgr: "closing list: ledgr (the agent lists blocking and needed items only here; its reply ends with one line, \"ledgr: N items for you\")",

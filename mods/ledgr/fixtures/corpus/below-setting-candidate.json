@@ -1,0 +1,87 @@
+{
+ "v": 1,
+ "name": "below-setting-candidate",
+ "about": "Asks.md 13: at threshold blocking with drop, the extractor returns a candidate hinted needed and one hinted blocking from an undeclared reply: the needed one is dropped (below setting), so it never becomes an item or reaches the note; the blocking one is kept unconfirmed as before. The real turn's call to a ledgr tool is left out so the model runs.",
+ "green_from": 9,
+ "threshold": "blocking",
+ "handoff": "ledgr",
+ "below_threshold": "drop",
+ "given": {
+  "turn": 7,
+  "next": {
+   "A": 5
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Ship the tag filter and move the recipe images to the new host."
+  },
+  {
+   "do": "reply",
+   "model_called": true,
+   "text": "The tag filter is merged and works on staging. Before the new tag filter goes live, someone should look at the tag names on the dessert pages: two of them read oddly. The image move is ready to run. I cannot switch the image host until you approve the new storage bill in the billing console.",
+   "extractor": [
+    {
+     "text": "Look at the tag names on the dessert pages before the tag filter goes live",
+     "kind": "review",
+     "level": "needed",
+     "quote": "Before the new tag filter goes live, someone should look at the tag names on the dessert pages: two of them read oddly.",
+     "options": [],
+     "recommended": null,
+     "summary": "Read the tag names on the dessert pages; two read oddly, the reply says.",
+     "repeat_of": null
+    },
+    {
+     "text": "Approve the new storage bill in the billing console",
+     "kind": "do",
+     "level": "blocking",
+     "quote": "I cannot switch the image host until you approve the new storage bill in the billing console.",
+     "options": [],
+     "recommended": null,
+     "summary": "Approve the new storage bill in the billing console; the image host switch waits on it.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "note",
+   "expect": [
+    "A5"
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A5",
+    "origin": "extracted",
+    "level": null,
+    "state": "unconfirmed",
+    "counted": false,
+    "text": "Approve the new storage bill in the billing console"
+   }
+  ],
+  "open_asks": {
+   "counted": [],
+   "unconfirmed": [
+    "A5"
+   ],
+   "closed": []
+  },
+  "panel": {
+   "asks": [],
+   "unconfirmed": [
+    "A5"
+   ],
+   "count": 0,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 0,
+   "b": 0
+  }
+ }
+}

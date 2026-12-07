@@ -2,9 +2,10 @@
 // of this mod (props {view: "settings", opener, demo}; the panel's gear, `ledgr.settings` and
 // `ledgr.demo-settings` open it with detailing.js settingsSpec, 0.5 × 0.7 of the window) with the choices a
 // person changes most, in this order, each with its current value, a control and one line in words
-// (words.js SETTING_WORDS): Text scale (ui.textScale, 80 % to 160 %), Threshold (extract.threshold), Who owns
-// the closing list (asks.handoff, with instruct_block as the installer writes it), Paste into the prompt,
-// Animations, Fold asks while the agent works (ui.*), Open the panel on new asks (surface.openPanelOnAsks),
+// (words.js SETTING_WORDS): Text scale (ui.textScale, 80 % to 160 %), Threshold (extract.threshold), Asks below
+// the threshold (extract.belowThreshold, 2026-12-07: "fold", kept and shown folded, or "drop", not recorded:
+// only the Python side acts on it), Who owns the closing list (asks.handoff, with instruct_block as the
+// installer writes it), Paste into the prompt, Animations, Fold asks while the agent works (ui.*), Open the panel on new asks (surface.openPanelOnAsks),
 // Closed items stay in the list (retention_days, 1 to 30 days, retention 2026-11-19: after that the writer
 // moves them under Closed, archived, where they can still be read and reopened), Idle sessions move out of
 // store.json (retention.coldDays, retention Phase 2: 0 "never" to 60 days; a session nobody touched that long
@@ -32,21 +33,21 @@ import { v_flex, h_flex, ScrollHandle, Input, InputState } from "gpui-base";
 import { theme, props, shared, setShared, closeOverlay, spaces, focused, home } from "herdr";
 import { Reader } from "./reader.js";
 import { FORCE_DEMO, DEFAULTS, TEXT_SCALE, textScaleOf, stepScale, withScale, handoffOf, HANDOFF_MODES, disabledSpaces, withSpaceOff, configPath, liveHome,
-  RETENTION_DAYS, retentionDays, retentionDaysOf, coldDaysOf } from "./config.js";
+  RETENTION_DAYS, retentionDays, retentionDaysOf, coldDaysOf, BELOW_THRESHOLD_MODES, belowThresholdOf } from "./config.js";
 import { LEVELS, thresholdOf } from "./store.js";
 import { maxDepthOf } from "./branch.js";
 import { EDITOR_PRESETS, editorOf, editorValue, editorRefusal, editorWords, isPreset } from "./links.js";
 import { settingsProps, mergeClosed, focusAfter } from "./detailing.js";
 import { DEMO_SPACES, DEMO_OFF } from "./fixtures.js";
-import { THRESHOLD_WORDS, SETTING_WORDS, scaleWords, savedWords, handoffSavedWords, staleSpaceWords, droppedSpaceWords, NO_SPACES,
+import { THRESHOLD_WORDS, BELOW_THRESHOLD_WORDS, BELOW_THRESHOLD_LINES, SETTING_WORDS, scaleWords, savedWords, handoffSavedWords, staleSpaceWords, droppedSpaceWords, NO_SPACES,
   settingsFootWords, SETTINGS_DEMO, EDITOR_PLACEHOLDER, EDITOR_CUSTOM_HINT, editorRefusedWords, daysWords, coldDaysWords } from "./words.js";
 import { ICON, btn, pill, segment, keyHints } from "./views.js";
 
 // The rows, in the dialog's order (words.js SETTING_WORDS has a label and a line for each). Closed items
 // stay in the list (retentionDays) sits with the rows about what the list shows.
-export const SETTING_KEYS = ["textScale", "threshold", "handoff", "pasteIntoPrompt", "animations", "foldAsksWhileWorking", "openPanelOnAsks", "retentionDays", "coldDays", "maxDepth", "editor", "spaces"];
+export const SETTING_KEYS = ["textScale", "threshold", "belowThreshold", "handoff", "pasteIntoPrompt", "animations", "foldAsksWhileWorking", "openPanelOnAsks", "retentionDays", "coldDays", "maxDepth", "editor", "spaces"];
 // Where each lives in config.json.
-export const SETTING_PATHS = { textScale: "ui.textScale", threshold: "extract.threshold", handoff: "asks.handoff", pasteIntoPrompt: "ui.pasteIntoPrompt",
+export const SETTING_PATHS = { textScale: "ui.textScale", threshold: "extract.threshold", belowThreshold: "extract.belowThreshold", handoff: "asks.handoff", pasteIntoPrompt: "ui.pasteIntoPrompt",
   animations: "ui.animations", foldAsksWhileWorking: "ui.foldAsksWhileWorking", openPanelOnAsks: "surface.openPanelOnAsks", retentionDays: "retention_days",
   coldDays: "retention.coldDays", maxDepth: "branch.maxDepth", editor: "links.editor", spaces: "spaces.disabled" };
 // Branch depth offered here (config.json may hold more by hand; it is shown as it is and stepped back in).
@@ -88,6 +89,7 @@ export function settingRows(cfg, live) {
   const value = {
     textScale: textScaleOf(cfg),
     threshold: thresholdOf(cfg),
+    belowThreshold: belowThresholdOf(cfg),
     handoff: handoffOf(cfg),
     pasteIntoPrompt: cfg?.ui?.pasteIntoPrompt !== false,
     animations: cfg?.ui?.animations !== false,
@@ -99,7 +101,9 @@ export function settingRows(cfg, live) {
     editor: editorOf(cfg),
     spaces: spaceRows(cfg, live),
   };
-  return SETTING_KEYS.map((key) => ({ key, path: SETTING_PATHS[key], label: SETTING_WORDS[key][0], words: SETTING_WORDS[key][1], value: value[key] }));
+  // Asks below the threshold: its line says what the value it shows does (the other rows' lines are fixed).
+  const words = (key) => (key === "belowThreshold" ? BELOW_THRESHOLD_LINES[value.belowThreshold] : SETTING_WORDS[key][1]);
+  return SETTING_KEYS.map((key) => ({ key, path: SETTING_PATHS[key], label: SETTING_WORDS[key][0], words: words(key), value: value[key] }));
 }
 
 // The change to config.json that gives one row a value (an `edit(d)` for editConfig), or null for a value
@@ -111,6 +115,8 @@ export function editFor(key, value) {
     return Number.isFinite(v) ? (d) => { objIn(d, "ui").textScale = textScaleOf({ ui: { textScale: v } }); } : null;
   }
   if (key === "threshold") return LEVELS.includes(value) ? (d) => { objIn(d, "extract").threshold = value; } : null;
+  // extract.belowThreshold: "fold" or "drop", written inside `extract`, every other key of it kept.
+  if (key === "belowThreshold") return BELOW_THRESHOLD_MODES.includes(value) ? (d) => { objIn(d, "extract").belowThreshold = value; } : null;
   if (key === "handoff") return HANDOFF_MODES.includes(value) ? (d) => { objIn(d, "asks").handoff = value; d.instruct_block = value !== "prose"; } : null;
   if (BOOLS.has(key)) {
     if (typeof value !== "boolean") return null;
@@ -148,6 +154,7 @@ export function savedLine(key, value, name = null) {
   const label = SETTING_WORDS[key]?.[0] ?? key, path = SETTING_PATHS[key] ?? key;
   if (key === "textScale") return savedWords(label, scaleWords(textScaleOf({ ui: { textScale: value } })), path);
   if (key === "threshold") return savedWords(label, THRESHOLD_WORDS[value] ?? value, path);
+  if (key === "belowThreshold") return savedWords(label, BELOW_THRESHOLD_WORDS[value] ?? value, path);
   if (key === "handoff") return handoffSavedWords(value);
   if (BOOLS.has(key)) return savedWords(label, value ? "on" : "off", path);
   if (key === "maxDepth") { const n = clampDepth(value); return savedWords(label, n === 0 ? "0 (Branch is off)" : String(n), path); }
@@ -343,6 +350,7 @@ export class Settings extends Reader {
       ]);
     }
     if (r.key === "threshold") return group(TH_ORDER.map((lv) => seg(lv, THRESHOLD_WORDS[lv], r.value === lv, lv, `extract.threshold "${lv}"`)));
+    if (r.key === "belowThreshold") return group(BELOW_THRESHOLD_MODES.map((m) => seg(m, BELOW_THRESHOLD_WORDS[m], r.value === m, m, `extract.belowThreshold "${m}"`)));
     if (r.key === "handoff") return group(HANDOFF_MODES.map((m) => seg(m, m, r.value === m, m, `asks.handoff "${m}"`)));
     if (BOOLS.has(r.key)) return group([seg("on", "on", r.value === true, true, `${r.path} true`), seg("off", "off", r.value === false, false, `${r.path} false`)]);
     if (r.key === "maxDepth") {

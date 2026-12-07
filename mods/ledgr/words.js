@@ -435,6 +435,14 @@ export function pinUseLines(pin, store = null) {
 // The three thresholds, as the ASKED OF YOU head's menu and the settings dialog both name them.
 export const THRESHOLD_WORDS = { blocking: "blocking only", needed: "blocking + needed", optional: "everything" };
 
+// The two things extract.belowThreshold can say (config.js belowThresholdOf), as the settings row's choices and
+// as its line in words (settings.js settingRows picks the line by the value).
+export const BELOW_THRESHOLD_WORDS = { fold: "Kept, folded", drop: "Not recorded" };
+export const BELOW_THRESHOLD_LINES = {
+  fold: "An ask below the threshold is kept and shown folded.",
+  drop: "An ask below the threshold is not kept: the agent is told and says it in a line of prose. What is already recorded stays.",
+};
+
 // A text scale as a person reads it: 1.2 -> "120 %".
 export const scaleWords = (s) => `${Math.round(Number(s) * 100)} %`;
 
@@ -443,6 +451,7 @@ export const scaleWords = (s) => `${Math.round(Number(s) * 100)} %`;
 export const SETTING_WORDS = {
   textScale: ["Text scale", "Every text ledgr draws, times this: the panel, its dialogs, the ⌘J box, the host button and the pane chip. Icons keep their size."],
   threshold: ["Threshold", "Which asks are open rows and count on the chip; the rest wait below the threshold, each one click from Promote."],
+  belowThreshold: ["Asks below the threshold", BELOW_THRESHOLD_LINES.fold],
   handoff: ["Who owns the closing list", "ledgr: the agent declares blocking and needed items here and ends its reply with one pointer line; both: its reply lists them too; prose: no instruction, the extractor reads each reply. A running session gets the new wording at its next prompt."],
   pasteIntoPrompt: ["Paste into the prompt", "Paste answers, Paste answer and Paste into trunk put the message into the agent's prompt once its pane has the focus, never pressing Enter; off, they copy it and focus the pane, and you paste."],
   animations: ["Animations", "Rows fade in and out, highlights decay, the chip pulses once; off, nothing ledgr draws moves."],
