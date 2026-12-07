@@ -823,10 +823,17 @@ export class Panel extends Reader {
     const faults = typeof st.coldFaults === "function" ? st.coldFaults() : [];
     const coldNote = faults.length ? coldFaultsLine(faults, (x) => sessionWords(st.d.sessions[x] ?? { sessionId: x })) : null;
     const note = this.flash || (urgent ? health : null) || coldNote || this.writerNote || health || (this.fallback() ? this.writer.note : null);
+    // props {view: "panel", bare: true} (2026-12-03): the shipped Files and Changes panels' `bare`, for a
+    // layout that draws its own surface behind the panel column (Herdr 0.1.19's sheet): no rounded
+    // corners, background or border here, and a 32 px header with no line under it (header()). One root
+    // for every state of the list (the lanes, off in this space, no session yet, the demo), so this is
+    // the only place the frame is drawn. Without the prop the card is drawn as it always was.
+    const bare = props()?.bare === true;
     return v_flex().id("ledgr").track_focus(this.keys).on_key_down((e, cx) => this.onKey(e, cx))
-      .size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
+      .size_full().min_h(0).overflow_hidden()
+      .when(!bare, (el) => el.rounded(10).bg(t.background).border_1().border_color(t.border))
       .text_color(t.foreground).text_size(t.ts(12.5))
-      .child(this.header(t, st, s, off))
+      .child(this.header(t, st, s, off, bare))
       .when(this.menu, (el) => el.child(this.sessionMenu(t, st, sid)))
       .child(v_flex().id("ledgr-list").track_scroll(this.listScroll).flex_1().min_h(0).overflow_y_scrollbar().px(8).py(8).gap(4).children(list))
       .when(Boolean(s) && !off && !cold, (el) => el.child(this.footer(t, st, s)))
@@ -1378,12 +1385,19 @@ export class Panel extends Reader {
     return div().flex_none().px(5).py(0.5).rounded(4).border_1().border_color(t.border).text_size(t.ts(10)).text_color(color ?? t.muted).child(text);
   }
 
-  header(t, st, s, off = null) {
+  // bare (2026-12-03, props.bare, see render): what Files and Changes do when bare, a 32 px header with no
+  // line under it, the title medium at 12.5, and their 14 px inset so the titles line up when the person
+  // switches panels. 32 px is the height at the default text size; the tallest control here is the
+  // session button (t.ts(26)), so at a larger ui.textScale the header grows to that plus 2 px and no more,
+  // which keeps every control inside it (Files has one text size and a fixed 32). Not bare: 42 px, a
+  // line, the title semibold at 13, a 10 px inset, as before.
+  header(t, st, s, off = null, bare = false) {
     const away = !s ? this.away : null;
     const name = s ? sessionWords(s) : away ? (away.agent ? "no ledgr session yet" : "no agent here") : "no session";
     const held = Boolean(this.held && s && this.held === s.sessionId);
-    return h_flex().h(t.ts(42)).flex_none().px(10).gap(6).items_center().border_b(1).border_color(t.border)
-      .child(div().flex_none().font_semibold().text_size(t.ts(13)).child("ledgr"))
+    return h_flex().h(bare ? Math.max(32, t.ts(26) + 2) : t.ts(42)).flex_none().px(bare ? 14 : 10).gap(6).items_center()
+      .when(!bare, (el) => el.border_b(1).border_color(t.border))
+      .child((bare ? div().font_medium() : div().font_semibold()).flex_none().text_size(t.ts(bare ? 12.5 : 13)).child("ledgr"))
       .child(h_flex().id("lg-session").flex_1().min_w(0).h(t.ts(26)).px(6).gap(5).items_center().rounded(6).cursor_pointer()
         .hover((x) => x.bg(t.hover)).on_click((_e, cx) => { this.menu = !this.menu; cx.notify(); })
         .when(Boolean(s), (el) => el.child(div().id("lg-agent").flex_none().tooltip(this.asksTip(s)).child(this.pill(t, agentLabel(s.agent, s.profile)))))

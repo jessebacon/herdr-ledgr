@@ -1284,4 +1284,198 @@ summary; `restoreItem` and `thaw` dropping it.
   and a re-emit there keeps them too (its `fields` have no `summary`); its `snapshot()` does write them into
   snapshot.json, and new asks there get none.
 
+## 22. Herdr 0.1.19's layout: the bare panel, the sheet bar's host, the chip's two looks (2026-12-03, uncommitted; installed the same day)
+
+Jesse asked for what Herdr 0.1.19's layout notes offer ledgr, precisely. 0.1.19's shipped `main` has no status
+row, a `sheet-tabs` tab bar in a 46 px `tabs` block, a `sheet-pane` pane header (`program_background: true`,
+height 32), and Files and Changes with `"bare": true` in the `panel-body` stack inside a rounded `sheet`. Three
+builders against one contract (the chip; the panel and the host; the installer), integrated, one outside review.
+The decisions and the review: the CLAUDE.md log, 2026-12-03; the deviation: the design doc's Section 11, "Herdr
+0.1.19's layout". Every number below was read once by hand from Herdr 0.1.19's shipped mods under the app
+folder; no test reads them there (22.5). Function names, not line numbers.
+
+### 22.1 The panel's `bare` (`panel.js`)
+
+- `render`: `const bare = props()?.bare === true` (only the boolean counts). One root for every state of the
+  list (the lanes, off in this space, no session yet, the demo), so the frame is drawn in one place:
+  `.size_full().min_h(0).overflow_hidden()`, then `.when(!bare, …rounded(10).bg(t.background).border_1()
+  .border_color(t.border))`; `header(t, st, s, off, bare)`.
+- `header(t, st, s, off = null, bare = false)`: bare, `h(Math.max(32, t.ts(26) + 2))`, `px(14)`, no line, the
+  title `font_medium()` at `t.ts(12.5)`; not bare, `h(t.ts(42))`, `px(10)`, `border_b(1)`, `font_semibold()` at
+  `t.ts(13)`, as before.
+- Taken from `mods/files/main.js` `render()` (0.1.19): `h_flex().h(bare ? 32 : 42).px(14)`, `.when(bare, el =>
+  el.text_size(12.5))`, `.when(!bare, el => el.border_b(1)…)`, the title `div().font_medium()` when bare, and the
+  card `.when(!bare, el => el.rounded(10).bg(t.background).border_1().border_color(t.border))`;
+  `mods/changes/main.js` the same. Files has one text size and a fixed 32; ledgr's header holds the session
+  button at `t.ts(26)`, its tallest control, so a larger `ui.textScale` grows it to that plus 2 px and no more.
+  The 14 px inset lines the title up with Files' when the person switches panels (not seen live).
+
+### 22.2 The host's `sheet` bar (`host.js`)
+
+- `bar: "sheet"`: `const sheet = !floating && this.bar === "sheet"` (a floating host has no bar beside it,
+  whatever its props say). The root keeps `bg(t.chrome)`; the `status` line (`border_t`) and the `tabs` line
+  (`border_b`) are unchanged, and the sheet bar draws none, since `sheet-tabs` has no line under it.
+- `placed(sheet, button)`: for the sheet bar, `h_flex().h(SHEET_BAND).flex_none().self_end().items_center()`
+  around the button, so its centre is the band's and not the row's; any other bar gets the button itself.
+- `SHEET_BAND` 35 is `mods/sheet-tabs/main.js` `const TAB_HEIGHT = 35`, whose controls are
+  `h(TAB_HEIGHT).self_end().flex_none().items_center()` in the 46 px `tabs` block of `layouts/main.json`.
+  `BAR_H` 26 stays the button's cap beside the status bar, the older tab bar and floating. The sheet
+  button's own metrics, its place and its width since the live check: 22.7.
+
+### 22.3 The chip's two looks (`mods/ledgr-pane/main.js`, `mod.json`)
+
+- `render`: `hdr = paneFrame(layout())?.header`, `sheet = hdr?.program_background === true`; the pane found in
+  `panes()` (`me()` removed), the chip and its pulse worked out once, then `sheetHead(p, all, chip)` or
+  `cardHead(p, hdr, chip)`. The layout is read rather than the pane's `p.program_background`, which is null on
+  the normal screen even when the header opted in; the sheet look applies there too, with the theme's ink.
+- `paneFrame` is Herdr's `pane` 0.1.19 function (the first visible tab frame, a stack's active child);
+  `programInk` is `sheet-pane`'s (relative luminance, black or white by the larger contrast, `dim` a 0.78 mix
+  toward it, `hover` 0.12, and `accent`, `working`, `blocked`, `done` all the ink).
+- `cardHead`: `pane`'s render as of 0.1.19, which differs from 0.1.13's in two ways: `p.name` first, so a
+  renamed pane's name shows; the line on the terminal-facing edge (`border_t` when the header's `position` is
+  `bottom`, else `border_b`). Text 12 and 10.5.
+- `sheetHead`: `sheet-pane`'s render: `px(14)`, `gap(8)`, text 12.5, no fill of its own over a program's colour;
+  the name from `p.name`, an agent's or shell's program name, a title that is not the terminal's address
+  (`t16`), the program's name, else "terminal"; the zoomed pill (20 px, 11 px text, `accent + "24"`, "Zoomed ·
+  N panes", a click unzooms; `mods/ledgr-pane/unzoom.svg`); `folder · branch`; then the chip, the spinner
+  (`mods/workspace-chrome/spinner.svg`), "Needs you" (10.5) and the hover buttons as in the card.
+- The chip after the folder in both, drawn with that look's colours (`this.chip(t, chip, pane)` twice): over a
+  program's colour every state takes the one ink, as `sheet-pane`'s own marks do, so blocking and surfaced
+  differ by their words. `CHIP_H` 26 fits the card's 30 px header and the sheet's 32.
+- `mod.json` `cloned_from` `{name: "pane", version: "0.1.19"}`. On an older Herdr `p.name`, `p.branch` and
+  `p.program_background` are undefined and the layout may have no pane frame: the card look then draws as
+  0.1.13's did. ledgr's installer swaps only the header's `content.mod`, so a 0.1.19 clone keeps its own
+  `program_background` and height (`set_chip` unchanged; the chip question now says so).
+
+### 22.4 The installer (`setup/ledgr_setup.py`, `setup/layout-blocks.json`, `setup/answers.example.json`)
+
+Found before the build, by running its real code on scratch copies of 0.1.19's `main`: the default host place
+(beside `status`) is missing there, and `--yes` took `tabs` without a word.
+
+- The panel: `props_of`, `bare_beside(stack, node)` (a block of the stack other than `node` with
+  `content.props.bare` true), `panel_bare_missing(root)`. `place_panel` gives a new block `bare: true` when its
+  siblings have it, and an existing block once, only when it has no `bare` key (an explicit false is the
+  person's). `--check` prints one note, not a problem, for a panel without it there.
+- The host: `host_choices(root, lay, ov)` offers `status` and `tabs` only where the layout has that block or the
+  host already sits beside it (`host_beside(root)`: the id it sits beside, "floating", or None); with no status
+  bar, `tabs` is first and labelled recommended. `host_bar(host, bar_node)` is `sheet` beside a `sheet-tabs`
+  block, else the host (`status`, `tabs`); the answers and `derive` keep `tabs`. `place_host`: already beside the
+  asked block, only a stale `bar` is set in place (an earlier install's `tabs` beside `sheet-tabs`; `wrapped` in
+  install-state kept); the asked block missing, the host stays where it is ("! no `status` block in this
+  layout: the host block stays beside `tabs`"); otherwise the row wraps the block as before, with
+  `host_node(host_bar(host, node))`. `DEFAULTS` keep `status`.
+- The host block's width (2026-12-03, after the live check, 22.7): `HOST_W, SHEET_HOST_W = 96, 148`;
+  `host_node` writes 148 for `bar: "sheet"` and 96 for every other bar. In `place_host`, a sheet host whose
+  size is exactly `{px: 96}` converges to 148 on the next run; any other width (a hand-set 120, a 96 with
+  limits of its own) stays, the person's, and a status or other tab bar's host is never resized.
+  `layout-blocks.json` `host_beside_tabs` writes 148 and says beside any other tab bar to write `tabs` and 96.
+- The `--yes` line when the host taken is not the answers' (`host_source(file_answers, flags, derived, last)`,
+  `host_not_offered(asked, taken, source)`): "host: asked for status, which is not offered (this layout has no
+  `status` block); took tabs" only when a flag or the answers file named it; else "host: this layout has no
+  `status` block (the default place); took tabs", or "(where it is installed now)", "(the last install's
+  place)"; a host beside another block: "the installer places the host beside `status` or `tabs`, not beside
+  `<id>`".
+- The clone (`clone_layout`): `layout.clone` only waits for the file when it answered 0; the file copy's line
+  says why (Herdr not running; `Herdr's layout.clone refused: <its error>`, `herdr_error`; or "did not appear
+  within 5 s") and ends "settings.json already holds choices saved under the name <name> (layouts.<name>),
+  and they apply to it" or "it starts at the layout's default options and clicks, not those saved for <src>"
+  (`saved_layout_choices`, read only). 0.1.19's `layout.clone` also copies the source's saved options and
+  clicks; a file copy carries neither, and ledgr writes neither file.
+- `unpatch_layout(root, stl, proot, chips)`: uninstall's steps moved out of `cmd_uninstall` unchanged, so the
+  tests can check the reversal.
+- `layout-blocks.json`: `host_beside_tabs` (new: the 46 px row, `tabs` with `window_drag`, the host with `bar:
+  "sheet"`); `$where` words saying `host_beside_status` is for a layout with a `status` block, that the panel
+  takes `bare` beside bare siblings, and that an existing header keeps every field but its mod.
+  `answers.example.json`'s comment explains `layout.host` and its fallback.
+- The review's major finding (fixed): a builder had refused a clone name with saved choices in settings.json,
+  up front and under `--yes`; that stopped the reinstall uninstall prints, because uninstall deletes the clone
+  and settings.json keeps `layouts.<name>`. The refusal and `clone_name_problem` are gone. A builder's own
+  find (fixed): since 0.1.0 the host question offered `status` whenever any host block existed, so a second
+  `--yes` run on a 0.1.19 clone with answers saying status removed the tabs host and added nothing.
+
+### 22.5 Tests
+
+- `test_list.mjs` 580 (556 before the live check's fix): the bare panel and the sheet host as source checks
+  (one root, the card only when not bare, the header's height rule evaluated over every text scale,
+  `SHEET_BAND` 35, no line for the sheet bar; `SHEET_BTN`, `SHEET_INSET` 12, `noteWidth`, the word's rule),
+  the estimate run from `host.js`'s own text ("15 ◆ 176" whole at 148 px and scale 1, compact at 1.6 and for
+  a 14-character count, the compact forms fitting, the word always with no count, not whole at 96), and
+  `host.js`'s `SHEET_HOST_W` equal to `layout-blocks.json`'s px in the repo.
+  The lead's one correction before the review: two of these checks read the installed Herdr's own
+  `mods/files` and `mods/sheet-tabs`, so a Herdr update could fail ledgr's suite; they are constants now, their
+  source in a comment.
+- `test_settings.mjs` 875: `paneFrame` and `programInk` present, the look chosen from the layout's header and
+  not the pane's live field, the chip drawn in both heads, five fixed text sizes (12 and 10.5; 12.5, 11, 10.5),
+  no asset path under `mods/pane/`.
+- `setup/tests` 391 (226 before the build, 359 before the review's fixes, 375 before the live check's fix;
+  `test_host_width`: 148 beside `sheet-tabs`, 96 elsewhere, the convergence, the widths that stay): trimmed copies of 0.1.19's `main`
+  (`layout_new`, with two `options`, one with `set` patches) and of an older layout with a status bar
+  (`layout_old`); `test_layout_panel`, `test_layout_host`, `test_layout_chip`, `test_layout_tree` (every host ×
+  chip: `options` equal, ids unique, every `set` id once, a second run writes nothing, `unpatch_layout` gives the
+  tree back), `test_layout_apply`, `test_clone_layout`, `test_install_new_layout` (`--yes` with host status on
+  0.1.19, its line, a second run, the doctor's note, a name with saved choices cloned all the same), `test_reinstall_after_uninstall` (install as a clone,
+  uninstall, reinstall from `last-install.json`: it completes and patches again), `test_layout_blocks` (each
+  snippet equals what the installer writes).
+- `test_no_keystrokes.py` 1,192 and `test-hooks.sh` 235 unchanged in what they check. Two of the lead's full runs showed
+  8 failures in the hooks suite's disabled-spaces section; the hook code is not touched. The cause was the
+  lead's wrapper, not load: started inside a `( cd … && bash tests/run-all.sh | tail )` subshell the suite sits
+  one shell deeper than `adapters/claude/_env.sh` `ledgr_owner`'s four-ancestor walk allows for, so a hook the
+  test starts inside `$( … )` and one it starts directly resolve different owners and the owner guard ignores
+  three SessionStarts (`hook.log`: "ignored: terminal owned by pid …"). Reproduced on purpose in that shape
+  (227 passed, 8 failed); started as CLAUDE.md's Testing section writes it, 235 of 235, the final run included.
+- `herdr-app check` passes for both mods from the repo path (`herdr-app check <repo>/mods/ledgr`, `…/ledgr-pane`;
+  check takes a folder outside Herdr's home). On 0.1.19 a check runs `init()` for real; see CLAUDE.md, Testing.
+
+### 22.6 Known limits, not tried live
+
+- Seen live (22.7): Herdr loads the patched 0.1.19 clone (the wrapped tabs row beside the `set` patches),
+  and the bare panel's header sits flat on the sheet with no line.
+- Not seen live: the fixed button (Jesse's second look is pending); whether the host's block takes the window
+  drag (the wrapped `tabs` keeps `window_drag`, the host block has none); the bare panel in both `pane_gaps`
+  states and its title against Files'; the chip's contrast over real program colours; `layout()` carrying
+  `program_background`.
+- Beside a status bar or an older tab bar the block stays 96 px with the centred button, so counts as long as
+  Jesse's would overflow there too. Not seen (his own layout hosts the writer in `my-tabs`), not changed.
+- `sheet-tabs` remembers the side panel per space and knows only Files and Changes: a space switch hides the
+  ledgr panel or shows Files (RECIPE, Watch out). Not changed: a column of its own gets neither `bare` nor the
+  look `pane_gaps` gives `panel`, and the installer already offers the column.
+- Where the tab bar draws the window's buttons (Linux, Windows) the host sits to their right; ledgr is macOS
+  only.
+- `ledgr-pane` carries copies of two Herdr headers; a later Herdr can change either without it.
+- The maintainer's layout (a 0.1.12 clone with a status bar) changes after an install only by `cardHead`'s two
+  fixes from 0.1.19's `pane`.
+
+### 22.7 The live check's fix: the sheet button as the bar's own (2026-12-03, installed the same day)
+
+On the installed build, in the scratch layout `layouts/ledgr-sheet.json`, Jesse sent a screenshot of the tab
+bar's right end: "it looks a little cramped". With counts "15 ◆ 176" the button was about 130 px wide in its
+96 px block and centred, so it spilt both ways (its icon clipped hard against the tab bar's Files button, its
+count pill at the window's edge), and it was 22 px high beside the bar's 28 px buttons. The same screenshot
+showed Herdr loading the patched clone and the bare panel's header flat on the sheet with no line. The fix,
+for `bar: "sheet"` only:
+
+- `SHEET_BTN` `{h: 28, px: 9, gap: 6, radius: 7, text: 12.5, icon: 14}`: `mods/sheet-tabs/main.js`
+  `panelButton` (`h(28).px(9).gap(6).rounded(7)`, text 12.5, icon 14). The height is the bar's control height,
+  not scaled with the text; the text is (`t.ts(12.5)`). `flex_none()` on the button.
+- The root `justify_end().pr(SHEET_INSET)`: `SHEET_INSET` 12 is `sheet-tabs`' `right` padding (`const right =
+  compact ? 4 : 12`), which the host, the row's last block, keeps too. The other bars keep `justify_center()`.
+- `noteWidth(width, cx)` from the root's `on_size_change`: the report divided by `settings().zoom`, as
+  `sheet-tabs` divides its `rowWidth`, kept in `this.blockW`, a redraw only on a change of half a pixel or
+  more. Until the first report the block counts as `SHEET_HOST_W` (148).
+- `sheetButtonWidth(scale, countText, withWord)`: an estimate, since a script cannot measure text before
+  drawing it, and it errs wide: a digit 0.6 of its text size, a space 0.28, a letter 0.52, any other character
+  (the ◆) 0.85, the count 4 % wider for semibold, the count pill's 5 px padding each side at 10.5 px, the
+  button's 9 px padding each side and 6 px gaps, the icon 14. "15 ◆ 176": 134.7 with the word and 96.2
+  without at scale 1; 183.1 and 125.1 at 1.6; no count with the word 70.5.
+- `sheetShowsWord(scale, countText, blockWidth)`: the word with no count always; else only when the full
+  button fits the block less `SHEET_INSET`. At 148 px "15 ◆ 176" at scale 1 is 134.7 of 136 and stays whole;
+  a 14-character count, or the same count at 1.6, draws the icon and the count alone (the tooltip says it
+  all). A very long count can still be wider than a very narrow block.
+- The 148 px block is the installer's (22.4). The builder's recording harness drew 58 host scenarios from
+  the previous commit's `host.js` and the new one: 57 identical, only `bar: "sheet"` differs.
+- Installed the same day, the day's second install, under Jesse's earlier "you install it": 2 files written,
+  the installer's suite run, his `layouts/custom.json` byte for byte as before; the scratch layout's host
+  block then went from 96 to 148 px through the installer's own `place_host`, nothing else in the file
+  changed, and Herdr's status showed no errors. Tests: 22.5; what is still not seen: 22.6.
+
 Pins (2026-11-07: the PINS lane, search, Ask here, the hold control, the box's ⌘S): `BUILD-NOTES-pins.md`.

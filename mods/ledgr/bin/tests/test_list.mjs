@@ -527,7 +527,97 @@ try {
   A.ok(/Store\.fromText\(text\)/.test(fv) && /this\.mergeColdAll\(st\)/.test(fv) && !/mergeColdAll\(live\)|mergeColdAll\(w\.live\)|mergeColdAll\(this\.writer\.live\)/.test(fv), "fallbackView merges into a clone made from the writer's text, never its live store");
   A.ok(/s\.surfaced && shown && this\.seenSent/.test(psrc), "seen posted for a shown surfaced session, a cold one too (store.js: act seen needs no thaw)");
 
-  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, the row's widths at 280 px, entryKey, moveCursor, keepPlace, laneOf and neighbors; the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too), 0 failure(s)`);
+  // ── bare panel and the sheet bar's host (2026-12-03) ──────────────────────────────────────────────
+  // Source checks, as above. props.bare (a layout that draws its own surface behind the column, Herdr
+  // 0.1.19's sheet, as its Files and Changes panels do) drops the panel's card and its header's line; the
+  // host's {bar: "sheet"} sits in the sheet tab bar's band and draws no line. Without the props, every
+  // frame, line and size stays what it was (shown as text here; compared drawn against the previous
+  // commit when this was built).
+  let sheetNote = "";
+  const rnd = meth(psrc, "render\\(cx\\)");
+  A.ok(/^    const bare = props\(\)\?\.bare === true;$/m.test(rnd), "panel render: bare is read from the block's props, and only the boolean true counts");
+  A.equal((rnd.match(/^    return /gm) ?? []).length, 1, "panel render: one root for every state of the list (lanes, off, no session, demo)");
+  A.ok(/^    return v_flex\(\)\.id\("ledgr"\)\.track_focus\(this\.keys\)/m.test(rnd), "...the one root is the ledgr column");
+  A.ok(/\.size_full\(\)\.min_h\(0\)\.overflow_hidden\(\)\n\s+\.when\(!bare, \(el\) => el\.rounded\(10\)\.bg\(t\.background\)\.border_1\(\)\.border_color\(t\.border\)\)/.test(rnd),
+    "the root draws its card (rounded, background, border) only when not bare, and keeps overflow_hidden");
+  A.equal((rnd.match(/\.rounded\(10\)/g) ?? []).length + (rnd.match(/\.border_1\(\)/g) ?? []).length + (rnd.match(/\.bg\(t\.background\)/g) ?? []).length, 3, "...and nowhere else in render (once each)");
+  A.ok(/\.child\(this\.header\(t, st, s, off, bare\)\)/.test(rnd), "render hands bare to the header");
+  const hdr = meth(psrc, "header\\(t, st, s, off = null, bare = false\\)");
+  A.ok(hdr.length > 0, "panel header takes bare (false by default)");
+  // Where the numbers come from (Herdr 0.1.19, read once by hand and never by this test, so a Herdr update cannot change this
+  // suite's result): the shipped Files panel's bare header, mods/files/main.js render(): h_flex().h(bare ? 32 : 42).px(14),
+  // text_size(12.5), the title div().font_medium(); mods/changes/main.js is the same.
+  A.ok(/h_flex\(\)\.h\(bare \? Math\.max\(32, t\.ts\(26\) \+ 2\) : t\.ts\(42\)\)\.flex_none\(\)\.px\(bare \? 14 : 10\)/.test(hdr), "header: 32 px (more when its controls need it) and a 14 px inset when bare; 42 px scaled and 10 px as before");
+  A.ok(/\.when\(!bare, \(el\) => el\.border_b\(1\)\.border_color\(t\.border\)\)/.test(hdr) && (hdr.match(/border_b\(/g) ?? []).length === 1, "header: the line under it only when not bare");
+  A.ok(/\.child\(\(bare \? div\(\)\.font_medium\(\) : div\(\)\.font_semibold\(\)\)\.flex_none\(\)\.text_size\(t\.ts\(bare \? 12\.5 : 13\)\)\.child\("ledgr"\)\)/.test(hdr), "header: the title medium at 12.5 when bare, semibold at 13 as before");
+  { // The rule itself, taken from the source: 32 at the default text size, and never shorter than the session button (t.ts(26)), the tallest control in it.
+    const C = await import(`${dir}/config.js`);
+    const rule = new Function("Math", "t", `return ${hdr.match(/\.h\(bare \? (Math\.max\(32, t\.ts\(26\) \+ 2\)) : t\.ts\(42\)\)/)[1]};`);
+    A.equal(rule(Math, C.withScale({}, 1)), 32, "bare header: 32 px at the default text size");
+    A.equal(rule(Math, C.withScale({}, 0.8)), 32, "...and at the smallest");
+    for (let sc = C.TEXT_SCALE.min; sc <= C.TEXT_SCALE.max + 1e-9; sc += C.TEXT_SCALE.step) {
+      const t = C.withScale({}, Number(sc.toFixed(2)));
+      A.ok(rule(Math, t) >= Math.max(32, t.ts(26)), `bare header at ${sc.toFixed(2)}: holds the session button (${t.ts(26)} px)`);
+    }
+    A.ok(rule(Math, C.withScale({}, 1.6)) > 32, "...and grows with the text scale");
+  }
+  const hsrc = src("host.js");
+  const hrn = meth(hsrc, "render\\(cx\\)");
+  A.ok(/^    const sheet = !floating && this\.bar === "sheet";$/m.test(hrn), "host: the sheet bar is accepted (a floating host has no bar beside it)");
+  A.ok(/\.when\(this\.bar === "status", \(x\) => x\.border_t\(1\)\.border_color\(t\.border\)\)/.test(hrn) && /\.when\(this\.bar === "tabs", \(x\) => x\.border_b\(1\)\.border_color\(t\.border\)\)/.test(hrn), "host: status keeps its line above, tabs its line below");
+  A.equal((hrn.match(/border_/g) ?? []).length, 4, "host: no other line is drawn (two lines, each with its colour)");
+  A.ok(!hrn.split("\n").some((l) => l.includes("border") && l.includes("sheet")), "host: the sheet bar draws no line");
+  A.ok(/\.when\(!floating, \(el\) => el\.size_full\(\)\.bg\(t\.chrome\)/.test(hrn), "host: every bar keeps the chrome background (the sheet's too)");
+  A.ok(/\.child\(this\.placed\(sheet, h_flex\(\)\n\s+\.id\("ledgr-host-button"\)/.test(hrn), "host: the button goes through placed(sheet, ...)");
+  A.ok(/^  placed\(sheet, button\) \{\n    return sheet \? h_flex\(\)\.h\(SHEET_BAND\)\.flex_none\(\)\.self_end\(\)\.items_center\(\)\.child\(button\) : button;\n  \}$/m.test(hsrc),
+    "host placed: the sheet bar's band at the row's bottom with the button centred in it; any other bar gets the button itself");
+  // 35 is the shipped sheet tab bar's band (Herdr 0.1.19, mods/sheet-tabs/main.js: const TAB_HEIGHT = 35; its controls are
+  // h(TAB_HEIGHT).self_end().flex_none().items_center() in the 46 px `tabs` block of layouts/main.json).
+  A.ok(/^const SHEET_BAND = 35;$/m.test(hsrc) && /^const BAR_H = 26;$/m.test(hsrc), "host: the band is 35 px; the button's cap is as it was");
+  // The sheet bar's button (2026-12-03). The numbers are sheet-tabs' own (Herdr 0.1.19, mods/sheet-tabs/main.js, read once by
+  // hand and never by this test): panelButton is h_flex().h(28).px(9).gap(6).flex_none().items_center().rounded(7) with
+  // text_size(12.5) and svg(icon).size(14); its right padding is `const right = compact ? 4 : 12`. Ledgr's text is scaled
+  // (t.ts(12.5)) where sheet-tabs' is not; the 28 is the bar's control height and is not.
+  A.ok(/^const SHEET_BTN = \{ h: 28, px: 9, gap: 6, radius: 7, text: 12\.5, icon: 14 \};$/m.test(hsrc), "host: the sheet button's metrics are the bar's panel button's (28 high, 9 padding, 6 gap, radius 7, text 12.5, icon 14)");
+  A.ok(/^const SHEET_INSET = 12;$/m.test(hsrc) && /^const SHEET_HOST_W = 148;$/m.test(hsrc), "host: the inset is the bar's right padding (12); the block is 148 px until it reports its width");
+  for (const [what, re] of [
+    ["height", /\.h\(sheet \? SHEET_BTN\.h : Math\.min\(BAR_H, t\.ts\(floating \? 24 : 22\)\)\)/], ["padding", /\.px\(sheet \? SHEET_BTN\.px : 7\)/],
+    ["gap", /\.gap\(sheet \? SHEET_BTN\.gap : 5\)/], ["radius", /\.rounded\(sheet \? SHEET_BTN\.radius : 6\)/], ["text", /\.text_size\(t\.ts\(sheet \? SHEET_BTN\.text : 12\)\)/],
+    ["icon", /\.size\(sheet \? SHEET_BTN\.icon : 13\)\.flex_none\(\)/]])
+    A.ok(re.test(hrn), `host: the button's ${what} is the sheet's only for a sheet bar (22/24 scaled, 7, 5, 6, 12, 13 as before for the others)`);
+  A.ok(/\.when\(!sheet, \(el\) => el\.justify_center\(\)\)/.test(hrn) && /\.when\(sheet, \(el\) => el\.justify_end\(\)\.pr\(SHEET_INSET\)\.on_size_change\(\(size, cx\) => this\.noteWidth\(size\?\.width, cx\)\)\)/.test(hrn),
+    "host: only a sheet bar right-aligns its button, inset, and learns its block's width; the others stay centred");
+  A.ok(/^  noteWidth\(width, cx\) \{[\s\S]*?settings\(\)\?\.zoom[\s\S]*?if \(!Number\.isFinite\(w\) \|\| w <= 0 \|\| Math\.abs\(w - \(this\.blockW \?\? -1\)\) < 0\.5\) return;\n    this\.blockW = w;\n    cx\.notify\(\);\n  \}$/m.test(hsrc),
+    "host noteWidth: the report divided by the zoom as sheet-tabs does, kept, and a redraw only on a change");
+  A.ok(/^    const word = !sheet \|\| sheetShowsWord\(t\.scale, count, this\.blockW \?\? SHEET_HOST_W\);$/m.test(hrn) && /\.when\(word, \(el\) => el\.child\("ledgr"\)\)/.test(hrn),
+    "host: the word goes only for a sheet button that does not fit (the others always draw it); the block's width is SHEET_HOST_W until reported");
+  { // The estimate, evaluated from the source: the constants and both functions, as one block of text.
+    const block = (hsrc.match(/^const SHEET_BAND = 35;[\s\S]*?^export function sheetShowsWord[\s\S]*?^\}/m) ?? [""])[0].replace(/^export /gm, "");
+    A.ok(block.includes("function sheetButtonWidth") && block.includes("function sheetShowsWord"), "host: sheetButtonWidth and sheetShowsWord are in the file");
+    const H = new Function(`${block}; return { sheetButtonWidth, sheetShowsWord, SHEET_HOST_W, SHEET_INSET };`)();
+    const W = H.SHEET_HOST_W, room = W - H.SHEET_INSET, count = "15 ◆ 176", long = "1234 ◆ 1234567";
+    A.equal(long.length, 14, "the fixture's long count is 14 characters");
+    A.ok(H.sheetShowsWord(1, count, W) && H.sheetButtonWidth(1, count, true) <= room, `estimate: "15 ◆ 176" at 100 % shows the word in ${W} px (${H.sheetButtonWidth(1, count, true).toFixed(1)} of ${room})`);
+    A.ok(!H.sheetShowsWord(1, long, W) && H.sheetButtonWidth(1, long, true) > room, "estimate: a 14-character count drops the word");
+    A.ok(H.sheetButtonWidth(1, long, false) <= room, "...and its compact form (icon and count) still fits the block");
+    A.ok(!H.sheetShowsWord(1.6, count, W) && H.sheetButtonWidth(1.6, count, true) > room, "estimate: \"15 ◆ 176\" at 160 % drops the word");
+    A.ok(H.sheetButtonWidth(1.6, count, false) <= room, "...and its compact form fits");
+    A.ok(H.sheetShowsWord(1, "", W) && H.sheetShowsWord(1.6, "", 96) && H.sheetShowsWord(1, "", 10), "estimate: with no count the word is always drawn");
+    A.ok(!H.sheetShowsWord(1, count, 96), "estimate: a 96 px block would not hold \"15 ◆ 176\" with the word (why the block is 148)");
+    A.ok(H.sheetButtonWidth(1, count, true) > H.sheetButtonWidth(1, count, false) && H.sheetButtonWidth(1.6, count, false) > H.sheetButtonWidth(1, count, false) && H.sheetButtonWidth(1, long, false) > H.sheetButtonWidth(1, count, false),
+      "estimate: wider with the word, with the text scale and with a longer count");
+    A.equal(H.sheetButtonWidth(0, count, true), H.sheetButtonWidth(1, count, true), "estimate: an unusable scale counts as 100 %");
+    // The installer's block (setup/layout-blocks.json host_beside_tabs) is as wide as the host assumes; the repo only.
+    const blocksPath = path.resolve(MOD, "../../setup/layout-blocks.json");
+    if (fs.existsSync(blocksPath)) {
+      const blocks = JSON.parse(fs.readFileSync(blocksPath, "utf8")).host_beside_tabs;
+      const hostBlock = blocks?.children?.find((c) => c.id === "ledgr-host");
+      A.equal(hostBlock?.size?.px, H.SHEET_HOST_W, "layout-blocks.json host_beside_tabs: the host block is SHEET_HOST_W px");
+      A.equal(hostBlock?.content?.props?.bar, "sheet", "...with bar \"sheet\"");
+    } else sheetNote = "; the layout-blocks.json width check skipped (not in the repo)";
+  }
+
+  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, the row's widths at 280 px, entryKey, moveCursor, keepPlace, laneOf and neighbors; the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
 } finally {
   if (own) fs.rmSync(dir, { recursive: true, force: true });
 }
