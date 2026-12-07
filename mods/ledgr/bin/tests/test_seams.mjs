@@ -863,6 +863,36 @@ print(json.dumps({"rc": rc, "out": out}))`], { env: { PATH: "/usr/bin:/bin:/usr/
       ran++;
     }
     A.equal(ran, 2, "i: both thresholds");
+    // Beside it (the branch review): one writer, the threshold changed in config.json with no store event. Within the
+    // tick snapshot.json says the new threshold and its verdicts, and open_asks counts what the chip counts.
+    {
+      const built = fs.readFileSync(path.join(DATA, "store.json"), "utf8");
+      home(built, { ...CFG, extract: { threshold: "needed" } });
+      const w = await writer("seam-i-switch");
+      putEvent(ev("prompt", Date.now(), { turn: 5, prompt_id: "p5", local: false, prompt_head: "next", refs: [] }));   // a store event: the save writes snapshot.json
+      await w.reader.drain(wcx);
+      A.equal(snapOf().threshold, "needed", "i (switch): snapshot.json at the start's threshold");
+      const storeBefore = fs.readFileSync(path.join(DATA, "store.json"), "utf8");
+      fs.writeFileSync(path.join(DATA, "config.json"), JSON.stringify({ ...CFG, extract: { threshold: "blocking" } }));
+      w.tick(wcx);
+      await until(() => snapOf().threshold === "blocking", "i (switch): snapshot.json at the new threshold, no store event");
+      A.equal(fs.readFileSync(path.join(DATA, "store.json"), "utf8"), storeBefore, "i (switch): store.json not written for it");
+      const snap = snapOf(), disk = storeOf(), mine = snap.items.filter((x) => x.sessionId === I && x.direction === "agent_to_human");
+      A.ok(mine.length >= 8, `i (switch): the session's asks in the snapshot (${mine.length})`);
+      for (const c of mine) {
+        const v = itemVerdict(disk.item(c.id), "blocking");
+        A.deepEqual([c.state, c.counted], [v.state, v.counted], `i (switch): the snapshot's ${c.handle} has the blocking verdict`);
+      }
+      mapTerminal(TI, I, 5);
+      const mcp = new Mcp(TI);
+      await mcp.init();
+      const r = await mcp.call("open_asks");
+      mcp.close();
+      const sc = r.structuredContent ?? {}, chip = w.live.chips(Date.now())[TI] ?? {};
+      A.deepEqual((sc.open ?? []).filter((x) => x.counted).map((x) => x.handle).sort(), ["A1", "A9"], "i (switch): open_asks counts what blocking counts");
+      A.equal(sc.totals?.counted, chip.a ?? 0, "i (switch): totals.counted is the chip's a"); A.equal(sc.totals?.blocking, chip.b ?? 0, "i (switch): totals.blocking is its b");
+      w.retire?.();
+    }
   }
 
   // ══ h. an older build (optional: LEDGR_OLD_BUILD names a folder with its store.js and the modules it imports, a

@@ -229,7 +229,15 @@ class FakeWriter(threading.Thread):
     saves store.json and snapshot.json before it unlinks). It drops nothing (Asks.md 3.3 item 3: a second
     call of the turn adds; replaces_turn is never read); an ask with the text of an open one updates it in
     place. It writes what store.js snapshot() writes (Asks.md 3.5): a resolved ask leaves `items` and enters
-    asks[sid].closed ({h, how, turn, at, text}, newest first), and asks[sid].next is the session's counter."""
+    asks[sid].closed ({h, how, turn, at, text}, newest first), asks[sid].next is the session's counter, and
+    every item carries its verdict (`state`, `counted`, `level`) and the snapshot its `threshold`: the one rule,
+    mirrored through ledgr_extract.verdict on the item stripped of them (Node is not called from here).
+
+    What it still does not do, so a test of what the store then holds belongs in the corpus
+    (fixtures/corpus/, the real store and the real server): it does not reopen an answered ask a declaration
+    names; it makes a new item for a repeat_of whose text differs, where the store revises the named one; it
+    keeps no closed `same` rule, no lapse, no settle of answered asks, no anchor or quote, no `raised again`
+    link; it applies no other event type than tool asks and resolve acts."""
 
     def __init__(self):
         super().__init__(daemon=True)
@@ -251,6 +259,23 @@ class FakeWriter(threading.Thread):
                 except OSError:
                     pass
             time.sleep(0.02)
+
+    @staticmethod
+    def judge(snap):
+        """Each item's verdict and the snapshot's threshold, as snapshot() writes them (config.json's
+        extract.threshold, else needed)."""
+        import ledgr_extract as X
+        cfg = rjson(os.path.join(DATA, "config.json"), {}) or {}
+        th = str(((cfg.get("extract") or {}) if isinstance(cfg, dict) else {}).get("threshold") or "").strip().lower()
+        th = th if th in A.LEVELS else "needed"
+        snap["threshold"] = th
+        for it in snap.get("items") or []:
+            it.pop("state", None), it.pop("counted", None)
+            v = X.verdict(it, th)
+            it["state"], it["counted"] = v["state"], v["counted"]
+            if v["level"]:
+                it["level"] = v["level"]
+        return snap
 
     @staticmethod
     def entry(snap, sid, items):
@@ -275,7 +300,7 @@ class FakeWriter(threading.Thread):
                 how = "agent" if ev.get("actor") == "agent" else "person"
                 ent["closed"].insert(0, {"h": it["handle"], "how": how, "turn": ev.get("turn"), "at": ev["at"],
                                          "text": it.get("text") or ""})
-        wjson(path, snap)
+        wjson(path, self.judge(snap))
 
     def apply(self, ev):
         path = os.path.join(DATA, "snapshot.json")
@@ -311,7 +336,7 @@ class FakeWriter(threading.Thread):
             nxt += 1
         ent["next"] = nxt
         snap["updatedAt"] = now
-        wjson(path, snap)
+        wjson(path, self.judge(snap))
 
 
 class ColdWriter(FakeWriter):
@@ -1784,6 +1809,34 @@ def main():
     st = rjson(p8, {})
     check("...and resolve_asks withdraws an entry whose handle was pending",
           [a.get("text") for a in st.get("asks", [])] == ["Send the invoice address"] and st.get("withdrawn") == ["A15"], st)
+    # The review's finding (2026-12-07): an ask the person marks Done while the turn runs, declared again by its text
+    # or by a repeat_of naming the closed handle, is a new item (raised_again): a fresh entry of the turn file, the
+    # closed handle's entry gone as a withdrawn one; turn_declared and the pointer count the new one; the Stop
+    # re-emits the new entry alone. (What the real store then holds: fixtures/corpus/redeclare-after-done.json and
+    # redeclare-closed-repeat-of.json.)
+    set_map("t99", SID, 30)
+    p9 = os.path.join(DATA, "mcp", SID, "30.json")
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "provide", "text": "Send the newsletter API key",
+                                           "quote": "Signups queue until the key is there."}]})
+    h1 = ((r.get("structuredContent") or {}).get("handles") or [None])[0]
+    S_.act("t99", SID, item="rq_" + str(h1)[1:], action="resolve", actor=None, handle=None)
+    deadline = time.monotonic() + 3
+    while spool_files() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "provide", "text": "Send the newsletter API key",
+                                           "quote": "The key is still missing."}]})
+    sc = r.get("structuredContent") or {}
+    st = rjson(p9, {})
+    h2 = (sc.get("handles") or [None])[0]
+    check("re-declared after the person's Done: effect raised_again under a new handle; the turn file's fresh entry has it, "
+          "the closed one's entry is gone and its handle withdrawn; turn_declared and the pointer count the new one",
+          h1 and h2 and h2 != h1 and sc.get("items", [{}])[0].get("effect") == "raised_again"
+          and [(e.get("handle"), e.get("call")) for e in st.get("asks", [])] == [(h2, 2)] and st.get("withdrawn") == [h1]
+          and [x["handle"] for x in sc.get("turn_declared", [])] == [h2] and sc.get("pointer") == "ledgr: 1 item for you",
+          [h1, h2, sc, st])
+    out = X.tool_asks(X.tool_declaration(SID, 30), SID, 30, "Signups queue until the key is there. The key is still missing.")
+    check("...the Stop re-emits the new entry alone, its quote verified (the store settles it, not the closed one: test_store)",
+          len(out) == 1 and out[0]["quote"] == "The key is still missing." and out[0]["quote_verified"] is True, out)
     fw.stop = True
     fw.join(2)
     check("server 2 exits 0", c.close() == 0)

@@ -1,0 +1,102 @@
+{
+ "v": 1,
+ "name": "effect-confirmed",
+ "about": "A candidate the extractor read in the agent's prose, then declared by the agent with repeat_of naming it: effect confirmed, the same handle, declared, counted, the pointer counting it.",
+ "green_from": 7,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 1,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Move the recipe search to the new index."
+  },
+  {
+   "do": "reply",
+   "text": "The new index is built on staging. Before I point search at it, I need you to tell me whether the old index can be deleted afterwards or should be kept for a week as a fallback.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Decide whether the old search index can be deleted after the switch",
+     "kind": "decide",
+     "level": "needed",
+     "quote": "Before I point search at it, I need you to tell me whether the old index can be deleted afterwards or should be kept for a week as a fallback.",
+     "options": [],
+     "recommended": null,
+     "summary": "Decide whether to delete the old index after the switch or keep it a week.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "prompt",
+   "text": "Go on with the switch."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A1",
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Choose whether the old search index is deleted after the switch or kept a week",
+     "options": [
+      "delete it",
+      "keep it a week"
+     ],
+     "summary": "Deleting it cannot be undone; keeping it costs nothing for a week. I switch search over either way, and delete only on your word."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ],
+    "items": [
+     {
+      "handle": "A1",
+      "effect": "confirmed",
+      "repeat_of": "A1",
+      "repeat_status": "unconfirmed",
+      "counted": true
+     }
+    ],
+    "pointer": "ledgr: 1 item for you, 1 blocking"
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Search runs on the new index.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "declared",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "created_turn": 2
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1"
+   ],
+   "unconfirmed": []
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

@@ -94,7 +94,8 @@
 // and summary), the person's Promote, Reopen, [A3] ref or answer sheet adopts it (the promote rule: open, the
 // hint's level, `promoted`), either may close it, and at a turn's own asks event every candidate recorded
 // before that turn's prompt lapses (`dismissed`, `dismissedBy: "lapse"`). migrateUnconfirmed: the open asks an
-// older build's extractor made, untouched by the person, become candidates (the writer, at every start).
+// older build's extractor made, untouched by the agent and the person, become candidates (the writer, once, at the
+// first start of this build: `d.unconfirmed`; a thaw or a merge of a file frozen before that).
 import { createHash, randomUUID } from "crypto";
 import { LIMITS, DEFAULTS, agentLabel, turnPath, retentionDays, ARCHIVE_LEGACY, safeName, COLD_NAME } from "./config.js";
 import { DEFAULT_MAX_DEPTH, manifest, preamble, branchName, branchLabel, depthOf } from "./branch.js";
@@ -246,9 +247,15 @@ export function itemVerdict(it, threshold = DEFAULT_THRESHOLD) {
   else state = String(st);
   return { state, counted: state === "open", level: isAgentAsk(it) && st !== "unconfirmed" ? levelOf(it) : null };
 }
-// An extractor's guess never adopted (Asks.md 3.1): an agent ask with a `levelHint` and no `level` (a candidate,
-// lapsed or closed or not). The person's Reopen adopts it (act).
-const isGuess = (it) => isAgentAsk(it) && it.levelHint !== undefined && it.level === undefined;
+// An extractor's guess (Asks.md 3.1, 3.4): a candidate, lapsed, closed or not (a `levelHint` and no `level`), or an
+// ask an older build's extractor made that no declaration took over (`origin: "extract_model"`). The person's
+// Reopen, the archive's restore and a deferred one waking adopt it (the promote rule).
+const isGuess = (it) => isAgentAsk(it) && (it.origin === "extract_model" || (it.levelHint !== undefined && it.level === undefined));
+// The marks the code leaves on an open agent ask when the person acted on it (Asks.md 3.6): promoted, answered (by a
+// ref or the sheet: `answeredTurn` and `answeredBy` stay even with no answer text), a draft, a /btw staged, an
+// "asked again" note (an answered ask raised again), a handle renumbered by the archive's restore.
+const touchedByPerson = (it) => it.promoted === true || it.promotedAt !== undefined || Boolean(it.answer) || (it.answeredTurn !== undefined && it.answeredTurn !== null)
+  || Boolean(it.answeredBy) || Boolean(it.draft) || it.btwStagedAt !== undefined || Boolean(it.note) || it.handleWas !== undefined;
 // A turn group of the asks lane (panel.js): open when the person opened it; else when it is the newest
 // group or holds an open blocking ask (`blocking`, a count), unless the person folded it. Folds are the
 // person's: a click always wins over both defaults.
@@ -605,7 +612,7 @@ export class Store {
     for (const it of this.items()) {
       if (it.status !== "deferred" || it.deferUntil !== "next_session" || it.anchor?.sessionId === s.sessionId) continue;
       const o = this.d.sessions[it.anchor?.sessionId];
-      if (o && o.cwd && o.cwd === s.cwd) this.setStatus(it, "open", at);
+      if (o && o.cwd && o.cwd === s.cwd) this.reopenDeferred(it, at);
     }
   }
 
@@ -810,9 +817,11 @@ export class Store {
         if (!midTurn && this.counts(it)) created++;
       };
       if (same?.status === "unconfirmed") { confirm(same); return; }
+      // A declaration that revises, reopens or settles onto an item makes it the declaration's (its `origin`, and its
+      // `key` from its text: a later declaration of an older wording is then a new ask, not this one rewritten back).
       if (same && !closedSame) {
         raised.add(same.id);
-        Object.assign(same, fields); same.updatedAt = at;
+        Object.assign(same, fields); same.key = key; same.origin = origin; same.updatedAt = at;
         if (tool) {
           same.anchor = { ...same.anchor, ...anchor, uuid: uuid ?? same.anchor?.uuid ?? null, promptId: anchor.promptId ?? same.anchor?.promptId ?? null };
           if (!midTurn && same.status === "open" && this.counts(same)) created++;   // the turn ended with it: surface the chip
@@ -834,12 +843,12 @@ export class Store {
       if (prior && isAgentAsk(prior)) {
         raised.add(prior.id);
         if (prior.status === "open" || prior.status === "deferred") {
-          prior.lastSeenTurn = turn; prior.anchor = { ...prior.anchor, ...anchor }; Object.assign(prior, fields); prior.updatedAt = at;
+          prior.lastSeenTurn = turn; prior.anchor = { ...prior.anchor, ...anchor }; Object.assign(prior, fields); prior.key = key; prior.origin = origin; prior.updatedAt = at;
           return;
         }
         // Answered: reopened as it was (its text, options and summary unchanged; the person's answer stands).
         if (prior.status === "answered") {
-          prior.lastSeenTurn = turn; prior.note = `asked again at turn ${turn}`; prior.anchor = { ...prior.anchor, ...anchor };
+          prior.lastSeenTurn = turn; prior.note = `asked again at turn ${turn}`; prior.anchor = { ...prior.anchor, ...anchor }; prior.origin = origin;
           this.setStatus(prior, "open", at);
           if (this.counts(prior)) created++;
           return;
@@ -880,10 +889,14 @@ export class Store {
   // after the current turn's prompt (a slow extraction, the migration while the agent worked, a thaw) waits one turn
   // more, so the agent is told of it first; a `!` reply ends with the same turn number, so nothing is before it and
   // nothing lapses.
+  // A candidate with a parked question about it that is not closed ("Ask about this") does not lapse: the person is
+  // dealing with it.
   lapse(s, turn, at, raised = new Set()) {
     if (turn < num(s.turn)) return;
-    for (const it of this.itemsOf(s.sessionId)) {
-      if (!isAgentAsk(it) || it.status !== "unconfirmed" || raised.has(it.id)) continue;
+    const mine = this.itemsOf(s.sessionId);
+    const asked = new Set(mine.filter((q) => isHuman(q) && !isClosed(q) && typeof q.parentId === "string").map((q) => q.parentId));
+    for (const it of mine) {
+      if (!isAgentAsk(it) || it.status !== "unconfirmed" || raised.has(it.id) || asked.has(it.id)) continue;
       if (!(num(it.createdTurn) < turn) || !(num(it.unconfirmedAt) < num(s.promptAt))) continue;
       this.setStatus(it, "dismissed", at);
       it.dismissedBy = "lapse";
@@ -1422,12 +1435,14 @@ export class Store {
     return true;
   }
 
-  // The promote rule (Asks.md 3.4): the person's act on an extractor's candidate (Promote, Reopen, an [A3] ref,
-  // the answer sheet) makes it an open ask that counts whatever the threshold: open, `level` the hint when it is
-  // blocking or needed (else needed), `blocking` with it, `promoted`. `levelHint` stays as provenance.
+  // The promote rule (Asks.md 3.4): the person's act on an extractor's guess (Promote, Reopen, an [A3] ref, the
+  // answer sheet, the archive's restore, a deferred one waking) makes it an open ask that counts whatever the
+  // threshold: open, `level` the hint when it is blocking or needed (else needed; an older build's ask has no hint,
+  // and its own level plays it), `blocking` with it, `promoted`. `levelHint` stays as provenance.
   adopt(it, at = Date.now()) {
     this.setStatus(it, "open", at);
-    const level = it.levelHint === "blocking" || it.levelHint === "needed" ? it.levelHint : "needed";
+    const hint = it.levelHint !== undefined ? it.levelHint : levelOf(it);
+    const level = hint === "blocking" || hint === "needed" ? hint : "needed";
     it.level = level;
     it.blocking = level === "blocking";
     it.promoted = true;
@@ -1438,9 +1453,16 @@ export class Store {
   wake(now = Date.now()) {
     let changed = false;
     for (const it of this.items()) {
-      if (it.status === "deferred" && typeof it.deferUntil === "number" && it.deferUntil <= now) { this.setStatus(it, "open", now); changed = true; }
+      if (it.status === "deferred" && typeof it.deferUntil === "number" && it.deferUntil <= now) { this.reopenDeferred(it, now); changed = true; }
     }
     return changed;
+  }
+
+  // A deferred item opens again (its time came, or a session started in its folder). An extractor's guess the
+  // person deferred is theirs from then on (the promote rule, Asks.md 3.4).
+  reopenDeferred(it, at) {
+    this.setStatus(it, "open", at);
+    if (isGuess(it)) this.adopt(it, at);
   }
 
   // The panel was shown on this session: its chip goes to "seen".
@@ -1722,16 +1744,26 @@ export class Store {
   }
 
   // ── the asks migration (Asks.md 3.6, 2026-12-07) ─────────────────────
-  // The open asks an older build's extractor made (origin extract_model) that the person never touched: not
-  // promoted, no answer, no draft, and no parked question asked about it (one whose `parentId` is its id). Their
-  // ids; mutates nothing. This build leaves no item in that shape (a guess is made unconfirmed, a confirmed one
-  // takes the declaration's origin), so the plan after a migration is empty, and one an older build adds after a
-  // rollback is planned at the next start. `sid`: that session's items only (a thaw, a merge).
+  // The open asks an older build's extractor made that neither the agent nor the person ever took over. Taken: an
+  // agent ask, `open`, `origin: "extract_model"` with `anchor.quoteSource: "model"` (an older build's declaration
+  // that revised it kept the origin but set the quote source to "tool" or "block"), and none of the marks the code
+  // leaves when the person acts on an open ask (touchedByPerson). No parked question asked about it (one whose
+  // `parentId` is its id). An older build's close and reopen, defer and wake, and archive restore leave no mark
+  // (setStatus clears resolvedAt, resolvedTurn, resolvedBy, dismissedBy, clearedAt and deferUntil), so those
+  // histories cannot be told apart; this build's Reopen, restore and wake adopt such an ask (`promoted`). Their
+  // ids; mutates nothing. `sid`: that session's items only (a thaw, a merge).
   unconfirmedPlan(sid = null) {
     const all = sid === null ? this.items() : this.itemsOf(sid);
     const asked = new Set(this.items().filter((q) => isHuman(q) && typeof q.parentId === "string").map((q) => q.parentId));
-    return all.filter((it) => isAgentAsk(it) && it.status === "open" && it.origin === "extract_model" && it.promoted !== true
-      && !it.answer && !it.draft && !asked.has(it.id)).map((it) => it.id);
+    return all.filter((it) => isAgentAsk(it) && it.status === "open" && it.origin === "extract_model" && it.anchor?.quoteSource === "model"
+      && !touchedByPerson(it) && !asked.has(it.id)).map((it) => it.id);
+  }
+
+  // A cold session's file was frozen before this store's asks migration (`d.unconfirmed.at`), so it may hold open
+  // asks an older build's extractor made: thaw and mergeCold convert them. No marker, or no freeze time: no.
+  frozenBeforeAsks(cold) {
+    const m = this.d.unconfirmed;
+    return m?.v === 1 && Number.isFinite(Number(m.at)) && num(cold?.at, Infinity) < Number(m.at);
   }
 
   // The plan applied (the writer's start, writer.js migrateAsks; thaw and mergeCold for their session, `sid`): each
@@ -2022,6 +2054,7 @@ export class Store {
     if (s.cold.file !== file) return { ok: false, error: `the session names ${String(s.cold.file).slice(0, 80)}, not ${String(file).slice(0, 80)}` };
     const bad = coldRecordError(record, sid);
     if (bad) return { ok: false, error: bad };
+    const older = this.frozenBeforeAsks(s.cold);
     const theirs = this.itemsOf(sid);
     // A handle the store's own items of the session already hold (integration, 2026-11-19): a session that came
     // back warm after store.json lost its stub (a corrupt start, an older copy put back) counts from A1 again, and
@@ -2062,9 +2095,10 @@ export class Store {
     // sweep may delete it by name, after the grace (coldGarbage), and only because this record lists it.
     const was = Array.isArray(s.coldThawed) ? s.coldThawed.filter((e) => isObj(e) && e.file !== file) : [];
     s.coldThawed = [...was, { file, at: s.thawedAt }].slice(-COLD_THAWED_MAX);
-    // A file frozen before the asks migration (Asks.md 3.7): its untouched open asks the extractor made are
-    // candidates as soon as the session is warm (no copy: the file is the record until the sweep).
-    this.migrateUnconfirmed(s.thawedAt, sid);
+    // A file frozen before the asks migration (Asks.md 3.7: `cold.at` before `d.unconfirmed.at`): its untouched open
+    // asks the extractor made are candidates as soon as the session is warm (no copy: the file is the record until
+    // the sweep). A file frozen after it holds what this build made; with no marker, nothing is converted.
+    if (older) this.migrateUnconfirmed(s.thawedAt, sid);
     return { ok: true, items, turns, kept: { items: keptItems, turns: keptTurns } };
   }
   // nextHandle at least `other`'s (the file's copy of the record) and past every A/Q handle the session's
@@ -2109,7 +2143,7 @@ export class Store {
       m.turns.add(k);
     }
     // As a thaw does (Asks.md 3.7): an older file's untouched open asks the extractor made show as candidates.
-    this.migrateUnconfirmed(Date.now(), sid);
+    if (this.frozenBeforeAsks(this.d.sessions[sid].cold)) this.migrateUnconfirmed(Date.now(), sid);
     return true;
   }
   // What a merge added, taken out again.

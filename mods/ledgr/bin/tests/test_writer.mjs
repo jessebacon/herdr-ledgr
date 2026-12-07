@@ -739,6 +739,9 @@ function mkItem(sid, n, i, { status = "resolved", age = 10, dir = "agent_to_huma
 // Returns {st, archive: ids that leave the store, keep: ids that stay}.
 function bigStore({ sessions = SIDS, heavy = 440, closed = 7, open = 8, turns = 20, head = 500 } = {}) {
   const st = Store.fromText(null), archive = new Set(), keep = new Set();
+  // A store this build has started on once (its asks migration done, Asks.md 3.6), so a start changes nothing in it and
+  // retention's one-time copy is the store as read, byte for byte (19); 19b has both first runs at one start.
+  st.d.unconfirmed = { v: 1, at: T0 - 30 * DAYMS, n: 0 };
   for (const [n, sid] of sessions.entries()) {
     st.apply({ v: 1, id: `ss-${sid}`, type: "session_start", at: T0 - 20 * DAYMS, terminal: `t${n}`, session_id: sid, source: "startup", turn: 0, agent: "claude-code", cwd: "/tmp/work" });
     let i = 0;
@@ -886,6 +889,24 @@ const unhook = () => { delete globalThis.__herdr.exec; delete globalThis.__herdr
   A.equal(w.houseDue(), null, "not due again: run just now");
   w.houseTry = 0; A.equal(w.houseDue(), null, "...nor by size (under HOUSE_SIZE), nor by day, nor as the first run");
   unhook();
+}
+
+// ── 19b. both first runs at one start: the asks migration's marker is saved first, so retention's one-time copy is the
+// store as the start saved it, byte for byte: the store as read with only `unconfirmed` added ──
+{
+  const { st } = bigStore({ sessions: SIDS.slice(0, 2), heavy: 7, open: 1, turns: 14 });
+  delete st.d.unconfirmed;
+  const text0 = freshHome(st);
+  const w = await houseWriter("house19b");
+  await w.houseRun;
+  const copies = ls(data2).filter((n) => /^store\.pre-retention-\d+\.json$/.test(n));
+  A.equal(copies.length, 1, "19b: the retention copy written");
+  const marker = storeOf().d.unconfirmed;
+  A.deepEqual({ v: marker?.v, n: marker?.n }, { v: 1, n: 0 }, "19b: the asks marker, nothing to convert");
+  A.ok(fsm.readFileSync(`${data2}/${copies[0]}`, "utf8") === JSON.stringify({ ...JSON.parse(text0), unconfirmed: marker }),
+    "19b: the retention copy is the store as read plus the marker, byte for byte");
+  A.deepEqual(ls(data2).filter((n) => n.includes("pre-asks")), [], "19b: no asks copy (nothing to convert)");
+  w.release();
 }
 
 // ── 20. create-only: a name already taken fails its write; a read-back that differs; both kept, archived next run ──
@@ -2554,21 +2575,26 @@ let summaryChecks = 0;
 }
 
 // ── 54. asks declared first (Asks.md 3.6, 3.3.3): the start's migration of the open asks an older build's
-// extractor made (its one-time copy byte for byte, a named step, the marker, no second copy, a later start
-// converting without one, a start with nothing to convert leaving store.json as it was, a copy not written
-// converting nothing, a start given up during the copy converting nothing); a model event never opens the panel ──
+// extractor made, once per store (its one-time copy byte for byte, a named step, the marker; an ask the agent declared
+// or the person staged /btw about left as it was; a later start converting nothing; a store with nothing to convert
+// getting the marker and no copy; a copy not written converting nothing and setting no marker; a start given up during
+// the copy converting nothing); a model event never opens the panel ──
 let asksChecks = 0;
 {
   const c0 = checks;
   const msteps = [], realMark = Writer.prototype.mark;
   Writer.prototype.mark = function (s) { msteps.push(s); return realMark.call(this, s); };
   const copies = () => ls(data3).filter((n) => /^store\.pre-asks-\d+\.json$/.test(n));
-  const model = (st, sid, ...idx) => { for (const i of idx) st.d.items[itemId(sid, i)].origin = "extract_model"; return st; };
-  // A session with three open asks the extractor made, one of them drafted by the person, and one declared.
-  const { st, sids: [S] } = coldStore([[320, { idle: 0, items: 4, open: 4, turns: 1 }]]);
-  model(st, S, 0, 1, 2);
+  // An ask as an older build's extractor left it: origin extract_model, its quote source the model's.
+  const model = (st, sid, ...idx) => { for (const i of idx) { const it = st.d.items[itemId(sid, i)]; it.origin = "extract_model"; it.anchor.quoteSource = "model"; } return st; };
+  // A session with six open asks the extractor made: two untouched, one drafted by the person, one with a /btw staged,
+  // one the older build's agent declared again (its quote source the tool's, its origin still extract_model), and one declared.
+  const { st, sids: [S] } = coldStore([[320, { idle: 0, items: 6, open: 6, turns: 1 }]]);
+  model(st, S, 0, 1, 2, 3, 4);
   st.d.items[itemId(S, 1)].level = "optional";
   st.d.items[itemId(S, 2)].draft = "the person typed this";
+  st.d.items[itemId(S, 3)].btwStagedAt = NOW - 1000;
+  st.d.items[itemId(S, 4)].anchor.quoteSource = "tool";
   const orig = JSON.parse(st.toText());
   const text0 = home3With(st);
   const t0 = Date.now();
@@ -2584,8 +2610,9 @@ let asksChecks = 0;
   const X0 = s.item(itemId(S, 0)), X1 = s.item(itemId(S, 1));
   A.equal(X0.status, "unconfirmed"); A.equal(X0.levelHint, "needed"); A.ok(!("level" in X0) && !("blocking" in X0)); A.equal(X1.levelHint, "optional");
   A.equal(X0.updatedAt, orig.items[itemId(S, 0)].updatedAt, "updatedAt unchanged"); A.ok(X0.unconfirmedAt >= t0 && X0.unconfirmedAt <= Date.now(), "unconfirmedAt: the start's time");
-  A.equal(JSON.stringify(s.item(itemId(S, 2))), JSON.stringify(orig.items[itemId(S, 2)]), "a drafted one is the person's: left as it was");
-  A.equal(JSON.stringify(s.item(itemId(S, 3))), JSON.stringify(orig.items[itemId(S, 3)]), "a declared one too");
+  for (const [i, why] of [[2, "a drafted one is the person's"], [3, "one with a /btw staged too"], [4, "one an older build's declaration took over (quote source tool)"], [5, "a declared one"]]) {
+    A.equal(JSON.stringify(s.item(itemId(S, i))), JSON.stringify(orig.items[itemId(S, i)]), `${why}: left as it was`);
+  }
   A.equal(s.d.unconfirmed?.v, 1, "the marker"); A.equal(s.d.unconfirmed.n, 2); A.equal(s.d.unconfirmed.at, X0.unconfirmedAt);
   A.ok(JSON.parse(fsm.readFileSync(`${data3}/snapshot.json`, "utf8")).items.some((it) => it.id === X0.id && it.status === "unconfirmed"), "snapshot.json keeps the candidates");
   await w.logChain;
@@ -2602,38 +2629,46 @@ let asksChecks = 0;
   put3({ v: 1, id: "asks54-block", type: "asks", at: Date.now(), terminal: "t320", session_id: S, turn: 2, source: "block", asks: [ask("A declared ask")] });
   await w.reader.drain(cx);
   A.equal(asked, 1, "a block opens it (the panel not shown)");
+  // The person reopens an older build's closed extractor ask and Promote is not needed: it is theirs (the promote rule).
+  const oldClosed = { ...JSON.parse(JSON.stringify(orig.items[itemId(S, 0)])), id: itemId(S, 8), handle: "A9", key: `${S}|8`, status: "dismissed", resolvedAt: NOW - 1000, level: "blocking", blocking: true };
+  w.live.d.items[oldClosed.id] = oldClosed;
+  put3(actEv(S, oldClosed.id, "reopen"));
+  await w.reader.drain(cx);
+  s = store3Of();
+  A.equal(s.item(oldClosed.id).status, "open"); A.equal(s.item(oldClosed.id).promoted, true, "an older build's extractor ask the person reopens: adopted (promoted)");
+  A.equal(s.item(oldClosed.id).level, "blocking", "...its own level kept");
   w.release();
-  // A later start: no second copy; an item an older build added after a rollback converts without one.
+  // Once only: a later start converts nothing, not even an untouched ask an older build added after a rollback, and
+  // not what the person reopened; no second copy; the marker as the first start left it.
   const back = store3Of(), marker = JSON.stringify(back.d.unconfirmed);
-  const added = { ...JSON.parse(JSON.stringify(orig.items[itemId(S, 3)])), id: itemId(S, 9), handle: "A10", key: `${S}|9`, origin: "extract_model", level: "blocking", blocking: true };
+  const added = { ...JSON.parse(JSON.stringify(orig.items[itemId(S, 0)])), id: itemId(S, 9), handle: "A10", key: `${S}|9`, level: "blocking", blocking: true };
   back.d.items[added.id] = added;
-  fsm.writeFileSync(store3, back.toText());
+  const t1 = back.toText();
+  fsm.writeFileSync(store3, t1);
   const w2 = await coldWriter("asks2");
   A.equal(copies().length, 1, "a later start: no second copy");
   s = store3Of();
-  A.equal(s.item(added.id).status, "unconfirmed", "...what an older build added converts without one"); A.equal(s.item(added.id).levelHint, "blocking");
+  A.equal(s.item(added.id).status, "open", "...and nothing converted (once per store)"); A.equal(s.item(oldClosed.id).status, "open", "...the reopened one stays the person's");
   A.equal(JSON.stringify(s.d.unconfirmed), marker, "...the marker as the first migration left it");
+  A.equal(fsm.readFileSync(store3, "utf8"), t1, "...store.json as it was");
   w2.release();
-  // Nothing to convert: the start leaves store.json as it was.
-  const t2 = fsm.readFileSync(store3, "utf8");
-  const w3 = await coldWriter("asks3");
-  A.equal(fsm.readFileSync(store3, "utf8"), t2, "nothing to convert: store.json as it was");
-  w3.release();
   unhook3();
-  // A store with nothing to convert and no marker gets none (the copy and the marker go with the first change).
+  // Nothing to convert and no marker: the start sets the marker (n 0), so once holds for every store; no copy.
   const { st: stN } = coldStore([[321, { idle: 0, items: 2, open: 2, turns: 1 }]]);
   const textN = home3With(stN);
   const wN = await coldWriter("asksN");
-  A.equal(fsm.readFileSync(store3, "utf8"), textN, "no ask to convert: store.json untouched, no marker"); A.deepEqual(copies(), [], "...and no copy");
+  const sN = store3Of();
+  A.deepEqual({ v: sN.d.unconfirmed?.v, n: sN.d.unconfirmed?.n }, { v: 1, n: 0 }, "nothing to convert: the marker, n 0"); A.deepEqual(copies(), [], "...and no copy");
+  A.equal(JSON.stringify({ ...JSON.parse(textN), unconfirmed: sN.d.unconfirmed }), fsm.readFileSync(store3, "utf8"), "...store.json as read plus the marker, nothing else");
   wN.release();
   unhook3();
-  // A copy that cannot be written converts nothing, says so, and the next start writes it and converts.
+  // A copy that cannot be written converts nothing, sets no marker, says so; the next start writes it and converts.
   const { st: stB, sids: [SB] } = coldStore([[322, { idle: 0, items: 2, open: 2, turns: 1 }]]);
   const textB = home3With(model(stB, SB, 0, 1));
   globalThis.__herdr.exec = (cmd, args, opts, real) => (cmd === "/bin/mv" && /store\.pre-asks-/.test(args[2]) ? Promise.resolve({ code: 1, stdout: "", stderr: "denied" }) : real(cmd, args));
   const w4 = await coldWriter("asks4");
   A.ok(w4.amWriter(), "a copy not written: the start goes on");
-  A.equal(fsm.readFileSync(store3, "utf8"), textB, "...nothing converted, store.json as it was");
+  A.equal(fsm.readFileSync(store3, "utf8"), textB, "...nothing converted, no marker: store.json as it was");
   A.deepEqual(fsm.readdirSync(data3).filter((n) => n.includes("pre-asks")), [], "...no copy, no temporary file");
   A.match(w4.note ?? "", /^asks migration: store\.pre-asks-\d+\.json not written \(mv exited 1: denied\); nothing converted, the next start tries again$/, "the note says so");
   await w4.logChain;
@@ -2642,7 +2677,7 @@ let asksChecks = 0;
   unhook();
   const w5 = await coldWriter("asks5");
   A.equal(copies().length, 1, "the next start writes the copy"); A.ok(fsm.readFileSync(`${data3}/${copies()[0]}`, "utf8") === textB, "...byte for byte");
-  A.equal(store3Of().item(itemId(SB, 0)).status, "unconfirmed", "...and converts");
+  A.equal(store3Of().item(itemId(SB, 0)).status, "unconfirmed", "...and converts"); A.equal(store3Of().d.unconfirmed?.n, 2, "...and sets the marker");
   w5.release();
   unhook3();
   // A start given up while its copy moves in: nothing converted, in memory or on disk.
@@ -2652,12 +2687,42 @@ let asksChecks = 0;
   globalThis.__herdr.exec = (cmd, args, opts, real) => { if (cmd === "/bin/mv" && /store\.pre-asks-/.test(args[2])) w6.abandon(); return real(cmd, args); };
   await w6.start(cx);
   A.equal(copies().length, 1, "(the copy's mv ran, and the generation was given up during it)");
-  A.equal(w6.live.item(itemId(SC, 0)).status, "open", "given up during the copy: nothing converted");
+  A.equal(w6.live.item(itemId(SC, 0)).status, "open", "given up during the copy: nothing converted"); A.equal(w6.live.d.unconfirmed, undefined, "...no marker");
   A.equal(fsm.readFileSync(store3, "utf8"), textC, "...nor saved");
   w6.release();
   unhook3();
   Writer.prototype.mark = realMark;
   asksChecks = checks - c0;
+}
+
+// ── 55. the branch review: snapshot.json follows a threshold change in config.json with no store event (the tick:
+// applyConfig, then snapshotAgain), so open_asks reads the verdicts the chip shows; store.json is not written for it ──
+{
+  const c0 = checks;
+  const { st, sids: [S] } = coldStore([[330, { idle: 0, items: 2, open: 2, turns: 1 }]]);
+  st.d.unconfirmed = { v: 1, at: NOW - 1000, n: 0 };
+  st.d.items[itemId(S, 1)].level = "blocking"; st.d.items[itemId(S, 1)].blocking = true;
+  home3With(st, { ...CFG3, extract: { threshold: "needed" } });
+  const w = await coldWriter("snap55");
+  const snap = () => JSON.parse(fsm.readFileSync(`${data3}/snapshot.json`, "utf8"));
+  // A store event: the save writes snapshot.json at the threshold read at the start.
+  put3({ v: 1, id: "snap55-prompt", type: "prompt", at: Date.now(), terminal: "t330", session_id: S, turn: 2, prompt_id: "p2", local: false, prompt_head: "go", refs: [] });
+  await w.reader.drain(cx);
+  A.equal(snap().threshold, "needed", "(the snapshot at the start's threshold)");
+  const v0 = (s) => s.items.find((it) => it.id === itemId(S, 0));
+  A.equal(v0(snap()).counted, true, "at needed: the needed ask counted"); A.equal(v0(snap()).state, "open");
+  const text1 = fsm.readFileSync(store3, "utf8");
+  fsm.writeFileSync(`${data3}/config.json`, JSON.stringify({ ...CFG3, extract: { threshold: "blocking" } }));
+  w.tick(cx);
+  await until(() => snap().threshold === "blocking", "snapshot.json at the new threshold");
+  A.equal(w.live.threshold, "blocking", "(the writer took the new threshold)");
+  A.equal(v0(snap()).counted, false, "the snapshot's verdicts follow: the needed ask is a suggestion now"); A.equal(v0(snap()).state, "suggestion");
+  A.equal(snap().items.find((it) => it.id === itemId(S, 1)).counted, true, "...the blocking one still counted");
+  A.equal(fsm.readFileSync(store3, "utf8"), text1, "store.json not written for it");
+  A.equal(w.snapBehind(), false, "(caught up)");
+  w.release();
+  unhook3();
+  asksChecks += checks - c0;
 }
 
 Store.prototype.apply = realApply3;

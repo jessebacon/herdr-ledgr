@@ -180,9 +180,14 @@ def prompt_turn(t, sid, rec, cfg, mode, off, prompt):
         if mode == "prose":
             if marked is not None:                   # prose: the mark is taken and nothing printed
                 M.take_unconfirmed(sid)
-        elif cfg.get("instruct_reinject") is not False:
-            took = marked is not None and M.take_unconfirmed(sid)
-            if took or rec.get("asks_note") != 1:    # after a marked turn, and once per session
+        elif cfg.get("instruct_reinject") is not False and (marked is not None or rec.get("asks_note") != 1):
+            # After a marked turn, and once per session. Only a snapshot.json that was read uses the note up: one
+            # missing or unreadable names nothing, so the mark (and the first prompt's note) wait for the next prompt.
+            if not snapshot_readable():
+                C.log(f"{t} asks_note {sid} turn={turn}: snapshot.json missing or unreadable, "
+                      + ("the mark kept" if marked is not None else "the first prompt's note kept") + " for the next prompt")
+            else:
+                took = marked is not None and M.take_unconfirmed(sid)
                 n = print_note(sid)
                 C.log(f"{t} asks_note {sid} turn={turn} items={n}"
                       + (f" (after turn {marked})" if took else " (first prompt)"))
@@ -190,6 +195,11 @@ def prompt_turn(t, sid, rec, cfg, mode, off, prompt):
                     upd["asks_note"] = 1
     if upd:
         M.set_fields(sid, **upd)
+
+
+def snapshot_readable():
+    """snapshot.json exists and parses as a JSON object: the note can be built from it (Asks.md 6)."""
+    return isinstance(C.read_json(C.path("snapshot.json")), dict)
 
 
 def print_note(sid):

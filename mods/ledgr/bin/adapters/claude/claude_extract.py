@@ -227,6 +227,9 @@ def retry_mode(sid, turn, t):
            passage_hash=C.passage_hash(msg), result=res)
     if settle:
         X.settle_declared(sid, turn, settle)
+    # The note's mark, as at Stop (hook_mode): a re-run whose model left asks names them at the next real prompt.
+    if note_due(cfg, res) and M.mark_unconfirmed(sid, turn):
+        C.log(f"{t} unconfirmed_pending {sid} turn={turn} (retry)")
     print(json.dumps({"ok": res["source"] != "error", "source": res["source"], "asks": len(res["asks"]),
                       "error": res.get("error")}))
 

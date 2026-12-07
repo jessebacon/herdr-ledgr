@@ -584,7 +584,7 @@ RB=99999999-0000-0000-0000-0000000000b1; RM=99999999-0000-0000-0000-0000000000b2
 RN=99999999-0000-0000-0000-0000000000b3; RX=99999999-0000-0000-0000-0000000000b4; RC=99999999-0000-0000-0000-0000000000b5
 R10=99999999-0000-0000-0000-0000000000b7; RQ=99999999-0000-0000-0000-0000000000b8
 # block present: the agent declared its asks; nothing is unconfirmed, nothing to name
-rstart "$R" t71 $RB >/dev/null; rprompt "$R" t71 $RB b1 "go" >/dev/null
+rstart "$R" t71 $RB >/dev/null; snapw "$R" $RB; rprompt "$R" t71 $RB b1 "go" >/dev/null
 t "a session's first real prompt: the note is due once (asks_note 1); no candidate, so nothing printed" test "$(anote "$R" $RB)" = 1
 rstop "$R" t71 $RB "$(cat "$BIN/tests/fixtures/blocks/valid.md")"$'\n'"I need the production database password (BLOCKER)."; rwait "$R" $RB
 t "block present: source block (no model call)" jq -e '.[0].source=="block" and .[0].block_found==true' <<<"$(rev "$R" $RB asks)"
@@ -607,6 +607,11 @@ t "...and clears the mark" test "$(flag "$R" $RM)" = none
 out=$(rprompt "$R" t72 $RM m4 "and again")
 t "...exactly once: the prompt after prints nothing" test -z "$out"
 t "...hook.log records the note (asks_note, the turn it follows, one item)" grep -q "t72 asks_note $RM turn=2 items=1 (after turn 1)" "$R/log/hook.log"
+# --retry (the person's Try again) marks the session as the Stop path does when its model result has asks
+snapw "$R" $RM          # the candidate gone (as when it lapsed): the model's ask is new again, not a recorded one
+out=$(LEDGR_DATA="$R" HC_TERMINAL_ID=t72 bash "$AD/extract.sh" --retry $RM 1 --terminal t72 2>/dev/null)
+t "--retry of a turn whose model finds an ask: source model, marked as at Stop (unconfirmed_pending 1), said in hook.log" bash -c 'jq -e ".source==\"model\" and .asks==1" <<<"$1" >/dev/null && test "$2" = 1 && grep -q "t72 unconfirmed_pending $3 turn=1 (retry)" "$4"' _ "$out" "$(flag "$R" $RM)" $RM "$R/log/hook.log"
+setrec "$R" $RM 'del(.unconfirmed_pending)'
 # needed only, no block: marked too (any level); a snapshot with no candidate for the session prints nothing
 rstart "$R" t73 $RN >/dev/null; rprompt "$R" t73 $RN n1 "go" >/dev/null
 rstop "$R" t73 $RN "Done with the change. Please review the migration before release (NEEDED). The rest is merged."; rwait "$R" $RN
@@ -652,16 +657,24 @@ t "prose: a mark from before is taken and nothing printed" test -z "$out" -a "$(
 # the order (a handoff change prints its wording, then the note) and a snapshot that cannot be read
 NO="$ROOT/note-order"; mkdir -p "$NO"; printf '{"instruct_block": true, "extract": {"mode": "block-only"}}\n' >"$NO/config.json"
 RW=99999999-0000-0000-0000-0000000000ba
-rstart "$NO" t70 $RW >/dev/null; rprompt "$NO" t70 $RW w1 "go" >/dev/null
+rstart "$NO" t70 $RW >/dev/null; out=$(rprompt "$NO" t70 $RW w1 "go")
+t "a first real prompt with no snapshot.json: nothing printed, the first prompt's note left for the next prompt (no asks_note)" test -z "$out" -a "$(anote "$NO" $RW)" = none
 snapw "$NO" $RW "A4:1:Send the sandbox API key"; setrec "$NO" $RW '.unconfirmed_pending = 1'
 printf '{"instruct_block": true, "asks": {"handoff": "both"}, "extract": {"mode": "block-only"}}\n' >"$NO/config.json"
 out=$(rprompt "$NO" t70 $RW w2 "next")
 t "a handoff change and a mark at one prompt: the new wording first, then the note" test "$out" = "$(cat "$BIN/lib/asks-instruction-both.txt")"$'\n'"$(notex "- A4: Send the sandbox API key")"
 printf '{broken' >"$NO/snapshot.json"; setrec "$NO" $RW '.unconfirmed_pending = 2'
 out=$(rprompt "$NO" t70 $RW w3 "again"); rc=$?
-t "an unreadable snapshot.json: nothing printed, the prompt goes on (exit 0), the mark taken, no hook error" test -z "$out" -a "$rc" = 0 -a "$(flag "$NO" $RW)" = none -a ! -s "$NO/log/hook.err"
+t "an unreadable snapshot.json: nothing printed, the prompt goes on (exit 0), the mark kept for the next prompt, no hook error" test -z "$out" -a "$rc" = 0 -a "$(flag "$NO" $RW)" = 2 -a ! -s "$NO/log/hook.err"
+t "...hook.log says the mark was kept" grep -q "t70 asks_note $RW turn=3: snapshot.json missing or unreadable, the mark kept for the next prompt" "$NO/log/hook.log"
 rm -f "$NO/snapshot.json"; setrec "$NO" $RW '.unconfirmed_pending = 3'
-out=$(rprompt "$NO" t70 $RW w4 "again"); t "no snapshot.json: nothing printed, the mark taken" test -z "$out" -a "$(flag "$NO" $RW)" = none
+out=$(rprompt "$NO" t70 $RW w4 "again"); t "no snapshot.json: nothing printed, the mark kept" test -z "$out" -a "$(flag "$NO" $RW)" = 3
+snapw "$NO" $RW "A5:4:Rotate the sandbox token"
+out=$(rprompt "$NO" t70 $RW w5 "and now")
+t "...the next prompt with a readable snapshot.json names the candidate and takes the mark" test "$out" = "$(notex "- A5: Rotate the sandbox token")" -a "$(flag "$NO" $RW)" = none
+snapw "$NO" $RW; setrec "$NO" $RW '.unconfirmed_pending = 5'
+out=$(rprompt "$NO" t70 $RW w6 "once more")
+t "...a readable snapshot.json with no candidate of the session: nothing printed, the mark taken" test -z "$out" -a "$(flag "$NO" $RW)" = none
 # The gate (Asks.md 4.1, 5.1): a turn in which the agent called a ledgr tool (here resolve_asks alone: the server's
 # mark, a turn file with no asks) is never extracted, though its reply would give the model a blocker.
 RG=99999999-0000-0000-0000-0000000000b6

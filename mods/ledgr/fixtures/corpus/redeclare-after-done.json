@@ -1,0 +1,134 @@
+{
+ "v": 1,
+ "name": "redeclare-after-done",
+ "about": "The agent declares an ask, the person marks it Done while the turn runs, and the agent declares the same text again: the store opens a new counted ask, and the second call's result says so (raised_again, the new handle in turn_declared, the pointer counting it); the closed one stays closed, done by the person.",
+ "green_from": 8,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Wire the newsletter signup to the new mail provider."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send the mail provider's API key for the newsletter",
+     "quote": "Signups queue until the key is there.",
+     "summary": "Paste the API key from the mail provider's dashboard (Settings, API, the key named newsletter). I store it in the staging secrets only; signups queue until it is there."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ],
+    "pointer": "ledgr: 1 item for you"
+   }
+  },
+  {
+   "do": "act",
+   "handle": "A1",
+   "action": "resolve"
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send the mail provider's API key for the newsletter",
+     "quote": "The key is still missing from the staging secrets.",
+     "summary": "Paste the API key from the mail provider's dashboard (Settings, API, the key named newsletter). The key you marked done is not in the staging secrets yet, so signups still queue."
+    }
+   ],
+   "unchanged": [
+    "A1"
+   ],
+   "expect": {
+    "handles": [
+     "A2"
+    ],
+    "items": [
+     {
+      "handle": "A2",
+      "effect": "raised_again",
+      "closed": {
+       "how": "person",
+       "turn": 5
+      }
+     }
+    ],
+    "turn_declared": [
+     {
+      "handle": "A2",
+      "state": "open",
+      "counted": true
+     }
+    ],
+    "pointer": "ledgr: 1 item for you",
+    "pointer_counts": {
+     "items": 1,
+     "blocking": 0
+    },
+    "do_next": "End your reply with the pointer line; do not list these items in prose or in a ledgr-asks block."
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The signup form posts to the new provider now. Signups queue until the key is there. The key is still missing from the staging secrets.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "state": "closed",
+    "how": "person",
+    "counted": false
+   },
+   {
+    "handle": "A2",
+    "origin": "declared",
+    "text": "Send the mail provider's API key for the newsletter",
+    "summary": "Paste the API key from the mail provider's dashboard (Settings, API, the key named newsletter). The key you marked done is not in the staging secrets yet, so signups still queue.",
+    "state": "open",
+    "counted": true,
+    "raised_from": "A1",
+    "turn": 5
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A2"
+   ],
+   "unconfirmed": [],
+   "closed": [
+    "A1"
+   ]
+  },
+  "panel": {
+   "asks": [
+    "A2"
+   ],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

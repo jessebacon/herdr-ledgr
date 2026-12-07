@@ -1,0 +1,98 @@
+{
+ "v": 1,
+ "name": "effect-same-turn",
+ "about": "A second declare_asks of the turn with the text of an item the first declared: effect same_turn, the same handle, its level and summary updated, one row in turn_declared, the pointer counting it once.",
+ "green_from": 7,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 1,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Turn on the recipe ratings."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "confirm",
+     "text": "Confirm the ratings can be shown on every public recipe",
+     "summary": "Yes or no: ratings show on every public recipe."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ],
+    "pointer": "ledgr: 1 item for you"
+   }
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "confirm",
+     "text": "Confirm the ratings can be shown on every public recipe",
+     "summary": "Yes or no: ratings show on every public recipe. I keep them off until you say yes."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ],
+    "items": [
+     {
+      "handle": "A1",
+      "effect": "same_turn"
+     }
+    ],
+    "turn_declared": [
+     {
+      "handle": "A1",
+      "level": "blocking"
+     }
+    ],
+    "pointer": "ledgr: 1 item for you, 1 blocking",
+    "pointer_counts": {
+     "items": 1,
+     "blocking": 1
+    }
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Ratings are built and switched off.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "summary": "Yes or no: ratings show on every public recipe. I keep them off until you say yes."
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1"
+   ]
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

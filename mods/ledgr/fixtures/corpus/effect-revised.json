@@ -1,0 +1,96 @@
+{
+ "v": 1,
+ "name": "effect-revised",
+ "about": "A declaration with repeat_of naming an open ask and a new text revises it: effect revised, the same handle, the new text and level in the ledger, the pointer counting it once.",
+ "green_from": 7,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 4
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Choose the image size for the recipe cards",
+    "turn": 3,
+    "kind": "decide",
+    "summary": "Pick small or large."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Make the recipe cards look right on phones too."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A3",
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Choose the image size for the recipe cards on phones and desktops",
+     "options": [
+      "small",
+      "large"
+     ],
+     "summary": "Pick small or large for both screens; I hold the card layout until you choose."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "revised",
+      "repeat_of": "A3",
+      "state": "open",
+      "counted": true
+     }
+    ],
+    "turn_declared": [
+     {
+      "handle": "A3",
+      "level": "blocking"
+     }
+    ],
+    "pointer": "ledgr: 1 item for you, 1 blocking"
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The phone layout is ready except for the image size.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "text": "Choose the image size for the recipe cards on phones and desktops",
+    "turn": 5,
+    "created_turn": 3
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ]
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

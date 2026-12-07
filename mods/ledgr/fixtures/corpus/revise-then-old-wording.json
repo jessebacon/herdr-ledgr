@@ -1,0 +1,124 @@
+{
+ "v": 1,
+ "handoff": "ledgr",
+ "name": "revise-then-old-wording",
+ "green_from": 8,
+ "threshold": "needed",
+ "about": "A declared ask revised by the agent (repeat_of, a new text), then the old wording declared again with no repeat_of: a new ask; the revised one keeps its text and level (the key follows the text).",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Import the autumn menu into staging."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "decide",
+     "text": "Approve the menu import",
+     "summary": "Say yes to import the 40 autumn recipes into staging; nothing goes live."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The autumn menu is staged for import. ledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "prompt",
+   "text": "Only staging for now."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Approve the menu import for the staging site",
+     "repeat_of": "A1",
+     "summary": "Say yes to import the 40 autumn recipes into the staging site only; production waits for a separate yes."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Narrowed to the staging site. ledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "prompt",
+   "text": "And the winter menu?"
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "decide",
+     "text": "Approve the menu import",
+     "summary": "Say yes to import the 25 winter recipes into staging; nothing goes live."
+    }
+   ]
+  },
+  {
+   "do": "reply",
+   "text": "The winter menu is staged too. ledgr: 2 items for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "declared",
+    "text": "Approve the menu import for the staging site",
+    "level": "blocking",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A2",
+    "origin": "declared",
+    "text": "Approve the menu import",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "created_turn": 7
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1",
+    "A2"
+   ],
+   "unconfirmed": []
+  },
+  "chip": {
+   "a": 2,
+   "b": 1
+  }
+ }
+}

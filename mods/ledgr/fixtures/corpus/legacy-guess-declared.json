@@ -1,0 +1,76 @@
+{
+ "v": 1,
+ "handoff": "ledgr",
+ "name": "legacy-guess-declared",
+ "green_from": 8,
+ "threshold": "needed",
+ "about": "An open ask an older build's extractor made, which the agent then declares with repeat_of: the declaration takes it over, so its origin is declared (and the asks migration never converts it).",
+ "given": {
+  "turn": 3,
+  "next": {
+   "A": 2
+  },
+  "items": [
+   {
+    "handle": "A1",
+    "text": "Check the oven temperatures on the staging recipes",
+    "kind": "review",
+    "level": "needed",
+    "origin": "extract_model",
+    "turn": 3
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Is A1 still needed?"
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "confirm",
+     "text": "Confirm the oven temperatures on the three staging recipes",
+     "repeat_of": "A1",
+     "summary": "Open the three staging recipes and say whether 180 degrees is right for each; I publish them once you confirm."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A1"
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Yes, it is still needed. ledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "declared",
+    "text": "Confirm the oven temperatures on the three staging recipes",
+    "level": "blocking",
+    "state": "open",
+    "counted": true
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1"
+   ],
+   "unconfirmed": []
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}
