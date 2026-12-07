@@ -36,6 +36,10 @@ provider, usage, ms, error, block_error, extract_request_id, [error_detail], [tr
   what R2 ends. extract.audit_rate is unchanged (the audit logs and spools nothing).
 Adapters add the agent-specific parts (message ids, emitting the events).
 
+session_asks(sid) is how they read a session's agent asks (Asks.md 5.5): its rows, its closed asks (snapshot.json's
+asks map, else a cold session's file, else an older snapshot's dismissed rows) and its handle counter;
+lookup_handle(sid, handle, sa) looks one handle up in that order, then, below the counter, in the archive
+(archive_lookup, bounded); closed_how is store.js closedHow's mirror.
 session_items(sid) is how every Python reader (this module, bin/mcp) reads a session's items:
 snapshot.json, or, for a session the writer moved out of store.json (retention Phase 2, "cold": idle for
 retention.coldDays), the file snapshot.json's `cold` map names, filtered as the snapshot is. Read-only.
@@ -196,8 +200,9 @@ def session_items(sid, snapshot_path=None, now_ms=None):
 
 
 def _session_read(sid, snapshot_path=None, now_ms=None):
-    """session_items' (items, cold), and the snapshot.json it read last ({} when none): session_asks takes
-    the snapshot's threshold from it without reading the file again."""
+    """session_items' (items, cold), the snapshot.json it read last ({} when none) and, for a cold session, the
+    file's own items, unfiltered ([] for a warm one): session_asks takes the snapshot's threshold and `asks` map
+    and the file's closed asks from them without reading either again."""
     path = snapshot_path or C.path("snapshot.json")
     now_ms = now_ms or C.now_ms()
     for attempt in range(2):
@@ -207,11 +212,11 @@ def _session_read(sid, snapshot_path=None, now_ms=None):
         items = list(items.values()) if isinstance(items, dict) else items if isinstance(items, list) else []
         items = [it for it in items if isinstance(it, dict)]
         if not sid:
-            return items, None, snap
+            return items, None, snap, []
         mine = [it for it in items if session_of(it) == sid]
         ent = (snap.get("cold") if isinstance(snap.get("cold"), dict) else {}).get(sid)
         if not isinstance(ent, dict):
-            return mine, None, snap
+            return mine, None, snap, []
         file = ent.get("file") if isinstance(ent.get("file"), str) else None
         fault = ent.get("fault") if isinstance(ent.get("fault"), str) and ent.get("fault") else None
         rec, error = cold_record(sid, file, os.path.dirname(os.path.abspath(path)))
@@ -219,13 +224,14 @@ def _session_read(sid, snapshot_path=None, now_ms=None):
             continue                          # read the snapshot again once: it may have moved on
         cold = {"file": file, "fault": fault, "error": error}
         have = {it.get("id") for it in mine}
-        for it in (rec or {}).get("items") or []:
-            if isinstance(it, dict) and it.get("id") not in have and session_of(it) == sid:
+        raw = [it for it in (rec or {}).get("items") or [] if isinstance(it, dict) and session_of(it) == sid]
+        for it in raw:
+            if it.get("id") not in have:
                 c = snapshot_copy(it, now_ms)
                 if c is not None:
                     mine.append(c)
-        return mine, cold, snap
-    return [], None, {}                       # not reached
+        return mine, cold, snap, [it for it in raw if it.get("id") not in have]
+    return [], None, {}, []                   # not reached
 
 
 def _handle_num(h):
@@ -235,29 +241,71 @@ def _handle_num(h):
         return 0
 
 
+def closed_how(it):
+    """Who closed an agent ask, in R7's words: store.js closedHow, its mirror (Asks.md 3.2). resolved: resolvedBy
+    agent, answer or branch, else person; dismissed: dismissedBy lapse is lapsed, clear is cleared, else dismissed;
+    not closed: None."""
+    st = it.get("status") if isinstance(it, dict) else None
+    if st == "resolved":
+        return it.get("resolvedBy") if it.get("resolvedBy") in ("agent", "answer", "branch") else "person"
+    if st == "dismissed":
+        return DISMISSED_HOW.get(it.get("dismissedBy"), "dismissed")
+    return None
+
+
+def closed_entry(it):
+    """A closed agent ask as snapshot.json's asks[sid].closed holds one (store.js snapshot()): {h, how, turn, at,
+    text}; `turn` is the answer's turn for "answer", else the turn it closed at."""
+    how = closed_how(it)
+    turn = it.get("answeredTurn") if how == "answer" and it.get("answeredTurn") is not None else it.get("resolvedTurn")
+    at = it.get("resolvedAt") if it.get("resolvedAt") is not None else it.get("updatedAt")
+    return {"h": it["handle"], "how": how, "turn": turn, "at": int(_num(at)),
+            "text": it.get("text") if isinstance(it.get("text"), str) else ""}
+
+
+def _int(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
 def session_asks(sid, snapshot_path=None, now_ms=None):
-    """This session's agent asks as the extractor reads them (Asks.md 4.2, 5.5): {rows, closed, next,
-    threshold, cold}. Read-only.
+    """This session's agent asks as the extractor and the MCP server read them (Asks.md 4.2, 5.5): {rows, closed,
+    next, threshold, cold}. Read-only.
 
     rows: the session's agent asks from session_items (a cold session's from its file, filtered as the
     snapshot is) that have a handle and a text, in the snapshot's order. closed: [{h, how, turn, at, text}],
-    newest first by `at` (resolvedAt, else updatedAt). next: the session's handle counter. threshold: the
+    newest first by `at` (resolvedAt, else updatedAt): a warm session's from snapshot.json's asks[sid].closed (every
+    closed agent ask the store holds); a cold session's built from its file's closed agent asks (closed_how). next:
+    asks[sid].next, the session's handle counter (a handle at or past it was never issued). threshold: the
     snapshot's, else config.json's extract.threshold, else needed. cold: session_items'.
-    On a snapshot.json that carries no `asks` map, no `state` and no `counted` (every writer before Asks.md
-    commits 6 and 7, so every snapshot today), the older-snapshot fallbacks: closed is the session's
-    dismissed rows alone (the snapshot carries no resolved item; `how` as store.js closedHow words a
-    dismissed one), next is None, and the rows carry no verdict."""
+    A snapshot.json from a writer before Asks.md commit 6 carries no `asks` map: closed is then the session's
+    dismissed rows alone (that snapshot carries no resolved item) and next is None; a cold session's closed asks
+    still come from its file."""
     now_ms = now_ms or C.now_ms()
-    items, cold, snap = _session_read(sid, snapshot_path, now_ms)
+    items, cold, snap, raw = _session_read(sid, snapshot_path, now_ms)
     rows = [it for it in items if it.get("direction") == "agent_to_human" and (not sid or session_of(it) == sid)
             and isinstance(it.get("handle"), str) and A.HANDLE.match(it["handle"]) and isinstance(it.get("text"), str)]
-    closed = []
-    for it in rows:
-        if it.get("status") != "dismissed":
-            continue
-        at = it.get("resolvedAt") if it.get("resolvedAt") is not None else it.get("updatedAt")
-        closed.append({"h": it["handle"], "how": DISMISSED_HOW.get(it.get("dismissedBy"), "dismissed"),
-                       "turn": it.get("resolvedTurn"), "at": int(_num(at)), "text": it["text"]})
+    amap = snap.get("asks") if isinstance(snap.get("asks"), dict) else None
+    ent = amap.get(sid) if amap is not None and sid and isinstance(amap.get(sid), dict) else None
+    nxt = _int(ent.get("next")) if ent else None
+    closed, seen = [], set()
+
+    def take(c):
+        if isinstance(c, dict) and isinstance(c.get("h"), str) and A.HANDLE.match(c["h"]) and c["h"] not in seen:
+            seen.add(c["h"])
+            closed.append({"h": c["h"], "how": c.get("how") if isinstance(c.get("how"), str) else "person",
+                           "turn": _int(c.get("turn")), "at": int(_num(c.get("at"))),
+                           "text": c.get("text") if isinstance(c.get("text"), str) else ""})
+
+    if ent and isinstance(ent.get("closed"), list):
+        for c in ent["closed"]:
+            take(c)
+    for it in rows:                                # dismissed rows (an older snapshot's only closed asks; a cold file's)
+        if it.get("status") in CLOSED_STATES:
+            take(closed_entry(it))
+    for it in raw:                                 # a cold session: every closed agent ask its file holds
+        if it.get("direction") == "agent_to_human" and it.get("status") in CLOSED_STATES \
+                and isinstance(it.get("handle"), str) and A.HANDLE.match(it["handle"]):
+            take(closed_entry(it))
     closed.sort(key=lambda c: c["at"], reverse=True)
     th = snap.get("threshold")
     if not (isinstance(th, str) and th in A.LEVELS):
@@ -265,7 +313,76 @@ def session_asks(sid, snapshot_path=None, now_ms=None):
         ex = cfg.get("extract") if isinstance(cfg, dict) and isinstance(cfg.get("extract"), dict) else {}
         th = str(ex.get("threshold") or "").strip().lower()
         th = th if th in A.LEVELS else "needed"
-    return {"rows": rows, "closed": closed, "next": None, "threshold": th, "cold": cold}
+    return {"rows": rows, "closed": closed, "next": nxt, "threshold": th, "cold": cold}
+
+
+ARCHIVE_LOOK_FILES = 24                    # Asks.md 5.5: the archive files a handle lookup reads at most
+ARCHIVE_LOOK_BYTES = 4 * 1024 * 1024       # ...and the bytes
+ARCHIVE_ITEMS = re.compile(r"^items-(\d{1,16})-[a-z0-9]{1,16}\.jsonl$")   # config.js ARCHIVE_ITEMS
+
+
+def archive_lookup(sid, handle, data_dir=None):
+    """A closed agent ask of `sid` that housekeeping moved to archive/<safe sid>/items-*.jsonl, by handle (Asks.md
+    5.5 step 4): the newest file first, at most ARCHIVE_LOOK_FILES files and ARCHIVE_LOOK_BYTES bytes; a line counts
+    when its handle, anchor.sessionId and agent direction match (the newest such line of the newest file). Returns
+    closed_entry() of that line, or None. Legacy <yyyy-mm>.jsonl files and handleWas are not searched. Read-only."""
+    d = os.path.join(data_dir or C.DATA, "archive", safe_name(sid))
+    try:
+        names = [n for n in os.listdir(d) if ARCHIVE_ITEMS.match(n)]
+    except OSError:
+        return None
+    names.sort(key=lambda n: (int(ARCHIVE_ITEMS.match(n).group(1)), n), reverse=True)
+    used = 0
+    for n in names[:ARCHIVE_LOOK_FILES]:
+        p = os.path.join(d, n)
+        try:
+            size = os.path.getsize(p)
+            if used + size > ARCHIVE_LOOK_BYTES:
+                break
+            used += size
+            with open(p, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except (OSError, ValueError):
+            continue
+        for line in reversed(lines):
+            try:
+                it = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(it, dict) and it.get("handle") == handle and it.get("direction") == "agent_to_human" \
+                    and session_of(it) == sid:
+                e = closed_entry(it)
+                if e["how"] is None:
+                    e["how"] = "person"            # an archived line is a closed ask (housekeeping takes no other)
+                return e
+    return None
+
+
+def lookup_handle(sid, handle, sa, data_dir=None):
+    """Where a handle is looked up (Asks.md 5.5), in order, read-only, for the session_asks() result `sa`:
+    {"result": "row", "row": it} for an agent ask of the session that is not closed; {"result": "already_closed",
+    "how", "turn", "text"} for one in `closed` (or a closed row) or, below `next`, in the archive;
+    {"result": "not_recorded"} for an A handle below `next` found nowhere; {"result": "unknown"} for one at or past
+    `next`, or, without `next` (an older writer's snapshot), for any handle not found, with `reason`;
+    {"result": "not_an_ask"} for anything but an A handle."""
+    if not (isinstance(handle, str) and A.HANDLE.match(handle)):
+        return {"result": "not_an_ask"}
+    for it in sa.get("rows") or []:
+        if it.get("handle") == handle and it.get("status") not in CLOSED_STATES:
+            return {"result": "row", "row": it}
+    for c in sa.get("closed") or []:
+        if c.get("h") == handle:
+            return {"result": "already_closed", "how": c.get("how"), "turn": c.get("turn"), "text": c.get("text")}
+    nxt = sa.get("next")
+    if nxt is None:
+        return {"result": "unknown", "reason": "snapshot.json carries no handle counter for this session (a writer "
+                                               "from before this build), so whether it was issued cannot be told"}
+    if _handle_num(handle) >= nxt:
+        return {"result": "unknown"}
+    e = archive_lookup(sid, handle, data_dir)
+    if e:
+        return {"result": "already_closed", "how": e["how"], "turn": e["turn"], "text": e["text"], "archived": True}
+    return {"result": "not_recorded"}
 
 
 def recorded_of(rec, now_ms=None):
