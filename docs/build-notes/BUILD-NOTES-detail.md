@@ -584,7 +584,9 @@ icon (10-14 px), paddings, gaps, indents, `listing.js` `ROW` widths and the pane
 host's heights stop at 26 px (`BAR_H`, :21) to stay inside the 28 px host row. The writer publishes
 `textScale` in `shared("ledgr.ui")` (`writer.js` :137), which `ledgr-pane` reads for its chip only
 (`chipScale`, `sz`, `CHIP_H` 26 in a 30 px header, `main.js` :57-63); the pane header's own name,
-folder and "Needs you" stay at Herdr's sizes, since that header is a clone of Herdr's `pane` mod. A
+folder and "Needs you" stay at Herdr's sizes, since that header is a clone of Herdr's `pane` mod
+(since 2026-12-03 also of `sheet-pane`, a 32 px header, for a layout whose header has
+`program_background`: `BUILD-NOTES-mod.md` 22.3). A
 change reaches every copy at its next render: the panel and the dialogs reload `config.json` on change
 (`watchStore`), the host, the chip and the box follow `shared("ledgr.ui")`, which the writer republishes
 when the file changes. Unlike the rest of this build, two engine files changed (`config.js`: the scale

@@ -21,15 +21,16 @@ background, popover, selected, raised); sizes are at text scale 100 %. Names a p
 words everywhere: Ask 9, Question 1, Pin 4, pane t21, branch of Question 1 (its short id small
 beside it).
 
-- **Host button.** A 96 px block beside the status bar (or the tab bar, or floating at the bottom
-  right of the terminals) on chrome, a 1 px border line on the bar's side. Inside, a 22 px pill: the
-  ledgr icon (13 px), the word ledgr (12 px) and, when anything is open, a count badge (10.5 px) of
-  open asks plus parked questions across sessions: blocked with a diamond while a blocking ask is
-  open (1 ◆ 4), accent after a turn ends with something new, else muted. On selected while the panel
-  is shown; the tooltip gives the counts.
-- **Panel.** By default a child of the right-hand side panel stack, the column's width (280 to 900
-  px): a rounded card on background, 1 px border, 12.5 px text, three lanes between a header and a
-  footer.
+- **Host button.** A 96 px block on chrome beside the status or tab bar, a 1 px line on the bar's
+  side, or floating at the terminals' bottom right. Inside, a 22 px pill: the ledgr icon (13 px), the
+  word (12 px) and, when anything is open, a badge (10.5 px) of open asks and parked questions across
+  sessions: blocked with a diamond for an open blocking ask (1 ◆ 4), accent after a turn brings
+  something new, else muted. On selected while the panel shows; a tooltip gives the counts. By
+  0.1.19's sheet tab bar: 148 px, no line, the pill as its 28 px buttons, right-aligned in its 35 px
+  band, wordless when too wide.
+- **Panel.** By default a child of the right panel stack, its column's width (280 to 900 px):
+  a rounded card on background, 1 px border (bare, as Files in 0.1.19's main layout: no card, a 32
+  px header, no line), 12.5 px text, three lanes between a header and a footer.
   - Header, 42 px: ledgr; a session button (an agent pill such as claude or codex, the session name,
     a small dim "pane t21", a chevron) that opens the session list; the hold control (a faint "hold"
     while the panel follows focus, an accent pill "held" when it stays on one session); "turn N", in
@@ -290,15 +291,15 @@ beside it).
 
 ## Built from
 
-- **Layout** (a personal one; clone a shipped one first with `layout.clone`). The exact pieces are
-  in `setup/layout-blocks.json`: the panel `{ "id": "ledgr", "type": "block", "content": { "mod":
-  "ledgr", "props": { "view": "panel" } } }` appended to the `panel-body` stack (its parent column
-  `panel` shows and hides), or, with no such stack, a hidden `ledgr-panel` column (380 px, min 280,
-  max 900) after the tab block, named in `config.json` `ui.panel`; the host `{ "id": "ledgr-host",
-  "type": "block", "size": { "px": 96 }, "content": { "mod": "ledgr", "props": { "view": "host",
-  "bar": "status" } } }` beside `status` in a `ledgr-host-row` row that takes the status block's
-  size (or beside `tabs`, or a `floating` entry of the tab block, `edge: bottom`, `align: end`);
-  optionally the tab block's pane header with `content.mod` `ledgr-pane`.
+- **Layout** (a personal one; `layout.clone` a shipped one). The exact pieces are in
+  `setup/layout-blocks.json`: the panel `{ "id": "ledgr", "type": "block", "content": { "mod":
+  "ledgr", "props": { "view": "panel" } } }` appended to the `panel-body` stack (its column `panel`
+  shows and hides), with `"bare": true` beside bare siblings, or a hidden `ledgr-panel` column (380
+  px, min 280, max 900) after the tab block, named in `config.json` `ui.panel`; the host `{ "id":
+  "ledgr-host", "type": "block", "size": { "px": 96 }, "content": { "mod": "ledgr", "props": {
+  "view": "host", "bar": "status" } } }` in a `ledgr-host-row` row with `status`, taking its size;
+  else with `tabs` (`bar` `tabs`; beside `sheet-tabs`, `sheet` and 148 px), or a `floating` entry of
+  the tab block (`edge: bottom`, `align: end`); optionally `ledgr-pane` as the pane header's mod.
 - **`mods/ledgr/`**, every view a copy routed by `main.js` on `props.view`: `host.js`, `panel.js`,
   `detail.js`, `settings.js` (both tested before the box), else `capture.js`. `mod.json`: `{
   "place": "none", "title": "ledgr", "version": "0.1.0", "overlay": { "kind": "popup", "at": "top",
@@ -461,10 +462,11 @@ retention.coldDays    7                 0 (never) to 60  [Idle sessions move out
   `Reader.stage` ← the staging methods; `terminal.paste` only there, without arguments, after the
   focus check.
 - **Shipped mods used**: `workspace-chrome` icons (`spinner.svg`, `pin.svg`, `search.svg`,
-  `settings.svg`, chevrons), the `worktree` dialog (a branch isolated in a worktree), `pane` (what
-  `ledgr-pane` clones). **`mods/ledgr-pane/`** (optional) is `mod.clone` of `pane` 0.1.13 plus the
-  chip; it only reads `shared("ledgr.chips")` (`a` counts at or above the threshold, `b` blocking,
-  `w` working) and `shared("ledgr.ui")` `{animations, panel, off, textScale}`, and runs no writer.
+  `settings.svg`, chevrons), the `worktree` dialog (a branch's worktree), `pane` and `sheet-pane`.
+  **`mods/ledgr-pane/`** (optional) is both, as of 0.1.19 (`sheet-pane`'s look where the layout's
+  header has `program_background`), plus the chip; it only reads `shared("ledgr.chips")` (`a` asks
+  at or above the threshold, `b` blocking, `w` working) and `shared("ledgr.ui")` `{animations,
+  panel, off, textScale}`, and runs no writer.
 - **herdr**: `watchFolder`, `readTextFile`, `writeTextFile`, `fs/promises`, `shared` / `setShared`
   (`ledgr.writer`, `ledgr.ping`, `ledgr.chips`, `ledgr.focus`, `ledgr.ui`, `ledgr.detail`),
   `focused`, `agents`, `panes`, `terminals` (the `herdr.space` label), `spaces`, `layout`,
@@ -572,8 +574,8 @@ What tripped the build up:
   visible panel), and every one of them, an open dialog too: the dialog takes its own only while
   `ledgr.detail` names it open, and Tab and Shift-Tab only while it or a field has the keyboard, so
   a box opened on top keeps its Tab.
-- Herdr's shipped tab bar remembers the side panel per space and does not know ledgr, so a space
-  switch can hide the panel; the host button and cmd-shift-J bring it back.
+- Herdr's tab bars (`tabs`, `sheet-tabs`) remember the side panel per space and do not know ledgr,
+  so a space switch can hide it or show Files; the host button and cmd-shift-J bring it back.
 - Saving any file under `mods/ledgr/`, `bin/` included, reloads every copy, so the hooks keep their
   bytecode in `ledgr-data/.pycache`.
 - Closing an overlay cancels its copy's tasks once `close()` resolves (at most 250 ms of grace). So

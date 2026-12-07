@@ -1109,10 +1109,543 @@ def test_thaw_all():
         L.THAW_WAIT_S, L.THAW_POLL_S, L.THAW_SAY_S, L.herdr_running, L.THAW_CONFIRM_S = saved
 
 
+# ── the layout patch (2026-12-03): Herdr 0.1.19's main has no status bar, a sheet-tabs tab bar, bare Files and
+# Changes, a sheet-pane header with program_background, and root options whose `set` patches name nodes by id.
+def layout_new():
+    """A trimmed copy of Herdr 0.1.19's main."""
+    return {
+        "id": "root", "type": "row",
+        "options": {"pane_gaps": {"kind": "choice", "label": "Pane gaps", "default": "off",
+                                  "choices": [{"value": "off", "label": "Off"}, {"value": "4", "label": "4"}],
+                                  "set": {"4": {"sheet": {"background": "chrome", "gap": 4, "divider": None},
+                                                "main": {"content": {"pane": {"gap": 4}}},
+                                                "panel": {"padding": 0}}}},
+                    "helpers": {"kind": "choice", "label": "Helpers", "default": "show",
+                                "choices": [{"value": "show", "label": "Show"}, {"value": "folded", "label": "Folded"}]}},
+        "background": "chrome",
+        "children": [
+            {"id": "sidebar", "type": "column", "size": {"px": 268}, "resizable": False, "children": [
+                {"id": "sidebar-top", "type": "block", "size": {"px": 46}, "window_drag": True,
+                 "content": {"mod": "sheet-side", "props": {"part": "top"}}}]},
+            {"id": "work", "type": "column", "resizable": False, "children": [
+                {"id": "tabs", "type": "block", "size": {"px": 46}, "window_drag": True, "content": {"mod": "sheet-tabs"}},
+                {"id": "work-body", "type": "row", "resizable": False, "children": [
+                    {"id": "sheet", "type": "row", "background": "background", "children": [
+                        {"id": "main", "type": "block", "background": "border",
+                         "content": {"tab": "active", "pane": {"gap": 1, "header": {"content": {"mod": "sheet-pane"},
+                                                                                    "program_background": True, "height": 32}}}},
+                        {"id": "panel", "type": "column", "hidden": True, "size": {"px": 368}, "min": 280, "max": 900,
+                         "padding": [1, 0], "children": [
+                             {"id": "panel-body", "type": "stack", "active": "files", "children": [
+                                 {"id": "files", "type": "block", "content": {"mod": "files", "props": {"bare": True}}},
+                                 {"id": "changes", "type": "block", "content": {"mod": "changes", "props": {"bare": True}}}]}]}]}]},
+                {"id": "work-bottom", "type": "row", "size": {"px": 8}, "children": []}]}]}
+
+
+def layout_old():
+    """A trimmed layout from before 0.1.19: a status block under the work area, Files and Changes not bare."""
+    return {
+        "id": "root", "type": "row", "background": "canvas",
+        "children": [
+            {"id": "sidebar", "type": "column", "size": {"px": 268}, "children": [
+                {"id": "brand", "type": "block", "size": {"px": 46}, "window_drag": True, "content": {"mod": "workspace-chrome"}}]},
+            {"id": "work", "type": "column", "resizable": False, "children": [
+                {"id": "tabs", "type": "block", "size": {"px": 42}, "window_drag": True, "content": {"mod": "tabs"}},
+                {"id": "work-body", "type": "row", "children": [
+                    {"id": "main", "type": "block",
+                     "content": {"tab": "active", "pane": {"header": {"content": {"mod": "pane"}, "height": 30, "position": "top", "reveal": "always"}}}},
+                    {"id": "panel", "type": "column", "hidden": True, "size": {"px": 368}, "children": [
+                        {"id": "panel-body", "type": "stack", "active": "files", "children": [
+                            {"id": "files", "type": "block", "content": {"mod": "files"}},
+                            {"id": "changes", "type": "block", "content": {"mod": "changes"}}]}]}]},
+                {"id": "status", "type": "block", "size": {"px": 28}, "content": {"mod": "workspace-status"}}]}]}
+
+
+LAY = {"panel": "stack", "panel_stack": "panel-body"}
+
+
+def patched(root, host, chip, st_layout=None):
+    """The tree as apply_layout patches it (panel, host, chip), and the layout's install-state record."""
+    new = json.loads(json.dumps(root))
+    stl = {} if st_layout is None else st_layout
+    lay = {**LAY, "host": host, "chip": chip}
+    quiet(L.place_panel, new, lay)
+    quiet(L.place_host, new, lay, stl)
+    quiet(L.set_chip, new, lay, stl, root)
+    return new, stl
+
+
+def ids_ok(root):
+    """Every node id unique, and every id an option's `set` patch names found exactly once."""
+    ids = [n.get("id") for n, _ in L.walk(root) if n.get("id") is not None]
+    named = {nid for o in (root.get("options") or {}).values() for patch in (o.get("set") or {}).values() for nid in patch}
+    return len(ids) == len(set(ids)) and all(ids.count(nid) == 1 for nid in named)
+
+
+def ledgr_props(root):
+    pn, pp = L.panel_node(root)
+    return (pn or {}).get("content", {}).get("props"), (pp or {}).get("id")
+
+
+def test_layout_panel():
+    new, _ = patched(layout_new(), "none", "none")
+    ok(ledgr_props(new) == ({"view": "panel", "bare": True}, "panel-body"), f"0.1.19: the panel lands in panel-body, bare: {ledgr_props(new)}")
+    old, _ = patched(layout_old(), "none", "none")
+    ok(ledgr_props(old) == ({"view": "panel"}, "panel-body"), f"before 0.1.19: the panel lands in panel-body, no bare: {ledgr_props(old)}")
+    ok(not L.panel_bare_missing(new) and not L.panel_bare_missing(old), "no doctor's note on either after the install")
+    # A block an earlier install added without `bare`: it gains it, and the doctor says so before.
+    root = layout_new()
+    stack, _ = L.by_id(root, "panel-body")
+    stack["children"].append({"id": "ledgr", "type": "block", "content": {"mod": "ledgr", "props": {"view": "panel"}}})
+    ok(L.panel_bare_missing(root), "doctor: a panel without `bare` beside bare blocks is noted")
+    place = quiet(L.place_panel, root, LAY)
+    ok(ledgr_props(root)[0] == {"view": "panel", "bare": True} and place == {"column": "panel", "stack": "panel-body", "child": "ledgr"},
+       f"an existing block gains bare, same place: {place}")
+    ok(len(L.ledgr_nodes(root)) == 1, "no second panel block")
+    # An explicit false is the person's: kept, and no note.
+    stack["children"][-1]["content"]["props"]["bare"] = False
+    ok(not L.panel_bare_missing(root), "doctor: an explicit bare false is not noted")
+    quiet(L.place_panel, root, LAY)
+    ok(ledgr_props(root)[0] == {"view": "panel", "bare": False}, "an explicit bare false stays false")
+    # The old layout's existing block: nothing to add.
+    old2 = layout_old()
+    L.by_id(old2, "panel-body")[0]["children"].append({"id": "ledgr", "type": "block", "content": {"mod": "ledgr", "props": {"view": "panel"}}})
+    before = json.loads(json.dumps(old2))
+    quiet(L.place_panel, old2, LAY)
+    ok(old2 == before, "before 0.1.19: an existing block is left as it is")
+
+
+def test_layout_host():
+    # The choices.
+    vals = lambda root, host="status", ov=None: [v for v, _ in L.host_choices(root, {"host": host}, ov)]  # noqa: E731
+    ok(vals(layout_new()) == ["tabs", "floating", "none"], f"0.1.19: tabs, floating, none: {vals(layout_new())}")
+    ok(vals(layout_old()) == ["status", "tabs", "floating", "none"], f"before 0.1.19: status first: {vals(layout_old())}")
+    ok(vals(layout_new(), ov={"host": "host-mod"}) == ["tabs", "floating", "host-mod", "none"], "an overlay's host before none")
+    lab = dict(L.host_choices(layout_new(), {"host": "status"}, None))
+    ok("recommended" in lab["tabs"] and "no status bar" in lab["tabs"], f"0.1.19: tabs reads as the recommended place: {lab['tabs']}")
+    lab = dict(L.host_choices(layout_old(), {"host": "status"}, None))
+    ok("recommended" in lab["status"] and "recommended" not in lab["tabs"], "before 0.1.19: status is the recommended one")
+    ok(vals(None) == ["floating", "none"], "no layout read: floating, none")
+    # The --yes fallback line: "asked" only when a flag or the answers file named the host, and the reason true for the value.
+    words = {
+        ("status", "given"): "host: asked for status, which is not offered (this layout has no `status` block); took tabs",
+        ("status", "default"): "host: this layout has no `status` block (the default place); took tabs",
+        ("status", "last"): "host: this layout has no `status` block (the last install's place); took tabs",
+        ("beside:quota", "installed"): "host: the installer places the host beside `status` or `tabs`, not beside `quota` (where it is installed now); took tabs",
+        ("beside:quota", "given"): "host: asked for beside:quota, which is not offered (the installer places the host beside `status` or `tabs`, not beside `quota`); took tabs",
+        ("host-mod", "given"): "host: asked for host-mod, which is not offered (no overlay in the answers names `host-mod` as its host); took tabs",
+    }
+    for (asked, src), want in words.items():
+        line = L.host_not_offered(asked, "tabs", src)
+        ok(line == want, f"the fallback line, {asked} from {src}: {line}")
+    lay = lambda h: {"layout": {"host": h}}  # noqa: E731
+    ok(L.host_source({}, {}, {}, {}) == "default", "host_source: nothing names it: default")
+    ok(L.host_source(lay("status"), {}, lay("tabs"), lay("tabs")) == "given", "host_source: the answers file")
+    ok(L.host_source({}, lay("status"), lay("tabs"), {}) == "given", "host_source: a flag")
+    ok(L.host_source({"layout": {"name": "x"}}, {}, lay("beside:quota"), lay("tabs")) == "installed", "host_source: derive (an answers file without host)")
+    ok(L.host_source({}, {}, {"layout": {}}, lay("status")) == "last", "host_source: the last install's answers")
+    # Beside sheet-tabs: a 46 px row, not resizable, bar sheet; derive still calls it tabs.
+    new, stl = patched(layout_new(), "tabs", "none")
+    row, _ = L.by_id(new, L.HOST_ROW)
+    hn, _ = L.by_id(new, L.HOST_ID)
+    ok(row is not None and row.get("size") == {"px": 46} and row.get("resizable") is False, f"0.1.19: the row is 46 px, not resizable: {row}")
+    ok(row["children"][0] == {"id": "tabs", "type": "block", "window_drag": True, "content": {"mod": "sheet-tabs"}}, "0.1.19: the tab bar as it was, its size on the row")
+    ok(hn["content"]["props"] == {"view": "host", "bar": "sheet"}, f"0.1.19: bar sheet: {hn['content']['props']}")
+    ok(stl.get("wrapped") == L.by_id(layout_new(), "tabs")[0], "install-state keeps the tab bar as it was")
+    # Before 0.1.19: beside the status bar as before.
+    old, _ = patched(layout_old(), "status", "none")
+    row, _ = L.by_id(old, L.HOST_ROW)
+    ok(row["size"] == {"px": 28} and row["children"][0]["id"] == "status" and row["children"][1]["content"]["props"]["bar"] == "status",
+       "before 0.1.19: beside status, bar status")
+    old, _ = patched(layout_old(), "tabs", "none")
+    ok(L.by_id(old, L.HOST_ID)[0]["content"]["props"]["bar"] == "tabs", "a tab bar that is not sheet-tabs: bar tabs")
+    # Asked for status on 0.1.19 (place_host called directly): nothing added, as before.
+    root = layout_new()
+    ok(quiet(L.place_host, root, {"host": "status"}, {}) is False and root == layout_new(), "0.1.19, host status: nothing added")
+    # Once the host sits beside tabs, answers saying status still are not offered status, and place_host called with it
+    # keeps the host where it is (before 2026-12-03 the second run took the host away).
+    new, stl = patched(layout_new(), "tabs", "none")
+    ok(vals(new, "status") == ["tabs", "floating", "none"] and L.host_beside(new) == "tabs", f"0.1.19 with the host beside tabs: status not offered: {vals(new, 'status')}")
+    again = json.loads(json.dumps(new))
+    ok(quiet(L.place_host, new, {"host": "status"}, stl) is False and new == again, "0.1.19, host status over a tabs host: the host stays")
+    old, stl = patched(layout_old(), "status", "none")
+    ok(vals(old, "status")[0] == "status" and L.host_beside(old) == "status" and L.host_beside(layout_old()) is None, "host_beside: status, none")
+    # A second run over an earlier install's "bar": "tabs" beside sheet-tabs converges on sheet, then stays.
+    new, stl = patched(layout_new(), "tabs", "none")
+    L.by_id(new, L.HOST_ID)[0]["content"]["props"]["bar"] = "tabs"
+    wrapped = json.loads(json.dumps(stl["wrapped"]))
+    ok(quiet(L.place_host, new, {"host": "tabs"}, stl) is True and L.by_id(new, L.HOST_ID)[0]["content"]["props"]["bar"] == "sheet",
+       "second run: bar tabs beside sheet-tabs becomes sheet")
+    again = json.loads(json.dumps(new))
+    ok(quiet(L.place_host, new, {"host": "tabs"}, stl) is False and new == again, "third run: nothing changes")
+    ok(stl["wrapped"] == wrapped and len([1 for n, _ in L.walk(new) if n.get("id") == L.HOST_ID]) == 1, "the convergence keeps `wrapped` and one host")
+    # And the other way: a bar sheet beside a tab bar that is not sheet-tabs goes back to tabs.
+    old, stl = patched(layout_old(), "tabs", "none")
+    L.by_id(old, L.HOST_ID)[0]["content"]["props"]["bar"] = "sheet"
+    quiet(L.place_host, old, {"host": "tabs"}, stl)
+    ok(L.by_id(old, L.HOST_ID)[0]["content"]["props"]["bar"] == "tabs", "bar sheet beside another tab bar becomes tabs")
+    # A status host stays exactly as an earlier install wrote it.
+    old, stl = patched(layout_old(), "status", "none")
+    again = json.loads(json.dumps(old))
+    ok(quiet(L.place_host, old, {"host": "status"}, stl) is False and old == again, "before 0.1.19: a second run changes nothing")
+
+
+def test_host_width():
+    """The host block's width (2026-12-03, after the live check): 148 px beside sheet-tabs, 96 beside status or any
+    other tab bar; a sheet host an earlier run wrote at exactly 96 px converges to 148; any other width stays."""
+    width = lambda root: L.by_id(root, L.HOST_ID)[0].get("size")  # noqa: E731
+    ok((L.HOST_W, L.SHEET_HOST_W) == (96, 148), "the two widths")
+    new, stl = patched(layout_new(), "tabs", "none")
+    ok(width(new) == {"px": 148}, f"0.1.19: the sheet host is 148 px: {width(new)}")
+    for host in ("status", "tabs"):
+        old, _ = patched(layout_old(), host, "none")
+        ok(width(old) == {"px": 96}, f"before 0.1.19, host {host}: 96 px: {width(old)}")
+    # An earlier run's sheet host at 96 px (this build's first round, installed live): 148 in one run, then nothing.
+    L.by_id(new, L.HOST_ID)[0]["size"] = {"px": 96}
+    ok(quiet(L.place_host, new, {"host": "tabs"}, stl) is True and width(new) == {"px": 148}, "a 96 px sheet host converges to 148")
+    again = json.loads(json.dumps(new))
+    ok(quiet(L.place_host, new, {"host": "tabs"}, stl) is False and new == again, "a second run writes nothing")
+    # An install before 2026-12-03: "bar": "tabs" at 96 beside sheet-tabs becomes sheet at 148 in one run.
+    hn = L.by_id(new, L.HOST_ID)[0]
+    hn["size"], hn["content"]["props"]["bar"] = {"px": 96}, "tabs"
+    ok(quiet(L.place_host, new, {"host": "tabs"}, stl) is True and width(new) == {"px": 148} and hn["content"]["props"]["bar"] == "sheet",
+       "bar tabs at 96 beside sheet-tabs: sheet at 148 in one run")
+    ok(quiet(L.place_host, new, {"host": "tabs"}, stl) is False, "and then nothing")
+    # A width the person set stays.
+    L.by_id(new, L.HOST_ID)[0]["size"] = {"px": 120}
+    ok(quiet(L.place_host, new, {"host": "tabs"}, stl) is False and width(new) == {"px": 120}, "a hand-set 120 stays")
+    L.by_id(new, L.HOST_ID)[0]["size"] = {"px": 96, "min": 80}
+    ok(quiet(L.place_host, new, {"host": "tabs"}, stl) is False and width(new) == {"px": 96, "min": 80}, "a 96 with limits of its own stays")
+    # Status and other tab bars' hosts are never resized.
+    for host in ("status", "tabs"):
+        old, stl = patched(layout_old(), host, "none")
+        L.by_id(old, L.HOST_ID)[0]["size"] = {"px": 96}
+        again = json.loads(json.dumps(old))
+        ok(quiet(L.place_host, old, {"host": host}, stl) is False and old == again, f"before 0.1.19, host {host}: never resized")
+    old, stl = patched(layout_old(), "tabs", "none")
+    L.by_id(old, L.HOST_ID)[0]["content"]["props"]["bar"] = "sheet"
+    quiet(L.place_host, old, {"host": "tabs"}, stl)
+    ok(width(old) == {"px": 96}, "a sheet bar beside another tab bar goes back to tabs and keeps its width")
+    # The reversal after the convergence, and through apply_layout.
+    root = layout_new()
+    new, stl = patched(root, "tabs", "ledgr-pane")
+    L.by_id(new, L.HOST_ID)[0]["size"] = {"px": 96}
+    up, _ = patched(new, "tabs", "ledgr-pane", stl)
+    ok(width(up) == {"px": 148} and L.unpatch_layout(up, stl, root, {L.CHIP}) == root, "after the resize: uninstall gives back the tree")
+    sroot, ctx, st = scratch()
+    try:
+        p = os.path.join(ctx.home, "layouts", "my-layout.json")
+        write(p, json.dumps(new, indent=2) + "\n")
+        st.layout(p)["wrapped"] = stl["wrapped"]
+        f = {"layouts": [("my-layout", False)], "running": False, "herdr_version": (0, 1, 19), "active": "my-layout", "claude_configs": []}
+        ans = {"layout": {**LAY, "name": "my-layout", "host": "tabs", "chip": "ledgr-pane"}}
+        changes = []
+        quiet(L.apply_layout, ctx, st, f, ans, changes)
+        ok(width(json.loads(read(p))) == {"px": 148} and changes, "apply_layout: a 96 px sheet host is written at 148")
+        b, changes = read(p), []
+        quiet(L.apply_layout, ctx, st, f, ans, changes)
+        ok(read(p) == b and not changes, "apply_layout: the next run writes nothing")
+    finally:
+        shutil.rmtree(sroot)
+
+
+def test_layout_chip():
+    root = layout_new()
+    new, stl = patched(root, "none", "ledgr-pane")
+    tb, _ = L.tab_block(new)
+    ok(tb["content"]["pane"]["header"] == {"content": {"mod": "ledgr-pane"}, "program_background": True, "height": 32},
+       f"0.1.19: only the header's mod changes: {tb['content']['pane']['header']}")
+    ok(stl.get("header_prev") == "sheet-pane", "install-state keeps sheet-pane")
+    quiet(L.set_chip, new, {"chip": "none"}, stl, root)
+    tb, _ = L.tab_block(new)
+    ok(tb["content"]["pane"]["header"] == {"content": {"mod": "sheet-pane"}, "program_background": True, "height": 32},
+       "chip removed: sheet-pane, every field as it was")
+
+
+def test_layout_tree():
+    """options untouched, ids unique and resolvable, and uninstall's reversal gives back the tree as it was."""
+    for label, make, hosts in (("0.1.19", layout_new, ("tabs", "floating", "none")),
+                               ("before 0.1.19", layout_old, ("status", "tabs", "floating", "none"))):
+        for host in hosts:
+            for chip in ("ledgr-pane", "none"):
+                root = make()
+                new, stl = patched(root, host, chip)
+                ok(new.get("options") == root.get("options"), f"{label} {host}/{chip}: options equal")
+                ok(ids_ok(new), f"{label} {host}/{chip}: ids unique, every set id resolves once")
+                ok(L.unpatch_layout(new, stl, root, {L.CHIP}) == root, f"{label} {host}/{chip}: uninstall gives back the tree")
+                # And a second install over the first, then the reversal.
+                twice, _ = patched(new, host, chip, stl)
+                ok(twice == new, f"{label} {host}/{chip}: a second run changes nothing")
+    # The convergence case: an earlier "bar": "tabs" beside sheet-tabs, upgraded, then uninstalled.
+    root = layout_new()
+    new, stl = patched(root, "tabs", "ledgr-pane")
+    L.by_id(new, L.HOST_ID)[0]["content"]["props"]["bar"] = "tabs"
+    up, _ = patched(new, "tabs", "ledgr-pane", stl)
+    ok(L.unpatch_layout(up, stl, root, {L.CHIP}) == root, "after the convergence: uninstall gives back the tree")
+    # A host moved from tabs to floating on a second run: the tab bar comes back whole.
+    new, stl = patched(root, "tabs", "none")
+    moved, _ = patched(new, "floating", "none", stl)
+    ok(L.by_id(moved, "tabs")[0] == L.by_id(root, "tabs")[0] and L.by_id(moved, L.HOST_ROW)[0] is None, "host tabs to floating: the tab bar unwrapped as it was")
+    ok(L.unpatch_layout(moved, stl, root, {L.CHIP}) == root, "host tabs to floating, then uninstall: the tree as it was")
+
+
+def test_layout_apply():
+    """apply_layout in a scratch home: the file ends with one newline, a second run writes nothing, an earlier
+    "bar": "tabs" converges, and derive reads the host back as tabs."""
+    root, ctx, st = scratch()
+    try:
+        p = os.path.join(ctx.home, "layouts", "my-layout.json")
+        write(p, json.dumps(layout_new(), indent=2) + "\n")
+        f = {"layouts": [("main", True), ("my-layout", False)], "running": False, "herdr_version": (0, 1, 19), "active": "my-layout",
+             "claude_configs": []}
+        ans = {"layout": {**LAY, "name": "my-layout", "host": "tabs", "chip": "ledgr-pane"}}
+        changes = []
+        quiet(L.apply_layout, ctx, st, f, ans, changes)
+        b = read(p)
+        d = json.loads(b)
+        ok(b.endswith(b"}\n") and not b.endswith(b"\n\n"), "apply_layout: the layout ends with one newline")
+        ok(L.by_id(d, L.HOST_ID)[0]["content"]["props"]["bar"] == "sheet" and ledgr_props(d)[0] == {"view": "panel", "bare": True},
+           "apply_layout: bar sheet, panel bare")
+        ok(ans["_place"] == {"column": "panel", "stack": "panel-body", "child": "ledgr"}, f"apply_layout: the place: {ans['_place']}")
+        changes = []
+        quiet(L.apply_layout, ctx, st, f, ans, changes)
+        ok(read(p) == b and not changes, "apply_layout: a second run writes nothing")
+        L.by_id(d, L.HOST_ID)[0]["content"]["props"]["bar"] = "tabs"
+        write(p, json.dumps(d, indent=2) + "\n")
+        quiet(L.apply_layout, ctx, st, f, ans, changes)
+        ok(L.by_id(json.loads(read(p)), L.HOST_ID)[0]["content"]["props"]["bar"] == "sheet" and changes, "apply_layout: an earlier bar tabs converges")
+        lay = L.derive(ctx, st, f).get("layout") or {}
+        ok((lay.get("host"), lay.get("panel"), lay.get("chip")) == ("tabs", "stack", "ledgr-pane"), f"derive: host tabs, panel stack, chip: {lay}")
+    finally:
+        shutil.rmtree(root)
+
+
+def test_clone_layout():
+    root, ctx, st = scratch()
+    try:
+        src = layout_new()
+        write(os.path.join(ctx.home, "layouts", "main.json"), json.dumps(src, indent=2) + "\n")
+        # Herdr not running: a file copy that keeps options and records cloned_from, and says what it lacks.
+        f = {"running": False, "herdr_version": (0, 1, 19), "active": "main"}
+        changes = []
+        L.clone_layout(ctx, st, f, "main", "my-layout", changes)
+        p = os.path.join(ctx.home, "layouts", "my-layout.json")
+        d = json.loads(read(p))
+        ok(d.get("options") == src["options"] and d.get("cloned_from") == {"name": "main", "version": "0.1.19"}, "file copy: options kept, cloned_from")
+        ok(read(p).endswith(b"}\n"), "file copy: ends with a newline")
+        ok(len(changes) == 1 and "Herdr was not running" in changes[0] and "default options and clicks" in changes[0], f"file copy: says why: {changes}")
+        ok(not os.path.exists(os.path.join(ctx.home, "settings.json")) and not os.path.exists(os.path.join(ctx.home, "layouts", ".state")),
+           "file copy: writes neither settings.json nor layouts/.state")
+        # Herdr running, layout.clone refuses: its own words, then the file copy.
+        os.remove(p)
+        f["running"] = True
+        herdr = ctx.herdr
+        ctx.herdr = lambda *a, **k: (1, '{ "error": "saved choices exist for my-layout" }\n', "")
+        changes = []
+        t0 = time.time()
+        L.clone_layout(ctx, st, f, "main", "my-layout", changes)
+        ok(time.time() - t0 < 2 and os.path.exists(p) and "layout.clone refused: saved choices exist for my-layout" in changes[0]
+           and "Herdr was not running" not in changes[0], f"refused: its words, no wait: {changes}")
+        ok(f["active"] == "main", "refused: the shown layout is not changed")
+        # layout.clone works: Herdr writes the file; nothing copied.
+        os.remove(p)
+        ctx.herdr = lambda *a, **k: (write(p, "{}\n"), (0, '{"ok": true}\n', ""))[1]
+        changes = []
+        L.clone_layout(ctx, st, f, "main", "my-layout", changes)
+        ok(read(p) == b"{}\n" and f["active"] == "my-layout" and "with layout.clone" in changes[0], f"layout.clone worked: {changes}")
+        ctx.herdr = herdr
+        ok(L.herdr_error("", "first\nlast line\n") == "last line" and L.herdr_error("", "") == "no message", "herdr_error: the last line, or no message")
+        # Choices saved under the clone's name (settings.json layouts.<name>): nothing refused, the copy is made, and its
+        # message says those choices apply to it instead of "starts at the default options".
+        ok(L.saved_layout_choices(ctx) == set(), "no settings.json: no saved choices")
+        settings = json.dumps({"zoom": 1, "layouts": {"main": {"helpers": "show"}, "old-clone": {"pane_gaps": "4"}}}) + "\n"
+        write(os.path.join(ctx.home, "settings.json"), settings)
+        saved = L.saved_layout_choices(ctx)
+        ok(saved == {"main", "old-clone"}, f"saved choices read: {saved}")
+        f["running"] = False
+        changes = []
+        L.clone_layout(ctx, st, f, "main", "old-clone", changes)
+        ok(os.path.exists(os.path.join(ctx.home, "layouts", "old-clone.json")) and changes and changes[0].endswith(
+            "as a file copy (Herdr was not running); settings.json already holds choices saved under the name old-clone "
+            "(layouts.old-clone), and they apply to it") and "default options" not in changes[0], f"saved choices: copied, and said: {changes}")
+        ok(read(os.path.join(ctx.home, "settings.json")) == settings.encode(), "saved choices: settings.json not written")
+        changes = []
+        L.clone_layout(ctx, st, f, "main", "fresh", changes)
+        ok(changes and changes[0].endswith("it starts at the layout's default options and clicks, not those saved for main"),
+           f"no saved choices under the name: the defaults: {changes}")
+        write(os.path.join(ctx.home, "settings.json"), "{nope")
+        ok(L.saved_layout_choices(ctx) == set(), "settings.json not JSON: no saved choices read")
+    finally:
+        shutil.rmtree(root)
+
+
+def test_install_new_layout():
+    """cmd_install --yes cloning a 0.1.19 main with answers that ask for host status (as answers.example.json does):
+    one line says status is not offered and tabs was taken; the clone is a file copy that says why; a second run
+    writes no layout; a name settings.json holds saved choices for is cloned all the same, and the message says so."""
+    root, ctx, st = scratch()
+    saved = (L.preflight, L.herdr_checks)
+    try:
+        write(os.path.join(ctx.home, "AGENTS.md"), "x\n")
+        write(os.path.join(ctx.home, "keys.json"), '{"global": {}}\n')
+        write(os.path.join(ctx.home, "layouts", "main.json"), json.dumps(layout_new(), indent=2) + "\n")
+        f = {"hard": [], "warn": [], "claude": None, "security": None, "layouts": [("main", True)], "active": "main", "claude_configs": [],
+             "repo_version": "0.1.0", "running": False, "herdr_version": (0, 1, 19), "shared": {}}
+        L.preflight = lambda ctx, quiet=False: json.loads(json.dumps(f))
+        L.herdr_checks = lambda ctx, mods: True
+        af = os.path.join(root, "answers.json")
+
+        def install(answers):
+            write(af, json.dumps(answers))
+            out = []
+            say = L.say
+            L.say = lambda m="": out.append(m)
+            try:
+                L.cmd_install(ctx, argparse.Namespace(answers=af, save_answers=None, no_tests=True), {})
+            finally:
+                L.say = say
+            return "\n".join(out)
+
+        ans = {"provider": "none", "asks_handoff": "ledgr", "mcp": False, "agents": [],
+               "layout": {"name": "my-layout", "clone_from": "main", "panel": "stack", "panel_stack": "panel-body", "host": "status", "chip": "ledgr-pane"}}
+        out = install(ans)
+        p = os.path.join(ctx.home, "layouts", "my-layout.json")
+        d = json.loads(read(p))
+        ok("host: asked for status, which is not offered (this layout has no `status` block); took tabs" in out, f"--yes: the host line: {out}")
+        ok("as a file copy (Herdr was not running)" in out, "--yes: the clone says it is a file copy and why")
+        ok(L.by_id(d, L.HOST_ID)[0]["content"]["props"]["bar"] == "sheet" and ledgr_props(d)[0] == {"view": "panel", "bare": True}
+           and L.tab_block(d)[0]["content"]["pane"]["header"] == {"content": {"mod": "ledgr-pane"}, "program_background": True, "height": 32},
+           "--yes on 0.1.19: bar sheet, bare panel, the header's mod alone changed")
+        ok(d.get("options") == layout_new()["options"] and ids_ok(d), "--yes on 0.1.19: options as they were, ids unique")
+        ok(json.loads(read(ctx.state_file))["answers"]["layout"]["host"] == "tabs", "--yes: install-state records the host taken")
+        f["layouts"] = [("main", True), ("my-layout", False)]
+        before = read(p)
+        out = install(ans)
+        ok(read(p) == before and "layouts/my-layout.json:" not in out, "--yes, second run: the layout is not written again")
+        ok("host: asked for status, which is not offered (this layout has no `status` block); took tabs" in out and "stays" not in out
+           and L.host_beside(json.loads(read(p))) == "tabs", "--yes, second run: the host line again, and the host left beside tabs")
+
+        def check():
+            out = []
+            say = L.say
+            L.say = lambda m="": out.append(m)
+            try:
+                L.cmd_check(ctx, argparse.Namespace())
+            finally:
+                L.say = say
+            return "\n".join(out)
+
+        note = "the blocks beside the ledgr panel are bare"
+        ok(note not in check(), "--check: no bare note after the install")
+        d = json.loads(before)
+        del L.by_id(d, "ledgr")[0]["content"]["props"]["bare"]
+        write(p, json.dumps(d, indent=2) + "\n")
+        ok(note in check(), "--check: one note when the panel lacks bare beside bare blocks")
+        L.by_id(d, "ledgr")[0]["content"]["props"]["bare"] = False
+        write(p, json.dumps(d, indent=2) + "\n")
+        ok(note not in check(), "--check: no note for an explicit bare false")
+        write(p, before)
+        # A clone name with saved choices in settings.json: the install goes on, as a file copy that says they apply.
+        os.remove(p)
+        f["layouts"] = [("main", True)]
+        write(os.path.join(ctx.home, "settings.json"), json.dumps({"layouts": {"my-layout": {"pane_gaps": "4"}}}) + "\n")
+        out = install(ans)
+        ok(os.path.exists(p) and "choices saved under the name my-layout (layouts.my-layout), and they apply to it" in out,
+           "--yes: a name with saved choices is cloned all the same, and the message names them")
+    finally:
+        L.preflight, L.herdr_checks = saved
+        shutil.rmtree(root)
+
+
+def test_reinstall_after_uninstall():
+    """The review's sequence (2026-12-03): install as a clone of a 0.1.19 main (Herdr not running, the host left to the
+    default), uninstall (it deletes the clone; settings.json keeps layouts.<name>), then the reinstall uninstall tells
+    the person to run, ./install.sh --yes --answers last-install.json: it completes and patches the layout again."""
+    root, ctx, st = scratch()
+    saved = (L.preflight, L.herdr_checks)
+    try:
+        write(os.path.join(ctx.home, "AGENTS.md"), "x\n")
+        write(os.path.join(ctx.home, "keys.json"), '{"global": {}}\n')
+        write(os.path.join(ctx.home, "layouts", "main.json"), json.dumps(layout_new(), indent=2) + "\n")
+        f = {"hard": [], "warn": [], "claude": None, "security": None, "layouts": [("main", True)], "active": "main", "claude_configs": [],
+             "repo_version": "0.1.0", "running": False, "herdr_version": (0, 1, 19), "shared": {}, "home_ok": True}
+        L.preflight = lambda ctx, quiet=False: json.loads(json.dumps(f))
+        L.herdr_checks = lambda ctx, mods: True
+
+        def run(fn, *a):
+            out = []
+            say = L.say
+            L.say = lambda m="": out.append(m)
+            try:
+                fn(ctx, *a)
+            finally:
+                L.say = say
+            return "\n".join(out)
+
+        af = os.path.join(root, "answers.json")
+        write(af, json.dumps({"provider": "none", "mcp": False, "agents": [], "layout": {"name": "my-layout", "clone_from": "main", "chip": "ledgr-pane"}}))
+        out = run(L.cmd_install, argparse.Namespace(answers=af, save_answers=None, no_tests=True), {})
+        p = os.path.join(ctx.home, "layouts", "my-layout.json")
+        ok("host: this layout has no `status` block (the default place); took tabs" in out and "asked for" not in out,
+           f"install: the default host's line does not say asked: {[ln for ln in out.splitlines() if 'host:' in ln]}")
+        ok(os.path.exists(p) and "it starts at the layout's default options and clicks" in out, "install: a file copy at the defaults")
+        # Herdr saves a choice under the clone's name; then uninstall deletes the clone and keeps settings.json.
+        write(os.path.join(ctx.home, "settings.json"), json.dumps({"layouts": {"my-layout": {"pane_gaps": "4"}}}) + "\n")
+        f["layouts"] = [("main", True), ("my-layout", False)]
+        last = os.path.join(root, "last-install.json")
+        run(L.cmd_uninstall, argparse.Namespace(answers_out=last, purge_data=False))
+        ok(not os.path.exists(p) and json.loads(read(os.path.join(ctx.home, "settings.json")))["layouts"].get("my-layout"),
+           "uninstall: the clone deleted, settings.json still holds layouts.my-layout")
+        saved_answers = json.loads(read(last))
+        ok(saved_answers["layout"].get("name") == "my-layout" and saved_answers["layout"].get("clone_from") == "main", f"last-install.json: {saved_answers['layout']}")
+        # The reinstall from the saved answers.
+        f["layouts"] = [("main", True)]
+        try:
+            out = run(L.cmd_install, argparse.Namespace(answers=last, save_answers=None, no_tests=True), {})
+            stopped = None
+        except SystemExit as ex:
+            stopped = str(ex)
+        ok(stopped is None, f"reinstall: completes: {stopped}")
+        d = json.loads(read(p)) if os.path.exists(p) else {}
+        ok(L.host_beside(d) == "tabs" and L.by_id(d, L.HOST_ID)[0]["content"]["props"]["bar"] == "sheet" and ledgr_props(d)[0] == {"view": "panel", "bare": True}
+           and L.header_mod(d) == "ledgr-pane", "reinstall: the layout patched again")
+        ok("as a file copy (Herdr was not running); settings.json already holds choices saved under the name my-layout (layouts.my-layout), and they apply to it" in out,
+           "reinstall: the message names the saved choices")
+    finally:
+        L.preflight, L.herdr_checks = saved
+        shutil.rmtree(root)
+
+
+def test_layout_blocks():
+    """setup/layout-blocks.json gives, by hand, what the installer writes."""
+    with open(os.path.join(L.REPO, "setup", "layout-blocks.json"), "rb") as fh:
+        blocks = json.loads(fh.read())
+    snip = lambda k: {kk: v for kk, v in blocks[k].items() if not kk.startswith("$")}  # noqa: E731
+    ok(all("$where" in blocks[k] for k in blocks if not k.startswith("$")), "every snippet says where it goes")
+    new, _ = patched(layout_new(), "tabs", "none")
+    ok(snip("host_beside_tabs") == L.by_id(new, L.HOST_ROW)[0], "host_beside_tabs equals what place_host writes on 0.1.19")
+    old, _ = patched(layout_old(), "status", "none")
+    ok(snip("host_beside_status") == L.by_id(old, L.HOST_ROW)[0], "host_beside_status equals what place_host writes beside status")
+    fl, _ = patched(layout_new(), "floating", "none")
+    ok(snip("host_floating") == L.by_id(fl, L.HOST_ID)[0], "host_floating equals what place_host writes")
+    ok(snip("panel_in_stack") == L.by_id(old, "ledgr")[0], "panel_in_stack equals the block without bare")
+    bare = json.loads(json.dumps(snip("panel_in_stack")))
+    bare["content"]["props"]["bare"] = True
+    ok(bare == L.by_id(new, "ledgr")[0], "panel_in_stack plus bare equals the 0.1.19 block")
+    none = layout_old()
+    L.tab_block(none)[0]["content"].pop("pane")
+    quiet(L.set_chip, none, {"chip": L.CHIP}, {}, None)
+    ok(snip("chip_pane_header") == L.tab_block(none)[0]["content"]["pane"]["header"], "chip_pane_header equals a new header")
+    ok("status" in blocks["host_beside_status"]["$where"] and "program_background" in blocks["chip_pane_header"]["$where"]
+       and "bare" in blocks["panel_in_stack"]["$where"], "the $where words name status, program_background and bare")
+
+
 if __name__ == "__main__":
     for t in (test_dump, test_settings_write, test_mend_newline, test_restore_original, test_retire, test_settings_list, test_handoff,
               test_keep_config_edits, test_mcp, test_recipe, test_writer_report, test_retention_migration, test_retention_report,
-              test_cold_report, test_thaw_all, test_attachments_report, test_instruction_words):
+              test_cold_report, test_thaw_all, test_attachments_report, test_instruction_words, test_layout_panel, test_layout_host, test_host_width,
+              test_layout_chip, test_layout_tree, test_layout_apply, test_clone_layout, test_install_new_layout,
+              test_reinstall_after_uninstall, test_layout_blocks):
         t()
     print(f"setup: {PASS} passed, {FAIL} failed" + ("" if FAIL else "  OK"))
     sys.exit(1 if FAIL else 0)

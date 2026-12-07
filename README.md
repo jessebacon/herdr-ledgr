@@ -16,7 +16,7 @@ The frame above is the detail dialog open on Ask 2. The panel on its own, the sc
 
 ## Status
 
-0.1.0, not yet released. Built on Herdr 0.1.13, hc 0.1.18 and Claude Code 2.1.311, on macOS.
+0.1.0, not yet released. Built on Herdr 0.1.13, hc 0.1.18 and Claude Code 2.1.311, on macOS. Herdr 0.1.19's new layout is supported since 2026-12-03 (installed and tried live in part the same day).
 
 | Part | State |
 |---|---|
@@ -28,11 +28,12 @@ The frame above is the detail dialog open on Ask 2. The panel on its own, the sc
 | Pins: passages kept verbatim, searched across sessions, asked about in the trunk or a branch | built 2026-11-07, not yet tried live |
 | The list and the detail dialog: one line per item, a click or Enter opens it whole in a centered dialog with selectable text | built 2026-11-10, not yet tried live |
 | An ask's summary (what you are to do, precisely), an answer box that fills the dialog, an image attached to an answer; agents told that ledgr is not a way to hand you work | built and installed 2026-11-23; tried live the same day: the answer layout, ⌘V in the answer box, an image attached to an answer with its thumbnail, and the agent reading the attached file; taking in an image whose file path is pasted or dropped into the answer (how a capture tool such as CleanShot hands it over) built after that check, installed the same day and seen to work live once (by a paste or a drop: which, not yet known) |
+| Herdr 0.1.19's new layout: the panel drawn bare beside Files and Changes, the button in the tab bar (that layout has no status bar), the chip in the header's sheet look over the program's colour | built and installed 2026-12-03; tried live the same day in a scratch layout: Herdr loads it and the panel sits bare on the sheet; the button, cramped at first, now takes the tab bar's own button size, sits right-aligned and drops the word "ledgr" when its counts need the room (not yet seen again); the chip's look over a program's colour not yet seen |
 | Providers `openai-compatible` and `cli`; adapters for agents other than Claude Code | built (providers) or sketched (adapters), not tested end to end |
 
 ## Requirements
 
-- Herdr 0.1.13 or newer, on macOS.
+- Herdr 0.1.13 or newer, on macOS. Herdr 0.1.19's new `main` layout (no status bar, a sheet whose colour follows the program) is supported since 2026-12-03: the installer puts the button in its tab bar and draws the panel bare like Files, and the chip takes that header's look. Tried live in part (see Status).
 - Claude Code (the hooks are written for it; 2.1.311 when this was built). Other agents get the parked-questions lane but no asks yet.
 - python3 3.9 or newer (Homebrew's, `/usr/local/bin`'s or the system's; `LEDGR_PYTHON` picks another). Standard library only.
 - The macOS Keychain (`/usr/bin/security`) for the extraction provider's API key, unless you choose `cli` or `none`.
@@ -189,7 +190,7 @@ Pins add no key here. Their limits are constants in `mods/ledgr/config.js` `LIMI
 mods/ledgr/             the mod (panel, capture box, host button, writer, Python hooks in bin/)
 mods/ledgr/bin/adapters/   the adapter contract (README.md) and the Claude Code adapter
 mods/ledgr/bin/mcp/     the MCP server (declare_asks, resolve_asks, open_asks, parked_questions) and its README
-mods/ledgr-pane/        optional: Herdr's pane header plus the ledgr chip
+mods/ledgr-pane/        optional: Herdr's pane header plus the ledgr chip, in `pane`'s look or, where the layout's header takes the program's colour, `sheet-pane`'s
 keys.json               the keys the mod expects (merged into yours)
 RECIPE.md               the brief Herdr's manual asks for: what you see, how it behaves, built from, watch out, done when
 setup/                  the installer (ledgr_setup.py), answers example, layout snippets

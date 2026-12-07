@@ -735,8 +735,20 @@ try {
     const chip = (pane.match(/^ {2}chip\(t, c, pane\) \{[\s\S]*?^ {2}\}$/m) ?? [""])[0];
     A.ok(chip.includes("const z = chipScale();") && /\.text_size\(sz\(10\.5, z\)\)/.test(chip), "ledgr-pane: the chip's text through its scale (shared(\"ledgr.ui\").textScale)");
     A.ok(!/\.text_size\(\d/.test(chip), "ledgr-pane: no fixed text size in the chip");
-    A.equal([...pane.matchAll(/\.text_size\(\d/g)].length, 2, "ledgr-pane: the header's own two sizes stay Herdr's");
+    A.equal([...pane.matchAll(/\.text_size\(\d/g)].length, 5, "ledgr-pane: the headers' own five sizes stay Herdr's (the card's 12 and 10.5, the sheet's 12.5, 11 and 10.5)");
     A.match(pane, /shared\("ledgr\.ui"\)\?\.textScale/);
+    // Two looks in one mod (Herdr's pane and sheet-pane, 0.1.19), chosen by the layout's own header, the chip in both.
+    A.match(pane, /^function paneFrame\(node\) \{/m, "ledgr-pane: paneFrame is Herdr's own");
+    A.match(pane, /^function programInk\(theme, background\) \{/m, "ledgr-pane: programInk is Herdr's own");
+    A.ok(/paneFrame\(layout\(\)\)\?\.header/.test(pane) && /const sheet = hdr\?\.program_background === true;/.test(pane), "ledgr-pane: the look is chosen by program_background === true on the layout's header");
+    A.ok(!/const sheet = [^\n]*\bp\.program_background/.test(pane), "ledgr-pane: not by the pane's live program_background (null on the normal screen)");
+    A.ok(/programInk\(base, background\)/.test(pane), "ledgr-pane: the sheet look takes programInk over a program background");
+    A.equal([...pane.matchAll(/this\.chip\(/g)].length, 2, "ledgr-pane: the chip is drawn in two places");
+    for (const head of ["cardHead", "sheetHead"]) {
+      const body = (pane.match(new RegExp(`^ {2}${head}\\([^)]*\\) \\{[\\s\\S]*?^ {2}\\}$`, "m")) ?? [""])[0];
+      A.ok(body.includes(".when(Boolean(chip), (el) => el.child(this.chip(t, chip, pane)))"), `ledgr-pane: ${head} draws the chip`);
+    }
+    A.ok(!/mods\/pane\//.test(pane), "ledgr-pane: no asset path names mods/pane/ (the svgs are its own)");
   }
   A.match(fs.readFileSync(path.join(MOD, "writer.js"), "utf8"), /textScale: textScaleOf\(cfg\)/, "the writer publishes ui.textScale in shared(\"ledgr.ui\")");
 

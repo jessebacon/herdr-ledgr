@@ -74,6 +74,11 @@ GENERATED = {"gpui-kit.d.ts", "jsconfig.json", ".DS_Store"}   # Herdr (or Finder
 PANEL_BLOCK = {"id": "ledgr", "type": "block", "content": {"mod": "ledgr", "props": {"view": "panel"}}}
 DEFAULT_PLACE = {"column": "panel", "stack": "panel-body", "child": "ledgr"}
 HOST_ID, HOST_ROW, PANEL_COL = "ledgr-host", "ledgr-host-row", "ledgr-panel"
+# The host block's width (2026-12-03): 96 px beside `status` or any tab bar but Herdr 0.1.19's sheet-tabs; beside sheet-tabs
+# (`bar: "sheet"`) 148 px, because there the button with counts such as "15 ◆ 176" is about 130 px wide and overflowed 96
+# (seen live: the icon clipped against the tab bar's Files button, the count at the window's edge). mods/ledgr/host.js
+# SHEET_HOST_W holds the same 148, and setup/layout-blocks.json host_beside_tabs writes it.
+HOST_W, SHEET_HOST_W = 96, 148
 # RECIPE.md, the brief herdr.dev lists the mod by. The gallery's index (assets.herdr.dev/mods/index.json)
 # skips a recipe of 64 KiB or more (2026-11-12: ledgr dropped off the mods page at 66,294 bytes), and
 # the manual ("Layouts and mods other people made") fixes its parts and their order. Checked by
@@ -256,6 +261,27 @@ def panel_node(root):
         if props.get("view") == "panel" or (not props.get("view") and n.get("id") != HOST_ID):
             return n, p
     return None, None
+
+
+def props_of(n):
+    c = n.get("content") if isinstance(n, dict) else None
+    p = c.get("props") if isinstance(c, dict) else None
+    return p if isinstance(p, dict) else None
+
+
+def bare_beside(stack, node=None):
+    """True when a block in this stack other than `node` has content.props.bare true. Herdr 0.1.19's main
+    draws Files and Changes bare (no border, corners or background of their own, so the sheet shows
+    through); the ledgr panel beside them follows (2026-12-03)."""
+    return any(c is not node and (props_of(c) or {}).get("bare") is True for c in (stack or {}).get("children") or [])
+
+
+def panel_bare_missing(root):
+    """True when the ledgr panel sits in a stack whose other blocks are bare and has no `bare` key of its own.
+    An explicit `"bare": false` is the person's choice and does not count."""
+    pn, pp = panel_node(root)
+    return (pn is not None and pp is not None and pp.get("type") == "stack" and bare_beside(pp, pn)
+            and isinstance(pn["content"].get("props", {}), dict) and "bare" not in (props_of(pn) or {}))
 
 
 def unique_id(root, want):
@@ -971,7 +997,8 @@ def gather(ctx, st, f, a, file_answers, flags):
     """Merge defaults, installed values, the answers file and flags; then ask what is still open."""
     ask = Asker(ctx.yes)
     ans = merge(DEFAULTS, st.d["answers"])
-    ans = merge(ans, derive(ctx, st, f))
+    derived = derive(ctx, st, f)
+    ans = merge(ans, derived)
     ans = merge(ans, file_answers)
     ans = merge(ans, flags)
     head("Questions" if not ctx.yes else "Answers")
@@ -1075,17 +1102,14 @@ def gather(ctx, st, f, a, file_answers, flags):
             ("column", "in a new right-hand column of its own"), ("skip", "nowhere (add it by hand)")]
         lay["panel"] = ask.choose("Where does the panel go?", "The panel is a layout block; ledgr shows and hides that node.", pchoices,
                                   lay.get("panel") if lay.get("panel") != "stack" or has_stack else "column")
-        hchoices = []
-        for nid, label in (("status", "beside the status bar"), ("tabs", "beside the tab bar")):
-            if root and by_id(root, nid)[0] is not None or (root and by_id(root, HOST_ID)[0] is not None and lay.get("host") == nid):
-                hchoices.append((nid, f"a small ledgr button {label} (always visible; recommended)"))
-        hchoices.append(("floating", "a small floating ledgr button over the terminals"))
-        if ov and ov.get("host"):
-            hchoices.append((ov["host"], f"{ov['host']} from the overlay hosts it (that mod imports ledgr's engine)"))
-        hchoices.append(("none", "none: the panel ingests only while it has been shown once (chips lag)"))
+        hchoices = host_choices(root, lay, ov)
+        asked = lay.get("host")
         lay["host"] = ask.choose("Which always-visible block hosts ledgr's writer?", "A panel block's copy starts only the first time it is shown; the writer must run all the time.",
-                                 hchoices, lay.get("host") if lay.get("host") in [v for v, _ in hchoices] else hchoices[0][0])
-        cchoices = [(CHIP, "ledgr-pane: Herdr's pane header plus the chip (the layout's pane header switches to it)")]
+                                 hchoices, asked if asked in [v for v, _ in hchoices] else hchoices[0][0])
+        if ask.yes and asked and asked != lay["host"]:
+            say(f"  {host_not_offered(asked, lay['host'], host_source(file_answers, flags, derived, st.d['answers']))}")
+        cchoices = [(CHIP, "ledgr-pane: Herdr's pane header plus the chip (the layout's pane header keeps its own fields, its "
+                           "height and program background among them; only its mod changes to ledgr-pane)")]
         if ov and ov.get("chip") and ov["chip"] != CHIP:
             cchoices.append((ov["chip"], f"{ov['chip']} from the overlay"))
         cchoices.append(("none", "none: no chip; the host button and the panel still count"))
@@ -1162,6 +1186,54 @@ def gather(ctx, st, f, a, file_answers, flags):
     else:
         ans["mcp"] = False
     return ans
+
+
+def host_choices(root, lay, ov):
+    """[(value, label)] for the host question, the first the default: `status` and `tabs` only where the layout
+    has that block (or the host already sits beside it), then floating, the overlay's host, none. Herdr 0.1.19's
+    main has no status bar, so there `tabs` comes first and says it is the recommended place (2026-12-03)."""
+    # "or the host already sits beside it" checked only that some host block existed (2026-12-03: on a 0.1.19 clone with
+    # the host beside tabs, answers saying status were then offered status, and place_host took the host away).
+    offered = [nid for nid in ("status", "tabs") if root and (by_id(root, nid)[0] is not None or host_beside(root) == nid)]
+    out = []
+    if "status" in offered:
+        out.append(("status", "a small ledgr button beside the status bar (always visible; recommended)"))
+    if "tabs" in offered:
+        out.append(("tabs", "a small ledgr button beside the tab bar (always visible)" if "status" in offered else
+                    "a small ledgr button beside the tab bar (always visible; recommended: this layout has no status bar)"))
+    out.append(("floating", "a small floating ledgr button over the terminals"))
+    if ov and ov.get("host"):
+        out.append((ov["host"], f"{ov['host']} from the overlay hosts it (that mod imports ledgr's engine)"))
+    out.append(("none", "none: the panel ingests only while it has been shown once (chips lag)"))
+    return out
+
+
+def host_source(file_answers, flags, derived, last):
+    """Where gather's host came from, the later source winning as in its merges: "given" (a flag or the answers
+    file), "installed" (derive: the layout as it is now), "last" (the last install's answers) or "default"."""
+    def host(d):
+        lay = (d or {}).get("layout") if isinstance(d, dict) else None
+        return lay.get("host") if isinstance(lay, dict) else None
+    for src, d in (("given", flags), ("given", file_answers), ("installed", derived), ("last", last)):
+        if host(d) is not None:
+            return src
+    return "default"
+
+
+def host_not_offered(asked, taken, source="given"):
+    """The one line --yes prints when the host is not a choice in this layout and another is taken. It says "asked"
+    only when a flag or the answers file named the host, and gives the reason that is true for the value
+    (2026-12-03, after review: a default status read as asked, and a host beside another block got an overlay's reason)."""
+    if asked.startswith("beside:"):
+        why = f"the installer places the host beside `status` or `tabs`, not beside `{asked[7:]}`"
+    elif asked in ("status", "tabs"):
+        why = f"this layout has no `{asked}` block"
+    else:
+        why = f"no overlay in the answers names `{asked}` as its host"
+    if source == "given":
+        return f"host: asked for {asked}, which is not offered ({why}); took {taken}"
+    where = {"installed": "where it is installed now", "last": "the last install's place"}.get(source, "the default place")
+    return f"host: {why} ({where}); took {taken}"
 
 
 def layout_root(ctx, lay):
@@ -1422,29 +1494,69 @@ def clone_layout(ctx, st, f, src, name, changes):
         return
     if ctx.rel(dst) not in st.d["cloned"]:
         st.d["cloned"].append(ctx.rel(dst))
-    rc = 1
+    why = "Herdr was not running"
     if f["running"]:
         rc, out, err = ctx.herdr("do", "layout.clone", json.dumps({"name": src, "as": name}), timeout=30)
-        for _ in range(20):
+        for _ in range(20 if rc == 0 else 0):
             if os.path.exists(dst):
                 break
             time.sleep(0.25)
-    if rc != 0 or not os.path.exists(dst):
-        root, style, _ = load_json(os.path.join(ctx.home, "layouts", src + ".json"))
-        root = dict(root)
-        root["cloned_from"] = {"name": src, "version": ".".join(map(str, f["herdr_version"] or (0, 0, 0)))}
-        write_atomic(dst, dump(root, style))
-        changes.append(f"layouts/{name}.json: cloned from {src} (file copy; Herdr was not running)")
-    else:
-        f["active"] = name
-        changes.append(f"layouts/{name}.json: cloned from {src} with layout.clone (Herdr now shows it)")
+        if rc == 0 and os.path.exists(dst):
+            f["active"] = name
+            changes.append(f"layouts/{name}.json: cloned from {src} with layout.clone (Herdr now shows it)")
+            return
+        why = (f"Herdr's layout.clone refused: {herdr_error(out, err)}" if rc != 0
+               else f"layout.clone answered, but layouts/{name}.json did not appear within 5 s")
+    # The file copy (2026-12-03): says which of the two happened. Herdr 0.1.19's layout.clone also copies the
+    # source's saved options (settings.json layouts.<name>) and clicks (layouts/.state/); a file copy carries
+    # neither, and ledgr writes neither file (Herdr owns both). Herdr keys saved options by layout name, so
+    # choices already saved under this name (a clone an uninstall deleted, say) apply to the copy; with none,
+    # it starts at the defaults.
+    root, style, _ = load_json(os.path.join(ctx.home, "layouts", src + ".json"))
+    root = dict(root)
+    root["cloned_from"] = {"name": src, "version": ".".join(map(str, f["herdr_version"] or (0, 0, 0)))}
+    write_atomic(dst, dump(root, style))
+    tail = (f"settings.json already holds choices saved under the name {name} (layouts.{name}), and they apply to it"
+            if name in saved_layout_choices(ctx) else
+            f"it starts at the layout's default options and clicks, not those saved for {src}")
+    changes.append(f"layouts/{name}.json: cloned from {src} as a file copy ({why}); {tail}")
+
+
+def herdr_error(out, err):
+    """The words of a failed `herdr-app do`: its `{"error": "..."}` (stdout), else its last line of output."""
+    for text in (out, err):
+        try:
+            d = json.loads(text or "")
+        except ValueError:
+            d = None
+        if isinstance(d, dict) and d.get("error"):
+            return str(d["error"]).strip()[:240]
+    lines = [ln.strip() for ln in f"{err or ''}\n{out or ''}".splitlines() if ln.strip()]
+    return lines[-1][:240] if lines else "no message"
+
+
+def saved_layout_choices(ctx):
+    """The layout names settings.json holds saved choices for (`layouts.<name>`, Settings > Look). Read only, and
+    used only to word clone_layout's file copy truthfully: such choices apply to a copy of that name. Nothing is
+    refused for them (2026-12-03, after review: a refusal stopped the reinstall uninstall tells the person to run,
+    since uninstall deletes the clone and settings.json keeps its choices)."""
+    try:
+        s, _, _ = load_json(os.path.join(ctx.home, "settings.json"))
+    except (ValueError, UnicodeDecodeError):
+        return set()
+    lays = s.get("layouts") if isinstance(s, dict) else None
+    return set(lays) if isinstance(lays, dict) else set()
 
 
 def place_panel(root, lay):
-    """Adds the panel block. Returns the ui.panel place, or None (skip / not possible)."""
+    """Adds the panel block. Returns the ui.panel place, or None (skip / not possible). In a stack whose
+    other blocks are bare (Herdr 0.1.19's panel-body), the block gets `"bare": true` too, and an existing
+    block gains it once, only when it has no `bare` key at all (2026-12-03)."""
     mode = lay.get("panel")
     pn, pp = panel_node(root)
     if pn is not None:
+        if panel_bare_missing(root):
+            pn["content"].setdefault("props", {})["bare"] = True
         if pp and pp.get("type") == "stack":
             col = next((p for n, p in walk(root) if n is pp), None)
             return {"column": (col or {}).get("id"), "stack": pp.get("id"), "child": pn.get("id")}
@@ -1458,6 +1570,8 @@ def place_panel(root, lay):
         if stack is not None and stack.get("type") == "stack" and col and col.get("id"):
             blk = json.loads(json.dumps(PANEL_BLOCK))
             blk["id"] = unique_id(root, "ledgr")
+            if bare_beside(stack):
+                blk["content"]["props"]["bare"] = True
             stack.setdefault("children", []).append(blk)
             return {"column": col["id"], "stack": sid, "child": blk["id"]}
         say(f"  ! no stack `{sid}` in this layout: the panel gets a column of its own")
@@ -1477,7 +1591,25 @@ def place_panel(root, lay):
 
 
 def host_node(bar):
-    return {"id": HOST_ID, "type": "block", "size": {"px": 96}, "content": {"mod": "ledgr", "props": {"view": "host", "bar": bar}}}
+    w = SHEET_HOST_W if bar == "sheet" else HOST_W
+    return {"id": HOST_ID, "type": "block", "size": {"px": w}, "content": {"mod": "ledgr", "props": {"view": "host", "bar": bar}}}
+
+
+def host_beside(root):
+    """The id of the block ledgr's host sits beside in its row, "floating" for a host elsewhere, or None for no host."""
+    hn, hp = by_id(root, HOST_ID)
+    if hn is None:
+        return None
+    if not (hp and hp.get("id") == HOST_ROW):
+        return "floating"
+    return next((c for c in hp.get("children") or [] if c is not hn), {}).get("id")
+
+
+def host_bar(host, bar_node):
+    """The host block's `bar` prop beside the block it wraps: `sheet` beside Herdr 0.1.19's sheet-tabs tab bar
+    (mods/ledgr/host.js draws the button in that bar's own band: chrome background, no line), otherwise the
+    host itself (`status`, `tabs`), as before (2026-12-03). The answers and derive still call it `tabs`."""
+    return "sheet" if host == "tabs" and mod_of(bar_node) == "sheet-tabs" else host
 
 
 def remove_host(root, st_layout):
@@ -1511,11 +1643,28 @@ def place_host(root, lay, st_layout):
     host = lay.get("host")
     hn, hp = by_id(root, HOST_ID)
     if hn is not None:
-        cur = "floating" if not (hp and hp.get("id") == HOST_ROW) else None
-        if cur is None:
+        cur, other = "floating", None
+        if hp and hp.get("id") == HOST_ROW:
             other = next((c for c in hp.get("children") or [] if c is not hn), {})
             cur = other.get("id")
         if cur == host:
+            # Already beside it: only its `bar` may be behind (an install before 2026-12-03 wrote "tabs" beside
+            # sheet-tabs), so set that in place; the wrapped block and `wrapped` in install-state stay as they are.
+            # A sheet host of exactly the old 96 px becomes SHEET_HOST_W; any other width is the person's and stays,
+            # and a status or other tab bar's host is never resized.
+            props = props_of(hn)
+            want = host_bar(host, other) if other is not None and host == "tabs" else None
+            changed = False
+            if props is not None and want and props.get("bar") != want:
+                props["bar"] = want
+                changed = True
+            if props is not None and want == "sheet" and props.get("bar") == "sheet" and hn.get("size") == {"px": HOST_W}:
+                hn["size"] = {"px": SHEET_HOST_W}
+                changed = True
+            return changed
+        if host in ("status", "tabs") and by_id(root, host)[1] is None:
+            # No block to move it to: the host stays where it is rather than going (2026-12-03).
+            say(f"  ! no `{host}` block in this layout: the host block stays {'floating' if cur == 'floating' else f'beside `{cur}`'}")
             return False
         remove_host(root, st_layout)
     if host in ("status", "tabs"):
@@ -1526,7 +1675,7 @@ def place_host(root, lay, st_layout):
         st_layout["wrapped"] = json.loads(json.dumps(node))
         inner = dict(node)
         size = inner.pop("size", None)
-        row = {"id": HOST_ROW, "type": "row", "resizable": False, "children": [inner, host_node(host)]}
+        row = {"id": HOST_ROW, "type": "row", "resizable": False, "children": [inner, host_node(host_bar(host, node))]}
         if size is not None:
             row["size"] = size
         replace_child(parent, node, row)
@@ -2918,6 +3067,15 @@ def cmd_check(ctx, args):
     say(f"  layout          {('layouts/' + lay['name'] + '.json: panel ' + lay['panel'] + ', host ' + lay['host'] + ', chip ' + lay['chip']) if lay else 'no layout holds the ledgr panel'}")
     if not lay:
         bad.append("no layout holds the ledgr panel")
+    else:
+        # A note, not a problem (2026-12-03): the panel works either way, it only draws its own frame inside a bare stack.
+        try:
+            lroot, _, _ = load_json(os.path.join(ctx.home, "layouts", lay["name"] + ".json"))
+        except ValueError:
+            lroot = None
+        if isinstance(lroot, dict) and panel_bare_missing(lroot):
+            say(f"  ! layouts/{lay['name']}.json: the blocks beside the ledgr panel are bare (as Files and Changes are in Herdr's main "
+                "since 0.1.19) and the panel has no `bare` of its own, so it draws its own frame there (./install.sh adds it)")
     n, rprobs, rwarns = recipe_check()
     if n is None:
         say("  recipe          RECIPE.md not found beside the installer (only the repo has it)")
@@ -2984,6 +3142,26 @@ def layout_refs(ctx):
                 if isinstance(hdr, dict) and isinstance(hdr.get("content"), dict) and hdr["content"].get("mod"):
                     refs.add(hdr["content"]["mod"])
     return refs
+
+
+def unpatch_layout(root, stl, proot, chips):
+    """A copy of a layout tree with ledgr's blocks taken out: the host (its row unwrapped), every ledgr block, the
+    panel column ledgr made once empty, and the pane header's chip back to the mod it replaced. stl: the layout's
+    install-state record; proot: the layout saved before ledgr, or None. (Moved out of cmd_uninstall on 2026-12-03
+    so setup/tests can check it gives back the tree as it was; the steps are unchanged.)"""
+    new = json.loads(json.dumps(root))
+    remove_host(new, stl)
+    for n, par in ledgr_nodes(new):
+        if par is not None:
+            remove_child(par, n)
+    col, colp = by_id(new, PANEL_COL)
+    if col is not None and not col.get("children") and colp is not None:
+        remove_child(colp, col)
+    if header_mod(new) in chips:
+        prev = stl.get("header_prev") or (header_mod(proot) if proot is not None else None) or "pane"
+        tb, _ = tab_block(new)
+        tb["content"]["pane"]["header"]["content"]["mod"] = prev
+    return new
 
 
 def cmd_uninstall(ctx, args):
@@ -3060,15 +3238,7 @@ def cmd_uninstall(ctx, args):
     chips = {CHIP} | ({ov["chip"]} if ov and ov.get("chip") else set())
     for name, p in lays:
         root, style, _ = load_json(p)
-        new = json.loads(json.dumps(root))
         stl = st.d["layouts"].get(ctx.rel(p)) or {}
-        remove_host(new, stl)
-        for n, par in ledgr_nodes(new):
-            if par is not None:
-                remove_child(par, n)
-        col, colp = by_id(new, PANEL_COL)
-        if col is not None and not col.get("children") and colp is not None:
-            remove_child(colp, col)
         rec = st.pristine(p, marked_json)
         proot = None
         if st.original(rec) is not None:
@@ -3076,10 +3246,7 @@ def cmd_uninstall(ctx, args):
                 proot = json.loads(st.original(rec).decode("utf-8"))
             except ValueError:
                 proot = None
-        if header_mod(new) in chips:
-            prev = stl.get("header_prev") or (header_mod(proot) if proot is not None else None) or "pane"
-            tb, _ = tab_block(new)
-            tb["content"]["pane"]["header"]["content"]["mod"] = prev
+        new = unpatch_layout(root, stl, proot, chips)
         restore_or_surgical(ctx, st, p, new, style, f"layouts/{name}.json", notes)
     # layouts install.sh cloned: back to the clone as made, so delete it unless Herdr shows it
     for key in st.d.get("cloned") or []:
