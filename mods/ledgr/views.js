@@ -18,12 +18,17 @@ import { v_flex, h_flex, Input, Textarea, TextView, Popup } from "gpui-base";
 import { isClosed, itemVerdict } from "./store.js";
 import { manifestLines } from "./branch.js";
 import { confluenceMessage, extractConclusion, forkTurnOf, wrapperWords } from "./confluence.js";
-import { itemWords as H, paneWords as P, trunkWords, branchWords, stageLabels } from "./words.js";
+import { itemWords as H, paneWords as P, trunkWords, branchWords, stageLabels, FRAME_WORDS } from "./words.js";
 import { glyphOf, rowModel, BR_WORD, choicesOf } from "./listing.js";
-import { passageParts, mdVerbatim, hardBreaks, ANSWER_BOX } from "./detailing.js";
+import { passageParts, mdVerbatim, hardBreaks, ANSWER_BOX, FRAME } from "./detailing.js";
 import { linkify, parseLink } from "./links.js";
 
 export const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
+// The ask's frame's icons (2026-12-08, docs/design/Asks-UX.md 3): the mod's own files, 16 × 16, stroked in
+// currentColor (mods/ledgr/icons), drawn by svg() in the colour given or, without one, the element's text colour
+// (BUILD-NOTES-detail.md 22.2). Their size is px, not t.ts(n): icons keep their size under the text scale.
+export const FRAME_ICON = (n) => `mods/ledgr/icons/${n}.svg`;
+export const icon = (name, color = null, size = 16) => svg(FRAME_ICON(name)).flex_none().size(size).when(Boolean(color), (el) => el.text_color(color));
 // The indent under a row's head line (the status glyph's width plus its gap).
 export const IND = 18;
 // Reading text is selectable, not scrollable (Detail.md 2.2, decided 2026-11-10): the dialog's columns
@@ -85,12 +90,15 @@ export function chip(t, id, label, onClick, o = {}) {
 // A small menu under a trigger: gpui-base's Popup. One open at a time (host.dd); a choice, a press
 // outside or Esc closes it. Items are [id, label, fn, {tip, disabled, danger, hint}]; o.small draws a
 // quiet trigger; o.anchor the corner of the list pinned to the trigger ("bottom_left" opens upward,
-// as the dialog's footer wants).
+// as the dialog's footer wants). o.icon (2026-12-08, the ask's frame): the trigger is that icon alone, an
+// icon-only control as iconButton draws one, `label` its accessible name and o.tip its tooltip.
 export function menuButton(host, t, key, label, items, o = {}) {
   const open = host.dd === key;
   const trigger = div().id(`ddt-${key}`).flex_none().flex().items_center().rounded(o.small ? 5 : 6).cursor_pointer()
-    .when(o.small, (el) => el.h(t.ts(18)).px(5).text_size(t.ts(10.5)).text_color(open ? t.foreground : t.dim).hover((x) => x.bg(t.hover).text_color(t.foreground)))
-    .when(!o.small, (el) => el.h(t.ts(22)).px(7).border_1().border_color(open ? t.accent : t.border).bg(t.background).text_size(t.ts(11)).text_color(t.foreground).hover((x) => x.opacity(0.85)))
+    .when(Boolean(o.icon), (el) => el.size(30).justify_center().border_1().border_color(open ? t.accent : t.border).text_color(open ? t.foreground : t.muted)
+      .hover((x) => x.bg(t.hover).text_color(t.foreground)).role("button").accessibility_label(String(label)))
+    .when(!o.icon && o.small, (el) => el.h(t.ts(18)).px(5).text_size(t.ts(10.5)).text_color(open ? t.foreground : t.dim).hover((x) => x.bg(t.hover).text_color(t.foreground)))
+    .when(!o.icon && !o.small, (el) => el.h(t.ts(22)).px(7).border_1().border_color(open ? t.accent : t.border).bg(t.background).text_size(t.ts(11)).text_color(t.foreground).hover((x) => x.opacity(0.85)))
     .when(Boolean(o.tip), (el) => el.tooltip(o.tip))
     .on_click((_e, cx) => {
       cx.stop_propagation();
@@ -100,7 +108,7 @@ export function menuButton(host, t, key, label, items, o = {}) {
       if (host.dd) cx.timer.after(30, () => { try { host.ddFocus.focus(); } catch { /* no keyboard: clicks still work */ } });
       cx.notify();
     })
-    .child(label);
+    .child(o.icon ? icon(o.icon) : label);
   const list = v_flex().id(`ddl-${key}`).min_w(o.width ?? 190).p(4).gap(1).rounded(8).border_1().border_color(t.border).bg(t.popover ?? t.surface).shadow_md()
     .text_color(t.foreground)
     .track_focus(host.ddFocus)
@@ -114,6 +122,66 @@ export function menuButton(host, t, key, label, items, o = {}) {
       .child(div().flex_1().min_w(0).child(text))
       .when(Boolean(io.hint), (el) => el.child(div().flex_none().text_size(t.ts(10.5)).text_color(t.dim).child(io.hint)))));
   return Popup.new(`ddp-${key}`, trigger).anchor(o.anchor ?? "top_left").when(open, (el) => el.content(list));
+}
+
+// ── the ask's frame (2026-12-08, docs/design/Asks-UX.md 3; Detail.md 9) ─────────────────────────────────
+// An icon-only control: a plain div announced as a button, o.word its accessible name and o.tip its tooltip (the
+// word, with its key when it has one: words.js frameTip). 30 px square with a 1 px line, or o.bare (24 px, no line:
+// the header's close). o.disabled: half opacity, no click. The icon takes the control's text colour.
+export function iconButton(t, id, name, onClick, o = {}) {
+  const off = Boolean(o.disabled), n = o.bare ? 24 : 30;
+  return div().id(id).size(n).flex_none().flex().items_center().justify_center().rounded(6)
+    .when(!o.bare, (el) => el.border_1().border_color(t.border))
+    .text_color(t.muted).role("button").accessibility_label(String(o.word ?? "")).tooltip(String(o.tip ?? o.word ?? ""))
+    .when(off, (el) => el.opacity(0.5))
+    .when(!off, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click((e, cx) => { cx.stop_propagation(); onClick(e, cx); }))
+    .child(icon(name));
+}
+
+// The header's tile (detailing.js tileOf: {icon, tone}): 28 px, radius 7; its colour the level (blocking: the
+// blocked colour on its tint; needed: accent; anything else dim) on raised, its glyph the kind (a dot for a kind
+// with no icon). tip: its tooltip and name (words.js tileWords).
+export function askTile(t, id, tile, tip) {
+  const fg = tone(t, tile.tone), bg = tile.tone === "blocked" ? `${t.blocked}22` : t.raised;
+  return div().id(id).size(28).flex_none().flex().items_center().justify_center().rounded(7).bg(bg).text_color(fg)
+    .role("image").accessibility_label(tip).tooltip(tip)
+    .child(tile.icon ? icon(tile.icon) : div().size(6).rounded(3).bg(fg));
+}
+
+// The rail (Asks-UX.md 3): its width the board's (detailing.js FRAME.rail); a bar that fills, in the done colour, by
+// the share of the turn's asks that have an answer (its name and tooltip rail.barTip); an entry per ask, a button
+// whose click shows that ask in place (host.railTo) and whose tooltip and name say it whole (e.tip), its mark a tick
+// when done, else a ring, the shown one raised and medium, its mark a disc when open; at the bottom the one primary
+// button (primary: {id, label, icon, keycap, name, tip, disabled, onClick}, or null). rail: detail.js railView.
+export function askRail(host, t, rail, primary) {
+  const pct = Math.round(Math.max(0, Math.min(1, Number(rail.share) || 0)) * 100);
+  const bar = div().id("dt-rail-bar").flex_none().w_full().h(4).rounded(2).bg(t.raised).overflow_hidden()
+    .role("progress_indicator").accessibility_label(rail.barTip).tooltip(rail.barTip)
+    .child(div().id("dt-rail-fill").h(4).rounded(2).bg(t.done).w(`${pct}%`));
+  const mark = (e) => (e.done ? icon("done", t.done) : e.current ? div().size(8).rounded(4).bg(t.accent) : div().size(8).rounded(4).border_1().border_color(t.dim));
+  const entries = rail.entries.map((e) => h_flex().id(`dt-rail-${e.id}`).flex_none().w_full().h(t.ts(34)).px(8).gap(8).items_center().rounded(6)
+    .when(e.current, (el) => el.bg(t.raised))
+    .when(!e.current, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)))
+    .role("button").accessibility_label(e.tip).tooltip(e.tip)
+    .on_click((_e, cx) => { cx.stop_propagation(); host.railTo(e.id, cx); })
+    .child(div().size(16).flex_none().flex().items_center().justify_center().child(mark(e)))
+    .child(div().flex_1().min_w(0).truncate().text_size(t.ts(13)).text_color(e.done && !e.current ? t.muted : t.foreground)
+      .when(e.current, (el) => el.font_medium()).child(e.text)));
+  const p = primary, off = Boolean(p?.disabled);
+  const button = p ? h_flex().id(p.id).flex_none().w_full().h(t.ts(30)).px(10).gap(6).items_center().justify_center().rounded(6)
+    .bg(t.solid).text_color(t.solid_foreground).text_size(t.ts(13)).font_semibold()
+    .role("button").accessibility_label(String(p.name ?? p.label)).when(Boolean(p.tip), (el) => el.tooltip(p.tip))
+    .when(off, (el) => el.opacity(0.5))
+    .when(!off, (el) => el.cursor_pointer().hover((x) => x.opacity(0.88)).on_click((e, cx) => { cx.stop_propagation(); p.onClick(e, cx); }))
+    .when(Boolean(p.icon), (el) => el.child(icon(p.icon)))
+    .child(div().flex_none().child(p.label))
+    .when(Boolean(p.keycap), (el) => el.child(div().flex_none().h(t.ts(16)).px(4).flex().items_center().rounded(4).border_1()
+      .border_color(`${t.solid_foreground}59`).text_size(t.ts(10.5)).font_medium().child(p.keycap))) : null;
+  return v_flex().id("dt-rail").flex_none().w(FRAME.rail).min_h(0).bg(t.chrome).border_r(1).border_color(t.border).pt(16).px(10).pb(12)
+    .role("navigation").accessibility_label(FRAME_WORDS.rail)
+    .child(bar)
+    .child(v_flex().id("dt-rail-list").flex_1().min_h(0).mt(12).gap(2).overflow_y_scrollbar().children(entries))
+    .when(Boolean(button), (el) => el.child(div().flex_none().w_full().pt(10).child(button)));
 }
 
 // A link clicked in markdown that has no handler of the dialog's: a web link opens in the browser
