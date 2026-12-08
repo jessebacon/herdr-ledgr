@@ -9,7 +9,10 @@ menu's OLDER SESSIONS fold, a cold session's loading, error and fault views, and
 one; the sections it touched say so too. The ask's summary and an image in an answer (2026-11-23; built:
 `BUILD-NOTES-detail.md` 19, 19.1 and 20) reordered an ask's left column, made the answer box its main
 region, and added WHAT TO DO and the attachments row: 2.2, 2.4, 2.5, 2.7 and 2.9 say so, 2.11 and 2.12
-are new, and 6.5 gains steps 12 to 14 (the live check of 2026-11-23 and the fix it led to).
+are new, and 6.5 gains steps 12 to 14 (the live check of 2026-11-23 and the fix it led to). The ask's frame
+(2026-12-08, Section 9; built: `BUILD-NOTES-detail.md` 23) draws every ask in one frame, a rail of its turn's asks, a
+header with a tile and the request as its title, today's sections less TEXT in one column, and a footer of icons, in a
+dialog opened in pixels; questions, pins and branches keep the dialog sections 2 and 3 describe.
 
 The panel becomes a scan list: one line per item, driven by the pointer or by arrows and Enter.
 Clicking a row, or Enter on it, opens a centered dialog (`kind: "dialog"`, 0.6 × 0.75 of the
@@ -1210,3 +1213,123 @@ Open questions (at most three):
 | herdr.d.ts:344-369; AGENTS.md:994 | sizes are px or shares with no minimum, and Esc closes the top dialog whatever has the keyboard: shares plus a responsive layout, and nothing typed kept only in memory (2.2, 2.7) |
 | gpui-kit.d.ts:20406-20411, :21295-21306 | `is_focused()` and `ScrollHandle.scroll_to_item` exist: Space and Enter only when the list itself has the keyboard; the cursor and the passage scrolled into view (1.6, 2.3) |
 | BUILD-NOTES-mod.md:161 | overlays keep `localStorage` across opens, possibly shared with the capture box: keys start with `detail.` (2.7) |
+
+## 9. The ask's frame (2026-12-08, chartr P-0005; `docs/design/Asks-UX.md` 3)
+
+Every ask is drawn in one frame: a live ask, a candidate, a lapsed one and an archived record alike. Questions, pins and
+branches keep the dialog of sections 2 to 3 (its header, two columns, footer). What the frame changes for an ask is said
+here; everything not said here is as sections 2 to 3 have it. Built: `BUILD-NOTES-detail.md` 23.
+
+```
+┌ rail (248 px) ──────────┬ ask ───────────────────────────────────────────────┐
+│ ▬▬▬▬▬▬░░░░ (the bar)     │ [tile] The ask's text, two lines at most…        ✕ │
+│ ✓ Run the load test      │ ─ body (scrolls): today's sections less TEXT, ─── │
+│ ● Choose the cutover ... │   then the message, one column                    │
+│ ○ Pick the pool mode     │                                                   │
+│ …                        │ ─ footer ──────────────────────────────────────── │
+│ [⎘ Paste 3  ⌘↵]          │ status line                                       │
+│                          │ [✓][◷][⊘][?][⋯]                          [‹][›]   │
+└──────────────────────────┴───────────────────────────────────────────────────┘
+```
+
+### 9.1 The rail
+
+- Its asks (`detailing.js` `railOf`, over `listing.js` `laneOf`): the asks of the lane the shown ask is drawn in, in the
+  panel's order. In ASKED OF YOU only those of the shown ask's turn: the panel's turn group (blocking first, then the
+  message's order, the turn's suggestions last). An ask the panel lists elsewhere (a candidate in `unconfirmed (N)`, a
+  closed or lapsed one in CLOSED, a deferred one, an old suggestion in OLDER THAN A DAY, an archived record among
+  CLOSED's archived rows) has that fold's asks, whatever their turn; a fold's questions are left out (they open in their
+  own dialog). The shown ask is always on it.
+- It is the only pager: a click on an entry shows that ask in place (`railTo`, then `retarget` as a step does: the draft
+  typed here posted first, the open record rewritten, so the panel's cursor follows); ⌘↓ / ⌘↑ and the footer's
+  chevrons move along it (`step` over `laneSpot`, which for an ask is the rail). No wrap. For an ask in ASKED OF YOU this
+  is narrower than 2.8's lane: ⌘↓ stops at the turn's last ask instead of going on to the next turn's group.
+- An entry: a mark (a tick in the done colour when done, else an 8 px ring; the shown one raised, medium, its mark an
+  accent disc when open), the ask's first line at 13 px, cut with an ellipsis. Done (`railDone`): closed, its answer
+  landed (`answered`), or an answer typed or picked that the sheet would carry (a draft that is not blank; never a
+  candidate's). No handle, no number, no blocking mark: each entry is a button whose tooltip and accessible name say
+  the ask whole, then its handle, level and state, and "current" on the shown one (`words.js` `railEntryWords`).
+- The bar, 4 px, fills in the done colour by the share done; its name and tooltip "3 of 7 answered" (`railBarWords`).
+- The one primary button, at the bottom (`primaryOf`): Reopen on an archived record (the restore of 2.5, "Reopening…"
+  while it waits); Promote on a candidate; Reopen on a closed ask, a lapsed one included; else "Paste N" (with
+  `ui.pasteIntoPrompt` off "Copy N"), N the answers the turn's sheet carries (`sheetCount`, Reader `copyAnswers`' rule
+  with the shown ask as its own), with the paste icon and a keycap "⌘↵"; a click does what ⌘Enter does (`pasteSheet`).
+  At 0 it is drawn off, its tooltip "Type an answer or pick an option first". Its ids are those of the buttons it
+  replaces (`dt-restore-`, `dt-promote-`, `dt-reopen-`), the paste's `dt-sheet-<id>`.
+
+### 9.2 The ask's header
+
+- The tile (`detailing.js` `tileOf`): 28 px, radius 7; its glyph the kind (`icons/kind-confirm`, `kind-decide`,
+  `kind-provide`; a 6 px dot for `do`, `review` and anything else); its colour the level while the ask waits on the
+  person (open, answered or deferred, not below the threshold): blocking in the blocked colour on its tint, needed in
+  accent; anything else dim. Its tooltip and accessible name (`words.js` `tileWords`): the level, the kind, then the
+  handle, the turn and the origin: "Blocking, a decision (Ask 15, turn 17, declared by the agent)"; a candidate's, with
+  no level of its own, "Unconfirmed, …".
+- The title: the ask's text as TEXT drew it (markdown, selectable, its links opening; its TextView keeps the id
+  `dt-text-<id>`), 18 px semibold, at most two lines of `t.ts(24)`: the box is cut at two lines, and when its text is
+  taller (`noteTitle`, from both heights `on_size_change` reports) a "…" covers the end of the second line and the box's
+  tooltip is the text whole (Herdr has no line clamp: `BUILD-NOTES-detail.md` 22.4).
+- Close: an icon, "Close" its name, "Close (Esc)" its tooltip. The header no longer shows the handle, the pill, the
+  facts, the state word, the session, the pane or the demo pill: the tile's and the rail's tooltips carry the first
+  ones; the session, the pane and "demo" are on no surface of the frame (the demo's acts still say "(demo) …").
+
+### 9.3 The body, this round
+
+Today's sections less TEXT (the title carries it), in one column with the message under them, as the narrow layout of
+2.2 has them (the column keeps its id `dt-left`), whatever the dialog's width: an ask is never drawn in two columns, so
+its answer box stays at its least (eight rows, `answerMinFrame`) and is never fitted to the column's free height
+(`twoCol()` is false for an ask; `fitAnswer`'s fitting stays for the two-column dialog it was made for, which no ask now
+reaches). The body opens at its top, the answer region: unlike 2.3, the marked passage is not scrolled into view. The
+next pieces replace the body by what `detailing.js` `bodyOf(it)` says it is: `"checklist"` (a checklist with a line),
+`"choice"` (`listing.js` `choicesOf` has options: its own, or Yes and No for a confirm), else `"free"`.
+
+### 9.4 The footer, and where each action lives now
+
+The status line on top, as before (with Reveal in Finder and Copy path after a link click); then, at the left, icons of
+30 px with a 1 px line, each a button whose word is its accessible name and its tooltip (`words.js` `FRAME_WORDS`,
+`frameTip`): Done, Defer, Not needed, Ask about this, More; at the right, previous and next (off at either end of the
+rail). An icon an ask has no use for is not drawn (as today's buttons were not). No key hints.
+
+| Today's action (2.5) | In the frame |
+|---|---|
+| Done | the footer's Done icon (`dt-done-<id>`) |
+| Defer ▾ (Tomorrow, In a week, Next session) | the Defer icon, which opens the same menu (`ddt-defer-<id>`; not on a candidate or a deferred ask, as before) |
+| Not needed (under ⋯) | the Not needed icon (`dt-dismiss-<id>`) |
+| Ask about this (under ⋯) | the Ask about this icon (`dt-ask-<id>`) |
+| Go to anchor; Resume session…; Transcript gone (under ⋯) | More (`ddt-more-<id>`), as before (`anchorItems`) |
+| Promote on a suggestion | More: Promote |
+| Reopen on a deferred ask | More: Reopen |
+| Copy (TEXT's) | More: Copy the text |
+| Promote on a candidate; Reopen on a closed ask; Reopen on an archived record | the rail's primary button |
+| ⌘Enter, the turn's answers | ⌘Enter as before, and the rail's primary button |
+| ← prev, next → (the header) | the footer's chevrons, ⌘↓ / ⌘↑, and a click on a rail entry |
+| Esc (the header's) | the header's close icon; Esc as before |
+| the option chips, the answer box, Paste answer, Paste image, an attachment's Reveal and Remove, Copy (WHAT TO DO, QUOTE, the message), around and whole, the sub-rows (QUESTIONS ABOUT IT, an earlier ask) | in the body, as before |
+
+More is a fifth icon the proposal's footer does not have: without it Go to anchor, Resume session, a suggestion's
+Promote, a deferred ask's Reopen and Copy the text would have no place. Its icon (`icons/more.svg`, three dots) is not
+in Asks-UX.md 3's table.
+
+### 9.5 Size
+
+An ask opens in pixels (`detailing.js` `detailSpec` with `kind: "ask"`, `askSize`): 860 wide (the board's), and a
+height estimated from what this round draws: the title's lines (one or two), WHAT TO DO's lines (the summary's at 84
+characters to a line, then the checklist's), the option chips' rows, the answer box at its least for an ask that takes
+an answer (else the section that says why not), the quote (at most four lines), the foot line, the header and the
+footer, every text height at the text scale; between 430 and 720 px (`FRAME.floor`, `FRAME.ceil`), the body scrolling
+when it is taller. The message under the parts is not counted. The estimate is all in `askSize` and `FRAME`, so the
+probe's second round (`BUILD-NOTES-detail.md` 22.6) can change the rule without touching the frame. detailSpec reads
+the ask from `p.item` and the scale from `p.scale`, neither of which goes into the props; without an item (the panel's
+`openDetail` gives none this round: panel.js is outside this piece) an ask opens 860 × 600 (`FRAME.guess`). A question,
+a pin or a branch keeps 0.6 × 0.75 of the window; a retarget keeps the size the dialog opened with (nothing resizes an
+open overlay), so the frame lays itself out in whatever it has.
+
+### 9.6 Not settled
+
+- Not seen drawn: everything above. Herdr's check builds the frame (a scratch copy whose main view is the dialog on a
+  demo ask passed `herdr-app check`), which shows that each call exists, not that it lays out or paints.
+- Whether the title's TextView takes the box's `line_height` (if it does not, the cut at two lines of 24 px may fall
+  inside a line); whether the tooltips show over a dialog; what VoiceOver reads (22.3).
+- The size: whether 860 px fits every window the owner uses, and how close the estimate comes to what is drawn.
+- Whether More, a fifth icon, should stay, and whether each of its items belongs there.
+- The rail of an ask outside ASKED OF YOU (a fold's asks, whatever their turn) is this piece's reading of the rule.
