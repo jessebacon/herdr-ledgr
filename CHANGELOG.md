@@ -4,7 +4,21 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### A checklist as separate lines (2026-12-08)
+### The sidebar boards with fewer words (2026-12-08)
+
+- Design only, no code (`chartr/B-01/P-0010`): the two proposed sidebar boards are redrawn as revision 2 on the
+  owner's canvas and `docs/design/Asks-UX.md` section 4 describes them. The rule was the dialog's, fewer words and no
+  mark that needs explaining, so the boards invent none: they reuse today's level markers and the dialog boards'
+  tick, progress bar, segmented bar, star and Paste button.
+- The first draft of the spec put a small kind tile on every row. The drawer stopped before writing: the dialog
+  boards teach only two kind glyphs and none exists for `do`. Five kinds would be five glyphs to learn, so the
+  sidebar has no kind tile; the kind and the handle are in the marker's tooltip.
+- Proposed with them: the threshold menu leaves the panel for Settings. One request is shown cut at two lines; Herdr
+  has no line clamp, so a build caps the height and draws the ellipsis itself.
+- The document also says what of section 5 is built (the option's consequence, the checklist's lines, the confirm's
+  yes or no) and what Probe P2 read. Not seen drawn by the lead or the drawer; the owner's pick is asked.
+
+### cdc7524: a checklist as separate lines
 
 - 4f552c7 (merged as 8f3e5f5; `chartr/B-01/P-0002`, `docs/design/Asks.md` 17): `declare_asks` takes `checklist`, an
   optional list of strings on an item, one short line per need. Each line is squashed to one line and cut at 160
