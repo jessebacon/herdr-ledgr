@@ -162,8 +162,8 @@ beside it).
   tools or builds, even when it writes "I need"; the quote is the one or two sentences that make the
   ask. Each ask carries a summary: exactly what you are to do, readable without the reply.
   Its text and summary are in the user's words with the request first, an id of the agent's own
-  only after a name, in brackets; related needs are one ask per decision, with a numbered checklist
-  in its summary.
+  only after a name, in brackets; related needs are one ask per decision, one short line each in its
+  checklist (a numbered list in the summary, in a block).
   Extracted only as a guess: a turn with no ledgr tool call and no block goes to the provider
   (Claude Haiku by default), and what it finds is unconfirmed, never counted, until the agent
   declares it, you promote it, or the next turn ends; the next prompt names them to the agent. The
@@ -527,7 +527,7 @@ adding it):
 
 - **Claude Code hooks** in each Claude settings file the person chooses (the entries above). Outside
   a Herdr terminal (`HC_TERMINAL_ID` unset) they do nothing. Their only output into the model's
-  context is the instruction (about 828 words for `ledgr`, 766 for `both`, none for `prose`), a
+  context is the instruction (about 829 words for `ledgr`, 767 for `both`, none for `prose`), a
   note naming unconfirmed asks (95 words and a line an ask, at most 8), and, with
   `extract.belowThreshold` drop at threshold `blocking`, 32 words saying only blocking items are kept,
   at the moments listed under The hooks; in an off space the three-line off text, once.

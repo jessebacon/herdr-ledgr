@@ -4,7 +4,33 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### An option can say what it leads to, and what Herdr lets a dialog draw (2026-12-08)
+### A checklist as separate lines (2026-12-08)
+
+- 4f552c7 (merged as 8f3e5f5; `chartr/B-01/P-0002`, `docs/design/Asks.md` 17): `declare_asks` takes `checklist`, an
+  optional list of strings on an item, one short line per need. Each line is squashed to one line and cut at 160
+  characters (`ledgr_asks.py` `MAX_CHECKLIST_LINE`, `config.js` `LIMITS.checklistLine`); the first 8 are kept. A line
+  that is not a string or is blank is dropped with a note, so is a checklist of one line (it is the ask itself), and
+  a value that is not a list is left out with a note; nothing is refused. An empty list removes the item's checklist,
+  no key keeps it. It travels on the event's ask, the turn file and the Stop's re-emit (`tool_asks`) into the store
+  item's `checklist` (`store.js` `checklistOf`); `snapshot.json` leaves it out, a model event sets none, and the block
+  and the extractor never read it. A result's item row carries `checklist`, the number of lines.
+- The answer to a checklist ask stays one draft: `1. <answer>` per line answered, then any other words. The store's
+  draft, the answer sheet and the landing parser are unchanged.
+- The words: the checklist paragraph of both instruction files ends "and its checklist holds them, one short line each
+  (in a block: a numbered list in the summary)", 829 words for `ledgr` (828) and 767 for `both` (766); the
+  `declare_asks` description says "one line each in its checklist", 1,368 characters (1,378); the server's
+  instructions are unchanged. The corpus: 53 cases at 15 (2 new, failing at 14).
+- In the same commit as these documents, `listing.js` `checklistOf(it)` (an agent ask's checklist lines, trimmed) and
+  `todoOf(it)` (the summary, then the lines as a numbered list): the dialog's WHAT TO DO draws `todoOf`, because the
+  summary need not repeat the lines and nothing else drew them, so a checklist shows in today's dialog. The row's
+  tooltip still shows the summary alone; rows and fields per line come with a later piece.
+- Not seen: any agent declaring a checklist in a live session; anything drawn. Not installed.
+- The lead's run on the merged tree: hooks 303, store 2,417 (2,375), writer 1,226, no keystrokes 1,200, nav 364,
+  list 747 (737), detail 1,901 (1,898), settings 956, seams 240, MCP 363 (342), the corpus 53 of 53 at 15, the
+  installer's test 395, `herdr-app check` of `mods/ledgr` passing. One of the builder's `test_mcp.py` runs failed 4
+  checks in the off-space section, which this change does not touch, and passed on every rerun: not investigated.
+
+### 27ef26a: an option can say what it leads to, and what Herdr lets a dialog draw
 
 - c052e23 (merged as fee22c6; `chartr/B-01/P-0001`, `docs/design/Asks.md` 16): an option of `declare_asks` is its
   label, as before, or `{label, leads_to}` with one line on what choosing it leads to. After the tool, `options` stays

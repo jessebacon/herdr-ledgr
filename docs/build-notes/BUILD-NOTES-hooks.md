@@ -1075,3 +1075,7 @@ corpus is invented. Python side only; nothing in the store, the writer or the pa
   revises one ask and withdraws the rest with `resolve_asks`; the summary's limit stays 1,000 characters
   (`MAX_SUMMARY`, `LIMITS.summary`), so a long checklist must be terse or split; not seen: any agent's ask written under
   the new rules.
+- Changed since: 4f552c7 (`Asks.md` 17) moved the checklist out of the summary for a declared ask. The paragraph now
+  ends "and its checklist holds them, one short line each (in a block: a numbered list in the summary)", the
+  `declare_asks` description's sentence and `MANY_ASKS_NOTE` say "one line each in its checklist" (829 and 767 words,
+  1,368 characters), and a block still takes a numbered list in its summary.

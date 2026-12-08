@@ -682,10 +682,10 @@ also say to act on every warning a result carries. The `declare_asks` descriptio
 call adds and to end with the pointer line only when the call returns one; the `repeat_of` property
 names what it does to an open, an unconfirmed and a closed ask; the `resolve_asks` description names
 its results and that it withdraws a declared item or closes an unconfirmed one; the `open_asks`
-description names the states, who recorded each ask, the unconfirmed ones and the closed. Sizes: the `ledgr` wording 828 words, `both` 766 (`wc -w`; 757 and 695 before the checklist rule, 687 and 625 before the plain-words rule, 596 and 534 before 2026-12-07); the server's
+description names the states, who recorded each ask, the unconfirmed ones and the closed. Sizes: the `ledgr` wording 829 words, `both` 767 (`wc -w`; 828 and 766 before the checklist's lines got their own field, 757 and 695 before the checklist rule, 687 and 625 before the plain-words rule, 596 and 534 before 2026-12-07); the server's
 instructions 2,362 characters (443 words), inside the 4,096 Claude Code keeps and over the 2,048 it kept
 before v2.1.296, where its last sentences would be cut (`test_mcp.py` holds it under 4,096); the
-`declare_asks` description 1,378 characters (1,268 before the checklist sentence), `resolve_asks` 572, `open_asks` 397. A running session gets
+`declare_asks` description 1,368 characters (1,378 before the checklist's lines got their own field, 1,268 before the checklist sentence), `resolve_asks` 572, `open_asks` 397. A running session gets
 the new wording at its next SessionStart (a new session, `/clear`, resume or compact), and the server's
 texts after `/mcp` or a resume; the hooks print a wording again only when the mode changes.
 
