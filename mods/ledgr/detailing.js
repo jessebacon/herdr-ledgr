@@ -3,7 +3,8 @@
 // exactly as stored through a markdown TextView, and the close rules: which staging results close the
 // dialog, how its closed record merges into shared("ledgr.detail"), and the Conclude text it keeps in
 // localStorage. Since 2026-12-08 also the ask's frame's pure parts (Detail.md 9): the body an ask is drawn with
-// (bodyOf), its size in px (FRAME, askSize, detailSpec's for an ask), the rail (railOf, railDone), the count the
+// (bodyOf), its answer field's rows (ANSWER_FIELD, fieldRows; Detail.md 10), its size in px (FRAME, askSize,
+// detailSpec's for an ask), the rail (railOf, railDone), the count the
 // primary button pastes (sheetCount) and the header's tile (tileOf). Imports nothing (no herdr, no gpui, no other
 // module of the mod: opener.js and attach.js load it and their tests copy it alone): it loads in Node
 // (bin/tests/test_detail.mjs) as in Herdr. Not an engine file.
@@ -92,46 +93,6 @@ export function settingsSpec(p = {}) {
 export const twoColumns = (width) => Number(width) >= DETAIL.twoColumnsAt;
 export const leftWidth = (width) => Math.round(Math.max(DETAIL.minWidth, Number(width) || 0) * DETAIL.leftShare);
 
-// An open ask's answer box (2026-11-23): the left column's main region, as tall as the column leaves free,
-// at least minRows rows of its text (12.5 px times the text scale, a row taken as rowEm of that: generous, so
-// the rows the textarea is told never overflow the height it is given), past that it scrolls inside. In a
-// short column (the minimum over shortShare of the column's height: a small window, a large text scale) the
-// minimum is that share instead, never under floorRows rows. frame: the bordered frame's padding and border
-// (views.js answerBox: py 5, border 1); inner: the textarea's own padding (not known: an estimate, used only
-// for the rows it is told). margin: what is left free under the column's content, so filling it exactly never
-// shows a scrollbar. hysteresis: a growth smaller than this is not made (no relayout for a pixel); a shrink always is.
-export const ANSWER_BOX = { minRows: 8, floorRows: 3, shortShare: 0.6, size: 12.5, rowEm: 1.7, frame: 12, inner: 8, margin: 2, hysteresis: 4 };
-export const answerRowPx = (scale = 1) => ANSWER_BOX.size * (Number(scale) > 0 ? Number(scale) : 1) * ANSWER_BOX.rowEm;
-const rowsPx = (n, scale) => Math.round(n * answerRowPx(scale) + ANSWER_BOX.frame + ANSWER_BOX.inner);
-
-// The frame's least height in px: minRows rows, or in a short column (col: its height, 0 when not measured
-// yet) shortShare of it, never under floorRows rows.
-export function answerMinFrame(scale = 1, col = 0) {
-  const min = rowsPx(ANSWER_BOX.minRows, scale);
-  if (!(Number(col) > 0) || min <= col * ANSWER_BOX.shortShare) return min;
-  return Math.max(rowsPx(ANSWER_BOX.floorRows, scale), Math.round(col * ANSWER_BOX.shortShare));
-}
-
-// The frame's height in px from what the dialog measured (detail.js fitAnswer): col, the left column's height;
-// used, everything in it but the frame (its padding, the parts above and below, the ANSWER section's title,
-// hint row and the gaps). The free height less the margin, at least answerMinFrame; current (the height drawn
-// now) is kept only while it still fits and is under the hysteresis short of it (review fix 7.8: a column a
-// pixel shorter shrinks the frame at once, so it never overhangs), and is at least the minimum. Nothing
-// measured yet: current, else the minimum.
-export function answerFrame({ col = 0, used = null, scale = 1, current = null } = {}) {
-  const min = answerMinFrame(scale, col);
-  const cur = Number.isFinite(current) && current > 0 ? Math.round(current) : null;
-  if (!(Number(col) > 0) || !Number.isFinite(used) || used < 0) return cur !== null && cur >= min ? cur : min;
-  const want = Math.max(min, Math.floor(col - used - ANSWER_BOX.margin));
-  if (cur !== null && cur >= min && cur <= want && want - cur < ANSWER_BOX.hysteresis) return cur;
-  return want;
-}
-
-// The rows the textarea is told for a frame of that height (TextareaState set_rows: should Herdr size it by
-// its rows rather than by the height it is given, it still fills about the frame), at least floorRows.
-export const answerRows = (frame, scale = 1) =>
-  Math.max(ANSWER_BOX.floorRows, Math.floor((Number(frame) - ANSWER_BOX.frame - ANSWER_BOX.inner) / answerRowPx(scale)));
-
 // ── the ask's frame (2026-12-08, docs/design/Asks-UX.md 3; Detail.md 9) ─────────────────────────────────────
 // One dialog for every ask: a rail at the left listing the turn's asks, the ask's header (a tile, the request as its
 // title, close), the body, and a footer of icons. What it is built from, pure, so the probe's second round
@@ -154,43 +115,54 @@ export function bodyOf(it) {
   return "free";
 }
 
+// The answer field (2026-12-08, chartr P-0006; Detail.md 10): a textarea that grows with its text between two row
+// counts, then scrolls (TextareaState set_auto_grow). It starts at one row, beside the body that carries the answer
+// (a choice's options, a checklist's lines), and at three for a free ask, where it is the whole answer; it grows to
+// eight. fieldRows(it): {min, max} for that ask.
+export const ANSWER_FIELD = Object.freeze({ minRows: 1, freeRows: 3, maxRows: 8 });
+export const fieldRows = (it) => ({ min: bodyOf(it) === "free" ? ANSWER_FIELD.freeRows : ANSWER_FIELD.minRows, max: ANSWER_FIELD.maxRows });
+
 // The frame's size in px (the board: 860 × 430; BUILD-NOTES-detail.md 22.1: an overlay takes pixels and nothing
 // resizes an open one, so the height is chosen before it opens). width: the board's; rail: the rail's width; floor
 // and ceil: the least and the most height (a script cannot read the window's size, so the most is a number that fits
 // a laptop's window); guess: the height when the opener gives no ask. The rest are the estimate's parts at text scale
-// 1, in px: head, the header's padding and the gap under it; title, one line of the title (two at most, titleChars
-// to a line); foot, the footer; pad, the body's padding; gap, between the body's parts; section, a section's title;
-// line, a line of the body's text (lineChars to a line; a quote at most quoteLines); chips, a row of option chips
-// (chipsPerRow to a row); answer, the ANSWER section less its box (its title, the attachments row, the hint row);
-// result, the section an ask that takes no answer shows instead (UNCONFIRMED, RESULT, ARCHIVED); stamp, the foot line.
+// 1, in px (Detail.md 10.6): head, the header's padding and the gap under it; title, one line of the title (two at
+// most, titleChars to a line); foot, the footer; pad, the body's padding; gap, between the body's parts; explain, a
+// line of the agent's explanation (explainChars to a line); quote, the quote line; line, a line of the checklist
+// (lineChars to a line); chips, a row of option chips (chipsPerRow to a row); field, the answer field at one row, and
+// fieldRow, each row more (fieldChars to a row of the draft); result, what an ask that takes no answer shows instead
+// (an unconfirmed ask's words, a closed one's result, an archived one's).
 export const FRAME = { width: 860, rail: 248, floor: 430, ceil: 720, guess: 600, head: 34, title: 24, titleChars: 52, foot: 56,
-  pad: 24, gap: 12, section: 18, line: 19, lineChars: 84, quoteLines: 4, chips: 30, chipsPerRow: 4, answer: 92, result: 54, stamp: 14 };
+  pad: 24, gap: 12, explain: 21, explainChars: 76, quote: 32, line: 21, lineChars: 76, chips: 30, chipsPerRow: 4,
+  field: 36, fieldRow: 21, fieldChars: 70, result: 54 };
 
 // The lines a text takes at `per` characters to a line, each of its own lines at least one; none for no text.
 const linesOf = (text, per) => (String(text ?? "").trim() ? String(text).trim().split(/\r?\n/).reduce((n, l) => n + Math.max(1, Math.ceil(l.trim().length / per)), 0) : 0);
 
 // An ask's frame, {width, height} in px (detailSpec): the header with its title's lines (one or two), the body's
-// parts as this round draws them (WHAT TO DO with the summary's lines and the checklist's, the option chips' rows,
-// the answer box at its least for an ask that takes an answer, else the section that says why not, the quote, the
-// foot line), and the footer; every text height at the text scale. Between FRAME.floor and FRAME.ceil: a taller body
-// scrolls (the message under the parts is not counted; it scrolls into view). No ask: the guess.
+// parts as Detail.md 10 draws them (the explanation's lines, the quote line, the checklist's lines, the option chips'
+// rows, the answer field at the rows its draft takes, between fieldRows' least and most, for an ask that takes an
+// answer, else what says why not), and the footer; every text height at the text scale. Between FRAME.floor and
+// FRAME.ceil: a taller body scrolls (the whole reply, opened from the quote line, is not counted). No ask: the guess.
 export function askSize(it, { scale = 1 } = {}) {
   const F = FRAME, s = Number(scale) > 0 ? Number(scale) : 1;
   if (!isAsk(it)) return { width: F.width, height: F.guess };
   const px = (n) => n * s;
   const title = Math.min(2, Math.max(1, Math.ceil(squashed(it.text).length / F.titleChars)));
-  const summary = typeof it.summary === "string" ? it.summary.trim() : "", lines = checkLines(it);
+  const summary = typeof it.summary === "string" ? it.summary.trim() : "";
   const parts = [];
-  if (summary || lines) parts.push(px(F.section) + px(F.line) * (linesOf(summary, F.lineChars) + (lines ? lines + (summary ? 1 : 0) : 0)));
+  if (summary) parts.push(px(F.explain) * linesOf(summary, F.explainChars));
+  parts.push(px(F.quote));
+  if (checkLines(it)) parts.push(px(F.line) * it.checklist.filter((l) => typeof l === "string" && l.trim()).reduce((n, l) => n + linesOf(l, F.lineChars), 0));
   if (hasChoices(it)) {
     const n = Array.isArray(it.options) && it.options.length ? it.options.length : 2;
-    parts.push(px(F.section) + Math.ceil(n / F.chipsPerRow) * px(F.chips));
+    parts.push(Math.ceil(n / F.chipsPerRow) * px(F.chips));
   }
   const takes = !it.archiveFile && (it.status === "open" || it.status === "answered" || it.status === "deferred" || it.status == null);
-  parts.push(takes ? px(F.answer) + answerMinFrame(s) : px(F.result));
-  const quote = squashed(it.anchor?.quote);
-  if (quote) parts.push(px(F.section) + px(F.line) * Math.min(F.quoteLines, linesOf(quote, F.lineChars)));
-  parts.push(px(F.stamp));
+  if (takes) {
+    const rows = fieldRows(it), drafted = linesOf(it.draft, F.fieldChars);
+    parts.push(px(F.field) + (Math.min(rows.max, Math.max(rows.min, drafted)) - 1) * px(F.fieldRow));
+  } else parts.push(px(F.result));
   const body = F.pad + parts.reduce((a, b) => a + b, 0) + F.gap * (parts.length - 1);
   const h = F.head + title * px(F.title) + body + F.foot;
   return { width: F.width, height: Math.round(Math.min(F.ceil, Math.max(F.floor, h))) };

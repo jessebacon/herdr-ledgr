@@ -18,9 +18,9 @@ import { v_flex, h_flex, Input, Textarea, TextView, Popup } from "gpui-base";
 import { isClosed, itemVerdict } from "./store.js";
 import { manifestLines } from "./branch.js";
 import { confluenceMessage, extractConclusion, forkTurnOf, wrapperWords } from "./confluence.js";
-import { itemWords as H, paneWords as P, trunkWords, branchWords, stageLabels, FRAME_WORDS } from "./words.js";
+import { itemWords as H, paneWords as P, trunkWords, branchWords, stageLabels, FRAME_WORDS, BODY_WORDS, fieldTip, attachTip, NOTHING_TO_PASTE } from "./words.js";
 import { glyphOf, rowModel, BR_WORD, choicesOf } from "./listing.js";
-import { passageParts, mdVerbatim, hardBreaks, ANSWER_BOX, FRAME } from "./detailing.js";
+import { passageParts, mdVerbatim, hardBreaks, FRAME } from "./detailing.js";
 import { linkify, parseLink } from "./links.js";
 
 export const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
@@ -131,12 +131,15 @@ export function menuButton(host, t, key, label, items, o = {}) {
 // ── the ask's frame (2026-12-08, docs/design/Asks-UX.md 3; Detail.md 9) ─────────────────────────────────
 // An icon-only control: a plain div announced as a button, o.word its accessible name and o.tip its tooltip (the
 // word, with its key when it has one: words.js frameTip). 30 px square with a 1 px line, or o.bare (24 px, no line:
-// the header's close). o.disabled: half opacity, no click. The icon takes the control's text colour.
+// the header's close); o.size another side in px (the answer field's 28 px controls, 2026-12-08). o.disabled: half
+// opacity, no click. o.on: drawn pressed (the selected colour; the quote line's chevron while the reply is open).
+// The icon takes the control's text colour.
 export function iconButton(t, id, name, onClick, o = {}) {
-  const off = Boolean(o.disabled), n = o.bare ? 24 : 30;
+  const off = Boolean(o.disabled), n = Number(o.size) > 0 ? Number(o.size) : o.bare ? 24 : 30;
   return div().id(id).size(n).flex_none().flex().items_center().justify_center().rounded(6)
     .when(!o.bare, (el) => el.border_1().border_color(t.border))
     .text_color(t.muted).role("button").accessibility_label(String(o.word ?? "")).tooltip(String(o.tip ?? o.word ?? ""))
+    .when(Boolean(o.on), (el) => el.bg(t.selected).text_color(t.foreground))
     .when(off, (el) => el.opacity(0.5))
     .when(!off, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click((e, cx) => { cx.stop_propagation(); onClick(e, cx); }))
     .child(icon(name));
@@ -271,32 +274,30 @@ export function optionChips(host, t, it) {
   }));
 }
 
-// The answer (2026-11-23: the ask's main region): the Answer… box (host.answer, a TextareaState: Enter is
-// a new line, ⌘Enter stages the turn's answer sheet) the column's full width, then the row under it: how
-// the answer reaches the agent, and Paste answer (this ask's answer alone) at its right. o.frame: the
-// frame's height in px (detail.js fitAnswer: the column's free height, at least eight rows; the textarea
-// is given the frame's height less its padding and border, detailing.js ANSWER_BOX.frame); without it the
-// textarea's own rows size it. A click on the frame outside the textarea puts the keyboard in it
-// (o.onFrame); files dropped on it go to o.onDrop (on_drop: absolute paths; detail.js dropOnAnswer). o.below:
-// rows drawn between the box and the hint row (the attachments row, attachRow; fitAnswer measures the
-// section, so the box makes room for them).
+// The answer field (2026-12-08, chartr P-0006; docs/design/Asks-UX.md 3 part 4; Detail.md 10.4): today's answer box
+// (host.answer, a TextareaState that grows with its text, one or three rows to eight, then scrolls: detail.js
+// makeAnswer; Enter is a new line, ⌘Enter stages the turn's answer sheet) in one raised frame, the body's full width:
+// at its left the note icon (its tooltip what the field is and how an answer reaches the agent, the old hint's words:
+// words.js fieldTip), the textarea ("Add to your answer" its placeholder), then at its right o.attach (the attach
+// control, attachRow's) and Paste answer (this ask's answer alone, an icon, off until there is one); under the frame
+// o.chips (the attached images, attachRow's), when there are any. No label, no hint row. A click on the frame outside
+// the textarea puts the keyboard in it (o.onFrame); files dropped on it go to o.onDrop (on_drop: absolute paths;
+// detail.js dropOnAnswer). The icons sit in 30 px slots at the top, so they stay by the first line as it grows.
 export function answerBox(host, t, st, s, it, o = {}) {
   const paste = host.pasteOn(), L = stageLabels(paste), ans = host.answerOf(it);
-  const frame = Number.isFinite(o.frame) && o.frame > ANSWER_BOX.frame ? Math.round(o.frame) : 0;
+  const slot = (el) => div().h(30).flex_none().flex().items_center().child(el);
   return v_flex().id(`dt-answer-${it.id}`).w_full().gap(6)
-    .child(v_flex().id(`dt-answer-frame-${it.id}`).w_full().min_w(0).px(8).py(5).rounded(7).border_1().border_color(t.input).bg(t.background)
-      .when(frame > 0, (el) => el.h(frame).overflow_hidden())
+    .child(h_flex().id(`dt-answer-frame-${it.id}`).w_full().min_w(0).items_start().gap(10).pl(12).pr(3).py(3).rounded(6)
+      .border_1().border_color(t.border).bg(t.raised)
       .when(typeof o.onFrame === "function", (el) => el.on_click((e, cx) => o.onFrame(e, cx)))
       .when(typeof o.onDrop === "function", (el) => el.on_drop((ev, cx) => o.onDrop(ev, cx)))
-      .when(Boolean(host.answer), (el) => el.child(Textarea.new(host.answer).w_full()
-        .when(frame > 0, (x) => x.h(frame - ANSWER_BOX.frame))
-        .text_size(t.ts(12.5)).text_color(t.foreground))))
-    .children((Array.isArray(o.below) ? o.below : []).filter(Boolean))
-    .child(h_flex().id(`dt-answer-row-${it.id}`).w_full().gap(8).items_start()
-      .child(div().flex_1().min_w(0).pt(2).text_size(t.ts(10.5)).text_color(t.dim)
-        .child(`⌘Enter ${paste ? "pastes" : "copies"} the answers for turn ${it.anchor?.turn ?? "?"} (Enter starts a new line); pasting or dropping an image attaches it, as a picture or as its file's path; drafts reach the agent only that way, and Done only records it here.`))
-      .child(btn(t, `dt-copy1-${it.id}`, L.one, (_e, cx) => host.copyAnswer(it, s, cx),
-        { primary: Boolean(ans), disabled: !ans, tip: ans ? `${H(it)}'s answer alone: ${paste ? `pasted into the prompt in ${P(s?.terminal, "the pane")}, never sent` : `clipboard + focus ${P(s?.terminal, "the pane")}`}` : "Type an answer or pick an option first" })));
+      .child(slot(div().id(`dt-answer-icon-${it.id}`).flex_none().text_color(t.dim).role("image").accessibility_label(BODY_WORDS.field)
+        .tooltip(fieldTip(it.anchor?.turn, paste)).child(icon("note"))))
+      .child(host.answer ? Textarea.new(host.answer).flex_1().min_w(0).text_size(t.ts(14)).text_color(t.foreground) : div().flex_1().min_w(0))
+      .when(Boolean(o.attach), (el) => el.child(slot(o.attach)))
+      .child(slot(iconButton(t, `dt-copy1-${it.id}`, "paste", (_e, cx) => host.copyAnswer(it, s, cx), { size: 28, bare: true, word: L.one, disabled: !ans,
+        tip: ans ? `${L.one}: ${H(it)}'s answer alone, ${paste ? `pasted into the prompt in ${P(s?.terminal, "the pane")}, never sent` : `clipboard + focus ${P(s?.terminal, "the pane")}`}` : NOTHING_TO_PASTE }))))
+    .when(Boolean(o.chips), (el) => el.child(o.chips));
 }
 
 // A thumbnail (2026-11-23): image() of a path relative to the app's folder (gpui-kit.d.ts: the application
@@ -307,14 +308,18 @@ export function thumb(rel, w, h) {
   try { return image(rel).w(w).h(h); } catch { return null; }
 }
 
-// The row under the answer box (2026-11-23): one chip per image the answer names (detail.js attachRowFor: path,
-// name, rel, tw, th, sizeText, gone), with its thumbnail when rel is given (tw × th, fitted in detail.js), its
-// name, Reveal in Finder and Remove (its line out of the answer; the file stays); then Paste image (the
-// clipboard's image, as ⌘V in the box does when the clipboard holds no text; "Attaching…" while one is).
+// The images of an answer (2026-11-23; split in two 2026-12-08, Detail.md 10.4): {chips, attach}. chips: the row
+// under the answer field, one chip per image the answer names (detail.js attachRowFor: path, name, rel, tw, th,
+// sizeText, gone), with its thumbnail when rel is given (tw × th, fitted in detail.js), its name, Reveal in Finder and
+// Remove (its line out of the answer; the file stays); null when it names none. attach: the attach control at the
+// field's right, an icon (the clipboard's image, as ⌘V in the box does when the clipboard holds no text; drawn pressed,
+// its tooltip "Attaching…", while one is), the one place this file starts the clipboard's reader.
 export function attachRow(host, t, it, atts, o = {}) {
-  const id = it.id;
-  return h_flex().id(`dt-att-row-${id}`).w_full().flex_wrap().gap(6).items_center()
-    .children((atts ?? []).map((a, i) => {
+  const id = it.id, list = Array.isArray(atts) ? atts : [];
+  const attach = iconButton(t, `dt-att-paste-${id}`, "attach", (_e, cx) => host.pasteImage(id, cx), { size: 28, bare: true, on: Boolean(o.busy), word: BODY_WORDS.attach, tip: attachTip(Boolean(o.busy)) });
+  if (!list.length) return { chips: null, attach };
+  const chips = h_flex().id(`dt-att-row-${id}`).w_full().flex_wrap().gap(6).items_center()
+    .children(list.map((a, i) => {
       const th = a.rel ? thumb(a.rel, a.tw, a.th) : null;
       return h_flex().id(`dt-att-${id}-${i}`).flex_none().max_w(360).gap(6).items_center().px(5).py(3).rounded(6).border_1().border_color(t.border).bg(t.background)
         .when(Boolean(th), (el) => el.child(div().id(`dt-att-th-${id}-${i}`).flex_none().w(a.tw).h(a.th).rounded(4).overflow_hidden().child(th)))
@@ -324,9 +329,22 @@ export function attachRow(host, t, it, atts, o = {}) {
           .child(h_flex().gap(4)
             .child(chip(t, `dt-att-rev-${id}-${i}`, "Reveal", (_e, cx) => host.revealAttach(a.path, cx), { tip: "Show the file in Finder (open -R); nothing is launched" }))
             .child(chip(t, `dt-att-rm-${id}-${i}`, "Remove", (_e, cx) => host.removeAttach(id, a.path, cx), { tip: "Take its line out of the answer; the file stays in ledgr-data/attachments/" }))));
-    }))
-    .child(chip(t, `dt-att-paste-${id}`, o.busy ? "Attaching…" : "Paste image", (_e, cx) => host.pasteImage(id, cx),
-      { tip: "The image on the clipboard, saved as a PNG in ledgr-data/attachments/ and named in the answer (⌘V in the box does the same when the clipboard holds no text)" }));
+    }));
+  return { chips, attach };
+}
+
+// The quote line (2026-12-08, chartr P-0006; Asks-UX.md 3 part 2; Detail.md 10.3): one raised row, the quote icon in
+// accent (its name "The agent's words"), the agent's quoted sentence cut to one line (its tooltip the quote whole),
+// and at its right the chevron that opens the whole reply under it and closes it again (o.open: open now; drawn
+// pressed then; o.onToggle(cx)). It stands where QUOTE and the message column stood.
+export function quoteLine(t, id, text, o = {}) {
+  const line = String(text ?? "").replace(/\s+/g, " ").trim(), open = Boolean(o.open);
+  return h_flex().id(`dt-quote-row-${id}`).flex_none().w_full().h(t.ts(32)).pl(10).pr(4).gap(8).items_center().rounded(6).bg(t.raised)
+    .child(div().id(`dt-quote-icon-${id}`).flex_none().flex().items_center().role("image").accessibility_label(BODY_WORDS.quote).tooltip(BODY_WORDS.quote)
+      .child(icon("quote", t.accent)))
+    .child(div().id(`dt-quote-${id}`).flex_1().min_w(0).truncate().text_size(t.ts(13)).text_color(t.foreground).when(Boolean(line), (el) => el.tooltip(line)).child(line))
+    .child(iconButton(t, `dt-reply-${id}`, "chevron-down", (_e, cx) => { if (typeof o.onToggle === "function") o.onToggle(cx); },
+      { bare: true, on: open, word: open ? BODY_WORDS.replyOpen : BODY_WORDS.reply }));
 }
 
 // The Branch confirmation: the manifest BEFORE launch, the placement, the worktree toggle.
