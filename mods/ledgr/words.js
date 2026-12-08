@@ -240,6 +240,15 @@ export const NOTHING_TO_PASTE = "Type an answer or pick an option first";
 export const BODY_WORDS = Object.freeze({ field: "Add to your answer", attach: "Attach an image", quote: "The agent's words",
   reply: "Show the whole reply", replyOpen: "Hide the reply", around: "around", whole: "whole",
   copyReply: "Copy the reply", copyQuote: "Copy the quote", copySummary: "Copy the explanation" });
+// A choice's cards (2026-12-08, chartr P-0007; Asks-UX.md 3 part 3; Detail.md 13): on the surface only the option's
+// label and what choosing it leads to. recommended: the star's name and tooltip; picked: the tick's, on the picked
+// card. cardName: a card's accessible name, everything its look says (the label, its consequence, the star, the
+// tick). pickNoRoom: the status line when a pick would take the answer past its limit (nothing is changed then).
+export const CARD_WORDS = Object.freeze({ recommended: "Recommended by the agent",
+  picked: "Picked: the first line of your answer. Click the card again to take it back." });
+export const cardName = (label, { leads = "", recommended = false, picked = false } = {}) =>
+  [`${label}${leads ? `: ${leads}` : ""}`, recommended ? CARD_WORDS.recommended : "", picked ? "Picked" : ""].filter(Boolean).join(". ");
+export const pickNoRoom = (label, max) => `“${label}” not picked: your answer would pass ${max} characters. Shorten what you typed first.`;
 // The answer field's icon's tooltip: what the old hint under the box said, less the image's (the attach control's).
 export const fieldTip = (turn, paste = true) => `${BODY_WORDS.field}: what you type, or the option you pick, is your answer. ⌘Enter ${paste ? "pastes" : "copies"} the answers for turn ${turn ?? "?"} (Enter starts a new line); answers reach the agent only that way, and Done only records it here.`;
 // The attach control's tooltip (the clipboard's image, as Paste image did; the other ways an image arrives).

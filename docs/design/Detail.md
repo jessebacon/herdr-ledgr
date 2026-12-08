@@ -1457,7 +1457,7 @@ Today's answer box, drawn anew and sized by its text; how it works is unchanged 
   at `LIMITS.answer` (`cutDraft`, an image's line whole), ⌘Enter's line break taken back (`unbreak`), ⌘Enter pastes the
   turn's answers (the `btw` command or the textarea's own ⌘ submit, one paste, `pasteSheet`), and an image's path that
   arrives whole in one change is taken in (`pathsIn`). An option picked is the draft, as before (what is pasted is the
-  draft).
+  draft). Since section 13 (2026-12-08) a picked card is the draft's first line and the field shows the rest.
 - Drawn (`views.js` `answerBox`): `dt-answer-<id>` holds the frame `dt-answer-frame-<id>`, raised, a 1 px line, radius 6,
   the body's full width, with no height of its own: at its left the `note` icon in dim (`dt-answer-icon-<id>`, its name
   "Add to your answer", its tooltip what the old hint said: `words.js` `fieldTip`); the textarea at 14 px; at its right,
@@ -1485,7 +1485,8 @@ are stubs:
 
 - `body-choice.js` `choiceBody(host, t, it, o)`: `dt-choice-<id>` holding today's option chips (`views.js`
   `optionChips`: a click makes the option the draft; the recommended one "(rec.)"; the draft's in accent; a candidate's,
-  a closed and an archived ask's shown, never picked), no OPTIONS label. No choices: nothing.
+  a closed and an archived ask's shown, never picked), no OPTIONS label. No choices: nothing. Replaced on 2026-12-08
+  by the cards of section 13, where a pick is the draft's first line and the field holds the rest.
 - `body-checklist.js` `checklistBody(host, t, it, o)`: `dt-checklist-<id>`, a row per line (`listing.js`
   `checklistOf`): its number in dim, then the line whole at 14 px (markdown, selectable, its links to `o.onLink`, the
   dialog's handler), never cut, since the summary need not repeat the lines; then, when the ask also has choices (a
@@ -1783,3 +1784,103 @@ untouched). The below-threshold line's tooltip says "set in Settings". The panel
   The legacy files predate retention's items files and are not known to exist on any install.
 - The bar counts the turn's cards and lines; answers typed on asks below the threshold are pasted (and counted by the
   button) but are not on the bar, so the button can say more than the bar.
+
+## 13. Answers as cards (2026-12-08, chartr P-0007; `docs/design/Asks-UX.md` 3 part 3)
+
+An ask with choices (its own options, or Yes and No for a confirm that names none: `listing.js` `choicesOf`) is
+answered by picking a card. It replaces the choice body's stub of 10.5 (the option chips); the frame (9), the rest of
+the body (10) and a checklist's body are unchanged, and a checklist that also has options keeps the stub's chips.
+Built: `BUILD-NOTES-detail.md` 28. Nothing of it is seen drawn.
+
+```
+┌ Tonight, after the deploy ────────┐  ┌ Thursday night ☆ ──────────── (✓) ┐
+│ Done before midnight.             │  │ A quieter night, after the backup. │  (the picked one: an accent line)
+└───────────────────────────────────┘  └────────────────────────────────────┘
+┌ Next Tuesday ─────────────────────┐
+└───────────────────────────────────┘   (a third: a second row, its cell beside it empty)
+[/ the rest of the answer, typed here                                   [+] [>] ]
+```
+
+### 13.1 A card
+
+`body-choice.js` `choiceBody(host, t, it, o)`: `dt-choice-<id>`, rows of two (`dt-cards-<id>-<row>`, 12 px apart,
+`items_stretch`, so a row's two cards are as tall as its taller), each card `dt-card-<id>-<i>` (i the choice's
+place), a last card alone beside an empty cell of the same width. A card (the board's): raised, radius 8, padding 14,
+a 1 px line; its label at 15 px semibold (`-label`); after it, on the one the agent recommends, the `star` icon in
+accent (`-star`, its tooltip and name "Recommended by the agent"); then, under the label at 13 px muted, what choosing
+it leads to (`-leads`), from the store's `leadsTo` (`detailing.js` `leadsOf`: used only when it is as long as the
+options, each squashed to one line; `""`, none, no second line; a confirm's implied Yes and No have none). The label is
+plain text (not markdown), wrapping as long as it needs.
+
+Picked: the line in accent and the background `selected` (the line keeps its 1 px, so nothing moves), and at the end
+of the label's line the tick (`-tick`): an 18 px accent disc holding the `done` mark at 12 px in `accent_foreground`,
+its tooltip and name "Picked: the first line of your answer. Click the card again to take it back." The disc sits
+inside the card's corner, as the board draws it, so a scroll area cannot cut it (`BUILD-NOTES-detail.md` 22.5's open
+question does not arise).
+
+A card is a plain element announced as a button (`role("button")`), its accessible name everything its look says
+(`words.js` `cardName`: "Spelt: A lighter loaf.. Recommended by the agent. Picked"); a click goes to the dialog's
+`pickChoice`. A candidate's, a closed or dismissed ask's and an archived record's cards are drawn the same way, the one
+their draft names drawn picked, with no click, no hover and no button role.
+
+### 13.2 The draft, the card and the field
+
+An ask's answer stays one draft string (the store's `draft`), so the store, the writer, the answer sheet, the landing
+parser, the rail's done, the Paste buttons and the panel are unchanged. A picked card is the draft's first line; what
+the person types in the answer field is the rest.
+
+- The seam (`detailing.js`, pure): `draftParts(it, draft)` gives `{head, rest}` and `draftJoin(it, head, rest)` the
+  draft, both going by `bodyOf(it)` through `SPLITTERS`, one `{parts, join}` per body. A choice's head is the draft's
+  first line when that line is exactly one of its choices (`choiceLabels`, `choicesOf`'s reading, held equal to it by
+  the tests) and is either the whole draft or followed by a line break and more; the rest is what follows. So "Spelt"
+  and "Spelt\nwith a long rise" pick Spelt; "Spelt, please", " Spelt", "spelt" and "Spelt\n" pick nothing (the last
+  because it would come back as "Spelt" and lose its break). A free ask, and a checklist until its piece fills its
+  entry, has no head: the whole draft is the rest. join is the head alone, the rest alone, or the two on lines of their
+  own. Every splitter keeps three rules: an empty head joins to the rest unchanged; `draftJoin` of `draftParts(d)` is
+  `d` for every string (nothing typed by hand is lost or doubled); a head put in comes back out with its rest.
+- The field (`detail.js`): made with the draft's rest (`makeAnswer`), and the head it follows kept in `fieldHead`. A
+  change writes `draftJoin(it, fieldHead, the field's text)`; the cut at `LIMITS.answer`, ⌘Enter's stray line break
+  (looked for in the field's text, then the draft put back with its head: `unbreak`), the image's path taken in
+  (`pathsIn`, on the whole draft) and the draft posted (`typeDraft`) work on the whole draft as before. A change from a
+  field a move left behind writes nothing.
+- A click on a card (`pickChoice`): the card becomes the head and the field's text is kept after it; a click on the
+  card already picked takes it back (the field's text alone is the draft). Picking another card replaces the head. A
+  pick that would take the draft past `LIMITS.answer` is not made, and the status line says so (`pickNoRoom`): a pick
+  never cuts what was typed.
+- A whole draft written (`setDraft`: an image's line added or removed, `detail:answer:<text>`): the field shows it less
+  the head it follows when the draft still begins with that head, else the draft's own head; a field with no head
+  keeps none, so a line typed by hand that is exactly a choice stays in the field where it was typed (no card is drawn
+  picked for it) instead of jumping into a card under the caret. When the field is made again (a move back, a reopen)
+  the draft as stored decides: that line then shows as the picked card, the answer the same.
+- Commands: `detail:pick:<n>` and the panel's `pick:<h>:<n>` pick (never take back), keeping the field's text; on a
+  body that is not a choice (a checklist's chips) they make the option the whole draft, as before. `detail:answer:<text>`
+  is the whole draft.
+- Attachment lines are the field's text: an image attached with a card picked goes under the card's line, after the
+  words, and Remove takes it out the same way.
+
+### 13.3 Size
+
+`detailing.js` `askSize` counts a choice's cards in place of the chips' rows (`FRAME`): rows of `cardsPerRow` (2)
+`cardsGap` (12) apart, each as tall as its tallest card: `cardPad` (30, the padding and the line), the label's lines
+(`cardLabel` 20, `cardLabelChars` 24 to a line), and with a consequence `cardGap` (6) and its lines (`cardLine` 18,
+`cardLineChars` 36); text heights at the text scale. The field counts the lines of what it shows (the draft less a
+picked card's line). A checklist with options still counts its chips' row.
+
+### 13.4 Words on the surface
+
+The options' labels and their consequences; nothing else. The star, the tick, the picked state and "Recommended by the
+agent" are a tooltip or an accessible name; the stub's "(rec.)" is gone.
+
+### 13.5 Not settled
+
+- Not seen drawn: everything above. `herdr-app check` built the cards on scratch copies (two options with consequences,
+  three, four with some consequences, a card picked, a confirm's Yes and No, a candidate, an archived record), each also
+  failing with a bogus method in a card, its tick, its star or its consequence line, so the check reached them. That
+  shows each call exists, not how it lays out or paints.
+- Whether `items_stretch` gives a row's two cards one height, and whether a long label wraps inside its card beside the
+  star and the tick (its box has `min_w(0)`).
+- The cards are plain elements announced as buttons, their picked state in their accessible name; a `Toggle` would
+  announce it natively (`BUILD-NOTES-detail.md` 28.3).
+- A line typed by hand that is exactly a choice is the field's while the dialog is open and the card's once the field is
+  made again; the answer is the same either way.
+- A pick that does not fit is refused, not cut; whether the owner prefers the cut is not asked.

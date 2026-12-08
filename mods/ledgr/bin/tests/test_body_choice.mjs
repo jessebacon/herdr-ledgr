@@ -1,11 +1,12 @@
-// ledgr's ask dialog, the body of a choice (body-choice.js; docs/design/Detail.md 10.5), under Node, self-contained:
-// it copies the mod's .js files into a scratch folder with stub `herdr`, `gpui-kit` and `gpui-base` modules (an element
+// ledgr's ask dialog, the body of a choice (body-choice.js; docs/design/Detail.md 13), under Node, self-contained: it
+// copies the mod's .js files into a scratch folder with stub `herdr`, `gpui-kit` and `gpui-base` modules (an element
 // method gpui-kit.d.ts does not declare throws, when the typings are found) and checks choiceBody(host, t, it): the
-// ask's choices (its own options, the recommended marked; Yes and No for a confirm that names none) as today's chips
-// with no section label, a click making the option the draft (host.setDraft), a candidate's, a closed and an archived
-// ask's shown and never picked, nothing for an ask with no choices, the drawn one agreeing with detailing.js bodyOf,
-// every text size through the theme's scale. A file of its own so the cards (Asks-UX.md 3 part 3) can replace the stub
-// beside the checklist's work.   node tests/test_body_choice.mjs
+// ask's choices (its own options; Yes and No for a confirm that names none) as cards, two to a row and more wrapping,
+// each its label and, where the ask carries one, what choosing it leads to (leadsTo), a star with its tooltip on the
+// recommended one; the picked card (host.answerHead, else the draft's head) outlined in accent with its tick; a click
+// going to host.pickChoice; a candidate's, a closed and an archived ask's cards drawn and taking no click; nothing for
+// an ask with no choices; the drawn one agreeing with detailing.js bodyOf; the words on its surface and in its
+// accessible names; every text size through the theme's scale.   node tests/test_body_choice.mjs
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -51,6 +52,9 @@ export function el(kind, extra = {}) {
     if (k === "tooltip") return (v) => { t._tip = v; return p; };
     if (k === "text_color") return (v) => { t._color = v; return p; };
     if (k === "border_color") return (v) => { t._border = v; return p; };
+    if (k === "bg") return (v) => { t._bg = v; return p; };
+    if (k === "accessibility_label") return (v) => { t._label = v; return p; };
+    if (k === "role") return (v) => { t._role = v; return p; };
     if (k === "text_size") return (v) => { R().sizes.push(v); return p; };
     if (k.startsWith("on_")) return (f) => { t._h[k] = f; return p; };
     return () => p;
@@ -70,59 +74,126 @@ const UI = () => globalThis.__ui;
 const fresh = () => { globalThis.__ui = { ids: new Map(), md: new Map(), sizes: [] }; };
 const texts = (node, out = []) => { if (node == null) return out; if (typeof node === "string") { out.push(node); return out; } if (node._md) out.push(node._md); for (const k of node._kids ?? []) texts(k, out); return out; };
 const kidIds = (n) => (n?._kids ?? []).map((k) => k?._id ?? null);
+const svgsIn = (node, out = []) => { if (node && typeof node === "object") { if (node._kind === "svg") out.push(node._src); for (const k of node._kids ?? []) svgsIn(k, out); } return out; };
 const colorOf = (k) => "#" + ([...String(k)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) & 0xffffff).toString(16).padStart(6, "0");
 
 try {
   const B = await import(`${dir}/body-choice.js`), D = await import(`${dir}/detailing.js`), W = await import(`${dir}/words.js`);
   const { withScale } = await import(`${dir}/config.js`);
   const T = (scale = 1) => withScale(new Proxy({}, { get: (_t, k) => (typeof k === "string" ? colorOf(k) : undefined) }), scale);
-  const picks = [], host = { setDraft: (it, text, cx) => { picks.push([it.id, text, cx]); } };
+  const picks = [];
+  // The dialog as the cards see it: what is picked now (answerHead), and a click (pickChoice).
+  const host = (head = null) => ({ answerHead: head === null ? undefined : () => head, pickChoice: (it, label, cx) => { picks.push([it.id, label, cx]); return true; } });
   const ask = (o = {}) => ({ id: "rq_b1", direction: "agent_to_human", status: "open", level: "needed", kind: "decide", text: "Which flour for the rye loaf?",
     anchor: { sessionId: "s1", turn: 4 }, ...o });
-  const draw = (it, scale = 1) => { fresh(); return B.choiceBody(host, T(scale), it, {}); };
+  const draw = (it, h = host(""), scale = 1) => { fresh(); return B.choiceBody(h, T(scale), it, {}); };
+  const node = (id) => UI().ids.get(id);
+  const card = (i, id = "rq_b1") => node(`dt-card-${id}-${i}`);
 
   A.equal(typeof B.choiceBody, "function", "body-choice.js exports choiceBody"); A.equal(B.choiceBody.length, 3, "choiceBody(host, t, it, o)");
-  // An ask with options of its own: one element, its chips, the recommended one marked; no section label.
-  { const it = ask({ options: ["Rye", "Spelt"], recommended: "Spelt" }), out = draw(it);
+  // Two options, a consequence on each, the second recommended: one row of two cards.
+  { const it = ask({ options: ["Rye", "Spelt"], recommended: "Spelt", leadsTo: ["A dense, sour loaf.", "A lighter, nutty loaf."] }), out = draw(it);
     A.equal(D.bodyOf(it), "choice", "detailing.js bodyOf: a choice");
     A.equal(out.length, 1, "one element"); A.equal(out[0]._id, "dt-choice-rq_b1");
-    A.deepEqual(kidIds(out[0]), ["dt-opts-rq_b1"], "holding today's option chips");
-    A.deepEqual(kidIds(UI().ids.get("dt-opts-rq_b1")), ["dt-opt-rq_b1-0", "dt-opt-rq_b1-1"], "a chip per option");
-    A.deepEqual(["dt-opt-rq_b1-0", "dt-opt-rq_b1-1"].map((k) => texts(UI().ids.get(k)).join("")), ["Rye", "Spelt (rec.)"], "its labels, the recommended marked");
-    A.deepEqual(texts(out[0]), ["Rye", "Spelt (rec.)"], "no word but the options' (no OPTIONS label)");
-    // A click: the option becomes the draft (the dialog's setDraft), nothing else.
-    const cx = { stop_propagation() {} };
-    UI().ids.get("dt-opt-rq_b1-1")._h.on_click({}, cx);
-    A.deepEqual(picks.at(-1), ["rq_b1", "Spelt", cx], "a click: host.setDraft(it, the option)"); }
-  // The chosen one (the draft) drawn in accent.
-  { draw(ask({ options: ["Rye", "Spelt"], draft: " Rye " }));
-    A.deepEqual(["dt-opt-rq_b1-0", "dt-opt-rq_b1-1"].map((k) => UI().ids.get(k)._border), [colorOf("accent"), colorOf("border")], "the draft's option in accent"); }
-  // A confirm that names none: Yes and No (listing.js choicesOf), no recommendation.
-  { const it = ask({ kind: "confirm" }), out = draw(it);
+    A.deepEqual(kidIds(out[0]), ["dt-cards-rq_b1-0"], "one row");
+    A.deepEqual(kidIds(node("dt-cards-rq_b1-0")), ["dt-card-rq_b1-0", "dt-card-rq_b1-1"], "two cards side by side");
+    A.deepEqual([0, 1].map((i) => texts(card(i))), [["Rye", "A dense, sour loaf."], ["Spelt", "A lighter, nutty loaf."]], "each: its label, then what choosing it leads to");
+    A.deepEqual(texts(out[0]), ["Rye", "A dense, sour loaf.", "Spelt", "A lighter, nutty loaf."], "no word on the surface but the options' (no OPTIONS label, no \"(rec.)\")");
+    A.deepEqual(kidIds(card(1)), ["dt-card-rq_b1-1-head", "dt-card-rq_b1-1-leads"], "a card: its label's line, then its consequence");
+    A.deepEqual(kidIds(node("dt-card-rq_b1-1-head")).filter(Boolean), ["dt-card-rq_b1-1-label", "dt-card-rq_b1-1-star"], "the recommended one: its star after the label");
+    A.ok(!node("dt-card-rq_b1-0-star"), "...the other has none");
+    const star = node("dt-card-rq_b1-1-star");
+    A.deepEqual([star._tip, star._label, star._role], ["Recommended by the agent", "Recommended by the agent", "image"], "the star's tooltip and name");
+    A.deepEqual(svgsIn(star), ["mods/ledgr/icons/star.svg"], "...the star icon"); A.equal(star._color, colorOf("accent"), "...in accent");
+    A.equal(node("dt-card-rq_b1-0-leads")._color, colorOf("muted"), "the consequence muted");
+    A.deepEqual([card(0)._border, card(0)._bg, card(1)._border, card(1)._bg], [colorOf("border"), colorOf("raised"), colorOf("border"), colorOf("raised")], "none picked: raised, a 1 px line");
+    A.deepEqual([card(0)._role, card(1)._role], ["button", "button"], "each a button");
+    A.deepEqual([card(0)._label, card(1)._label], ["Rye: A dense, sour loaf.", "Spelt: A lighter, nutty loaf.. Recommended by the agent"], "their names say them whole");
+    A.ok(!node("dt-card-rq_b1-0-tick") && !node("dt-card-rq_b1-1-tick"), "no tick");
+    // A click: the dialog's pickChoice with the card's label, nothing else.
+    const cx = { stopped: 0, stop_propagation() { this.stopped++; } };
+    card(1)._h.on_click({}, cx);
+    A.deepEqual(picks.at(-1), ["rq_b1", "Spelt", cx], "a click: host.pickChoice(it, the label)"); A.equal(cx.stopped, 1, "...the click stops there");
+    card(0)._h.on_click({}, cx); A.deepEqual(picks.at(-1).slice(0, 2), ["rq_b1", "Rye"]); }
+  // The picked card (host.answerHead): the accent line, the selected background, the tick with its tooltip; its name says so.
+  { draw(ask({ options: ["Rye", "Spelt"], leadsTo: ["", "Lighter."] }), host("Spelt"));
+    A.deepEqual([card(0)._border, card(1)._border], [colorOf("border"), colorOf("accent")], "the picked one outlined in accent");
+    A.deepEqual([card(0)._bg, card(1)._bg], [colorOf("raised"), colorOf("selected")], "...on the selected colour");
+    const tick = node("dt-card-rq_b1-1-tick");
+    A.ok(tick && !node("dt-card-rq_b1-0-tick"), "the tick on the picked one alone");
+    A.deepEqual([tick._tip, tick._label, tick._bg], [W.CARD_WORDS.picked, W.CARD_WORDS.picked, colorOf("accent")], "the tick: an accent disc, its tooltip");
+    A.deepEqual(svgsIn(tick), ["mods/ledgr/icons/done.svg"], "...holding the done mark");
+    A.equal(kidIds(node("dt-card-rq_b1-1-head")).filter(Boolean).at(-1), "dt-card-rq_b1-1-tick", "...at the end of the label's line");
+    A.equal(card(1)._label, "Spelt: Lighter.. Picked", "its name: picked");
+    // Consequences on some options only: no second line on the others.
+    A.deepEqual([node("dt-card-rq_b1-0-leads"), texts(node("dt-card-rq_b1-1-leads"))], [undefined, ["Lighter."]], "a consequence on one option only: the other card has no second line"); }
+  // No answerHead on the host: the draft's head (detailing.js draftParts): its first line when that is exactly a choice.
+  for (const [draft, picked] of [["Spelt", 1], ["Spelt\nwith a long rise", 1], ["Rye\n\n", 0], ["Spelt\n", null], ["Spelt, please", null], [" Spelt", null], ["", null], [undefined, null]]) {
+    const h = { pickChoice() {} };
+    draw(ask({ options: ["Rye", "Spelt"], draft }), h);
+    A.deepEqual([0, 1].map((i) => Boolean(node(`dt-card-rq_b1-${i}-tick`))), [picked === 0, picked === 1], `the draft ${JSON.stringify(draft)}: ${picked === null ? "no card picked" : `card ${picked} picked`}`);
+  }
+  // Three and four options: two to a row; a last card alone keeps a card's width (an empty cell beside it).
+  { draw(ask({ options: ["Rye", "Spelt", "Einkorn"] }));
+    A.deepEqual(kidIds(node("dt-choice-rq_b1")), ["dt-cards-rq_b1-0", "dt-cards-rq_b1-1"], "three: two rows");
+    A.deepEqual(kidIds(node("dt-cards-rq_b1-0")), ["dt-card-rq_b1-0", "dt-card-rq_b1-1"]);
+    A.deepEqual(kidIds(node("dt-cards-rq_b1-1")), ["dt-card-rq_b1-2", null], "...the third beside an empty cell");
+    A.equal(node("dt-cards-rq_b1-1")._kids[1]._kind, "div"); A.deepEqual(texts(node("dt-cards-rq_b1-1")._kids[1]), [], "...that holds nothing"); }
+  { draw(ask({ options: ["Rye", "Spelt", "Einkorn", "Emmer"], recommended: "Einkorn", leadsTo: ["a", "b", "c", "d"] }));
+    A.deepEqual(kidIds(node("dt-choice-rq_b1")), ["dt-cards-rq_b1-0", "dt-cards-rq_b1-1"], "four: two rows of two");
+    A.deepEqual(kidIds(node("dt-cards-rq_b1-1")), ["dt-card-rq_b1-2", "dt-card-rq_b1-3"]);
+    A.deepEqual([0, 1, 2, 3].map((i) => Boolean(node(`dt-card-rq_b1-${i}-star`))), [false, false, true, false], "the star on the recommended one, in the second row");
+    A.deepEqual([0, 1, 2, 3].map((i) => texts(node(`dt-card-rq_b1-${i}-leads`)).join("")), ["a", "b", "c", "d"], "each its consequence"); }
+  { draw(ask({ options: ["1", "2", "3", "4", "5"] }));
+    A.deepEqual(kidIds(node("dt-choice-rq_b1")), ["dt-cards-rq_b1-0", "dt-cards-rq_b1-1", "dt-cards-rq_b1-2"], "five: three rows"); }
+  // leadsTo that does not match the options (an older build's, Asks.md 16.4) or is not a list: no second line at all.
+  for (const leadsTo of [["only one"], ["a", "b", "c"], "a b", null, ["", "  "]]) {
+    draw(ask({ options: ["Rye", "Spelt"], leadsTo }));
+    A.deepEqual([0, 1].map((i) => node(`dt-card-rq_b1-${i}-leads`)), [undefined, undefined], `leadsTo ${JSON.stringify(leadsTo)}: no consequence drawn`);
+  }
+  // A consequence squashed to one line.
+  { draw(ask({ options: ["Rye", "Spelt"], leadsTo: ["  A dense\n loaf.  ", ""] }));
+    A.deepEqual(texts(node("dt-card-rq_b1-0-leads")), ["A dense loaf."], "squashed to one line"); }
+  // A confirm that names none: Yes and No (listing.js choicesOf), no recommendation, no consequence (leadsTo follows
+  // the ask's own options, and it has none).
+  { const it = ask({ kind: "confirm", leadsTo: ["x", "y"] }), out = draw(it);
     A.equal(D.bodyOf(it), "choice");
-    A.deepEqual(texts(out[0]), [...W.YES_NO], "a confirm with no options: Yes and No"); }
-  // Shown and never picked: a candidate, a closed ask, an archived record.
-  for (const [what, o] of [["a candidate", { status: "unconfirmed", level: undefined, levelHint: "needed" }], ["a closed ask", { status: "resolved" }],
-    ["an archived record", { archiveFile: "items-1794700000000-q7w2e9.jsonl" }]]) {
-    draw(ask({ options: ["Rye", "Spelt"], ...o }));
-    A.deepEqual(["dt-opt-rq_b1-0", "dt-opt-rq_b1-1"].map((k) => UI().ids.get(k)?._h.on_click), [undefined, undefined], `${what}: its chips shown, taking no click`);
+    A.deepEqual(texts(out[0]), [...W.YES_NO], "a confirm with no options: Yes and No, nothing more");
+    A.ok(!node("dt-card-rq_b1-0-star") && !node("dt-card-rq_b1-1-star"), "...no star");
+    draw(it, host("No")); A.ok(node("dt-card-rq_b1-1-tick") && !node("dt-card-rq_b1-0-tick"), "...No picked"); }
+  // Drawn and never picked: a candidate, a closed ask, an archived record; a host with no pickChoice.
+  for (const [what, o, h] of [["a candidate", { status: "unconfirmed", level: undefined, levelHint: "needed" }], ["a closed ask", { status: "resolved", draft: "Spelt" }],
+    ["a dismissed ask", { status: "dismissed" }], ["an archived record", { archiveFile: "items-1794700000000-q7w2e9.jsonl", status: "resolved", draft: "Spelt" }],
+    ["a host with no pickChoice", {}, { answerHead: () => "" }]]) {
+    draw(ask({ options: ["Rye", "Spelt"], ...o }), h ?? { pickChoice: () => { throw new Error("picked"); } });
+    A.deepEqual([0, 1].map((i) => [card(i)?._h.on_click, card(i)?._role]), [[undefined, undefined], [undefined, undefined]], `${what}: its cards drawn, taking no click, no button`);
+    if (o.draft) A.ok(node("dt-card-rq_b1-1-tick"), `${what}: the card its draft names drawn picked`);
   }
   // No choices: nothing (a free ask: a do or a decide with none; a provide; a question).
   for (const it of [ask({ kind: "do" }), ask({ options: [] }), ask({ kind: "provide" }), { id: "rq_q", direction: "human_to_agent", kind: "confirm", options: ["a"] }]) {
     A.deepEqual(draw(it), [], `no choices, nothing: ${it.kind}${it.direction === "human_to_agent" ? " (a question)" : ""}`);
     A.notEqual(D.bodyOf(it), "choice", "...and bodyOf does not name a choice");
   }
+  // The words (words.js, directly after BODY_WORDS).
+  A.deepEqual(W.CARD_WORDS, { recommended: "Recommended by the agent", picked: "Picked: the first line of your answer. Click the card again to take it back." });
+  A.equal(W.cardName("Rye"), "Rye"); A.equal(W.cardName("Rye", { leads: "Dense.", recommended: true, picked: true }), "Rye: Dense.. Recommended by the agent. Picked");
+  A.equal(W.pickNoRoom("Spelt", "4,000"), "“Spelt” not picked: your answer would pass 4,000 characters. Shorten what you typed first.");
+  { const src = fs.readFileSync(path.join(MOD, "words.js"), "utf8");
+    A.ok(src.indexOf("export const CARD_WORDS") > src.indexOf("export const BODY_WORDS") && src.indexOf("export const CARD_WORDS") < src.indexOf("export const fieldTip"),
+      "the cards' words sit directly after BODY_WORDS"); }
   // Every text size through the theme's scale.
-  { const it = ask({ options: ["Rye", "Spelt", "Einkorn"] });
-    draw(it, 1); const one = [...UI().sizes]; draw(it, 1.6); const big = [...UI().sizes];
+  { const it = ask({ options: ["Rye", "Spelt", "Einkorn"], recommended: "Rye", leadsTo: ["a", "b", ""] });
+    draw(it, host("Rye"), 1); const one = [...UI().sizes]; draw(it, host("Rye"), 1.6); const big = [...UI().sizes];
     const { scaleText } = await import(`${dir}/config.js`);
-    A.ok(one.length >= 3, `${one.length} sizes drawn`); A.deepEqual(big, one.map((n) => scaleText(n, 1.6)), "every size at 160 % is its 100 % size scaled"); }
-  // Only detail.js draws it, by bodyOf.
-  { const src = fs.readFileSync(path.join(MOD, "detail.js"), "utf8");
+    A.ok(one.length >= 5, `${one.length} sizes drawn`); A.deepEqual(big, one.map((n) => scaleText(n, 1.6)), "every size at 160 % is its 100 % size scaled"); }
+  // Only detail.js draws it, by bodyOf; the cards no longer use the chips (views.js optionChips stays the checklist's).
+  { const src = fs.readFileSync(path.join(MOD, "detail.js"), "utf8"), own = fs.readFileSync(path.join(MOD, "body-choice.js"), "utf8");
     A.match(src, /import \{ choiceBody \} from "\.\/body-choice\.js";/, "detail.js imports choiceBody");
     A.match(src, /const BODIES = Object\.freeze\(\{ choice: choiceBody, checklist: checklistBody \}\);/, "...and names it as bodyOf's choice");
-    A.match(src, /const make = BODIES\[bodyOf\(it\)\];/, "...drawing the body bodyOf names"); }
-  console.log(`OK: body-choice, ${checks} checks (the chips, the recommended, the draft's in accent, Yes and No, shown never picked, none without choices, bodyOf, the scale), 0 failure(s)`);
+    A.match(src, /const make = BODIES\[bodyOf\(it\)\];/, "...drawing the body bodyOf names");
+    A.ok(!own.includes("optionChips(") && !/import \{[^}]*optionChips/.test(own), "body-choice.js draws no option chips");
+    A.match(own, /host\.pickChoice\(it, label, cx\)/, "a card's click is the dialog's pickChoice"); }
+  console.log(`OK: body-choice, ${checks} checks (cards two to a row, three, four and five, their consequences (some, none, mismatched), the star, the picked card and its tick, the head from the dialog or the draft, a click to pickChoice, shown never picked, Yes and No, none without choices, bodyOf, the words, the scale), 0 failure(s)`);
 } catch (e) {
   console.error(e);
   console.log(`FAIL: body-choice, after ${checks} checks`);

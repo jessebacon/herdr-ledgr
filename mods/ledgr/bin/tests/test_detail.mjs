@@ -20,11 +20,17 @@
 //   an ask's body (2026-12-08, chartr P-0006, Detail.md 10): no section label; the explanation (the summary whole:
 //     markdown, linkified, selectable, muted), the quote line (one line, its tooltip the quote whole, its chevron
 //     opening the whole reply under it: the passage marked and brought into view once per open, around and whole,
-//     Go to anchor and the Copy actions there; closed on a move), the body bodyOf names (a choice's chips, a
+//     Go to anchor and the Copy actions there; closed on a move), the body bodyOf names (a choice's cards, a
 //     checklist's numbered lines), the answer field (the note icon with the old hint as its tooltip, the textarea,
 //     the attach control and Paste answer in one frame, no height of its own, a click on it focusing the box), then
 //     its result and its questions; a closed or archived ask's explanation and choices, no field; a question's
 //     sections and labels as before; askSize's estimate of that body and fieldRows;
+//   the draft's head (2026-12-08, chartr P-0007, Detail.md 13): detailing.js draftParts and draftJoin (a choice's
+//     splitter, the plain one, their three rules over drafts typed by hand), choiceLabels and leadsOf held to their
+//     sources, askSize's cards; the dialog's field showing the draft less a picked card's line: a card picked before
+//     and after typing, another, unpicked, a label typed by hand (never doubled), the commands, the sheet, ⌘Enter's
+//     stray break, the cut at 4,000 and a pick refused there, an image's line (attachWritten, a drop and a pasted
+//     path, Remove), a move along the rail and back, a field left behind writing nothing, closed and reopened (live);
 //   an image in an answer (2026-11-23): attach.js's pure parts; a drop copied into a scratch ledgr-data byte for
 //     byte and named in the draft, its chip and thumbnail; every refusal writing nothing; busy; Remove, Reveal;
 //     the clipboard's PNG through a stubbed exec (paste_other and Paste image), its answers, the fifth and no
@@ -438,6 +444,40 @@ try {
     }
     A.equal(D.bodyOf(ask({ kind: "confirm" })), "choice", "a confirm with no options: Yes and No, a choice");
     A.equal(D.bodyOf(ask({ checklist: ["x"], options: ["a", "b"] })), "checklist", "a checklist before options");
+    // The draft's head (2026-12-08, chartr P-0007, Detail.md 13): draftParts / draftJoin by bodyOf, one splitter a body.
+    // choiceLabels is listing.js choicesOf's options, read here (detailing.js imports nothing); its Yes and No words.js's.
+    for (const it of cases) A.deepEqual(D.choiceLabels(it), LS.choicesOf(it).options, `choiceLabels ${String(JSON.stringify(it)).slice(0, 60)}: listing.js's choices`);
+    { const W0 = await import(`${dir}/words.js`); A.deepEqual(D.choiceLabels(ask({ kind: "confirm" })), [...W0.YES_NO], "a confirm's two words: words.js YES_NO's"); }
+    { const o = ["Rye"], it = ask({ options: o }); D.choiceLabels(it).push("x"); A.deepEqual(it.options, ["Rye"], "choiceLabels: a fresh array"); }
+    // leadsOf: the store's leadsTo, as long as the options, squashed; none for anything else (Asks.md 16.4).
+    A.deepEqual(D.leadsOf(ask({ options: ["Rye", "Spelt"], leadsTo: [" A dense\nloaf. ", ""] })), ["A dense loaf.", ""], "leadsOf: each squashed, \"\" where none");
+    for (const [o, why] of [[{ options: ["Rye", "Spelt"], leadsTo: ["a"] }, "shorter than the options"], [{ options: ["Rye"], leadsTo: ["a", "b"] }, "longer"],
+      [{ options: ["Rye", "Spelt"], leadsTo: ["", " "] }, "all empty"], [{ options: ["Rye"], leadsTo: "a" }, "not a list"], [{ kind: "confirm", leadsTo: ["a", "b"] }, "a confirm's implied Yes and No"],
+      [{ options: ["Rye"] }, "none"]]) A.equal(D.leadsOf(ask(o)), null, `leadsOf: null, ${why}`);
+    A.deepEqual(D.leadsOf(ask({ options: ["Rye", "Spelt"], leadsTo: [7, "b"] })), ["", "b"], "leadsOf: one not a string is none");
+    const ch = ask({ kind: "decide", options: ["Rye", "Spelt", "Rye and spelt"] }), yn = ask({ kind: "confirm" }), free = ask(), cl = ask({ checklist: ["Oven model"], options: ["Rye"] });
+    const P_ = (it, d) => D.draftParts(it, d), J_ = (it, h, r) => D.draftJoin(it, h, r);
+    for (const [d, head, rest, why] of [["", "", "", "empty"], ["Rye", "Rye", "", "a label alone"], ["Rye\nwith seeds", "Rye", "with seeds", "a label, then words"],
+      ["Rye\n\n", "Rye", "\n", "a label, then a blank line"], ["Rye and spelt\nok", "Rye and spelt", "ok", "the longer label"], ["Rye\nSpelt", "Rye", "Spelt", "a label after it is the rest's"],
+      ["Rye\n", "", "Rye\n", "a label and a lone line break: no head (it would come back without the break)"], ["rye", "", "rye", "case counts"], [" Rye", "", " Rye", "a space before"],
+      ["Rye ", "", "Rye ", "a space after"], ["Spelt, please", "", "Spelt, please", "a label in a sentence"], ["x\nRye", "", "x\nRye", "a label on a later line"],
+      ["attached image (read this file): /a/b.png\n", "", "attached image (read this file): /a/b.png\n", "an image's line"]])
+      A.deepEqual(P_(ch, d), { head, rest }, `draftParts, a choice: ${why}`);
+    A.deepEqual([P_(yn, "Yes"), P_(yn, "No\nbut after lunch"), P_(yn, "yes")], [{ head: "Yes", rest: "" }, { head: "No", rest: "but after lunch" }, { head: "", rest: "yes" }], "draftParts, a confirm's Yes and No");
+    A.deepEqual([P_(free, "Rye\nmore"), P_(cl, "Rye\nmore")], [{ head: "", rest: "Rye\nmore" }, { head: "", rest: "Rye\nmore" }], "a free ask and a checklist (until its piece): no head, the whole draft the rest");
+    A.deepEqual([P_(ch, undefined), P_(ch, null), P_(ch, 7)], [{ head: "", rest: "" }, { head: "", rest: "" }, { head: "", rest: "7" }], "draftParts: not a string reads as its text, or \"\"");
+    A.deepEqual([J_(ch, "Rye", ""), J_(ch, "Rye", "x"), J_(ch, "", "x"), J_(ch, "", ""), J_(ch, "Rye", "\n"), J_(ch, null, undefined)], ["Rye", "Rye\nx", "x", "", "Rye\n\n", ""], "draftJoin, a choice");
+    // The three rules every splitter keeps, over drafts typed by hand and heads put in.
+    const DRAFTS = ["", "Rye", "Rye\n", "Rye\n\n", "\nRye", "Rye\nwith seeds\n", "Spelt", "Spelt, please", "Rye and spelt", "x\nRye", "Yes", "No\n", "Yes\nNo", " ", "\n", "\n\n",
+      "attached image (read this file): /a/b.png\n", "Rye\nattached image (read this file): /a/b.png\n", "y".repeat(4000)];
+    for (const [what, it] of [["a choice", ch], ["a confirm", yn], ["a free ask", free], ["a checklist", cl]]) {
+      for (const d of DRAFTS) {
+        A.equal(J_(it, "", d), d, `${what}, rule 1: an empty head joins to the rest unchanged (${JSON.stringify(d).slice(0, 30)})`);
+        const p = P_(it, d); A.equal(J_(it, p.head, p.rest), d, `${what}, rule 2: nothing lost or doubled (${JSON.stringify(d).slice(0, 30)})`);
+      }
+      for (const h of D.bodyOf(it) === "choice" ? D.choiceLabels(it) : []) for (const r of DRAFTS)
+        A.deepEqual(P_(it, J_(it, h, r)), { head: h, rest: r }, `${what}, rule 3: the head ${h} put in comes back out with its rest (${JSON.stringify(r).slice(0, 30)})`);
+    }
     // askSize: the board's width; within the floor and the ceiling; taller with more to draw; no ask: the guess.
     const F = D.FRAME;
     A.deepEqual([F.width, F.rail, F.floor, F.ceil], [860, 248, 430, 720], "the board's width and rail; the floor and the ceiling");
@@ -453,6 +493,26 @@ try {
     A.ok(hl({ checklist: ["a", "b", "c", "d", "e", "f"] }) > hl({ checklist: ["a"] }), "more checklist lines: taller");
     A.ok(hl({ checklist: ["x".repeat(200)] }) > hl({ checklist: ["a"] }), "a checklist line that wraps: taller");
     A.ok(hl({ kind: "decide", options: ["1", "2", "3", "4", "5"] }) > hl({ kind: "decide", options: ["1", "2"] }), "a second row of choices: taller");
+    // A choice's cards (2026-12-08, chartr P-0007; Detail.md 13): two to a row, a row as tall as its tallest card (its
+    // padding and line, its label's lines, then a consequence's gap and lines); a checklist's options keep the chips.
+    A.deepEqual([F.cardsPerRow, F.cardsGap, F.cardPad, F.cardLabel, F.cardLabelChars, F.cardGap, F.cardLine, F.cardLineChars], [2, 12, 30, 20, 24, 6, 18, 36], "the cards' numbers");
+    { const dec = (o = {}) => hl({ kind: "decide", options: ["Rye", "Spelt"], ...o }), two = dec();
+      A.equal(hl({ kind: "decide", options: ["1", "2", "3"] }) - two, F.cardsGap + F.cardPad + F.cardLabel, "three options: a second row, its gap and one card");
+      A.equal(hl({ kind: "decide", options: ["1", "2", "3", "4"] }), hl({ kind: "decide", options: ["1", "2", "3"] }), "four: the same two rows");
+      A.equal(dec({ leadsTo: ["A dense loaf.", "A light loaf."] }) - two, F.cardGap + F.cardLine, "a consequence of one line on each: its gap and its line");
+      A.equal(dec({ leadsTo: ["A dense loaf.", ""] }), dec({ leadsTo: ["A dense loaf.", "A light loaf."] }), "a consequence on one card of a row: the row as tall as that card");
+      A.equal(dec({ leadsTo: ["x".repeat(80), ""] }) - two, F.cardGap + 3 * F.cardLine, "a consequence that wraps (80 characters, 36 to a line): three lines");
+      A.equal(dec({ leadsTo: ["only one"] }), two, "leadsTo not as long as the options: none counted");
+      A.equal(hl({ kind: "decide", options: ["Rye", "x".repeat(60)] }) - two, 2 * F.cardLabel, "a label that wraps (60 characters, 24 to a line): two lines more");
+      A.equal(hl({ kind: "confirm" }), two, "a confirm's Yes and No: one row, as two options");
+      A.ok(F.cardPad + F.cardLabel > F.chips, "a card is taller than a chip was");
+      A.equal(hl({ checklist: ["a"], options: ["Rye", "Spelt", "Einkorn"] }) - hl({ checklist: ["a"] }), F.chips + F.gap, "a checklist with options: its chips' row, as before (body-checklist.js)");
+      { const mid = (o, s) => h({ kind: "decide", options: ["Rye", "Spelt"], summary: "x".repeat(300), ...o }, s), base = mid({}, 1.6);
+        A.ok(base > F.floor && mid({ leadsTo: ["A dense loaf.", "b"] }, 1.6) < F.ceil, `between the floor and the ceiling at 1.6 (${base})`);
+        A.ok(Math.abs(mid({ leadsTo: ["A dense loaf.", "b"] }, 1.6) - base - (F.cardGap + 1.6 * F.cardLine)) <= 1, "at text scale 1.6 the consequence's line is scaled, its gap is not (to the px)"); }
+      // The field counts what it shows: the draft less a picked card's line.
+      A.equal(dec({ draft: "Rye\nfirst\nsecond" }), dec({ draft: "first\nsecond" }), "a picked card's line is the card's, not the field's");
+      A.ok(dec({ draft: "x\nfirst\nsecond" }) > dec({ draft: "first\nsecond" }), "...a line typed is the field's"); }
     // The answer field (Detail.md 10.4): three rows for a free ask, one beside a choice or a checklist, growing with the
     // draft to eight.
     A.deepEqual(D.ANSWER_FIELD, { minRows: 1, freeRows: 3, maxRows: 8 });
@@ -848,8 +908,10 @@ try {
     A.equal(H().shared["ledgr.detail"]?.open?.overlay, "ov-1", "the open record names this dialog"); A.equal(H().shared["ledgr.detail"].open.id, ids.A15);
     draw(d, cx);
     A.ok(d.answer && d.answerFor === ids.A15, "the answer field was made (not in render)");
-    click(`dt-opt-${ids.A15}-1`, cx);
-    A.equal(d.viewStore().item(ids.A15).draft, "Thursday night"); A.equal(d.answer.value(), "Thursday night", "the option fills the answer field");
+    click(`dt-card-${ids.A15}-1`, cx);
+    // 2026-12-08 (chartr P-0007, Detail.md 13): a card picked is the draft's first line; the field shows the rest (it
+    // was the whole draft, the option's label in the field).
+    A.equal(d.viewStore().item(ids.A15).draft, "Thursday night"); A.equal(d.answer.value(), "", "the card is the answer's head: the field holds the rest, nothing");
     draw(d, cx); click(`dt-copy1-${ids.A15}`, cx);
     A.ok(String(cx.clip).startsWith("ledgr answers"), "Paste answer (demo): the sheet on the clipboard");
     draw(d, cx); click(`dt-done-${ids.A15}`, cx);
@@ -919,8 +981,10 @@ try {
   { const { d, cx } = await open(ids.A15);
     d.command("pick:A15:0", cx); A.equal(d.viewStore().item(ids.A15).draft, "Tonight, after the deploy", "pick: on this item");
     d.command("pick:A10:0", cx); A.equal(d.viewStore().item(ids.A15).draft, "Tonight, after the deploy", "pick: on another item is the panel's");
-    d.command("detail:pick:1", cx); A.equal(d.answer.value(), "Thursday night");
+    d.command("detail:pick:1", cx); A.equal(d.viewStore().item(ids.A15).draft, "Thursday night"); A.equal(d.answer.value(), "", "detail:pick: the card picked, the field's text kept (none)");
+    d.command("detail:pick:1", cx); A.equal(d.viewStore().item(ids.A15).draft, "Thursday night", "detail:pick again: still picked (a command picks, a click toggles)");
     d.command("detail:answer:Thursday, after the backup", cx); A.equal(d.viewStore().item(ids.A15).draft, "Thursday, after the backup");
+    A.deepEqual([d.answer.value(), d.answerHead(d.viewStore().item(ids.A15))], ["Thursday, after the backup", ""], "detail:answer: the whole draft, in the field (no card picked)");
     d.command("detail:whole", cx); A.equal(d.whole, true); A.equal(d.replyOpen, true, "detail:whole on an ask: its reply opened under the quote line, whole");
     d.command("detail:whole", cx); A.deepEqual([d.whole, d.replyOpen], [false, true], "...again: around the passage, the reply still open");
     const before = d.answer._focused; d.fieldOn = null; d.command("tab", cx); await drain(cx);
@@ -1012,8 +1076,9 @@ try {
     A.equal(tv?._selectable, true, "selectable"); A.ok(tv?._h?.on_link_click, "its links take clicks (openLink)");
     A.equal(UI().ids.get(`dt-summary-${id}-box`)._color, COLOR("muted"), "muted");
     A.ok(!UI().ids.has(`dt-cp-todo-${id}`) && !UI().ids.has(`dt-sec-todo-${id}`), "no WHAT TO DO section, no Copy beside it");
-    // The choice body (body-choice.js, a stub): today's chips, no label.
-    A.deepEqual(ids_(UI().ids.get(`dt-choice-${id}`)), [`dt-opts-${id}`], "the choice body: the option chips");
+    // The choice body (body-choice.js; since 2026-12-08, chartr P-0007, the cards): a row of two cards, no label.
+    A.deepEqual(ids_(UI().ids.get(`dt-choice-${id}`)), [`dt-cards-${id}-0`], "the choice body: its cards, one row of two");
+    A.deepEqual(ids_(UI().ids.get(`dt-cards-${id}-0`)), [`dt-card-${id}-0`, `dt-card-${id}-1`], "...a card per option");
     // A checklist (Asks.md 17): its lines numbered in the checklist body, never in the explanation (summaryOf, not todoOf);
     // its options still there after them (body-checklist.js keeps what the dialog offered).
     it.checklist = ["Which night works", "Who signs it off"];
@@ -1092,23 +1157,28 @@ try {
     A.deepEqual(kids.slice(0, 2), [`dt-sec-quote-${ids.Q6}`, `dt-sec-about-${ids.Q6}`], "a question (a bookmark: no text): its quote, then ABOUT, as before");
     A.ok(all.includes("BOOKMARKED PASSAGE") && all.includes("ABOUT") && !all.includes("not for a question"), "its labels as before; no summary"); }
 
-  // ── a confirm that names no options (2026-12-08, listing.js choicesOf; Asks-UX.md 5.3): Yes and No as its option
-  // chips, a pick making the word the answer as an option's does; a candidate's shown, never picked ──
+  // ── a confirm that names no options (2026-12-08, listing.js choicesOf; Asks-UX.md 5.3): Yes and No as its cards
+  // (chartr P-0007, Detail.md 13; they were option chips), a pick making the word the head of the answer as an
+  // option's does; a candidate's shown, never picked ──
   reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
   { const id = ids.A9, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
     A.equal(it().kind, "confirm"); A.equal((it().options ?? []).length, 0, "A9: a confirm that names no options");
     draw(d, cx);
     A.equal(D.bodyOf(it()), "choice", "A9: a choice (Yes and No)");
-    A.deepEqual(ids_(UI().ids.get(`dt-choice-${id}`)), [`dt-opts-${id}`], "the choice body: its chips, no OPTIONS label (2026-12-08, Detail.md 10)");
+    A.deepEqual(ids_(UI().ids.get(`dt-choice-${id}`)), [`dt-cards-${id}-0`], "the choice body: its cards in one row, no OPTIONS label (2026-12-08, Detail.md 10)");
     A.ok(!texts(UI().ids.get(`dt-choice-${id}`)).includes("OPTIONS"), "...no title");
-    const chips = ids_(UI().ids.get(`dt-opts-${id}`));
-    A.deepEqual(chips, [`dt-opt-${id}-0`, `dt-opt-${id}-1`], "two chips");
-    A.deepEqual(chips.map((k) => texts(UI().ids.get(k)).join("")), W.YES_NO, "Yes and No (words.js), neither marked (rec.)");
-    A.deepEqual(chips.map((k) => typeof UI().ids.get(k)._h.on_click), ["function", "function"], "both take a click");
-    click(`dt-opt-${id}-1`, cx);
-    A.equal(it().draft, "No", "a click: the word is the draft"); A.equal(d.answer.value(), "No", "...and fills the answer field");
-    draw(d, cx); click(`dt-opt-${id}-0`, cx); A.equal(it().draft, "Yes", "the other chip: Yes"); A.equal(d.answer.value(), "Yes");
-    d.command("detail:pick:1", cx); A.equal(it().draft, "No", "detail:pick:1: No"); A.equal(d.answer.value(), "No");
+    const cards = ids_(UI().ids.get(`dt-cards-${id}-0`));
+    A.deepEqual(cards, [`dt-card-${id}-0`, `dt-card-${id}-1`], "two cards");
+    A.deepEqual(cards.map((k) => texts(UI().ids.get(k)).join("")), W.YES_NO, "Yes and No (words.js), no star, no second line");
+    A.deepEqual(cards.map((k) => typeof UI().ids.get(k)._h.on_click), ["function", "function"], "both take a click");
+    A.deepEqual(cards.map((k) => UI().ids.get(k)._role), ["button", "button"], "...each a button");
+    click(`dt-card-${id}-1`, cx);
+    A.equal(it().draft, "No", "a click: the word is the draft"); A.equal(d.answer.value(), "", "...its head: the field holds the rest, nothing");
+    draw(d, cx); A.deepEqual(cards.map((k) => UI().ids.get(k)._border), [COLOR("border"), COLOR("accent")], "the picked card outlined in accent");
+    A.ok(UI().ids.has(`dt-card-${id}-1-tick`) && !UI().ids.has(`dt-card-${id}-0-tick`), "...with its tick");
+    click(`dt-card-${id}-0`, cx); A.equal(it().draft, "Yes", "the other card: Yes"); A.equal(d.answer.value(), "");
+    draw(d, cx); click(`dt-card-${id}-0`, cx); A.equal(it().draft, "", "a click on the picked card: unpicked, no answer"); A.equal(d.answer.value(), "");
+    d.command("detail:pick:1", cx); A.equal(it().draft, "No", "detail:pick:1: No"); A.equal(d.answer.value(), "");
     d.command("pick:A9:0", cx); A.equal(it().draft, "Yes", "pick:A9:0 (this dialog open on it): Yes");
     d.flash = ""; d.command("detail:pick:2", cx); A.equal(d.flash, "No such option here.", "no third choice"); A.equal(it().draft, "Yes", "...the draft kept");
     d.flash = ""; d.command("pick:A9:2", cx); A.equal(d.flash, "A9 has no option 2."); A.equal(it().draft, "Yes");
@@ -1116,22 +1186,134 @@ try {
   // A confirm that names its own options: those, not Yes and No (any kind with options draws them now).
   { const id = ids.A9, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
     Object.assign(it(), { options: ["Bake it at 200 °C", "Keep 180 °C"], recommended: "Keep 180 °C" }); draw(d, cx);
-    const chips = ids_(UI().ids.get(`dt-opts-${id}`));
-    A.deepEqual(chips.map((k) => texts(UI().ids.get(k)).join("")), ["Bake it at 200 °C", "Keep 180 °C (rec.)"], "its own options, the recommended marked");
-    click(`dt-opt-${id}-1`, cx); A.equal(it().draft, "Keep 180 °C", "a click: that option");
+    const cards = ids_(UI().ids.get(`dt-cards-${id}-0`));
+    A.deepEqual(cards.map((k) => texts(UI().ids.get(k)).join("")), ["Bake it at 200 °C", "Keep 180 °C"], "its own options, as cards (the label alone: no \"(rec.)\")");
+    A.deepEqual([UI().ids.has(`dt-card-${id}-0-star`), UI().ids.get(`dt-card-${id}-1-star`)?._tip], [false, "Recommended by the agent"], "the recommended one's star, its tooltip");
+    click(`dt-card-${id}-1`, cx); A.equal(it().draft, "Keep 180 °C", "a click: that option");
     d.command("detail:pick:0", cx); A.equal(it().draft, "Bake it at 200 °C");
     Object.assign(it(), { kind: "provide", options: ["The rye loaf", "The sourdough"], recommended: null }); draw(d, cx);
-    A.ok(UI().ids.has(`dt-choice-${id}`) && UI().ids.has(`dt-opts-${id}`), "a provide with options: its choices too");
+    A.ok(UI().ids.has(`dt-choice-${id}`) && UI().ids.has(`dt-card-${id}-0`), "a provide with options: its choices too");
     Object.assign(it(), { kind: "decide", options: [] }); draw(d, cx);
-    A.ok(!UI().ids.has(`dt-choice-${id}`) && !UI().ids.has(`dt-opts-${id}`), "a decide with none: no choices (a free ask)"); }
+    A.ok(!UI().ids.has(`dt-choice-${id}`) && !UI().ids.has(`dt-card-${id}-0`), "a decide with none: no choices (a free ask)"); }
   // A candidate confirm (A13, no options): Yes and No shown, never picked.
   { const id = ids.A13, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
     A.equal(it().kind, "confirm"); A.equal((it().options ?? []).length, 0);
     draw(d, cx);
-    const chips = ids_(UI().ids.get(`dt-opts-${id}`));
-    A.deepEqual(chips.map((k) => texts(UI().ids.get(k)).join("")), W.YES_NO, "a candidate confirm: Yes and No shown");
-    A.ok(chips.every((k) => UI().ids.get(k)._h.on_click === undefined), "...taking no click");
-    d.command("detail:pick:0", cx); A.equal(it().draft, undefined, "detail:pick: no draft"); A.equal(d.flash, W.unconfirmedNoAnswerWords(it()), "...said"); }
+    const cards = ids_(UI().ids.get(`dt-cards-${id}-0`));
+    A.deepEqual(cards.map((k) => texts(UI().ids.get(k)).join("")), W.YES_NO, "a candidate confirm: Yes and No shown");
+    A.ok(cards.every((k) => UI().ids.get(k)._h.on_click === undefined && UI().ids.get(k)._role === undefined), "...taking no click, no button");
+    d.command("detail:pick:0", cx); A.equal(it().draft, undefined, "detail:pick: no draft"); A.equal(d.flash, W.unconfirmedNoAnswerWords(it()), "...said");
+    d.flash = ""; A.equal(d.pickChoice(it(), "Yes", cx), false, "pickChoice refuses it too"); A.equal(it().draft, undefined); A.equal(d.flash, W.unconfirmedNoAnswerWords(it())); }
+
+  // ── the draft's head and the field (2026-12-08, chartr P-0007; Detail.md 13): a picked card is the draft's first
+  // line and the field shows and edits the rest; the whole draft is what the store, the sheet, the cut and the images
+  // see. Nothing typed is lost or doubled, whichever of the two changes first ──
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const id = ids.A15, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
+    const [TONIGHT, THURSDAY] = it().options;
+    A.deepEqual([TONIGHT, THURSDAY], ["Tonight, after the deploy", "Thursday night"], "A15's two options");
+    const type = (v) => { d.answer.set_value(v); d.answer._on.change({}, cx); };
+    const pick = (i) => { draw(d, cx); click(`dt-card-${id}-${i}`, cx); };
+    const state = () => [it().draft, d.answer.value(), d.answerHead(it())];
+    const ticks = () => { draw(d, cx); return [0, 1].map((i) => UI().ids.has(`dt-card-${id}-${i}-tick`)); };
+    d.setDraft(it(), "", cx);
+    // Type, then pick: the words kept after the card's line.
+    type("after the backup finishes");
+    A.deepEqual(state(), ["after the backup finishes", "after the backup finishes", ""], "typed: the draft is the field's text");
+    pick(1); A.deepEqual(state(), [`${THURSDAY}\nafter the backup finishes`, "after the backup finishes", THURSDAY], "then a card: its label first, the words kept after it, the field as typed");
+    A.deepEqual(ticks(), [false, true], "...that card drawn picked");
+    // Another card: the head changes, the words stay.
+    pick(0); A.deepEqual(state(), [`${TONIGHT}\nafter the backup finishes`, "after the backup finishes", TONIGHT], "another card: its label in place of the first");
+    // Unpick: a click on the picked card; the words alone.
+    pick(0); A.deepEqual(state(), ["after the backup finishes", "after the backup finishes", ""], "a click on the picked card: unpicked, the words alone");
+    A.deepEqual(ticks(), [false, false], "...no card picked");
+    // Pick, then type: each change joins the field's text to the head.
+    d.setDraft(it(), "", cx); pick(1);
+    A.deepEqual(state(), [THURSDAY, "", THURSDAY], "a card on an empty answer: the label alone, the field empty");
+    type("a"); A.deepEqual(state(), [`${THURSDAY}\na`, "a", THURSDAY], "then typed: on the next line");
+    type("ab"); A.equal(it().draft, `${THURSDAY}\nab`, "...and on");
+    type(""); A.deepEqual(state(), [THURSDAY, "", THURSDAY], "the field emptied: the label alone again");
+    type("\n"); A.deepEqual(state(), [`${THURSDAY}\n\n`, "\n", THURSDAY], "an Enter in the field: kept, the head kept");
+    type("");
+    // A label typed by hand stays where it was typed: no card picked, and more typed after it is not doubled.
+    d.setDraft(it(), "", cx); type(THURSDAY);
+    A.deepEqual(state(), [THURSDAY, THURSDAY, ""], "a label typed in the field: the field's, no card picked");
+    A.deepEqual(ticks(), [false, false], "...drawn so");
+    type(`${THURSDAY}!`); A.deepEqual(state(), [`${THURSDAY}!`, `${THURSDAY}!`, ""], "...typing on: one copy of it, never two");
+    // Commands: detail:pick picks (and keeps the field's text); detail:answer writes the whole draft.
+    d.command("detail:pick:1", cx); A.deepEqual(state(), [`${THURSDAY}\n${THURSDAY}!`, `${THURSDAY}!`, THURSDAY], "detail:pick: the card picked, the typed words kept after it");
+    d.command("detail:answer:Tonight, after the deploy\nand tell ops", cx);
+    A.deepEqual(state(), [`${TONIGHT}\nand tell ops`, "and tell ops", TONIGHT], "detail:answer: the whole draft, its first line read as the card (the field had a head)");
+    d.setDraft(it(), "", cx); A.deepEqual(state(), ["", "", ""], "setDraft \"\": nothing picked, the field empty");
+    // The sheet carries the whole draft: the label, then the words indented under it.
+    pick(1); type("after the backup");
+    d.fieldOn = d.answer; d.sheetAt = 0; cx.clip = null; d.command("btw", cx);
+    A.ok(String(cx.clip).includes(`\nA15: ${THURSDAY}\n  after the backup\n`), "⌘Enter: the sheet carries the card's label, then the words");
+    // ⌘Enter's stray line break with a card picked: looked for in the field, the draft put back with its head.
+    type("abc"); d.sheetAt = 0; type("abc\n"); A.equal(it().draft, `${THURSDAY}\nabc\n`, "the keypress's line break reached the draft");
+    cx.clip = null; d.command("btw", cx);
+    A.deepEqual(state(), [`${THURSDAY}\nabc`, "abc", THURSDAY], "unbreak: the break taken out of the field, the head kept");
+    A.ok(String(cx.clip).includes(`\nA15: ${THURSDAY}\n  abc\n`), "...the sheet whole");
+    type("abc\n"); A.deepEqual(state(), [`${THURSDAY}\nabc`, "abc", THURSDAY], "a break arriving just after the paste: set back, the head kept");
+    d.sheetAt = 0;
+    // The length limit: the whole draft is cut at LIMITS.answer, the head kept; a pick that would pass it is refused.
+    d.setDraft(it(), "", cx); pick(1); type("y".repeat(4100));
+    A.equal(it().draft.length, 4000, "typed past the limit: the draft cut at 4,000"); A.ok(it().draft.startsWith(`${THURSDAY}\nyyy`), "...its card's line kept");
+    A.deepEqual([d.answer.value().length, d.answerHead(it())], [4000 - THURSDAY.length - 1, THURSDAY], "...the field holds the rest, cut"); A.equal(d.flash, "Answer cut at 4,000 characters.");
+    const full = it().draft; d.flash = "";
+    pick(0); A.equal(it().draft, full, "a longer card at the limit: refused, nothing changed"); A.equal(d.flash, W.pickNoRoom(TONIGHT, "4,000"), "...said");
+    A.equal(d.answerHead(it()), THURSDAY, "...the card picked before still picked");
+    pick(1); A.deepEqual([it().draft.length, d.answerHead(it())], [4000 - THURSDAY.length - 1, ""], "unpicked at the limit: the field's text alone");
+    pick(1); A.equal(it().draft, full, "picked again: it fits, the draft as before");
+    // An image with a card picked: its line is the field's (the rest), the head kept; Remove takes it out again.
+    { const AT0 = await import(`${dir}/attach.js`), P0 = `${AT0.attachDir()}/20261208-101010-abc123.png`, L0 = `attached image (read this file): ${P0}`;
+      d.setDraft(it(), "", cx); pick(1); type("see the chart");
+      d.attachWritten(id, P0, cx);
+      A.deepEqual(state(), [`${THURSDAY}\nsee the chart\n${L0}\n`, `see the chart\n${L0}\n`, THURSDAY], "an image attached with a card picked: its line after the words, in the field");
+      draw(d, cx); A.ok(UI().ids.has(`dt-att-${id}-0`), "...its chip"); A.deepEqual(ticks(), [false, true], "...the card still picked");
+      d.removeAttach(id, P0, cx); A.deepEqual(state(), [`${THURSDAY}\nsee the chart`, "see the chart", THURSDAY], "Remove: the line out, the rest as typed, the card kept");
+      d.setDraft(it(), "", cx); pick(1); d.attachWritten(id, P0, cx);
+      A.deepEqual(state(), [`${THURSDAY}\n${L0}\n`, `${L0}\n`, THURSDAY], "an image on a card alone: the line under it");
+      d.removeAttach(id, P0, cx); A.deepEqual(state(), [THURSDAY, "", THURSDAY], "...removed: the card alone");
+      // The demo's path route says it copies nothing: the path stays as typed, after the head.
+      type("/Users/x/Shots/shot.png"); await drain(cx);
+      A.deepEqual(state(), [`${THURSDAY}\n/Users/x/Shots/shot.png`, "/Users/x/Shots/shot.png", THURSDAY], "a path pasted with a card picked (demo): stays as text, the card kept");
+      A.equal(d.flash, W.ATTACH_WORDS.demoPath("shot.png")); }
+    // A move along the rail and back: the field remade from the draft, its head the card; a change from the field left
+    // behind writes nothing.
+    d.setDraft(it(), "", cx); pick(1); type("tell ops");
+    const left = d.answer;
+    A.equal(d.step(1, cx), true); const other = d.target.id, otherDraft = d.viewStore().item(other).draft;
+    left.set_value("stale"); left._on.change({}, cx);
+    A.deepEqual([it().draft, d.viewStore().item(other).draft], [`${THURSDAY}\ntell ops`, otherDraft], "a change from the field a move left behind: nothing written");
+    A.equal(d.step(-1, cx), true); A.equal(d.target.id, id);
+    A.deepEqual(state(), [`${THURSDAY}\ntell ops`, "tell ops", THURSDAY], "back: the field holds the words, the card picked");
+    A.deepEqual(ticks(), [false, true]);
+    // The field remade on the same ask (a retarget) from an empty draft: nothing picked.
+    d.setDraft(it(), "", cx); d.retarget("ask", id, SID, cx);
+    A.deepEqual(state(), ["", "", ""], "retargeted on an empty draft: nothing picked"); }
+  // Close and reopen (live): the whole draft posted and handed to the panel; reopened, the field holds the rest and the
+  // card its line.
+  { const live = JSON.parse(storeText);
+    fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText);
+    reset({ files: { [`${APP}/AGENTS.md`]: "x" }, agents: agentsLive, terminals: [{ address: "t21", state: "live" }], panes: [{ terminal: "t21" }] });
+    const id = ids.A15, { d, cx } = await open(id, { demo: false, width: 900 }), it = () => d.viewStore().item(id);
+    draw(d, cx); click(`dt-card-${id}-1`, cx); d.answer.set_value("tell ops first"); d.answer._on.change({}, cx);
+    A.equal(it().draft, "Thursday night\ntell ops first");
+    d.close(); await d.release();
+    A.equal(H().shared["ledgr.detail"].closed.drafts[id], "Thursday night\ntell ops first", "closed: the panel gets the whole draft");
+    const ev = H().writes.map(([p, t]) => (p.includes("-act-") ? JSON.parse(t) : null)).filter((e) => e?.action === "draft" && e.item === id).at(-1);
+    A.equal(ev?.arg, "Thursday night\ntell ops first", "...and the draft posted is whole");
+    const items = Array.isArray(live.items) ? live.items : Object.values(live.items ?? {});
+    const rec = items.find((x) => x.id === id); A.ok(rec, "A15 in the store's text"); rec.draft = "Thursday night\ntell ops first";
+    fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), JSON.stringify(live));
+    reset({ files: { [`${APP}/AGENTS.md`]: "x" }, agents: agentsLive, terminals: [{ address: "t21", state: "live" }], panes: [{ terminal: "t21" }] });
+    const again = await open(id, { demo: false, width: 900 });
+    A.deepEqual([again.d.answer.value(), again.d.answerHead(again.d.viewStore().item(id))], ["tell ops first", "Thursday night"], "reopened: the field holds the words, the card its line");
+    draw(again.d, again.cx); A.ok(UI().ids.has(`dt-card-${id}-1-tick`) && !UI().ids.has(`dt-card-${id}-0-tick`), "...drawn picked");
+    again.d.close(); await again.d.release();
+    A.equal(H().writes.filter(([p, t]) => p.includes("-act-") && JSON.parse(t).action === "draft").length, 0, "...and nothing rewritten by opening it");
+    fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText); }
 
   // ── an image in an answer (2026-11-23): a drop copied in by fs, the clipboard's PNG through the pinned call ──
   {
@@ -1412,6 +1594,31 @@ try {
     A.equal(it().draft, p7); A.match(d.flash, /^busy\.png: An image is still being attached; try again when it is done; its path stays/); d.attaching = null;
     // Never the clipboard's reader, never a process.
     A.deepEqual((H().execs ?? []).filter(([c]) => c === "/usr/bin/osascript"), [], "the path route runs nothing");
+
+    // With a card picked (2026-12-08, chartr P-0007, Detail.md 13): a drop and a path pasted into the field each become an
+    // attachment line in the field's text, the card's line kept first; the store, the copy and the line as before.
+    fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText);
+    reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+    { const { d, cx } = await open(ids.A15, { demo: false, width: 900 }), id = ids.A15, it = () => d.viewStore().item(id);
+      d.transcriptOk = () => true;
+      draw(d, cx); click(`dt-card-${id}-1`, cx); A.deepEqual([it().draft, d.answer.value()], ["Thursday night", ""], "a card picked, nothing typed");
+      const n = inAtt().length, s1 = put("with a card.png", png(60));
+      draw(d, cx); UI().ids.get(`dt-answer-frame-${id}`)._h.on_drop({ paths: [s1] }, cx); await drain(cx);
+      const l1 = AT.attachLines(it().draft); A.equal(l1.length, 1); A.equal(inAtt().length, n + 1, "dropped: copied in");
+      A.deepEqual([it().draft, d.answer.value(), d.answerHead(it())], [`Thursday night\n${LEAD}${l1[0].path}\n`, `${LEAD}${l1[0].path}\n`, "Thursday night"],
+        "a drop with a card picked: its line in the field, under the card's");
+      // Its path pasted into the field (the textarea inserts a capture's path): taken in, the card kept.
+      const s2 = put("pasted with a card.png", png(61));
+      d.answer.set_value(`${d.answer.value()}${s2}`); d.answer._on.change({}, cx); await drain(cx);
+      const l2 = AT.attachLines(it().draft); A.equal(l2.length, 2, "a path pasted with a card picked: taken in");
+      A.deepEqual([it().draft, d.answer.value()], [`Thursday night\n${LEAD}${l1[0].path}\n${LEAD}${l2[1].path}\n`, `${LEAD}${l1[0].path}\n${LEAD}${l2[1].path}\n`], "...its line in place of the path, the card's line first");
+      // A path pasted into an empty field under a card (the change inserts the line break the card's line takes too).
+      d.setDraft(it(), "", cx); draw(d, cx); click(`dt-card-${id}-0`, cx);
+      const s3 = put("under the card.png", png(62)); d.answer.set_value(s3); d.answer._on.change({}, cx); await drain(cx);
+      const l3 = AT.attachLines(it().draft); A.equal(l3.length, 1, "a path pasted into an empty field under a card: taken in");
+      A.deepEqual([it().draft, d.answer.value(), d.answerHead(it())], [`Tonight, after the deploy\n${LEAD}${l3[0].path}\n`, `${LEAD}${l3[0].path}\n`, "Tonight, after the deploy"], "...the card kept");
+      draw(d, cx); click(`dt-att-rm-${id}-0`, cx); A.deepEqual([it().draft, d.answer.value()], ["Tonight, after the deploy", ""], "Remove: the card alone again");
+      d.close(); await d.release(); }
   }
   // The demo: a path pasted copies nothing and says so; the path stays.
   reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
@@ -1583,9 +1790,10 @@ try {
     A.ok(svgsIn(UI().ids.get(`dt-rail-${id}`)).includes("mods/ledgr/icons/done.svg"), "the shown ask, answered: its tick"); }
   // Every action today's ask dialog offered, and where it is now (Detail.md 9.4).
   { const id = ids.A15, { d, cx } = await open(id, { width: 900 }); draw(d, cx);
-    // In the body: the option chips, the answer field with Paste answer and the attach control (Paste image); and, in the
-    // reply its quote line opens (2026-12-08, Detail.md 10.3), around and whole, Go to anchor and the Copy actions.
-    for (const eid of [`dt-opt-${id}-0`, `dt-answer-${id}`, `dt-copy1-${id}`, `dt-att-paste-${id}`])
+    // In the body: the cards (the option chips before chartr P-0007), the answer field with Paste answer and the attach
+    // control (Paste image); and, in the reply its quote line opens (2026-12-08, Detail.md 10.3), around and whole, Go to
+    // anchor and the Copy actions.
+    for (const eid of [`dt-card-${id}-0`, `dt-answer-${id}`, `dt-copy1-${id}`, `dt-att-paste-${id}`])
       A.ok(holds(UI().ids.get("dt-left"), eid), `${eid}: in the body`);
     A.ok(!UI().ids.has(`dt-cp-msg-${id}`), "the reply's controls: not drawn while it is closed");
     click(`dt-reply-${id}`, cx); draw(d, cx);
@@ -1987,7 +2195,7 @@ try {
     A.equal(d.viewStore().act(id, "draft", "x"), false, "(the store refuses a candidate's draft)");
     // A decide candidate's options are shown, never picked.
     Object.assign(it(), { kind: "decide", options: ["Pause it", "Keep it running"], recommended: null }); draw(d, cx);
-    A.ok(UI().ids.has(`dt-opt-${id}-0`) && UI().ids.get(`dt-opt-${id}-0`)._h.on_click === undefined, "its options take no click");
+    A.ok(UI().ids.has(`dt-card-${id}-0`) && UI().ids.get(`dt-card-${id}-0`)._h.on_click === undefined, "its options' cards take no click");
     // Its rail: the session's candidates in the fold's order (alone: both chevrons off; with A12 made one: 2 of 2).
     A.equal(railPos(d), "1 of 1", "the only candidate: a rail of one");
     A.ok(UI().ids.get("dt-prev")._h.on_click === undefined && UI().ids.get("dt-next")._h.on_click === undefined, "...previous and next off");
@@ -2479,7 +2687,8 @@ try {
     A.ok(holds(UI().ids.get("dt-rail"), `dt-restore-${A16}`), "Reopen: the rail's primary button, its one action");
     A.equal(UI().ids.get("dt-acts")._kids.length, 1, "the footer: More alone"); d.dd = `more-${A16}`; draw(d, cx);
     A.deepEqual([...UI().ids.keys()].filter((k) => k.startsWith(`ddi-more-${A16}-`)), [`ddi-more-${A16}-copy`], "...holding Copy the text alone"); d.dd = null;
-    A.equal(UI().ids.get(`dt-opt-${A16}-0`)?._h?.on_click, undefined, "its options take no click");
+    A.ok(UI().ids.has(`dt-card-${A16}-0`) && UI().ids.get(`dt-card-${A16}-0`)._h.on_click === undefined, "its options' cards take no click");
+    A.ok(UI().ids.has(`dt-card-${A16}-0-tick`) && UI().ids.get(`dt-card-${A16}-0`)._border === COLOR("accent"), "...the one its draft names drawn picked (chartr P-0007)");
     d.command("detail:done", cx); A.equal(d.flash, W.ARCHIVED_READONLY, "detail:done: read-only");
     d.command("detail:answer:no", cx); d.command("pick:A16:1", cx); A.equal(d.viewStore().item(A16), null, "nothing written into the store");
     d.keys.is_focused = () => true; cx.clip = null; d.command("btw", cx); A.equal(cx.clip, null, "⌘Enter stages nothing");
@@ -2504,15 +2713,15 @@ try {
     d.arch.list = d.arch.list.map((r) => (r.id === A16 ? { ...r, status: "open" } : r));   // a line that says open
     draw(d, cx);
     A.ok(UI().ids.has(`dt-sec-arch-${A16}`) && !UI().ids.has(`dt-sec-ans-${A16}`) && !UI().ids.has(`dt-answer-${A16}`), "an archived line that says open: still no answer box");
-    A.equal(UI().ids.get(`dt-opt-${A16}-0`)?._h?.on_click, undefined, "...nor an option to pick"); A.ok(UI().ids.has(`dt-restore-${A16}`), "Reopen only"); }
+    A.ok(UI().ids.has(`dt-card-${A16}-0`) && UI().ids.get(`dt-card-${A16}-0`)._h.on_click === undefined, "...nor an option to pick"); A.ok(UI().ids.has(`dt-restore-${A16}`), "Reopen only"); }
   // An archived confirm that names no options (Ask 17, 2026-12-08, listing.js choicesOf): Yes and No shown, never picked.
   { const { d, cx } = await open(A17, { kind: "ask", archived: F1 });
     const rec = d.resolve(d.viewStore())?.x;
     A.equal(rec?.kind, "confirm"); A.equal((rec?.options ?? []).length, 0, "Ask 17: an archived confirm with no options");
     draw(d, cx);
-    const chips = ids_(UI().ids.get(`dt-opts-${A17}`));
-    A.deepEqual(chips.map((k) => texts(UI().ids.get(k)).join("")), W.YES_NO, "Yes and No shown");
-    A.ok(chips.every((k) => UI().ids.get(k)._h.on_click === undefined), "...taking no click");
+    const cards = ids_(UI().ids.get(`dt-cards-${A17}-0`));
+    A.deepEqual(cards.map((k) => texts(UI().ids.get(k)).join("")), W.YES_NO, "Yes and No shown, as cards");
+    A.ok(cards.every((k) => UI().ids.get(k)._h.on_click === undefined), "...taking no click");
     d.command("detail:pick:0", cx); A.equal(d.flash, W.ARCHIVED_READONLY, "detail:pick: read-only");
     d.command("pick:A17:0", cx); A.equal(d.viewStore().item(A17), null, "nothing written into the store"); }
 
@@ -3122,7 +3331,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);
