@@ -285,7 +285,7 @@ exactly one of them.
 
 | Command | Before | After |
 |---|---|---|
-| demo, capture, rescan, check-writer, sessions, session:, fold-mine, fold-asks, fold-pins, suggestions, below-threshold, threshold:, render-stats, space:, clear-questions, pins-search:, pin-select:, ask-pins, hide-branch:, demo-ask:, demo-answer:, menu:threshold, menu:off, copy-answers | panel | panel, unchanged |
+| demo, capture, rescan, check-writer, sessions, session:, fold-mine, fold-asks, fold-pins, suggestions, below-threshold, threshold:, render-stats, space:, clear-questions, pins-search:, pin-select:, ask-pins, hide-branch:, demo-ask:, demo-answer:, menu:threshold, menu:off, copy-answers | panel | panel, unchanged; since 2026-12-08 (12.5) `menu:threshold` opens the settings dialog (`openSettings`) and `menu:off` does nothing, the panel having no menu |
 | act:<h>:<a>, pin-note:<P>:<text>, pin-archive:<P>, pin-restore:<P> | panel | panel, unchanged: they post without any UI (Reader `act`, `pinAct`) |
 | copy-answer:<h> | panel | panel stages it (Reader `copyAnswer`) unless the dialog is open on that item; then the dialog does |
 | pick:<h>:<n> | panel | panel posts the option as the draft (Reader `typeDraft`) unless the dialog is open on that item; then the dialog fills its input |

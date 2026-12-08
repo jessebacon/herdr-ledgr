@@ -43,8 +43,8 @@
 //   menu does).
 //   Severity and motion: act:<handle>:<resolve|dismiss|reopen|promote>, below-threshold (alias
 //   suggestions: open or fold every "below threshold (N)" line), whole:<handle> (its whole message),
-//   menu:<handle>:<defer|more>, menu:threshold, menu:off (the row and lane menus, as a click opens them),
-//   threshold:<blocking|needed|optional> (the threshold menu's choice: writes extract.threshold),
+//   menu:<handle>:<defer|more> (the dialog's menu, as a click opens it), menu:threshold (opens Settings), menu:off (nothing),
+//   threshold:<blocking|needed|optional> (for scripts: writes extract.threshold; a person sets it in Settings),
 //   demo-ask:<blocking|needed|optional> and demo-answer:<handle> (demo only),
 //   render-stats (the render count, to ledgr-data/log/panel-renders-<copy>.json).
 //   Spaces: space:<off|on|toggle> (the session menu's switch for the focused pane's space: writes
