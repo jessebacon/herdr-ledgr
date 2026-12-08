@@ -1491,7 +1491,8 @@ are stubs:
   `checklistOf`): its number in dim, then the line whole at 14 px (markdown, selectable, its links to `o.onLink`, the
   dialog's handler), never cut, since the summary need not repeat the lines; then, when the ask also has choices (a
   confirm's Yes and No, or options of its own), today's option chips, so nothing the dialog offered before is lost. No
-  line: nothing.
+  line: nothing. Replaced on 2026-12-08 by the rows and fields of section 14 (no number on the surface; the chips
+  after the rows stay).
 
 ### 10.6 Size
 
@@ -1607,7 +1608,8 @@ is not shown in the row; the row's tooltip ends with it, as before ("Your answer
 
 An ask with a checklist (`listing.js` `checklistOf`) has under its request a bar of segments, one per line, 16 × 4 px,
 radius 2, 4 px apart, as many filled (in the done colour) as the draft answers. The reading of a checklist's draft is
-the dialog's next piece (`detailing.js`, not yet built), so until then none is filled. The track is `t.raised` on a
+the dialog's next piece (`detailing.js`, not yet built), so until then none is filled. Since 2026-12-08 (section 14.4)
+they are filled: `listing.js` `checklistAnswered`, the dialog's reading of the draft's head. The track is `t.raised` on a
 line and `t.border` on a card or a raised or selected line. Its accessible name and tooltip: "0 of 3 answered"
 (`words.js` `checklistBarWords`). A blocking checklist ask's card has the segments too.
 
@@ -1836,7 +1838,7 @@ the person types in the answer field is the rest.
   and "Spelt\nwith a long rise" pick Spelt; "Spelt, please", " Spelt", "spelt" and "Spelt\n" pick nothing (the last
   because it would come back as "Spelt" and lose its break). A free ask, and a checklist until its piece fills its
   entry, has no head: the whole draft is the rest. join is the head alone, the rest alone, or the two on lines of their
-  own. Every splitter keeps three rules: an empty head joins to the rest unchanged; `draftJoin` of `draftParts(d)` is
+  own. A checklist's splitter (its answered lines as the head) since 2026-12-08: section 14.2. Every splitter keeps three rules: an empty head joins to the rest unchanged; `draftJoin` of `draftParts(d)` is
   `d` for every string (nothing typed by hand is lost or doubled); a head put in comes back out with its rest.
 - The field (`detail.js`): made with the draft's rest (`makeAnswer`), and the head it follows kept in `fieldHead`. A
   change writes `draftJoin(it, fieldHead, the field's text)`; the cut at `LIMITS.answer`, ⌘Enter's stray line break
@@ -1884,3 +1886,164 @@ agent" are a tooltip or an accessible name; the stub's "(rec.)" is gone.
 - A line typed by hand that is exactly a choice is the field's while the dialog is open and the card's once the field is
   made again; the answer is the same either way.
 - A pick that does not fit is refused, not cut; whether the owner prefers the cut is not asked.
+
+## 14. A checklist answered line by line (2026-12-08, chartr P-0008; `docs/design/Asks-UX.md` 3, "The body for a checklist")
+
+An ask with a checklist (`docs/design/Asks.md` 17: its lines on the store's item, `listing.js` `checklistOf`) is
+answered in place: a row per line with a field beside it, a tick once the field is filled, and under the title a bar of
+segments that fills as the rows do. It replaces the checklist body's stub of 10.5 (the numbered lines); the frame (9),
+the rest of the body (10), the cards (13) and the answer field are unchanged, and a checklist that also has choices
+keeps the stub's option chips after its rows. The answer stays one draft string (Asks.md 17.3): the rows own its head,
+the answer field shows the rest, through the seam of 13.2. Built: `BUILD-NOTES-detail.md` 29. Nothing of it is seen
+drawn.
+
+```
+[tile] Before the bake: four things from the kitchen                         ✕
+       ▬▬ ▬▬ ░░ ░░          (the segments: 2 of 4 answered)
+┌─────────────────────────────────────────────────────────────────────┐
+│ ✓  The oven's top temperature             [ 250 °C               ]  │
+├─────────────────────────────────────────────────────────────────────┤
+│ ✓  Its inner width in cm                  [ 60                   ]  │
+├─────────────────────────────────────────────────────────────────────┤
+│ ○  Gas or electric                        [                      ]  │  (the next to fill: an accent line)
+├─────────────────────────────────────────────────────────────────────┤
+│ ○  The flour brand                        [                      ]  │
+└─────────────────────────────────────────────────────────────────────┘
+[/ Add to your answer                                          [+] [>] ]
+```
+
+### 14.1 The rows
+
+`body-checklist.js` `checklistBody(host, t, it, o)`: `dt-checklist-<id>`, one box with a 1 px line, radius 8 (role
+`list`, its name "2 of 4 answered"), holding a row per line, `dt-check-<id>-<i>` (role `list_item`, its name the line,
+then "Answered" or "Not answered yet": `words.js` `checkRowName`), with a 1 px line above every row but the first;
+padding 10 above and below and 14 at the sides, 16 px between its three parts:
+
+- The mark (`-mark`, a 20 px column): the `done` icon in the done colour when the line is answered, else an 8 px ring
+  (1 px, dim); its name and tooltip "Answered" or "Not answered yet" (`CHECK_WORDS`).
+- The line (`dt-check-text-<id>-<i>`): the agent's text whole at 14 px, markdown, selectable, its links to the dialog's
+  handler, never cut (the summary need not repeat the lines). No number on the surface.
+- The field (`-field`): 220 px wide (`CHECK_FIELD_W`, layout: it keeps its width at any text scale), `t.ts(30)` high,
+  raised, a 1 px line, radius 6, padding 10 at the sides; inside it an `Input` over the dialog's InputState for that
+  line, the text at 14 px, with no placeholder. The next empty field (the first whose line is not answered) has its
+  line in accent, while the rows take typing; all answered, none.
+
+The rows take typing when the answer field is drawn (an open, live ask whose session is known: `detail.js`
+`checkFields`). A candidate's, a closed ask's and an archived record's rows are drawn the same way with what their draft
+answers, the field holding that answer muted on one line (its tooltip the answer whole) in a plain element that takes
+no typing, and nothing outlined. After the rows, when the ask also has choices (a confirm's Yes and No, or options of
+its own), today's option chips (`views.js` `optionChips`), as the stub drew them: a pick there writes the whole draft
+(the rows follow it, 14.3). No line: nothing.
+
+### 14.2 The draft: what is a head
+
+The answer to a checklist ask is one draft: `1. <answer>`, `2. <answer>`, … for the lines answered, in the checklist's
+numbering, then any other words (Asks.md 17.3). `detailing.js` `checkSplit`, the `checklist` entry of `SPLITTERS`:
+
+- A head line is exactly `<n>. <answer>`: n written without a leading zero, greater than the head line before it and at
+  most the number of the checklist's lines; one space; an answer that starts and ends with a character that is not
+  whitespace and holds no line break (`CHECK_LINE`, `/^([1-9]\d*)\. (\S(?:.*\S)?)$/`, whose `.` crosses no CR, LF,
+  U+2028 or U+2029).
+- The head is the longest run of head lines from the draft's first line. Anything else ends it: a line numbered past
+  the checklist or not greater than the one before, `1.x`, ` 1. x`, `1. x ` with its space, `1.  x`, `01. x`, `1) x`,
+  a blank line, words. What follows is the rest, the answer field's text. A draft typed by hand in an older build that
+  does not fit goes whole (or from its first line that does not fit) into the field and loses nothing.
+- A head followed by a line break and nothing (`"1. 250 °C\n"`) is no head (the whole draft is the rest): read as one,
+  it would come back without its break (as a choice's `"Yes\n"`).
+- The escape. When the rest's first line that is not blank would itself read as the head's next line (the rows answer
+  line 1 and `3. …` is typed in the answer field), join puts one blank line between the head and the rest, and parts
+  takes exactly that one blank line out again. So a head put in comes back out with exactly its rest, whatever was
+  typed, and the words stay the field's when the dialog is made again. The blank line is the draft's alone: the answer
+  sheet leaves blank lines out (`confluence.js` `answerLines`), so the agent reads `3. …` under the rows' lines.
+
+With these the seam's three rules hold for every string (`test_detail.mjs` loops them over 34 drafts and seven heads,
+six of a checklist of four lines and one of eight; the build also ran 200,000 random drafts and heads through them, 0
+failures): `draftJoin(it, "", r) === r`;
+`draftJoin(it, draftParts(it, d).head, draftParts(it, d).rest) === d`; a head the rows compose, joined with any rest,
+comes back out with that rest.
+
+The two pure functions, over the head (`detailing.js`, importing nothing):
+
+- Compose, `checklistHead(it, values)`: one value a line, in order; each read by `checkAnswer` (every line break, CR,
+  LF, U+2028 or U+2029, with the whitespace around it, one space; the ends trimmed); `<n>. <answer>` for each line
+  whose answer is not empty. Always a head `checkSplit` reads back whole, so an answer typed with a line break (a paste
+  into a row) comes back on its one line, and the draft survives `answerLines` and `ledgr_landing.py`, which trim each
+  line and leave blank lines out (`test_body_checklist.mjs` runs one sheet through both).
+- Read back, `checklistValues(it, head)`: one value a line, `""` for a line not answered, read as `checkSplit` reads.
+  `checklistHead(it, checklistValues(it, h)) === h` for every head `draftParts` gives.
+
+A checklist that changed after its draft was written: a line answered past the new count ends the head and goes to the
+field's text (nothing lost); a longer checklist keeps the answers by number; reworded lines keep their numbers (the
+draft cannot tell).
+
+### 14.3 The fields in the dialog
+
+`detail.js`, beside the answer field and made with it (`makeAnswer` calls `makeRows`, never in render):
+
+- `checkRows`: `{id, key (the lines as made for), made (the ask's shape the rows compose against), fields (one
+  InputState a line, made with its value from the head and no placeholder)}`; null for an ask with no checklist;
+  cleared by `retarget` with the answer field.
+- A row's change: when the rows take typing (`checkFields`), the head is composed from every row and, when it differs
+  from `fieldHead`, written by `setHead` (the answer field's text kept after it, the whole draft posted by `typeDraft`
+  as every answer is). A change that makes no new head writes nothing: a `set_value` of ours echoing back, a space at a
+  line's end. A change from a row a move left behind (another `checkRows`) or from rows that take no typing now writes
+  nothing.
+- The limit: a head that would take the draft past `LIMITS.answer` is refused (`setHead`), the status line says so
+  (`words.js` `checkNoRoom`), and that row goes back to what the head holds; nothing typed elsewhere is cut.
+- A whole draft written (`setDraft`: `detail:answer`, an option chip, an image's line added or removed) or the cut of
+  the answer field: the head the field follows is split as 13.2 says, and `syncRows` shows each row what the head holds
+  now, setting a row only when its answer differs, so a row typed in keeps its text and its caret. A field with no head
+  keeps none: `detail:answer:1. x` with no row answered stays in the answer field until the field is made again (as a
+  choice's label typed by hand does); the answer is the same.
+- A checklist declared again while the dialog is open (its lines differ from `key`): the rows take no typing
+  (`checkFields` null; drawn as for a closed ask) and render makes the field and the rows anew from the draft, from a
+  timer (`rowsStale`, then `makeAnswer`).
+- Tab and Shift-Tab: `fieldsOf` puts the rows first, in order, then the answer field, the note, the Conclude text; the
+  ring ends with the dialog itself, as before. `holdsKeys` counts a row, so ⌘Enter (the `btw` command) and ⌘↓ / ⌘↑
+  work from one; a row's own submit with ⌘ pastes the turn's answers (`pasteSheet`), a plain Enter does nothing.
+- The keyboard on open (`focusFirst`): on a checklist that takes typing, the first empty row, the one outlined
+  (`nextRow`); all answered, the answer field, as before. A step along the rail still leaves the keyboard on the dialog.
+- An ask counts as answered for the rail and the Paste buttons as before: when its draft is not blank.
+
+### 14.4 The segments
+
+- Under the title (Asks-UX.md 3: where "2 of 4" would be written): `body-checklist.js` `checklistSegments(host, t, it)`,
+  `dt-check-bar-<id>`, one 28 × 4 px segment a line (`dt-check-seg-<id>-<i>`), radius 2, 4 px apart, in the done colour
+  when its line is answered, else raised; role `progress_indicator`, its name and tooltip "2 of 4 answered" (`words.js`
+  `checklistBarWords`, the list's). The hook: `detail.js` `BODY_HEADS` (`{checklist: checklistSegments}`); `askHead`
+  asks it for the ask's body and, when it draws something, puts the title and it in one column, `dt-title-col-<id>`,
+  8 px apart (the title then `w_full` in place of `flex_1`). Any other ask's header is as before (tile, title, close).
+- In the list (section 11.5): as many segments filled as the stored draft answers, `listing.js` `checklistAnswered`, a
+  copy of `detailing.js` `checklistCount` (neither module may import the other), held equal to it by
+  `test_detail.mjs` over 20 drafts and five asks.
+
+### 14.5 Size
+
+`detailing.js` `askSize` counts the rows in place of the stub's lines (`FRAME`): the box's line (`rowBox` 2), a line
+between rows (`rowSep` 1), and each row its padding (`rowPad` 20) plus the taller of its field (`rowField` 30) and its
+line's text (`rowLine` 21 a line, `rowChars` 36 to a line beside the mark and the 220 px field); the segments under
+the title (`segs` 12); text heights at the text scale. With no explanation, two short lines open at the floor (430 px),
+four at 447 and eight at 651; eight lines that each wrap reach the ceiling (720), and the body scrolls. The answer field
+counts what it shows, the draft less the rows' head.
+
+### 14.6 Words on the surface
+
+The checklist's lines and what is typed or answered in their fields; nothing else. The tick, the ring, the segments
+and their count, the outline and the rows' state are a tooltip or an accessible name. New words (`words.js`, after the
+cards'): `CHECK_WORDS` ("Answered", "Not answered yet"), `checkRowName`, `checkNoRoom`.
+
+### 14.7 Not settled
+
+- Not seen drawn: everything above. `herdr-app check` built the dialog on scratch copies whose main view is it on a demo
+  ask given a checklist (none, some and all answered, the escape, eight rows, with options, a candidate, an archived
+  record); a method no element has, put in the Input, the read-only field, a row or a segment, fails the cases that
+  draw it, and only those, so the check reached each. That shows each call exists, not how it lays out or paints.
+- Whether Herdr's `Input` draws a frame of its own inside the row's field (the pin note and the capture box wrap one
+  the same way); whether its height fits the 30 px field at every text scale.
+- Whether a paste of several lines into a row's `Input` reaches the state with its line breaks (compose turns them into
+  spaces either way).
+- The keyboard on open goes to the first empty row (14.3), which the brief did not ask for; the outline says where to
+  type, and Shift-Tab from the answer field reaches the last row, not the outlined one.
+- A line typed by hand in the answer field that reads as a head line, with no row answered, is the field's while the
+  dialog is open and a row's once the field is made again (as a choice's label); the answer is the same.
+- The escape's blank line is in the stored draft; an older build's dialog shows it in its answer box.

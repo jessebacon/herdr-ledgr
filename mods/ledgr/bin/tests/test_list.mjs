@@ -310,11 +310,22 @@ try {
     A.deepEqual([an.look, an.tick?.tip, an.glyph[0]], ["line", "Answered, sent to the agent", "◐"], "answered: a line (no longer blocking you), ticked as sent, its glyph as before");
     A.equal(an.tip.split("\n")[0], "Blocking, a decision. Ask 5, answered"); A.equal(an.drafted, false);
     A.equal(look({ status: "rejoin_pending" }).look, "line", "rejoining: a line");
-    // A checklist ask: its segments, one a line (checklistOf's), none filled yet; on a card too.
-    const cl = look({ kind: "provide", checklist: ["The oven's top temperature", "", "Its inner width in cm", "Gas or electric"] });
-    A.deepEqual(cl.bar, { of: 3, filled: 0, tip: "0 of 3 answered" }, "a checklist: its segments, none filled until the dialog reads its draft");
+    // A checklist ask: its segments, one a line (checklistOf's), as many filled as its draft answers (since 2026-12-08,
+    // chartr P-0008: listing.js checklistAnswered, the dialog's reading of the draft's head); on a card too.
+    const CLL = ["The oven's top temperature", "", "Its inner width in cm", "Gas or electric"];
+    const cl = look({ kind: "provide", checklist: CLL });
+    A.deepEqual(cl.bar, { of: 3, filled: 0, tip: "0 of 3 answered" }, "a checklist with no answer: its segments, none filled");
     A.deepEqual(look({ level: "blocking", checklist: ["a", "b"] }).bar, { of: 2, filled: 0, tip: "0 of 2 answered" }, "...on a card too");
     A.deepEqual(look({ level: "blocking", checklist: ["a", "b"], draft: "1. hot" }).tick, { tip: "Answered, not pasted yet" }, "...and its tick when drafted");
+    A.deepEqual(look({ level: "blocking", checklist: ["a", "b"], draft: "1. hot" }).bar, { of: 2, filled: 1, tip: "1 of 2 answered" }, "...one line answered: one segment filled");
+    for (const [draft, filled, why] of [["1. 250 °C\n3. Gas", 2, "some lines, out of a row"], ["1. 250 °C\n2. 60\n3. Gas", 3, "all"],
+      ["1. 250 °C\n3. Gas\nand a stone", 2, "then words typed"], ["The oven gets to 250, gas.", 0, "a draft typed by hand that does not fit"],
+      ["4. past the checklist", 0, "a line numbered past the checklist"], ["1. 250 °C\n", 0, "a head and a lone line break: none (as the dialog reads it)"],
+      ["2. 60\n1. 250 °C", 1, "out of order: the first alone"], ["1. a\n\n3. c", 1, "a blank line ends it"]])
+      A.deepEqual(look({ kind: "provide", checklist: CLL, draft }).bar, { of: 3, filled, tip: `${filled} of 3 answered` }, `segments filled: ${why}`);
+    A.deepEqual(look({ status: "answered", answer: "x", kind: "provide", checklist: CLL, draft: "1. 250 °C\n2. 60" }).bar?.filled, 2, "an answered ask: the draft it kept");
+    A.deepEqual([LS.checklistAnswered(ask("A5", { draft: "1. a" })), LS.checklistAnswered(q("Q2", { checklist: ["a", "b"], draft: "1. a" })), LS.checklistAnswered(null)], [0, 0, 0],
+      "checklistAnswered: no checklist, a question, nothing: 0");
     // Unchanged: a suggestion below the threshold (its pill, its word, its tooltip), a candidate, deferred, closed and
     // archived asks, a question.
     const sg = look({ level: "optional", draft: "x", checklist: ["a", "b"] });
