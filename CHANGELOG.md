@@ -4,7 +4,47 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The sidebar boards with fewer words (2026-12-08)
+### The dialog's frame: the rail, the ask's header and the icon footer (2026-12-08)
+
+- 23b68f2, a039049, c09c2e0 (merged as f49a7ad; `chartr/B-01/P-0005`, `docs/design/Detail.md` 9,
+  `BUILD-NOTES-detail.md` 23): an agent ask's dialog, whatever its state, is one frame. A rail at the left lists the
+  turn's asks (for an ask in a fold, that fold's asks) and is the only pager: a thin bar for the share done, one entry
+  per ask, and the one primary button (Paste N with its keycap, or Promote or Reopen where that is the ask's next
+  step). The header is a tile (the level's colour, the kind's glyph), the ask's text as the title cut at two lines,
+  and close. The footer is icon buttons: Done, Defer (today's menu), Not needed, Ask about this, More, and previous
+  and next. Every icon's word is its tooltip and accessible name. The body is today's sections in one column for now.
+  Pins, questions and branches keep the dialog they had.
+- New with it: `mods/ledgr/icons/` (seventeen SVG files drawn in the text colour), `detailing.js` `bodyOf`, `askSize`,
+  `railOf`, `railDone`, `sheetCount`, `tileOf`, and a dialog sized in pixels from the ask (860 wide, 430 to 720 high)
+  where it was a share of the window. Off the surface: the header's session, pane, state word, demo pill and "3 of
+  19", the footer's key hints. Not in the proposal and added: More (three dots), which holds Go to anchor, Resume
+  session, a suggestion's Promote, a deferred ask's Reopen and Copy the text; and a plain dot in the tile for `do` and
+  `review`, which have no glyph.
+- e4645e6, the lead's: the panel passes the ask and the text scale to `detailSpec` (without them `askSize` was never
+  used and every ask opened at 860 x 600).
+- An outside review (a reader that did not build it, told to attack it): no render fault. It ran `herdr-app check`
+  on a scratch copy of the dialog in a dozen states and showed with wrong calls that the check does refuse them: the
+  six UI methods new to the mod (`accessibility_label`, `role`, `line_height`, `border_r`, `right`, `bottom`) exist
+  in Herdr 0.1.21 with the argument types used. Drafts are posted before every move, every action of the old dialog
+  is reachable, pins, questions and branches draw as before. It found eight smaller faults.
+- 7db98cd (`BUILD-NOTES-detail.md` 24), the eight, each pinned by a check that fails on e4645e6: the body returns to
+  its top on a move; the dialog is sized for the tallest ask on its rail (`railSize`, the panel's `railFor`); TEXT
+  returns to the body when the title is cut; in a fold that mixes them a question steps over asks, as an ask's rail
+  leaves questions out; a long rail scrolls to the shown ask; `h_full()` on the rail and the ask; an alpha is
+  appended to a theme colour only when it is `#rrggbb` (`views.js` `withAlpha`); the rail's names say what it holds
+  and the tile's tooltip nests no brackets.
+- The first builder stopped before the fixes with its context full and handed its pointers on; a second builder made
+  them. Not seen drawn, any of it: how the frame lays out, the title's two lines, tooltips over a dialog, the menus
+  opening from an icon, what Herdr does with a dialog larger than the window. Not installed.
+- The lead's run on the merged tree: hooks 303, store 2,417, writer 1,226, no keystrokes 1,200, nav 364, list 749
+  (747), detail 2,242 (1,901 before the frame), settings 958, seams 240, MCP 363, the corpus 53 of 53 at 15.
+- The sidebar, the same day: shown the two redrawn boards, the owner leaned to "what blocks you first" ("I've been
+  instinctively using the sidebar list to 'orient' myself and then I always open the details pane"). So nothing is
+  answered in the list: the card lost its two answer buttons on the canvas, the piece that put answer chips in a row is
+  dropped (`chartr/B-01/P-0012`), the threshold menu goes to Settings ("that sounds good for now"), and the two
+  remaining sidebar briefs are rewritten to that. He also said: "when this is done - install and notify me".
+
+### 8ab4c26: the sidebar boards with fewer words
 
 - Design only, no code (`chartr/B-01/P-0010`): the two proposed sidebar boards are redrawn as revision 2 on the
   owner's canvas and `docs/design/Asks-UX.md` section 4 describes them. The rule was the dialog's, fewer words and no
