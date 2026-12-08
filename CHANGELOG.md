@@ -4,7 +4,19 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### A checklist answered line by line (2026-12-08)
+### Installed: the new dialog and list (2026-12-08)
+
+- No code changed. From 3a957c3, on the owner's word ("when this is done - install and notify me"; back at his desk,
+  "install when complete"), with the maintainer's answers file: 53 files written to `mods/ledgr` (the two body files
+  and the seventeen icons among them), 3 engine files copied to the overlay host, `herdr-app check` of the three mods
+  and the installer's own run of the offline suite passing, the installed mod identical to the repository, the doctor
+  healthy before and after. The writer's host restarted by itself at the install. He was notified.
+- What this install carries beyond the dialog and the list: the option's consequence and the checklist's lines in
+  `declare_asks` (a running session's MCP server takes them after `/mcp` or a resume), the instruction's checklist
+  wording (at a session's next start), a confirm's Yes and No.
+- Nothing of the dialog or the list had been seen drawn before it. `CLAUDE.md`'s status row says what was run.
+
+### 3a957c3: a checklist answered line by line
 
 - 6638186 (merged as 9fdb708; `chartr/B-01/P-0008`, `docs/design/Detail.md` 14, `BUILD-NOTES-detail.md` 29). In the
   dialog a checklist ask has one outlined box with a row per line: a tick once the line is answered and a ring until
