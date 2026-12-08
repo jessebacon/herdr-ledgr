@@ -4,7 +4,35 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### A confirm that names no options is answered Yes or No (2026-12-08)
+### An option can say what it leads to, and what Herdr lets a dialog draw (2026-12-08)
+
+- c052e23 (merged as fee22c6; `chartr/B-01/P-0001`, `docs/design/Asks.md` 16): an option of `declare_asks` is its
+  label, as before, or `{label, leads_to}` with one line on what choosing it leads to. After the tool, `options` stays
+  the list of labels and `leads_to` travels beside it (the event, the turn file, the Stop's re-emit) into the store
+  item's `leadsTo`: as long as `options`, `""` where an option has none, the key left out when none has one. One line,
+  cut at 120 characters, never refused; a malformed option is dropped with a note, never the item. It follows `options`
+  (an event with options replaces both, one without keeps both), a model event sets neither, and `snapshot.json`
+  leaves it out. The block and the extractor stay labels only. With string options alone the event and the store item
+  are what they were. Nothing draws it yet: the dialog's answer cards will.
+- Outside the brief's list, and needed: `ledgr_extract.py` `tool_asks` rebuilt each declared entry from its labels at
+  the Stop, which would have erased the consequences at every turn's end; `test_corpus.mjs` shows a ledger row's
+  options so a case can see them. The corpus: 51 cases at 14 (2 new, failing at 13).
+- Checked in Claude Code's documentation by the lead: a combinator nested inside a tool schema's `properties` is
+  accepted and sent unchanged (only one at the schema's root is flattened), so the `anyOf` on an option is allowed.
+  How a model fills it is not seen.
+- d33cf3d (merged as 9072d22; `chartr/B-01/P-0004`, round 1): Probe P2, `docs/build-notes/BUILD-NOTES-detail.md` 22.
+  Read from Herdr 0.1.21's typings, manual and shipped mods, nothing opened: a mod draws SVG files from its own
+  folder in the text colour; an icon-only button takes a tooltip and an accessible name; a card's accent outline and
+  corner disc are drawable; there is no line clamp (two lines need a capped height and a drawn ellipsis); an overlay
+  takes pixels or shares and cannot be resized once open, and whether a dialog opened with no height follows its
+  content is not known. The second round, written out in 22.6, opens a scratch dialog and waits for the owner's time.
+- The lead's run on the merged tree (the three pieces together): hooks 303, store 2,375 (2,326), writer 1,226, no
+  keystrokes 1,200, nav 364, list 737, detail 1,898, settings 956, seams 240, MCP 342 (322), the corpus 51 of 51 at 14,
+  the installer's test 395, `herdr-app check` of both mods passing. Not installed; nothing of it seen drawn.
+- No builder's chartr report is in the repository: Claude Code refuses a subagent's write of a report file. Each
+  builder returned its report as text; how it is recorded is asked of the owner, and no piece is closed meanwhile.
+
+### 3ec8135: a confirm that names no options is answered Yes or No
 
 - 3ec8135, the first piece of the dialog work to land (`chartr/B-01/P-0003`), by a builder in its own worktree.
   `listing.js` `choicesOf(it)` is the one reading of an ask's choices, `{options, recommended, implied}`: its own
