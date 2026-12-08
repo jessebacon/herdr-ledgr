@@ -4,7 +4,31 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Answers as cards, and the draft's head (2026-12-08)
+### A checklist answered line by line (2026-12-08)
+
+- 6638186 (merged as 9fdb708; `chartr/B-01/P-0008`, `docs/design/Detail.md` 14, `BUILD-NOTES-detail.md` 29). In the
+  dialog a checklist ask has one outlined box with a row per line: a tick once the line is answered and a ring until
+  then, the line whole, and a field. The next empty field is outlined; the keyboard starts there; Tab and Shift-Tab
+  move field to field and on to the answer field; cmd-Enter in a row pastes the turn's answers. Segments under the
+  title fill line by line, and the list's segments fill by the same count (`listing.js` `checklistAnswered`, held equal
+  to `detailing.js` `checklistCount` by a check). No number is drawn.
+- The answers are the draft's head, through the cards' seam (`checkSplit` in `SPLITTERS`): the longest run from the
+  draft's first line of lines that are exactly `<n>. <answer>`, n rising and within the checklist; anything else is
+  the rest, so a draft typed by hand lands whole in the answer field. A line break inside a row's answer becomes a
+  space. Where the typed words would read as the head's next line, one blank line is kept between them (the answer
+  sheet drops blank lines). `checklistHead` composes the head from the rows and `checklistValues` reads it back; the
+  seam's three rules hold for every string (34 drafts in the checks, 200,000 random cases in the builder's run).
+- A row past the answer's limit is refused with a message and set back; a row left behind by a move writes nothing; a
+  candidate's and an archived record's rows are plain text.
+- Its runs: detail 3,642 checks (2,841), the checklist's own 103 (39), list 965 (954), no keystrokes 1,220 with no
+  rule changed, `herdr-app check` of the mod and of eight scratch copies (none, some and all answered, eight rows, with
+  options, a candidate, an archived record), each path shown to fail with a wrong call. Not seen drawn: whether
+  Herdr's input draws its own frame inside the field, and whether it reports focus, on which Tab depends.
+- The lead's run on the merged tree, every piece of the dialog and the list in it: hooks 303, store 2,417, writer
+  1,226, no keystrokes 1,220, nav 364, list 965, detail 3,642, settings 966, the cards 86, the checklist 103, seams
+  240, MCP 363, the corpus 53 of 53 at 15, the installer's test 395, `herdr-app check` of both mods passing.
+
+### 3255386: answers as cards, and the draft's head
 
 - 7db1b31 (merged as 2def654; `chartr/B-01/P-0007`, `docs/design/Detail.md` 13, `BUILD-NOTES-detail.md` 28). An ask's
   choices (`choicesOf`: its own options, or Yes and No for a confirm that names none) are cards in the dialog, two to
