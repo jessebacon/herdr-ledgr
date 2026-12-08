@@ -1,0 +1,143 @@
+{
+ "v": 1,
+ "name": "many-asks-hint",
+ "about": "Asks.md 15: four related needs toward one launch (two facts to provide, a date to choose, a banner to approve) declared as four asks in one call: all four recorded and counted as declared (never refused), and the result nudges: turn_hints many_asks and the one note naming four open asks.",
+ "green_from": 13,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Get the spring menu ready to launch and tell me what you need from me."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send the payment provider's live key for the spring menu launch",
+     "summary": "Paste the live key from the payment provider's dashboard (Keys, the one named live). It goes into the launch secrets only; checkout stays on the test key until then."
+    },
+    {
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send the support address for the spring menu launch emails",
+     "summary": "Give the address the launch emails should reply to. Until then they reply to the old shop address."
+    },
+    {
+     "level": "needed",
+     "kind": "decide",
+     "text": "Choose the launch date for the spring menu",
+     "summary": "Pick the day the spring menu goes live; it is ready from next Monday."
+    },
+    {
+     "level": "needed",
+     "kind": "review",
+     "text": "Approve the spring menu's banner text",
+     "summary": "Read the banner on the staging home page and say yes, or send the words you want."
+    }
+   ],
+   "expect": {
+    "ok": true,
+    "handles": [
+     "A3",
+     "A4",
+     "A5",
+     "A6"
+    ],
+    "rejected": [],
+    "turn_hints": [
+     "many_asks"
+    ],
+    "notes": [
+     "This turn holds 4 open asks. Where several belong to one decision, one job or one release, make them one ask with a numbered checklist in its summary: revise one with repeat_of and withdraw the others with resolve_asks"
+    ],
+    "pointer": "ledgr: 4 items for you"
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The spring menu is built on staging: the recipes, the banner and the launch emails. The launch waits on a few things from you, all in ledgr.\n\nledgr: 4 items for you",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Send the payment provider's live key for the spring menu launch",
+    "turn": 5,
+    "created_turn": 5
+   },
+   {
+    "handle": "A4",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Send the support address for the spring menu launch emails",
+    "turn": 5,
+    "created_turn": 5
+   },
+   {
+    "handle": "A5",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Choose the launch date for the spring menu",
+    "turn": 5,
+    "created_turn": 5
+   },
+   {
+    "handle": "A6",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Approve the spring menu's banner text",
+    "turn": 5,
+    "created_turn": 5
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3",
+    "A4",
+    "A5",
+    "A6"
+   ],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A3",
+    "A4",
+    "A5",
+    "A6"
+   ],
+   "unconfirmed": [],
+   "count": 4,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 4,
+   "b": 0
+  }
+ }
+}

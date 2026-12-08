@@ -825,6 +825,7 @@ outside `run-all.sh` until commit 7, with the count below.
 | 12 | Not planned: the second outside review's findings (6e47fcb, over 2e7e032 and 75e9bba; its cases have `green_from` 10 and it raises `at.json` to 10) | `store.js` (`notedTurn`, `promptNotes`, `keysWas`, the question rule), `claude_hook.py`, `ledgr_map.py`, `ledgr_spool.py`, `ledgr_extract.py`, `ledgr_mcp.py`, 3 corpus cases, `test_corpus.mjs` (a `config` step) | `test_store.mjs`, `test-hooks.sh`, `test_mcp.py` | 0 of 41 | — |
 | 13 | Not planned: the third check's one finding (fbd7a13: an un-named candidate waits one turn, then lapses, `waitedTurn`; its cases have `green_from` 11 and it raises `at.json` to 11) | `store.js`, 4 corpus cases, `test_corpus.mjs` (the `prompt` step's `notes` and `noted`) | `test_store.mjs` | 0 of 45 | — |
 | 14 | Not planned: plain words (Section 14, after 4154f4b: the rule in both instruction files and the schema's `text` and `summary` descriptions, the extractor's prompt unchanged; `declare_asks`' `text_hints`; its cases have `green_from` 12 and it raises `at.json` to 12) | `asks-instruction-ledgr.txt`, `-both.txt`, `ledgr_mcp.py`, 2 corpus cases | `test_mcp.py`, `test-hooks.sh` | 0 of 47 | — |
+| 15 | Not planned: one ask per decision (Section 15, after 81fb33d: the rule in both instruction files and one sentence in the `declare_asks` description; `declare_asks`' `turn_hints`; its cases have `green_from` 13 and it raises `at.json` to 13) | `asks-instruction-ledgr.txt`, `-both.txt`, `ledgr_mcp.py`, 2 corpus cases | `test_mcp.py`, `test-hooks.sh` | 0 of 49 | — |
 
 - Only 2 and 3 share no file and can be built side by side; `at.json` is then raised once, by whoever
   integrates. Commit 8 touches nothing under `mods/` but two READMEs and can be drafted beside 7.
@@ -1233,3 +1234,87 @@ and `live-step-split` (one procedure returned as two asks, `count_max` 1) and `r
 none is expected); in `third-party-step` the model returned a text ending "(A5 already recorded)", which the drop of
 4.2 caught as marked. One unsampled run (the provider sets no temperature) cannot attribute the two new misses; the
 clause was taken out (14.1) and the live layer not run again, so the prompt is 4154f4b's, as last run at 12 of 13.
+
+## 15. One ask per decision: the checklist
+
+Date: 2026-12-07, after 81fb33d (Section 11, row 15). Seen live by the owner that day, in shape: one agent declared
+seven asks in a single turn (two `provide`, four `decide`, one `do`), all toward getting one release out, and he asked
+the agent whether that was necessary, and whether they were not related enough to be one ask handled as a checklist.
+Nothing in ledgr's texts said when several needs are one ask: the extractor's prompt has "One procedure is one ask"
+(8.1), the agent's instruction had no equivalent.
+
+### 15.1 The rule's words
+
+| Where | Words |
+|---|---|
+| `asks-instruction-ledgr.txt`, `asks-instruction-both.txt`: one paragraph right after the one that begins "Write the text and the summary in the user's words" (14.1) | "One ask per decision or hand-over, not per detail. Things that belong together (facts from one place, steps of one job, choices about one change or one release) are one ask: its text says what they are for, and its summary lists them as a short numbered checklist the user can answer line by line. Keep asks separate only when they block different work or will be answered at different times." |
+| The `declare_asks` description, after "… even when you write "I need"." and before "text: one line." | "One ask per decision or hand-over: put related needs into one item, with a numbered checklist in its summary." |
+
+Unchanged: the server's `INSTRUCTIONS`, the other tool descriptions, `ITEM_SCHEMA`, the extractor's prompt.
+
+### 15.2 The hint (`declare_asks` only)
+
+When the turn's open declared asks after the call, `turn_declared` (5.2), number more than `MANY_ASKS` (3), the result
+carries `turn_hints: ["many_asks"]` (the key present only then) and one note in `notes`, so in the rendered text as
+`Note: … .` (5.6), after the items' own notes (14.2): "This turn holds N open asks. Where several belong to one
+decision, one job or one release, make them one ask with a numbered checklist in its summary: revise one with
+repeat_of and withdraw the others with resolve_asks." N counts every call of the turn, so two calls of two give the
+hint on the second; an item the setting kept out (`below_setting`, 13.3) is never in `turn_declared`, nor is a closed
+or withdrawn ask; an ask below the threshold that was recorded (a suggestion, with `fold`) is open and counts. A turn
+of one to three asks gets nothing. Any `declare_asks` call reads the turn, an empty one too. `ledgr_mcp.py`
+`MANY_ASKS`, `MANY_ASKS_NOTE`; one `mcp.log` line, `turn_hints many_asks (N open asks this turn)`.
+
+From `test_mcp.py` (four asks in one call, its fake writer applying the event; keys trimmed):
+
+```json
+{"ok": true, "turn": 2, "handles": ["A1", "A2", "A3", "A4"],
+ "turn_declared": [{"handle": "A1", "level": "needed", "state": "open", "counted": true, "text": "Send the payment provider's live key for the spring menu launch"}, "…"],
+ "turn_hints": ["many_asks"],
+ "notes": ["This turn holds 4 open asks. Where several belong to one decision, one job or one release, make them one ask with a numbered checklist in its summary: revise one with repeat_of and withdraw the others with resolve_asks"],
+ "pointer": "ledgr: 4 items for you", "writer": "applied", "warnings": []}
+```
+
+### 15.3 What is not done
+
+- No refusal: every item is recorded as declared (the same events, handles, `ok` and `isError`); the hint is in the
+  result alone, not in the spooled event, the turn file or the store.
+- No merging by ledgr itself: the agent revises and withdraws, as the note says, or leaves the asks as they are.
+  The panel, the store and the writer are unchanged.
+- The summary's limit stays 1,000 characters (`ledgr_asks.py` `MAX_SUMMARY`, `store.js` `LIMITS.summary`, cut and
+  never refused), so a long checklist must be terse, or split where its parts block different work or will be
+  answered at different times.
+- No such rule or hint for the extractor's candidates or a block's items; the extractor's prompt keeps its own
+  "One procedure is one ask".
+
+### 15.4 Counts
+
+| Text | Before | After |
+|---|---|---|
+| `asks-instruction-ledgr.txt` (`wc -w`) | 757 | 828 |
+| `asks-instruction-both.txt` (`wc -w`) | 695 | 766 |
+| The `declare_asks` description (characters) | 1,268 | 1,378 |
+| The server's `INSTRUCTIONS` (words) | 443 | 443 |
+
+`test_mcp.py` held the description under 1,300 characters; that check now holds it under 2,048, and a new one holds
+the sentence in place. The installer's handoff question reads the instruction's size from the files (14.4).
+
+### 15.5 Tests and the corpus
+
+- `test_mcp.py`, 313 to 322 checks: `many_asks_section` (`MANY_ASKS` and the note's words; four asks in one call
+  recorded with the hint and the note, the text `render(name, structuredContent)`; three asks in a turn, nothing; two
+  calls of two, nothing on the first and the hint on the second; one of four resolved, then an empty call, nothing;
+  three blocking and a needed one kept out by the setting, nothing) and the description's sentence and length. Three
+  earlier checks now expect the note: the eight-item call of `results_section`, and the five-item call of
+  `plain_words_section` and its revision (which now asks only that no item's note is there).
+- `test-hooks.sh`, 302 to 303: both wordings carry the paragraph word for word, right after the plain-words one (whose
+  check now ends at its own paragraph).
+- The corpus, two cases (the recipe site's spring menu launch):
+
+| Case | Green from | Expected |
+|---|---|---|
+| `many-asks-hint` | 13 | Four related needs (a live key, a support address, a launch date, the banner text) declared as four asks in one call: all four recorded and counted as declared (A3 to A6), `turn_hints` `many_asks`, the one note |
+| `many-asks-one-checklist` | 13 | The same four, the hint; then three withdrawn with `resolve_asks` and the first revised with `repeat_of` into one ask whose summary is a numbered checklist: `same_turn` under A3, no hint, `notes` empty, the pointer one item; the store holds A3 open and counted with the checklist, A4 to A6 closed by the agent |
+
+`node tests/test_corpus.mjs --at 13`: `corpus: 49 cases at 13: 49 passing, 0 failing as expected`. The two on 81fb33d's
+code, `--at 12`: `corpus: 49 cases at 12: 47 passing, 2 failing as expected`, each at its first declare, `turn_hints`
+missing. No live run: the extractor's prompt is unchanged.

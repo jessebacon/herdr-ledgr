@@ -214,7 +214,7 @@ def _server_module():
 MCP = _server_module()
 rendered, render_bad = [0], []
 declared, setting_bad = [0], []
-resolve_example, declare_example, below_example, declare_hint_example = [None], [None], [None], [None]
+resolve_example, declare_example, below_example, declare_hint_example, many_example = [None], [None], [None], [None], [None]
 
 
 def strip_entries(entries):
@@ -1021,7 +1021,9 @@ def results_section():
           and sc.get("pointer") == "ledgr: 8 items for you, 2 blocking" and sc.get("pointer_counts") == {"items": 8, "blocking": 2}
           and sc.get("do_next") == "End your reply with the pointer line; do not list these items in prose or in a ledgr-asks block."
           and sc.get("totals") == {"counted": 2, "blocking": 1, "unconfirmed": 1}
-          and [w["code"] for w in sc.get("warnings", [])] == ["handles_pending"] and sc.get("notes") == [], sc)
+          and [w["code"] for w in sc.get("warnings", [])] == ["handles_pending"]
+          # Asks.md 15: eight open asks in the turn, so the one note is the turn's hint.
+          and sc.get("notes") == [MCP.MANY_ASKS_NOTE.format(n=8)] and sc.get("turn_hints") == ["many_asks"], sc)
     check("declare_asks' text: each effect in words", "[raises A20 again (closed by the agent at turn 2): a new item]" in tx
           and "[repeat_of names no recorded ask (issued once, no longer recorded): recorded as new]" in tx
           and "[repeat_of names no recorded ask (never issued): recorded as new]" in tx
@@ -1490,7 +1492,9 @@ def plain_words_section():
             "item 2: the text ends with a colon, so its point is elsewhere. Put the request in the line itself. Revise with "
             "repeat_of set to A2",
             "item 3: the summary opens with a label or an id. Begin it with the request itself. Revise with repeat_of set to A3"]
-    check("...one note per hint, its fixed sentences and the handle to revise", sc.get("notes") == want, sc.get("notes"))
+    # (Five open asks in the turn: the turn's hint follows the items' notes, Asks.md 15.)
+    check("...one note per hint, its fixed sentences and the handle to revise",
+          sc.get("notes") == want + [MCP.MANY_ASKS_NOTE.format(n=5)], sc.get("notes"))
     check("...the rendered text says each note in full (Note: … .), the pointer last",
           all(f"Note: {n}." in tx for n in want) and tx.splitlines()[-1] == "ledgr: 5 items for you, 1 blocking", tx)
     declare_hint_example[0] = sc
@@ -1503,9 +1507,10 @@ def plain_words_section():
     sc = r.get("structuredContent") or {}
     # (The fake writer makes a new item for a repeat_of whose text differs; the store revises A1: the corpus's
     # text-id-revised-plain holds that.)
-    check("revised in plain words, the id in brackets after the name: repeat_of A1 (same_turn), no text_hints, no note",
+    check("revised in plain words, the id in brackets after the name: repeat_of A1 (same_turn), no text_hints, no item's note",
           [(x.get("repeat_of"), x.get("effect")) for x in sc.get("items", [])] == [("A1", "same_turn")]
-          and "text_hints" not in (sc.get("items") or [{}])[0] and sc.get("notes") == [], sc)
+          and "text_hints" not in (sc.get("items") or [{}])[0]
+          and not any(n.startswith("item ") for n in sc.get("notes") or []), sc)
     fw.stop = True
     fw.join(2)
     take_events()
@@ -1537,6 +1542,84 @@ def plain_words_section():
                 os.unlink(p)
         else:
             wjson(p, v)
+
+
+def many_asks_section():
+    """Asks.md 15: one ask per decision. When the turn's open declared asks after a declare_asks call (turn_declared)
+    number more than MANY_ASKS (3), the result carries turn_hints ["many_asks"] (the key present only then) and one
+    note. Never a refusal: every item is recorded. An item the setting kept out and a closed ask do not count."""
+    print("== one ask per decision (Asks.md 15)")
+    snap_path, cfg_path = os.path.join(DATA, "snapshot.json"), os.path.join(DATA, "config.json")
+    saved, saved_cfg = rjson(snap_path), rjson(cfg_path)
+    S6 = "77777777-8888-9999-aaaa-bbbbbbbbbbbb"
+    NOTE4 = ("This turn holds 4 open asks. Where several belong to one decision, one job or one release, make them one ask "
+             "with a numbered checklist in its summary: revise one with repeat_of and withdraw the others with resolve_asks")
+    check("MANY_ASKS is 3, and the note's words", MCP.MANY_ASKS == 3 and MCP.MANY_ASKS_NOTE.format(n=4) == NOTE4)
+
+    def need(text_, level="needed", kind="provide"):
+        return {"level": level, "kind": kind, "text": text_, "summary": f"{text_}: one line from you, and I go on."}
+
+    four = [need("Send the payment provider's live key for the spring menu launch"),
+            need("Send the support address for the spring menu launch emails"),
+            need("Choose the launch date for the spring menu", kind="decide"),
+            need("Approve the spring menu's banner text", kind="review")]
+    take_events()
+    wjson(snap_path, {"v": 1, "items": []})
+    wjson(cfg_path, {"extract": {"threshold": "needed"}, "asks": {"handoff": "ledgr"}})
+    fw = FakeWriter()
+    fw.start()
+    c = Client(wait_ms=3000)
+    c.init()
+    set_map("t99", S6, 2)
+    r = c.call("declare_asks", {"items": four})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    check("four asks in one call: all recorded (four handles, ok, not an error), turn_hints many_asks, the one note",
+          sc.get("ok") is True and not r.get("isError") and len([h for h in sc.get("handles") or [] if h]) == 4
+          and len(sc.get("turn_declared") or []) == 4 and sc.get("turn_hints") == ["many_asks"] and sc.get("notes") == [NOTE4], sc)
+    check("...the rendered text says it (Note: … .) and is render(name, structuredContent), the pointer last",
+          f"Note: {NOTE4}." in tx and tx == MCP.render("declare_asks", sc)
+          and tx.splitlines()[-1] == "ledgr: 4 items for you", tx)
+    many_example[0] = sc
+    set_map("t99", S6, 3)
+    r = c.call("declare_asks", {"items": [dict(it, text=it["text"].replace("spring", "summer")) for it in four[:3]]})
+    sc = r.get("structuredContent") or {}
+    check("three asks in a turn: no turn_hints key, no note", len(sc.get("turn_declared") or []) == 3
+          and "turn_hints" not in sc and sc.get("notes") == [], sc)
+    set_map("t99", S6, 4)
+    autumn = [dict(it, text=it["text"].replace("spring", "autumn")) for it in four]
+    r1 = (c.call("declare_asks", {"items": autumn[:2]}).get("structuredContent") or {})
+    r2 = (c.call("declare_asks", {"items": autumn[2:]}).get("structuredContent") or {})
+    check("two calls of two in one turn: none on the first, turn_hints and the note on the second (it counts the turn)",
+          "turn_hints" not in r1 and r1.get("notes") == [] and r2.get("turn_hints") == ["many_asks"]
+          and r2.get("notes") == [NOTE4] and len(r2.get("turn_declared") or []) == 4, [r1, r2])
+    # A closed ask does not count: one of the turn's four resolved, then an empty call reads the turn again.
+    h0 = (r2.get("turn_declared") or [{}])[0].get("handle")
+    c.call("resolve_asks", {"handles": [h0]})
+    r = c.call("declare_asks", {"items": []})
+    sc = r.get("structuredContent") or {}
+    check("a closed ask does not count: three left open, no turn_hints", h0 and len(sc.get("turn_declared") or []) == 3
+          and "turn_hints" not in sc and sc.get("notes") == [], [h0, sc])
+    fw.stop = True
+    fw.join(2)
+    take_events()
+    # Held back by the setting: three blocking recorded, a needed one kept out; three open asks, no hint.
+    wjson(cfg_path, {"extract": {"threshold": "blocking", "belowThreshold": "drop"}, "asks": {"handoff": "ledgr"}})
+    set_map("t99", S6, 5)
+    winter = [dict(it, text=it["text"].replace("spring", "winter"), level="blocking") for it in four[:3]] + \
+        [dict(four[3], text=four[3]["text"].replace("spring", "winter"))]
+    r = c.call("declare_asks", {"items": winter})
+    sc = r.get("structuredContent") or {}
+    check("a held-back item (below_setting) does not count: three open asks, no turn_hints",
+          [x.get("item") for x in sc.get("below_setting") or []] == [4] and len(sc.get("turn_declared") or []) == 3
+          and "turn_hints" not in sc and sc.get("notes") == [], sc)
+    check("many-asks server exits 0", c.close() == 0)
+    take_events()
+    for p_, v in ((snap_path, saved), (cfg_path, saved_cfg)):
+        if v is None:
+            if os.path.exists(p_):
+                os.unlink(p_)
+        else:
+            wjson(p_, v)
 
 
 def main():
@@ -1617,7 +1700,7 @@ def main():
               "that cannot be undone." in sp.get("description", "")
           and "Markdown" in sp.get("description", "") and "1,000 characters" in sp.get("description", ""), sp)
     check("descriptions are short and carry the rules (blocking, needed, one line, summary, verbatim, options, pointer, no prose list)",
-          len(d["description"]) < 1300 and all(len(t["description"]) < 700 for t in tl[1:]) and all(w in d["description"] for w in
+          len(d["description"]) < 2048 and all(len(t["description"]) < 700 for t in tl[1:]) and all(w in d["description"] for w in
                                                                 ("blocking", "needed", "one line", "summary: required on every item", "verbatim", "only for a choice", "pointer line", "list nothing in prose")),
           [len(t["description"]) for t in tl])
     check("declare_asks: only what only the user can give, the go-ahead for a step the task needs that cannot be undone "
@@ -1637,6 +1720,11 @@ def main():
           "resolve_asks withdraws one). Then end your reply with the pointer line this call returns, only when it returns "
           "one, and list nothing in prose." in d["description"] and "replaces the first" not in d["description"]
           and "Call it once" not in d["description"], d["description"])
+    check("declare_asks (Asks.md 15): one ask per decision or hand-over, the related needs in one item with a numbered "
+          "checklist; the description under 2,048 characters",
+          "even when you write \"I need\". One ask per decision or hand-over: put related needs into one item, with a "
+          "numbered checklist in its summary. text: one line." in d["description"] and len(d["description"]) < 2048,
+          [len(d["description"]), d["description"]])
     check("repeat_of's description (Asks.md 8.3): revises, confirms or raises again",
           item["properties"]["repeat_of"]["description"] == "The handle (A7) of a recorded ask this item revises (an open "
           "one), confirms (an unconfirmed one) or raises again (a closed one).", item["properties"]["repeat_of"])
@@ -2285,6 +2373,7 @@ def main():
     results_section()
     below_setting_section()
     plain_words_section()
+    many_asks_section()
 
     print("== the writer not applying events (2026-11-19)")
     # The writer held a fresh claim and applied nothing for hours, and declare_asks still said the items
@@ -2636,7 +2725,8 @@ def main():
     if os.environ.get("LEDGR_TEST_EXAMPLES"):
         with open(os.environ["LEDGR_TEST_EXAMPLES"], "w") as f:
             json.dump({"resolve_asks": resolve_example[0], "declare_asks": declare_example[0],
-                       "declare_asks_below_setting": below_example[0], "declare_asks_text_hints": declare_hint_example[0]},
+                       "declare_asks_below_setting": below_example[0], "declare_asks_text_hints": declare_hint_example[0],
+                       "declare_asks_turn_hints": many_example[0]},
                       f, indent=1)
     pyc = [os.path.join(dp, n) for dp, dn, fn in os.walk(BIN) for n in dn + fn if n == "__pycache__" or n.endswith(".pyc")]
     check("no bytecode in the mod folder (the server ran without -B)", not pyc, pyc)

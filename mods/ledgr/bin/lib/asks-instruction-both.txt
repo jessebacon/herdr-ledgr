@@ -31,6 +31,10 @@ Write the text and the summary in the user's words, not your own labels. Name ea
 is or does; an id of your own (a package, ticket, pull request or commit) goes after the name, in
 brackets, never in its place. The list shows only the start of the text, so its first fifty
 characters must carry the request. Begin the summary with the request itself.
+One ask per decision or hand-over, not per detail. Things that belong together (facts from one
+place, steps of one job, choices about one change or one release) are one ask: its text says what
+they are for, and its summary lists them as a short numbered checklist the user can answer line by
+line. Keep asks separate only when they block different work or will be answered at different times.
 When the user's message answers or drops an open ask (open_asks lists them with handles such as
 A4), call resolve_asks with those handles before declaring anything new.
 A second declare_asks call in a reply adds to the first, and a handle stays open until you or the
