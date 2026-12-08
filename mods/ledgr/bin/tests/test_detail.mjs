@@ -11,18 +11,20 @@
 //     the close), Esc, a staging closing it, retargeting, the Conclude editor, the closed record; Esc while
 //     a paste or a closing act's write is pending, Paste into trunk closing at once, a record that reaches
 //     the store after the dialog opened, a branch in its first turn, commands naming a branch by hc name;
-//   the answer box (2026-11-11): a Textarea (eight rows since 2026-11-23, no auto-grow), its line breaks
+//   the answer box (2026-11-11): a Textarea (since 2026-12-08 growing with its text, one row or three to eight,
+//     "Add to your answer" its placeholder), its line breaks
 //     kept in the draft and in the sheet, Enter a new line, ⌘Enter (the btw command or the box's own submit,
 //     one paste for both) the turn's sheet with a suggestion's answer, only while the dialog holds the
 //     keyboard; next and previous: "2 of 11", the lane in the panel's order, no wrap, the draft posted before
 //     a move, the open record following;
-//   an ask's left column (2026-11-23): TEXT, WHAT TO DO (the summary: markdown, linkified, selectable, Copy),
-//     OPTIONS above the box, RESULT, QUOTE and the foot below it, none of it for a question; the box's frame
-//     at its least (eight rows) until the column, the groups above and below and the section have reported
-//     their heights, then the column's free height (a 4 px hysteresis, a report for another item dropped,
-//     0.6 of a short column, text scale 1.6), the textarea told the rows; Paste answer under the box; a click
-//     on the frame focusing the box; a closed or archived ask's summary, no groups; review fixes 7.7 to 7.9 (one
-//     column at its least, the hysteresis never overhanging, measures kept by item id);
+//   an ask's body (2026-12-08, chartr P-0006, Detail.md 10): no section label; the explanation (the summary whole:
+//     markdown, linkified, selectable, muted), the quote line (one line, its tooltip the quote whole, its chevron
+//     opening the whole reply under it: the passage marked and brought into view once per open, around and whole,
+//     Go to anchor and the Copy actions there; closed on a move), the body bodyOf names (a choice's chips, a
+//     checklist's numbered lines), the answer field (the note icon with the old hint as its tooltip, the textarea,
+//     the attach control and Paste answer in one frame, no height of its own, a click on it focusing the box), then
+//     its result and its questions; a closed or archived ask's explanation and choices, no field; a question's
+//     sections and labels as before; askSize's estimate of that body and fieldRows;
 //   an image in an answer (2026-11-23): attach.js's pure parts; a drop copied into a scratch ledgr-data byte for
 //     byte and named in the draft, its chip and thumbnail; every refusal writing nothing; busy; Remove, Reveal;
 //     the clipboard's PNG through a stubbed exec (paste_other and Paste image), its answers, the fifth and no
@@ -442,14 +444,29 @@ try {
     A.deepEqual(D.askSize(null), { width: 860, height: F.guess }, "no ask: the board's width, the guess");
     const h = (o, s) => D.askSize(ask(o), { scale: s }).height;
     A.ok(h({}) >= F.floor && h({}) <= F.ceil && Number.isInteger(h({})), `a bare do: within the floor and the ceiling, whole px (${h({})})`);
-    A.ok(h({ summary: "x".repeat(400) }) > h({ summary: "x".repeat(40) }), "a longer summary: taller");
-    A.ok(h({ checklist: ["a", "b", "c", "d", "e", "f"] }) > h({ checklist: ["a"] }), "more checklist lines: taller");
-    A.ok(h({ kind: "decide", options: ["1", "2", "3", "4", "5"] }) > h({ kind: "decide", options: ["1", "2"] }), "a second row of choices: taller");
-    A.ok(h({ kind: "confirm" }) > h({}), "a yes or no (its two chips): taller than a free one");
-    A.ok(h({ text: "y".repeat(120) }) > h({ text: "y".repeat(20) }) && h({ text: "y".repeat(400) }) === h({ text: "y".repeat(120) }), "the title: one line or two, never more");
-    A.ok(h({ status: "resolved" }) < h({}) && h({ status: "unconfirmed" }) < h({}), "a closed ask or a candidate (no answer box): shorter");
-    A.ok(D.askSize(ask({ archiveFile: "items-1-aaaaaa.jsonl" })).height < h({}), "an archived line, even one that says open: no answer box");
-    A.ok(h({}, 1.6) > h({}, 1) && h({}, 0.8) < h({}, 1), "the text scale: taller at 1.6, shorter at 0.8");
+    // The body of Detail.md 10 (2026-12-08, chartr P-0006): a bare ask is short, so it opens at the floor; on an ask with
+    // an explanation of eleven lines (above the floor) each part's height shows.
+    A.equal(h({}), F.floor, "a bare free ask: its body is short, the floor");
+    const LONG = "x".repeat(800), hl = (o, s) => h({ summary: LONG, ...o }, s);
+    A.ok(hl({}) > F.floor && hl({}) < F.ceil, `an explanation of eleven lines: above the floor (${hl({})})`);
+    A.ok(h({ summary: "x".repeat(1000) }) > hl({}), "a longer explanation: taller");
+    A.ok(hl({ checklist: ["a", "b", "c", "d", "e", "f"] }) > hl({ checklist: ["a"] }), "more checklist lines: taller");
+    A.ok(hl({ checklist: ["x".repeat(200)] }) > hl({ checklist: ["a"] }), "a checklist line that wraps: taller");
+    A.ok(hl({ kind: "decide", options: ["1", "2", "3", "4", "5"] }) > hl({ kind: "decide", options: ["1", "2"] }), "a second row of choices: taller");
+    // The answer field (Detail.md 10.4): three rows for a free ask, one beside a choice or a checklist, growing with the
+    // draft to eight.
+    A.deepEqual(D.ANSWER_FIELD, { minRows: 1, freeRows: 3, maxRows: 8 });
+    A.deepEqual([D.fieldRows(ask()), D.fieldRows(ask({ kind: "confirm" })), D.fieldRows(ask({ kind: "decide", options: ["A", "B"] })), D.fieldRows(ask({ checklist: ["a"] }))],
+      [{ min: 3, max: 8 }, { min: 1, max: 8 }, { min: 1, max: 8 }, { min: 1, max: 8 }], "fieldRows: a free ask three rows to eight; a choice or a checklist one to eight");
+    A.equal(hl({ draft: "a\nb" }), hl({}), "a free ask's field starts at three rows: a draft of two lines takes no more");
+    A.ok(hl({ draft: "a\nb\nc\nd" }) > hl({}), "...one of four lines does");
+    A.equal(hl({ draft: Array(12).fill("l").join("\n") }), hl({ draft: Array(8).fill("l").join("\n") }), "the field grows to eight rows, no more");
+    A.equal(hl({ kind: "confirm", draft: "Yes" }), hl({ kind: "confirm" }), "beside a yes or no it starts at one row: a one-line draft takes no more");
+    A.ok(hl({ kind: "confirm", draft: "Yes\nand\nmore" }) > hl({ kind: "confirm" }), "...a draft of three lines does");
+    A.ok(hl({ text: "y".repeat(120) }) > hl({ text: "y".repeat(20) }) && hl({ text: "y".repeat(400) }) === hl({ text: "y".repeat(120) }), "the title: one line or two, never more");
+    A.ok(hl({ status: "resolved" }) < hl({}) && hl({ status: "unconfirmed" }) < hl({}), "a closed ask or a candidate (no answer field): shorter");
+    A.ok(D.askSize(ask({ summary: LONG, archiveFile: "items-1-aaaaaa.jsonl" })).height < hl({}), "an archived line, even one that says open: no answer field");
+    A.ok(hl({}, 1.6) > hl({}, 1) && hl({}, 0.8) < hl({}, 1), "the text scale: taller at 1.6, shorter at 0.8");
     A.equal(h({ summary: "z\n".repeat(200), checklist: Array(40).fill("line") }), F.ceil, "never past the ceiling: the body scrolls");
     A.equal(D.askSize(ask(), { scale: "x" }).height, h({}), "a scale that is not a number: 1");
     // detailSpec: an ask in px (from the item and the scale when the opener gives them; neither in the props), the rest in shares.
@@ -770,23 +787,48 @@ try {
     }
   }
   const has = (h, s) => A.ok(ids[`${h}:text`].includes(s), `${h} shows “${s}”`);
-  has("A15", "Choose the cutover night"); has("A15", "OPTIONS"); has("A15", "ANSWER"); has("A15", "THE MESSAGE · turn 17");
-  has("A7", "RESULT"); has("A7", "Yes, drop it\\."); has("A9", "Raised again"); has("A5", "QUESTIONS ABOUT IT");
+  has("A15", "Choose the cutover night");
+  // An ask's body (2026-12-08, chartr P-0006; Detail.md 10): no section label on it, and its reply closed until the
+  // quote line's chevron opens it (it was TEXT, WHAT TO DO, OPTIONS, ANSWER, QUOTE, RESULT, QUESTIONS ABOUT IT, the
+  // message's title).
+  for (const h of ["A15", "A7", "A9", "A5", "A13", "A14"]) {
+    const words = ids[`${h}:text`].split("\n");
+    for (const label of ["TEXT", "WHAT TO DO", "OPTIONS", "ANSWER", "QUOTE", "RESULT", "QUESTIONS ABOUT IT", "UNCONFIRMED", "ARCHIVED"]) A.ok(!words.includes(label), `${h}: no ${label} label`);
+    A.ok(!ids[`${h}:text`].includes("THE MESSAGE"), `${h}: the message not drawn until the quote line opens it`);
+  }
+  has("A7", "Yes, drop it\\."); has("A9", "Raised again"); has("A5", "re [A5] does transaction pooling break prepared statements?");
   has("Q3", "BRANCHES"); has("Q2", "resolved by its branch"); has("Q5", "Passage not saved for turn 16"); has("Q6", "BOOKMARKED PASSAGE");
   has("Q9", "PINS (2)"); has("Q4", "anchors at end of turn"); has("Q7", "re \\[A5\\]"); has("Q8", "https\\://grafana\\.example\\.com");
   has("P2", "NOTE"); has("P2", "the claim turn 16 overturned"); has("P3", "Restore"); has("P3", "Delete"); has("LOST", "forgotten"); has("LOST", "That message is no longer saved");
   has("B3", "MANIFEST"); has("B3", "CONCLUSION"); has("B3", "THE BRANCH'S LAST MESSAGE · its turn 1"); has("B2", "REJOINED"); has("BR", "Refused");
   A.ok(!ids["A15:text"].includes("Stage /btw"), "no /btw on an ask");
-  has("A13", "UNCONFIRMED"); has("A13", "Promote it to answer it"); has("A14", "Not confirmed at turn 18; Reopen brings it back as an open ask.");
+  has("A13", W.unconfirmedWords("needed")); has("A13", "Promote it to answer it"); has("A14", "Not confirmed at turn 18; Reopen brings it back as an open ask.");
 
   // The marked passage scrolled into view (two columns: the message column's third child).
   reset();
-  // An ask's frame (2026-12-08) marks its passage too, and opens at its body's top (the answer), scrolling to nothing;
-  // a pin, in today's dialog, still scrolls to its passage (the checks A15 made before the frame).
-  { const { d, cx } = await open(ids.A15, { width: 900 }); draw(d, cx);
-    A.equal(UI().md.get(`dt-msg-h-${ids.A15}`)?.includes("Choose the cutover night"), true, "A15: its passage is the marked block");
+  // An ask's frame (2026-12-08) opens at its body's top, scrolling to nothing, its reply closed under its quote line
+  // (chartr P-0006, Detail.md 10.3); the line's chevron opens it: the message with its passage marked, brought into
+  // view once per open. A pin, in today's dialog, still scrolls to its passage (the checks A15 made before the frame).
+  { const id = ids.A15, { d, cx } = await open(id, { width: 900 }); draw(d, cx);
+    const leftIds = () => (UI().ids.get("dt-left")?._kids ?? []).map((k) => k?._id ?? null);
+    A.ok(!UI().ids.has(`dt-msg-hw-${id}`) && !UI().ids.has("dt-msg-head") && d.replyOpen === false, "A15: its reply closed by default");
     A.deepEqual([d.msgScroll._to, d.leftScroll._to], [[], []], "the ask's frame: nothing scrolled, its body opens at its top");
-    draw(d, cx); A.deepEqual(d.leftScroll._to, [], "...on a second draw too"); }
+    draw(d, cx); A.deepEqual(d.leftScroll._to, [], "...on a second draw too");
+    const q = String(d.viewStore().item(id).anchor.quote).replace(/\s+/g, " ").trim(), qline = UI().ids.get(`dt-quote-${id}`);
+    A.deepEqual([texts(qline).join(""), qline._tip], [q, q], "the quote line: the quoted sentence on one line, its tooltip the quote whole");
+    A.deepEqual(svgsIn(UI().ids.get(`dt-quote-row-${id}`)), ["mods/ledgr/icons/quote.svg", "mods/ledgr/icons/chevron-down.svg"], "...the quote icon, the chevron");
+    A.deepEqual([UI().ids.get(`dt-quote-icon-${id}`)._label, UI().ids.get(`dt-quote-icon-${id}`)._tip], [W.BODY_WORDS.quote, W.BODY_WORDS.quote], "the icon's name: the agent's words");
+    { const chev = UI().ids.get(`dt-reply-${id}`); A.deepEqual([chev._label, chev._tip, chev._role], ["Show the whole reply", "Show the whole reply", "button"], "the chevron: Show the whole reply"); }
+    click(`dt-reply-${id}`, cx); A.equal(d.replyOpen, true); draw(d, cx);
+    A.equal(UI().md.get(`dt-msg-h-${id}`)?.includes("Choose the cutover night"), true, "opened: the reply under the line, its passage the marked block");
+    const kids = leftIds(), at = kids.indexOf(`dt-msg-hw-${id}`);
+    A.equal(kids.indexOf("dt-msg-head"), kids.indexOf(`dt-quote-row-${id}`) + 1, "...right under the quote line: its controls, then the message");
+    A.ok(at > kids.indexOf("dt-msg-head") && at < kids.indexOf(`dt-answer-${id}`), "...before the choices and the answer field");
+    A.deepEqual(d.leftScroll._to, [at], "the passage brought into view"); draw(d, cx); A.deepEqual(d.leftScroll._to, [at], "...once per open");
+    A.deepEqual([UI().ids.get(`dt-reply-${id}`)._label, UI().ids.get(`dt-reply-${id}`)._bg], ["Hide the reply", COLOR("selected")], "the chevron now: Hide the reply, drawn pressed");
+    click(`dt-reply-${id}`, cx); draw(d, cx); A.ok(!UI().ids.has(`dt-msg-hw-${id}`) && !UI().ids.has("dt-msg-head"), "a second click closes it");
+    click(`dt-reply-${id}`, cx); draw(d, cx); A.deepEqual(d.leftScroll._to, [at, at], "opened again: the passage brought into view again");
+    d.step(1, cx); draw(d, cx); A.ok(d.replyOpen === false && !UI().ids.has("dt-msg-head"), "a move to another ask: its reply closed"); }
   let marked = null;
   for (const h of ["P1", "P3", "Q3", "Q2", "Q7", "Q8", "Q9", "Q4"]) { const { d, cx } = await open(ids[h], { width: 900 }); draw(d, cx); if (UI().ids.has(`dt-msg-hw-${ids[h]}`)) { marked = h; break; } }
   A.ok(marked, "a record of today's dialog with a marked passage");
@@ -879,7 +921,8 @@ try {
     d.command("pick:A10:0", cx); A.equal(d.viewStore().item(ids.A15).draft, "Tonight, after the deploy", "pick: on another item is the panel's");
     d.command("detail:pick:1", cx); A.equal(d.answer.value(), "Thursday night");
     d.command("detail:answer:Thursday, after the backup", cx); A.equal(d.viewStore().item(ids.A15).draft, "Thursday, after the backup");
-    d.command("detail:whole", cx); A.equal(d.whole, true);
+    d.command("detail:whole", cx); A.equal(d.whole, true); A.equal(d.replyOpen, true, "detail:whole on an ask: its reply opened under the quote line, whole");
+    d.command("detail:whole", cx); A.deepEqual([d.whole, d.replyOpen], [false, true], "...again: around the passage, the reply still open");
     const before = d.answer._focused; d.fieldOn = null; d.command("tab", cx); await drain(cx);
     A.equal(d.answer._focused, before, "Tab: ignored while the dialog does not hold the keyboard");
     d.fieldOn = d.answer; d.command("tab", cx); await drain(cx); A.equal(d.keys._f > 0, true, "Tab from the answer: the dialog itself");
@@ -892,11 +935,15 @@ try {
   reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
   { const { d, cx } = await open(ids.A15);
     A.equal(d.answer?._textarea, true, "the answer box is a TextareaState");
-    A.equal(d.answer._grow, undefined, "no auto-grow (2026-11-23): the frame gives it its height"); A.equal(d.answer._opts.rows, 8, "eight rows at first (text scale 1)");
+    // 2026-12-08 (chartr P-0006, Detail.md 10.4): it grows with its text, from one row beside A15's choices to eight
+    // (it was eight fixed rows with no auto-grow, fitted to the column); "Add to your answer" its placeholder.
+    A.deepEqual([d.answer._grow, d.answer._opts.rows], [[1, 8], 1], "auto-grow from one row (a choice beside it) to eight");
+    A.equal(d.answer._opts.placeholder, "Add to your answer", "its placeholder (no key hints in it)");
     draw(d, cx);
     const box = UI().ids.get(`dt-answer-${ids.A15}`);
     A.ok(kinds(box).includes("textarea") && !kinds(box).includes("input"), "drawn as a Textarea, not an Input");
-    A.ok(texts(box).join(" ").includes("⌘Enter pastes the answers for turn 17 (Enter starts a new line)"), "its hint names ⌘Enter and Enter");
+    A.ok(!texts(box).join(" ").includes("⌘Enter") && UI().ids.get(`dt-answer-icon-${ids.A15}`)._tip.includes("⌘Enter pastes the answers for turn 17 (Enter starts a new line)"),
+      "no hint drawn: ⌘Enter and Enter in the field icon's tooltip");
     // The ask's frame (2026-12-08) has no key strip: ⌘Enter is the primary button's keycap and tooltip.
     A.ok(!texts(UI().ids.get("dt-foot")).join("|").includes("⌘Enter"), "no key hints in the ask's footer");
     { const pb = UI().ids.get(`dt-sheet-${ids.A15}`); A.ok(texts(pb).includes(W.PRIMARY_KEYCAP) && /\(⌘Enter\)$/.test(pb._tip ?? ""), "⌘Enter: the primary button's keycap and the end of its tooltip"); }
@@ -935,12 +982,14 @@ try {
     A.deepEqual(H().closed, ["ov-1"], "the paste decided: the dialog closed");
     await d.release(); A.equal(H().shared["ledgr.detail"].closed.drafts[ids.A15], "line one\nline two", "the draft reaches the panel with its line break"); }
 
-  // ── an ask's body (2026-11-23; in the ask's frame since 2026-12-08): WHAT TO DO, OPTIONS, the answer box, then
-  // RESULT, QUOTE and the foot, the message under them; the text is the frame's title, no TEXT section. One column
-  // whatever the width (the narrow layout's), so the box stays at its least whatever on_size_change reports ──
+  // ── an ask's body (2026-12-08, chartr P-0006; Detail.md 10): no section label; the explanation (the summary whole),
+  // the quote line, the body bodyOf names (a choice's chips, a checklist's lines), the answer field ("Add to your
+  // answer", growing with its text), then what became of it; the text is the frame's title. Before it (2026-11-23):
+  // TEXT, WHAT TO DO, OPTIONS, ANSWER, RESULT, QUOTE and the foot, the box fitted to the column, the message under all.
   const ids_ = (n) => (n?._kids ?? []).map((k) => k?._id ?? null);
   const holds = (n, id) => Boolean(n) && typeof n === "object" && (n._id === id || (n._kids ?? []).some((k) => holds(k, id)));
-  const fire = (id, h, cx) => { const n = UI().ids.get(id); A.ok(n?._h?.on_size_change, `${id} reports its size`); n._h.on_size_change({ width: 400, height: h }, cx); };
+  const LABELS = ["TEXT", "WHAT TO DO", "OPTIONS", "ANSWER", "QUOTE", "RESULT", "QUESTIONS ABOUT IT", "UNCONFIRMED", "ARCHIVED", "Answer…"];
+  const noLabel = (id, what) => { const w = texts(UI().ids.get(id)); A.deepEqual(LABELS.filter((l) => w.includes(l)), [], `${what}: no section label on the body`); };
   const SUM = "Pick the night. **Thursday** is safer.\n\n- Read docs/cutover.md first\n- Reply with one option";
   reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
   { const { d, cx } = await open(ids.A15, { width: 900 });
@@ -948,105 +997,100 @@ try {
     it.summary = SUM;
     draw(d, cx);
     const col = ids_(UI().ids.get("dt-left"));
-    A.deepEqual(col.slice(0, 3), [`dt-above-${id}`, `dt-sec-ans-${id}`, `dt-below-${id}`], "the body: the group above, ANSWER, the group below");
-    A.equal(col[3], "dt-msg-head", "then the message, under them (one column at 900 px)");
-    A.deepEqual(ids_(UI().ids.get(`dt-above-${id}`)), [`dt-sec-todo-${id}`, `dt-sec-opts-${id}`], "above: WHAT TO DO, OPTIONS (no TEXT section)");
+    A.deepEqual(col.slice(0, 4), [`dt-summary-${id}-box`, `dt-quote-row-${id}`, `dt-choice-${id}`, `dt-answer-${id}`],
+      "the body: the explanation, the quote line, the choices, the answer field");
+    A.ok(!col.includes("dt-msg-head") && !col.includes(`foot-${id}`), "...no message under them (its quote line opens it) and no foot line (the tile's tooltip says it)");
+    noLabel("dt-left", "a choice (A15)");
     A.ok(!UI().ids.has(`dt-sec-text-${id}`) && UI().ids.has(`dt-title-${id}`) && holds(UI().ids.get("dt-head"), `dt-text-${id}-box`),
       "the text is the header's title, its TextView id kept");
     A.ok(UI().md.get(`dt-text-${id}`)?.includes("Choose the cutover night"), "...as markdown");
-    const below = ids_(UI().ids.get(`dt-below-${id}`));
-    A.deepEqual(below.slice(-2), [`dt-sec-quote-${id}`, `foot-${id}`], "below: QUOTE, then the foot line, last");
-    A.ok(!ids_(UI().ids.get(`dt-above-${id}`)).includes(`dt-sec-quote-${id}`), "the quote is no longer above the answer");
-    A.ok(texts(UI().ids.get(`dt-sec-todo-${id}`)).includes("WHAT TO DO"), "the section's title");
-    const md = UI().md.get(`dt-todo-${id}`);
-    A.ok(md.includes("**Thursday**") && md.includes("](https://ledgr.invalid/path/"), "the summary as markdown, its path linkified as the text's are");
-    // A checklist's lines follow the summary as a numbered list (2026-12-08, listing.js todoOf): the summary need not repeat them.
-    A.ok(!/\n1\. /.test(md), "no checklist: no numbered lines after the summary");
+    A.equal(UI().ids.get("dt-left")._h.on_size_change, undefined, "nothing in the body is measured (the field sizes itself by its text)");
+    // The explanation: the summary whole, markdown, linkified as the text is, selectable, muted; no label, no Copy chip.
+    const md = UI().md.get(`dt-summary-${id}`);
+    A.ok(md.includes("**Thursday**") && md.includes("](https://ledgr.invalid/path/"), "the explanation: the summary as markdown, its path linkified as the text's are");
+    const tv = UI().ids.get(`dt-summary-${id}-box`)?._kids?.[0];
+    A.equal(tv?._selectable, true, "selectable"); A.ok(tv?._h?.on_link_click, "its links take clicks (openLink)");
+    A.equal(UI().ids.get(`dt-summary-${id}-box`)._color, COLOR("muted"), "muted");
+    A.ok(!UI().ids.has(`dt-cp-todo-${id}`) && !UI().ids.has(`dt-sec-todo-${id}`), "no WHAT TO DO section, no Copy beside it");
+    // The choice body (body-choice.js, a stub): today's chips, no label.
+    A.deepEqual(ids_(UI().ids.get(`dt-choice-${id}`)), [`dt-opts-${id}`], "the choice body: the option chips");
+    // A checklist (Asks.md 17): its lines numbered in the checklist body, never in the explanation (summaryOf, not todoOf);
+    // its options still there after them (body-checklist.js keeps what the dialog offered).
     it.checklist = ["Which night works", "Who signs it off"];
     draw(d, cx);
-    { const md2 = UI().md.get(`dt-todo-${id}`);
-      A.ok(md2.includes("**Thursday**") && md2.includes("1. Which night works") && md2.includes("2. Who signs it off"), "WHAT TO DO: the summary, then the checklist's lines numbered");
-      A.ok(md2.indexOf("**Thursday**") < md2.indexOf("1. Which night works"), "the lines come after the summary"); }
+    A.ok(!/\n1\. /.test(UI().md.get(`dt-summary-${id}`)), "the explanation: the summary alone, no numbered lines");
+    A.deepEqual(ids_(UI().ids.get("dt-left")).slice(0, 5), [`dt-summary-${id}-box`, `dt-quote-row-${id}`, `dt-checklist-${id}`, `dt-opts-${id}`, `dt-answer-${id}`],
+      "a checklist: its lines, then the choices, then the field");
+    A.deepEqual(ids_(UI().ids.get(`dt-checklist-${id}`)), [`dt-check-${id}-0`, `dt-check-${id}-1`], "a row per line");
+    A.deepEqual([texts(UI().ids.get(`dt-check-${id}-0`)), texts(UI().ids.get(`dt-check-${id}-1`))], [["1.", "Which night works"], ["2.", "Who signs it off"]], "numbered, each line whole");
+    noLabel("dt-left", "a checklist");
+    A.deepEqual(d.answer._grow, [1, 8], "beside a checklist the field starts at one row");
     delete it.checklist;
     draw(d, cx);
-    const tv = UI().ids.get(`dt-todo-${id}-box`)?._kids?.[0];
-    A.equal(tv?._selectable, true, "selectable"); A.ok(tv?._h?.on_link_click, "its links take clicks (openLink)");
-    click(`dt-cp-todo-${id}`, cx); A.equal(cx.clip, SUM, "Copy: the summary as stored"); A.equal(d.flash, W.copiedWords("What to do", SUM.length));
-    // The frame at its least before anything is measured (eight rows at text scale 1), the textarea inside it.
+    // The Copy actions are in the reply, under the quote line: the quote, the explanation, the reply.
+    click(`dt-reply-${id}`, cx); draw(d, cx);
+    A.deepEqual(["dt-cp-quote", "dt-cp-summary", "dt-cp-msg"].map((k) => texts(UI().ids.get(`${k}-${id}`)).join("")), ["Copy the quote", "Copy the explanation", "Copy the reply"], "the reply's Copy actions");
+    click(`dt-cp-summary-${id}`, cx); A.equal(cx.clip, SUM, "Copy the explanation: the summary as stored"); A.equal(d.flash, W.copiedWords("The explanation", SUM.length));
+    click(`dt-reply-${id}`, cx); draw(d, cx);
+    // The answer field: the note icon, the textarea, the attach control and Paste answer in one frame; no height of its
+    // own (the textarea grows by its rows); nothing under it until an image is attached.
     const frame0 = UI().ids.get(`dt-answer-frame-${id}`);
-    A.equal(frame0._hpx, D.answerMinFrame(1), "the frame: its least height first"); A.equal(D.answerMinFrame(1), 190);
-    const ta = frame0._kids.find((k) => k?._kind === "textarea");
-    A.equal(ta?._hpx, 190 - D.ANSWER_BOX.frame, "the textarea: the frame's height less its padding and border");
-    A.equal(D.answerRows(190, 1), 8, "eight rows in it");
-    A.ok(holds(UI().ids.get(`dt-answer-row-${id}`), `dt-copy1-${id}`) && !holds(frame0, `dt-copy1-${id}`), "Paste answer under the box, beside the hint, not beside the box");
-    A.ok(texts(UI().ids.get(`dt-answer-row-${id}`)).join(" ").includes("⌘Enter pastes the answers for turn 17"), "the hint in that row");
+    A.ok(holds(frame0, `dt-answer-icon-${id}`) && holds(frame0, `dt-att-paste-${id}`) && holds(frame0, `dt-copy1-${id}`) && kinds(frame0).includes("textarea"),
+      "the field: its icon, the textarea, the attach control, Paste answer");
+    A.equal(frame0._hpx, undefined, "the frame has no fixed height"); A.equal(frame0._kids.find((k) => k?._kind === "textarea")?._hpx, undefined, "...nor the textarea");
+    A.equal(frame0._bg, COLOR("raised"), "the frame raised");
+    A.deepEqual(svgsIn(frame0), ["mods/ledgr/icons/note.svg", "mods/ledgr/icons/attach.svg", "mods/ledgr/icons/paste.svg"], "its icons: note, attach, paste");
+    { const ic = UI().ids.get(`dt-answer-icon-${id}`); A.deepEqual([ic._label, ic._tip], ["Add to your answer", W.fieldTip(17, true)], "the note icon: its name, the old hint as its tooltip"); }
+    { const at = UI().ids.get(`dt-att-paste-${id}`); A.deepEqual([at._label, at._tip, at._role], ["Attach an image", W.attachTip(false), "button"], "the attach control: an icon, Attach an image"); }
+    A.ok(!UI().ids.has(`dt-answer-row-${id}`) && !UI().ids.has(`dt-att-row-${id}`), "no hint row, no attachments row");
+    A.deepEqual(ids_(UI().ids.get(`dt-answer-${id}`)), [`dt-answer-frame-${id}`], "the field alone");
+    // Paste answer: an icon, off until there is an answer, then this ask's answer alone.
+    { const p0 = UI().ids.get(`dt-copy1-${id}`); A.deepEqual([p0._label, p0._tip, p0._h.on_click], ["Paste answer", W.NOTHING_TO_PASTE, undefined], "Paste answer: off with no answer"); }
     // A click on the frame puts the keyboard in the textarea, unless it has it.
     d.fieldOn = null; let f0 = d.answer._focused; frame0._h.on_click({}, cx); A.equal(d.answer._focused, f0 + 1, "a click on the frame: the textarea focused");
     d.fieldOn = d.answer; f0 = d.answer._focused; frame0._h.on_click({}, cx); A.equal(d.answer._focused, f0, "...not again when it has the keyboard (its caret kept)");
-    // The measures (2026-12-08: the frame's body is one column at any width): whatever on_size_change reports, the
-    // box stays at its least and nothing redraws (review 7.7's rule for one column, now every ask's).
-    const n0 = cx.notified;
-    fire("dt-left", 700, cx); fire(`dt-above-${id}`, 220, cx); fire(`dt-below-${id}`, 90, cx); fire(`dt-sec-ans-${id}`, 190 + 60, cx);
-    A.equal(d.frameH, null, "the frame: nothing fitted"); A.equal(cx.notified, n0, "...no redraw");
-    draw(d, cx);
-    A.equal(UI().ids.get(`dt-answer-frame-${id}`)._hpx, 190, "drawn at its least (190)");
-    A.equal(UI().ids.get(`dt-answer-frame-${id}`)._kids.find((k) => k?._kind === "textarea")._hpx, 178);
-    fire("dt-left", 1200, cx); A.equal(d.frameH, null, "a taller body: still its least");
-    // The fitting rule itself (detailing.js answerFrame, pure) stays as it was.
-    A.equal(D.answerFrame({ col: 700, used: 418, current: null }), 280, "answerFrame: the free height");
-    A.equal(D.answerFrame({ col: 600, used: 200, current: 398 }), 398); A.equal(D.answerFrame({ col: 597, used: 200, current: 398 }), 395, "review 7.8's case: col 597 no longer keeps 398");
-    A.equal(D.answerFrame({ col: 603, used: 200, current: 398 }), 398, "...while 3 px of growth still keeps it");
-    A.equal(D.answerMinFrame(1, 160), Math.max(Math.round(D.answerRowPx(1) * 3 + 20), 96), "a very short column: 0.6 of it, never under three rows");
-    // Text scale 1.6: the least is eight rows of the larger text.
-    d.cfg = { ...d.cfg, ui: { ...(d.cfg?.ui ?? {}), textScale: 1.6 } };
-    A.equal(D.answerMinFrame(1.6), 292); A.equal(D.answerMinFrame(0.8), 156);
-    draw(d, cx); A.equal(UI().ids.get(`dt-answer-frame-${id}`)._hpx, 292, "1.6: eight rows of the larger text");
-    d.cfg = { ...d.cfg, ui: { ...(d.cfg?.ui ?? {}), textScale: 1 } };
-    // A step along the rail: the next ask's box at its least; back (⌘↑), the first's at its least at once.
-    A.equal(d.step(1, cx), true); const id2 = d.target.id; A.notEqual(id2, id);
-    A.equal(d.answer._opts.rows, 8, "the next ask's box: eight rows");
-    draw(d, cx); A.equal(UI().ids.get(`dt-answer-frame-${id2}`)._hpx, 190, "drawn at its least");
-    A.equal(d.step(-1, cx), true); A.equal(d.target.id, id);
-    draw(d, cx); A.equal(UI().ids.get(`dt-answer-frame-${id}`)._hpx, 190, "back: its least, no report needed");
-    for (let i = 0; i < 40; i++) d.fitOf(`rq_fill_${i}`);
-    A.ok(d.fit.by.size <= 32, "at most 32 items' measures kept"); }
-  // Narrow or wide, the same frame: the parts first, then the message; no width makes two columns; nothing scrolled.
+    // A step along the rail: the next ask's field, with its own rows; back, A15's.
+    A.equal(d.step(1, cx), true); const id2 = d.target.id, it2 = d.viewStore().item(id2); A.notEqual(id2, id);
+    A.deepEqual(d.answer._grow, [D.fieldRows(it2).min, 8], `the next ask's field: its own rows (${D.bodyOf(it2)})`);
+    A.equal(d.step(-1, cx), true); A.equal(d.target.id, id); A.deepEqual(d.answer._grow, [1, 8], "back: A15's"); }
+  // Opened "whole" (the panel's whole:<handle>, Detail.md 2.8): an ask's reply open, the message whole.
+  { const { d, cx } = await open(ids.A15, { width: 900, open: "whole" }); draw(d, cx);
+    A.deepEqual([d.replyOpen, d.whole], [true, true], "open: whole: the reply opened, whole");
+    A.ok(UI().ids.has("dt-msg-head") && UI().ids.get(`dt-whole-${ids.A15}`)._border === COLOR("accent"), "...its controls drawn, whole the chosen one"); }
+  // Narrow or wide, the same body: no width makes two columns; nothing scrolled.
   { const { d, cx } = await open(ids.A15, { width: 500 });
     draw(d, cx);
-    const id = ids.A15, n0 = cx.notified;
-    fire("dt-left", 900, cx); fire(`dt-above-${id}`, 150, cx); fire(`dt-below-${id}`, 60, cx); fire(`dt-sec-ans-${id}`, 250, cx);
-    A.equal(d.frameH, null, "nothing fitted"); A.equal(cx.notified, n0, "...no redraw");
     const root = () => draw(d, cx).tree;
     root()._h.on_size_change({ width: 900, height: 800 }, cx); A.equal(d.width, 900);
-    A.equal(d.frameH, null, "wider: still one column, nothing fitted");
-    draw(d, cx); A.equal(UI().ids.get(`dt-answer-frame-${id}`)._hpx, D.answerMinFrame(1), "its least (190)"); A.ok(!UI().ids.has("dt-msg"), "no message column");
+    draw(d, cx); A.ok(!UI().ids.has("dt-msg"), "no message column");
     const kids = ids_(UI().ids.get("dt-left"));
-    A.deepEqual(kids.slice(0, 3), [`dt-above-${ids.A15}`, `dt-sec-ans-${ids.A15}`, `dt-below-${ids.A15}`], "the ask's three parts first");
-    A.ok(kids.some((k) => k?.startsWith("dt-msg-hw-")) && d.leftScroll._to.length === 0, "...the marked passage under them, not scrolled to"); }
-  // Without a summary: no section, no placeholder; the rest as above.
+    A.deepEqual(kids.slice(0, 4), [`dt-summary-${ids.A15}-box`, `dt-quote-row-${ids.A15}`, `dt-choice-${ids.A15}`, `dt-answer-${ids.A15}`], "the ask's parts, as at 500 px");
+    A.equal(d.leftScroll._to.length, 0, "...nothing scrolled"); }
+  // A free ask (A6, a do): no body of its own, the field is the whole answer and starts at three rows.
   { const { d, cx } = await open(by("A6").id, { width: 900 });
     const id = by("A6").id; delete d.viewStore().item(id).summary;
-    const { all } = draw(d, cx);
-    A.ok(!UI().ids.has(`dt-sec-todo-${id}`) && !all.includes("WHAT TO DO"), "no summary: no WHAT TO DO");
-    A.ok(!UI().ids.has(`dt-above-${id}`) && ids_(UI().ids.get("dt-left"))[0] === `dt-sec-ans-${id}`, "nothing above the box (a do has no options; its text is the title)");
-    A.ok(UI().ids.has(`dt-answer-frame-${id}`), "the answer box as usual"); }
-  // A closed ask shows its summary; no answer box, so no groups: the parts in the same order.
+    draw(d, cx);
+    A.deepEqual(ids_(UI().ids.get("dt-left")).slice(0, 2), [`dt-quote-row-${id}`, `dt-answer-${id}`], "no summary: no explanation; a free ask: the quote line, then the field");
+    A.deepEqual([D.bodyOf(d.viewStore().item(id)), d.answer._grow, d.answer._opts.rows], ["free", [3, 8], 3], "three rows to eight");
+    noLabel("dt-left", "a free ask (A6)");
+    A.ok(!texts(UI().ids.get("dt-left")).includes("WHAT TO DO"), "no WHAT TO DO"); }
+  // A closed ask shows its explanation and its choices; no answer field; its result under them, no label.
   { const { d, cx } = await open(ids.A15, { width: 900 });
     const id = ids.A15, it = d.viewStore().item(id);
     it.summary = SUM; it.status = "resolved"; it.resolvedBy = "agent";
     draw(d, cx);
     const kids = ids_(UI().ids.get("dt-left"));
-    A.ok(!UI().ids.has(`dt-above-${id}`) && !UI().ids.has(`dt-answer-${id}`), "closed: no answer box, no groups");
-    A.deepEqual(kids.slice(0, 2), [`dt-sec-todo-${id}`, `dt-sec-opts-${id}`], "WHAT TO DO, OPTIONS (the text is the title)");
-    A.ok(kids.indexOf(`dt-sec-res-${id}`) > 1 && kids.indexOf(`dt-sec-quote-${id}`) > kids.indexOf(`dt-sec-res-${id}`) && kids.indexOf(`foot-${id}`) > kids.indexOf(`dt-sec-quote-${id}`)
-      && kids[kids.indexOf(`foot-${id}`) + 1] === "dt-msg-head", "then RESULT, QUOTE, the foot, and the message under them"); }
-  // A question keeps its order (TEXT, QUOTE, ABOUT…), no groups, and never shows a summary.
+    A.ok(!UI().ids.has(`dt-answer-${id}`), "closed: no answer field");
+    A.deepEqual(kids.slice(0, 4), [`dt-summary-${id}-box`, `dt-quote-row-${id}`, `dt-choice-${id}`, `dt-sec-res-${id}`], "the explanation, the quote line, the choices, then its result");
+    { const w = texts(UI().ids.get(`dt-sec-res-${id}`)); A.ok(w.length > 0 && !w.includes("RESULT"), `the result's words, no RESULT label (${w.join(" ")})`); }
+    noLabel("dt-left", "a closed ask"); }
+  // A question keeps its order (TEXT, QUOTE, ABOUT…) and its labels, and never shows a summary.
   { const { d, cx } = await open(ids.Q6, { width: 900 });
     d.viewStore().item(ids.Q6).summary = "not for a question";
     const { all } = draw(d, cx);
     const kids = ids_(UI().ids.get("dt-left"));
     A.deepEqual(kids.slice(0, 2), [`dt-sec-quote-${ids.Q6}`, `dt-sec-about-${ids.Q6}`], "a question (a bookmark: no text): its quote, then ABOUT, as before");
-    A.ok(!all.includes("WHAT TO DO") && !UI().ids.has(`dt-above-${ids.Q6}`), "no WHAT TO DO, no groups"); }
+    A.ok(all.includes("BOOKMARKED PASSAGE") && all.includes("ABOUT") && !all.includes("not for a question"), "its labels as before; no summary"); }
 
   // ── a confirm that names no options (2026-12-08, listing.js choicesOf; Asks-UX.md 5.3): Yes and No as its option
   // chips, a pick making the word the answer as an option's does; a candidate's shown, never picked ──
@@ -1054,8 +1098,9 @@ try {
   { const id = ids.A9, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
     A.equal(it().kind, "confirm"); A.equal((it().options ?? []).length, 0, "A9: a confirm that names no options");
     draw(d, cx);
-    A.deepEqual(ids_(UI().ids.get(`dt-above-${id}`)), [`dt-sec-opts-${id}`], "above: OPTIONS (the text is the title)");
-    A.ok(texts(UI().ids.get(`dt-sec-opts-${id}`)).includes("OPTIONS"), "the section's title");
+    A.equal(D.bodyOf(it()), "choice", "A9: a choice (Yes and No)");
+    A.deepEqual(ids_(UI().ids.get(`dt-choice-${id}`)), [`dt-opts-${id}`], "the choice body: its chips, no OPTIONS label (2026-12-08, Detail.md 10)");
+    A.ok(!texts(UI().ids.get(`dt-choice-${id}`)).includes("OPTIONS"), "...no title");
     const chips = ids_(UI().ids.get(`dt-opts-${id}`));
     A.deepEqual(chips, [`dt-opt-${id}-0`, `dt-opt-${id}-1`], "two chips");
     A.deepEqual(chips.map((k) => texts(UI().ids.get(k)).join("")), W.YES_NO, "Yes and No (words.js), neither marked (rec.)");
@@ -1076,9 +1121,9 @@ try {
     click(`dt-opt-${id}-1`, cx); A.equal(it().draft, "Keep 180 °C", "a click: that option");
     d.command("detail:pick:0", cx); A.equal(it().draft, "Bake it at 200 °C");
     Object.assign(it(), { kind: "provide", options: ["The rye loaf", "The sourdough"], recommended: null }); draw(d, cx);
-    A.ok(UI().ids.has(`dt-sec-opts-${id}`), "a provide with options: OPTIONS too");
+    A.ok(UI().ids.has(`dt-choice-${id}`) && UI().ids.has(`dt-opts-${id}`), "a provide with options: its choices too");
     Object.assign(it(), { kind: "decide", options: [] }); draw(d, cx);
-    A.ok(!UI().ids.has(`dt-sec-opts-${id}`), "a decide with none: no OPTIONS"); }
+    A.ok(!UI().ids.has(`dt-choice-${id}`) && !UI().ids.has(`dt-opts-${id}`), "a decide with none: no choices (a free ask)"); }
   // A candidate confirm (A13, no options): Yes and No shown, never picked.
   { const id = ids.A13, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
     A.equal(it().kind, "confirm"); A.equal((it().options ?? []).length, 0);
@@ -1140,8 +1185,9 @@ try {
     d.transcriptOk = () => true;   // Reader's transcript check uses Herdr's fs.exists (Node has none); not this test's
     d.setDraft(it(), "Thursday night.", cx);
     draw(d, cx);
-    A.ok(UI().ids.has(`dt-att-row-${id}`) && UI().ids.has(`dt-att-paste-${id}`), "the row under the box: Paste image, no chip yet");
-    A.ok(texts(UI().ids.get(`dt-answer-row-${id}`)).join(" ").includes("pasting or dropping an image attaches it, as a picture or as its file's path"), "the hint: a paste or a drop attaches, whichever way the image arrives");
+    // 2026-12-08 (Detail.md 10.4): the attach control is an icon in the field's frame; the row under it holds chips only.
+    A.ok(!UI().ids.has(`dt-att-row-${id}`) && holds(UI().ids.get(`dt-answer-frame-${id}`), `dt-att-paste-${id}`), "no image yet: no row under the field; the attach control in the field");
+    A.ok(W.attachTip().includes("pasting or dropping an image file attaches it too") && UI().ids.get(`dt-att-paste-${id}`)._tip === W.attachTip(), "the attach control's tooltip: a paste or a drop attaches, whichever way the image arrives");
     const frame = UI().ids.get(`dt-answer-frame-${id}`); A.ok(frame._h.on_drop, "the frame takes a drop");
     // A drop: copied in (bytes equal), its line at the end of the draft and in the box, the row shows it.
     const s1 = put("shot one.png", png(300));
@@ -1537,9 +1583,19 @@ try {
     A.ok(svgsIn(UI().ids.get(`dt-rail-${id}`)).includes("mods/ledgr/icons/done.svg"), "the shown ask, answered: its tick"); }
   // Every action today's ask dialog offered, and where it is now (Detail.md 9.4).
   { const id = ids.A15, { d, cx } = await open(id, { width: 900 }); draw(d, cx);
-    // In the body, as today: the option chips, the answer box, Paste answer, Paste image, the Copy chips, around and whole.
-    for (const eid of [`dt-opt-${id}-0`, `dt-answer-${id}`, `dt-copy1-${id}`, `dt-att-paste-${id}`, `dt-cp-quote-${id}`, `dt-cp-msg-${id}`, `dt-around-${id}`, `dt-whole-${id}`])
-      A.ok(holds(UI().ids.get("dt-left"), eid), `${eid}: in the body, as before`);
+    // In the body: the option chips, the answer field with Paste answer and the attach control (Paste image); and, in the
+    // reply its quote line opens (2026-12-08, Detail.md 10.3), around and whole, Go to anchor and the Copy actions.
+    for (const eid of [`dt-opt-${id}-0`, `dt-answer-${id}`, `dt-copy1-${id}`, `dt-att-paste-${id}`])
+      A.ok(holds(UI().ids.get("dt-left"), eid), `${eid}: in the body`);
+    A.ok(!UI().ids.has(`dt-cp-msg-${id}`), "the reply's controls: not drawn while it is closed");
+    click(`dt-reply-${id}`, cx); draw(d, cx);
+    for (const eid of [`dt-cp-quote-${id}`, `dt-cp-summary-${id}`, `dt-cp-msg-${id}`, `dt-around-${id}`, `dt-whole-${id}`, `dt-go-${id}`])
+      A.ok(holds(UI().ids.get("dt-msg-head"), eid), `${eid}: in the reply, under the quote line`);
+    click(`dt-whole-${id}`, cx); A.equal(d.whole, true, "whole"); click(`dt-around-${id}`, cx); A.equal(d.whole, false, "around");
+    click(`dt-cp-msg-${id}`, cx); A.equal(d.flash, W.copiedWords("The message", cx.clip.length), "Copy the reply: the message as stored");
+    click(`dt-cp-quote-${id}`, cx); A.equal(cx.clip, d.viewStore().item(id).anchor.quote.trim(), "Copy the quote");
+    draw(d, cx); click(`dt-go-${id}`, cx); A.match(d.flash, /^\(demo\) Would focus the agent's pane/, "Go to anchor, in the reply");
+    click(`dt-reply-${id}`, cx); draw(d, cx);
     // Defer: its icon opens today's menu.
     click(`ddt-defer-${id}`, cx); A.equal(d.dd, `defer-${id}`, "Defer: its menu opens"); draw(d, cx);
     A.deepEqual(["tomorrow", "week", "next"].map((k) => UI().ids.has(`ddi-defer-${id}-${k}`)), [true, true, true], "...Tomorrow, In a week, Next session");
@@ -1608,7 +1664,8 @@ try {
     A.ok(holds(UI().ids.get("dt-left"), `dt-sec-text-${id}`), "3: the title cut: TEXT in the body");
     A.ok(UI().md.get(`dt-textbody-${id}`)?.includes("Choose the cutover night") && holds(UI().ids.get(`dt-sec-text-${id}`), `dt-textbody-${id}-box`), "3: ...the text whole, under its own id");
     A.ok(holds(UI().ids.get("dt-head"), `dt-text-${id}-box`) && !holds(UI().ids.get("dt-left"), `dt-text-${id}-box`), "3: ...the title keeps dt-text-<id>");
-    A.equal(ids_(UI().ids.get(`dt-above-${id}`))[0], `dt-sec-text-${id}`, "3: ...first in the body, where TEXT stood before the frame");
+    A.equal(ids_(UI().ids.get("dt-left"))[0], `dt-sec-text-${id}`, "3: ...first in the body, where TEXT stood before the frame");
+    A.ok(!texts(UI().ids.get(`dt-sec-text-${id}`)).includes("TEXT") && !UI().ids.has(`dt-cp-text-${id}`), "3: ...with no TEXT label and no Copy beside it (2026-12-08: More's Copy the text stays)");
     A.ok(UI().ids.get(`dt-textbody-${id}-box`)?._kids?.[0]?._selectable === true && UI().ids.get(`dt-textbody-${id}-box`)._kids[0]._h.on_link_click, "3: ...selectable, its links taking clicks");
     UI().ids.get(`dt-text-${id}-box`)._h.on_size_change({ width: 500, height: 48 }, cx); draw(d, cx);
     A.ok(!UI().ids.has(`dt-sec-text-${id}`), "3: two lines that fit: no TEXT"); }
@@ -1901,18 +1958,19 @@ try {
     for (const width of [900, 500]) {
       const { d, cx } = await open(id, { width }); draw(d, cx);
       const kids = ids_(UI().ids.get("dt-left"));
-      A.deepEqual(kids.slice(0, 2), [`dt-sec-unc-${id}`, `dt-sec-opts-${id}`], `${width} px: UNCONFIRMED is the first section (the text is the title), then its Yes and No`);
+      A.deepEqual(kids.slice(0, 3), [`dt-sec-unc-${id}`, `dt-quote-row-${id}`, `dt-choice-${id}`], `${width} px: what it is first (the text is the title), the quote line, then its Yes and No`);
+      A.ok(!texts(UI().ids.get(`dt-sec-unc-${id}`)).includes("UNCONFIRMED"), "...no UNCONFIRMED label (2026-12-08: its words say it)");
       A.equal(texts(UI().ids.get(`dt-unc-${id}`)).join(""), W.unconfirmedWords("needed"), "its words, with the level Promote gives it (the hint)");
-      A.ok(!UI().ids.has(`dt-sec-ans-${id}`) && !UI().ids.has(`dt-answer-${id}`) && !UI().ids.has(`dt-above-${id}`), "no ANSWER section, no answer box, no measured groups");
+      A.ok(!UI().ids.has(`dt-answer-${id}`), "no answer field");
       A.equal(texts(UI().ids.get(`dt-unc-noanswer-${id}`)).join(""), W.PROMOTE_TO_ANSWER, "a dim line in its place");
-      A.ok(kids.indexOf(`dt-unc-noanswer-${id}`) > kids.indexOf(`dt-sec-unc-${id}`) && kids.indexOf(`dt-unc-noanswer-${id}`) < kids.indexOf(`foot-${id}`), "...where the box would be");
+      A.equal(kids.indexOf(`dt-unc-noanswer-${id}`), kids.indexOf(`dt-choice-${id}`) + 1, "...where the field would be, after its choices");
     }
     const { d, cx } = await open(id, { width: 900 }); draw(d, cx);
     const tile = UI().ids.get(`dt-tile-${id}`);
     A.ok(/^Unconfirmed, a yes or no\. Ask 13, turn \d+, found by the extractor$/.test(tile._tip) && tile._label === tile._tip, `the tile: no level, its kind, handle, turn, origin (${tile._tip})`);
     A.equal(svgsIn(tile)[0], "mods/ledgr/icons/kind-confirm.svg", "...a yes or no's glyph");
     A.ok(/\(Ask 13, unconfirmed, current\)$/.test(UI().ids.get(`dt-rail-${id}`)._tip), "its rail entry: unconfirmed, no level");
-    A.ok(!/\b(needed|blocking)\b/.test(texts(UI().ids.get(`foot-${id}`)).join("")), "the foot line names no level");
+    A.ok(!UI().ids.has(`foot-${id}`) && !/\b(needed|blocking)\b/.test(texts(UI().ids.get("dt-left")).filter((x) => x !== W.unconfirmedWords("needed")).join(" ")), "no foot line; the body names no level (but in what Promote gives it)");
     A.ok(holds(UI().ids.get("dt-rail"), `dt-promote-${id}`) && texts(UI().ids.get(`dt-promote-${id}`)).includes("Promote"), "Promote: the rail's primary button");
     A.deepEqual(ids_(UI().ids.get("dt-acts")).slice(0, 3), [`dt-done-${id}`, `dt-dismiss-${id}`, `dt-ask-${id}`], "the footer: Done, Not needed, Ask about this");
     A.ok(!UI().ids.has(`ddt-defer-${id}`) && UI().ids.has(`ddt-more-${id}`), "no Defer; More for the rest");
@@ -1941,7 +1999,7 @@ try {
     draw(d, cx); click(`dt-promote-${id}`, cx);
     A.equal(it().status, "open", "Promote: open"); A.equal(it().level, "needed", "...at the hint's level"); A.equal(it().promoted, true);
     draw(d, cx);
-    A.ok(UI().ids.has(`dt-sec-ans-${id}`) && !UI().ids.has(`dt-sec-unc-${id}`) && !UI().ids.has(`dt-unc-noanswer-${id}`), "then an open ask's column: ANSWER, no UNCONFIRMED");
+    A.ok(UI().ids.has(`dt-answer-${id}`) && !UI().ids.has(`dt-sec-unc-${id}`) && !UI().ids.has(`dt-unc-noanswer-${id}`), "then an open ask's body: its answer field, not what a candidate is");
     A.ok(UI().ids.has(`dt-sheet-${id}`) && !UI().ids.has(`dt-promote-${id}`), "the primary button pastes the turn's answers now");
     A.ok(/, open, current\)$/.test(UI().ids.get(`dt-rail-${id}`)._tip), "its rail entry: open"); A.deepEqual(H().closed, [], "Promote leaves the dialog open");
     A.deepEqual(d.fieldsOf(d.resolve(d.viewStore())), [d.answer], "its answer box is a field now"); }
@@ -1953,14 +2011,14 @@ try {
   // The lapsed one: RESULT, Reopen; no Done, Promote or Defer; no level. Reopen (demo) makes it an open ask.
   reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
   { const id = ids.A14, { d, cx } = await open(id, { width: 900 }); draw(d, cx);
-    A.equal(texts(UI().ids.get(`dt-sec-res-${id}`)).filter((x) => x !== "RESULT").join(""), W.lapsedWords(18), "RESULT: not confirmed at turn 18, Reopen");
+    A.equal(texts(UI().ids.get(`dt-sec-res-${id}`)).join(""), W.lapsedWords(18), "its result: not confirmed at turn 18, Reopen (no RESULT label)");
     const tip = UI().ids.get(`dt-tile-${id}`)._tip, entry = UI().ids.get(`dt-rail-${id}`)._tip;
     A.ok(/^Unconfirmed, something to do\. Ask 14, /.test(tip) && /\(Ask 14, not confirmed, current\)$/.test(entry), `the tile: no level, its kind; its rail entry: not confirmed (${tip} / ${entry})`);
     A.equal(tileTone(UI().ids.get(`dt-tile-${id}`)), "dim", "...the tile dim (closed)");
-    A.ok(!/\bneeded\b/.test(texts(UI().ids.get(`foot-${id}`)).join("")), "...and no level in the foot");
+    A.ok(!UI().ids.has(`foot-${id}`), "...and no foot line");
     A.ok(holds(UI().ids.get("dt-rail"), `dt-reopen-${id}`), "Reopen: the rail's primary button");
     for (const b of ["done", "promote", "copy1"]) A.ok(!UI().ids.has(`dt-${b}-${id}`), `no ${b}`);
-    A.ok(!UI().ids.has(`ddt-defer-${id}`) && !UI().ids.has(`dt-sec-ans-${id}`) && !UI().ids.has(`dt-sec-unc-${id}`), "no Defer, no answer box, no UNCONFIRMED");
+    A.ok(!UI().ids.has(`ddt-defer-${id}`) && !UI().ids.has(`dt-answer-${id}`) && !UI().ids.has(`dt-sec-unc-${id}`), "no Defer, no answer field, not what a candidate is");
     A.equal(LSm.laneOf(d.viewStore(), "ask", d.viewStore().item(id), { threshold: "needed" }).lane, "closed", "its lane: CLOSED");
     click(`dt-reopen-${id}`, cx);
     const it = d.viewStore().item(id);
@@ -2044,12 +2102,13 @@ try {
   const LK = await import(`${dir}/links.js`);
   const tvOf = (id) => UI().ids.get(`${id}-box`)?._kids?.[0];
   const withUrls = (cx) => { cx.opened = []; cx.open_url = (u) => { cx.opened.push(u); }; return cx; };
-  // The demo: A15's turn 17 holds `reports/pool-settings.md`, a link under the private form; the message, the
-  // ask's text and its quote take link clicks; a question's verbatim text takes none. The demo runs nothing.
+  // The demo: A15's turn 17 holds `reports/pool-settings.md`, a link under the private form; the message (its reply,
+  // opened under the quote line: 2026-12-08, Detail.md 10.3), the ask's text and its explanation take link clicks; a
+  // question's verbatim text takes none. The demo runs nothing.
   reset();
-  { const { d, cx } = await open(ids.A15, { width: 900 }); withUrls(cx); draw(d, cx);
+  { const { d, cx } = await open(ids.A15, { width: 900 }); withUrls(cx); draw(d, cx); click(`dt-reply-${ids.A15}`, cx); draw(d, cx);
     A.ok(UI().md.get(`dt-msg-b-${ids.A15}`).includes(`[\`reports/pool-settings.md\`](${LK.linkFor({ path: "reports/pool-settings.md" })})`), "the message's code span path is a link, the code kept as its label");
-    for (const id of [`dt-msg-b-${ids.A15}`, `dt-msg-h-${ids.A15}`, `dt-text-${ids.A15}`, `dt-quote-${ids.A15}`]) A.equal(typeof tvOf(id)?._h.on_link_click, "function", `${id} takes link clicks`);
+    for (const id of [`dt-msg-b-${ids.A15}`, `dt-msg-h-${ids.A15}`, `dt-text-${ids.A15}`, `dt-summary-${ids.A15}`]) A.equal(typeof tvOf(id)?._h.on_link_click, "function", `${id} takes link clicks`);
     tvOf(`dt-msg-b-${ids.A15}`)._h.on_link_click(LK.linkFor({ path: "reports/pool-settings.md" }), cx);
     A.equal(d.flash, W.LINK_WORDS.demo("reports/pool-settings.md", ["/Users/example/src/shop-api/reports/pool-settings.md"], "the default app"), "the demo says where it would look");
     await drain(cx); A.deepEqual(H().execs ?? [], [], "the demo runs nothing");
@@ -2068,7 +2127,7 @@ try {
     reset({ files: { [`${APP}/AGENTS.md`]: "x", [turnPath(SID, a15.anchor.turn)]: MSG }, agents: agentsLive, terminals: [{ address: "t21", state: "live" }], panes: [{ terminal: "t21" }] });
     H().execFn = (cmd) => (cmd === "git" ? { code: 0, stdout: `${REPO}\n`, stderr: "" } : { code: 0, stdout: "", stderr: "" }); }
   { const { d, cx } = await open(ids.A15, { demo: false, width: 900 }); withUrls(cx);
-    draw(d, cx);
+    draw(d, cx); click(`dt-reply-${ids.A15}`, cx); draw(d, cx);
     const md = UI().md.get(`dt-msg-b-${ids.A15}`), click1 = (url) => { draw(d, cx); tvOf(`dt-msg-b-${ids.A15}`)._h.on_link_click(url, cx); };
     for (const [p, line] of [["src/app.js", 12], ["lib/root.js", null], ["docs/missing.md", null]]) A.ok(md.includes(`](${LK.linkFor({ path: p, line })})`), `${p} linked`);
     A.ok(md.includes("https://example.com/pr/7"), "a URL left as written");
@@ -2304,7 +2363,9 @@ try {
     for (const width of [900, 500]) {
       const { d, cx } = await open(id, { kind, archived: f, width });
       let r; A.doesNotThrow(() => { r = draw(d, cx); }, `archived ${id} renders at ${width} px`);
-      A.ok(r.all.includes("ARCHIVED") && UI().ids.has(`dt-sec-arch-${id}`), `${id}: marked ARCHIVED`);
+      // An ask's body (2026-12-08, Detail.md 10) says it in its words, with no ARCHIVED label; a question keeps its label.
+      A.ok(UI().ids.has(`dt-sec-arch-${id}`) && texts(UI().ids.get(`dt-arch-file-${id}`)).join("").includes(f) && r.all.split("\n").includes("ARCHIVED") === (kind === "question"),
+        `${id}: marked archived${kind === "question" ? " (ARCHIVED)" : ", its words alone"}`);
     }
   }
   { const { d, cx } = await open(A16, { kind: "ask", archived: F0 });
@@ -2316,12 +2377,14 @@ try {
     A.ok(texts(UI().ids.get(`dt-arch-file-${A16}`)).join("").includes(F0), "where it is kept");
     A.ok(all.includes("Choose where the nightly report reads from") && all.includes("→"), "the item whole: its text and its answer");
     const tv = UI().ids.get(`dt-text-${A16}-box`)?._kids?.[0]; A.equal(tv?._selectable, true, "its text selectable");
-    A.ok(String(UI().md.get(`dt-msg-a-${A16}`) ?? UI().md.get(`dt-msg-h-${A16}`) ?? "").includes("ledgr.invalid"), "its message's file path linked (links working)");
+    click(`dt-reply-${A16}`, cx); draw(d, cx);
+    A.ok(String(UI().md.get(`dt-msg-a-${A16}`) ?? UI().md.get(`dt-msg-h-${A16}`) ?? "").includes("ledgr.invalid"), "its reply, opened: its message's file path linked (links working)");
+    A.ok(!UI().ids.has(`dt-go-${A16}`) && UI().ids.has(`dt-cp-msg-${A16}`), "...no Go to anchor there (read-only), the Copy actions"); click(`dt-reply-${A16}`, cx); draw(d, cx);
     A.ok(tv?._h?.on_link_click, "an ask's text takes link clicks");
     A.ok(!UI().ids.has(`dt-answer-${A16}`) && d.answer === null, "no answer box");
     { const rec = d.arch.list.find((x) => x.id === A16), had = rec.summary; rec.summary = "Say which **replica** the report reads from.";
-      draw(d, cx); A.ok(UI().ids.has(`dt-sec-todo-${A16}`) && UI().md.get(`dt-todo-${A16}`).includes("**replica**"), "an archived ask shows its summary (2026-11-23)");
-      A.ok(!UI().ids.has(`dt-above-${A16}`), "...read-only: no answer box, so no groups");
+      draw(d, cx); A.ok(UI().ids.has(`dt-summary-${A16}-box`) && UI().md.get(`dt-summary-${A16}`).includes("**replica**"), "an archived ask shows its summary, its explanation (2026-11-23)");
+      A.ok(!UI().ids.has(`dt-answer-${A16}`), "...read-only: no answer field");
       if (had === undefined) delete rec.summary; else rec.summary = had; draw(d, cx); }
     for (const b of ["done", "reopen", "promote", "branch", "askhere", "dismiss", "ask", "sheet"]) A.ok(!UI().ids.has(`dt-${b}-${A16}`), `no ${b}`);
     A.ok(![...UI().ids.keys()].some((k) => k.startsWith("ddt-defer-")), "no Defer");
@@ -2970,7 +3033,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (WHAT TO DO, the box at its least in the frame's one column, measures by item), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);

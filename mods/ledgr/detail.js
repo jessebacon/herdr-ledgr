@@ -28,22 +28,24 @@
 // on an entry, railTo; ⌘↓ / ⌘↑ and the footer's chevrons, step), with a bar of the share answered and one primary
 // button (primaryOf: Paste N, the turn's answers as ⌘Enter; Promote on a candidate; Reopen on a closed or archived
 // one); the ask's header (askHead: a tile whose colour is the level and glyph the kind, the text as the title cut at
-// two lines, close); the body (today's sections less TEXT, in one column with the message under them); the footer
-// (askFoot: Done, Defer, Not needed, Ask about this and More as icons, previous and next). No word on its surface
-// but the primary button's: every icon's word is its tooltip and accessible name (words.js FRAME_WORDS). Questions,
-// pins and branches keep the header, the two columns and the footer described above.
-// An ask's left column (2026-11-23): TEXT, WHAT TO DO (its `summary`, the agent's words, when it has one),
-// OPTIONS, the answer box as the column's main region (its height the column's free height, measured with
-// on_size_change: noteFit, fitAnswer; at least eight rows; in one column its least, never filling), RESULT,
-// QUOTE (dim) and the foot line. An image in the answer (2026-11-23, attach.js): a file dropped on the box
-// (dropOnAnswer: copied into ledgr-data/attachments/ by fs) or the clipboard's image on ⌘V with no text, or
-// the row's Paste image (pasteImage: opener.js clipboardImage, the owner's pinned exception), named by one line
-// of the draft (attachWritten, the one seam both end in); the row under the box shows each, with Reveal and
-// Remove (the line out; the file stays).
+// two lines, close); the body (askParts, below); the footer (askFoot: Done, Defer, Not needed, Ask about this and
+// More as icons, previous and next). No word on its surface but the primary button's: every icon's word is its
+// tooltip and accessible name (words.js FRAME_WORDS). Questions, pins and branches keep the header, the two columns
+// and the footer described above.
+// An ask's body (2026-12-08, chartr P-0006; Detail.md 10), with no section label: the agent's explanation (its
+// `summary`, whole), its quote in one line whose chevron opens the whole reply under it (the passage marked, Go to
+// anchor and the Copy actions there), the body detailing.js bodyOf names (a choice's options, body-choice.js; a
+// checklist's lines, body-checklist.js), and the answer field ("Add to your answer": today's answer box, growing with
+// its text from one row, three for a free ask, to eight; its note icon's tooltip says what the hint under the box
+// said). An image in the answer (2026-11-23, attach.js): a file dropped on the field (dropOnAnswer: copied into
+// ledgr-data/attachments/ by fs), an image's path that a paste or a drop puts into it whole (pathsIn), or the
+// clipboard's image on ⌘V with no text, or the field's attach control (pasteImage: opener.js clipboardImage, the
+// owner's pinned exception), named by one line of the draft (attachWritten, the one seam they end in); the row
+// under the field shows each, with Reveal and Remove (the line out; the file stays).
 // A candidate (2026-12-07, docs/design/Asks.md 7.3: `unconfirmed`, what the extractor read in the agent's prose
-// and the agent did not declare): UNCONFIRMED first, no answer box ("Promote it to answer it"), no option to
-// pick, no Defer; Promote (primary) and Done, Not needed and Ask about this under ⋯. A lapsed one (dismissedBy
-// "lapse"): RESULT says so, and Reopen.
+// and the agent did not declare): what it is first, no answer field ("Promote it to answer it"), no option to
+// pick, no Defer; Promote (the rail's primary) and Done, Not needed and Ask about this as icons. A lapsed one
+// (dismissedBy "lapse"): its result line says so, and Reopen.
 // Commands (every shown copy gets them; this copy takes only these): detail:close, detail:done,
 // detail:whole, detail:pick:<n>, detail:answer:<text>, detail-next and detail-prev (detail:next,
 // detail:prev for scripts), btw; launch-branch, branch-split, branch-agent,
@@ -89,12 +91,14 @@ import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, s
   copiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
   restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
   unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords, FRAME_WORDS, FRAME_KEYS, frameTip, COPY_TEXT, tileWords,
-  railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE } from "./words.js";
-import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, todoOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine } from "./listing.js";
+  railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE, BODY_WORDS } from "./words.js";
+import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
-  ACTION_STATES, strayBreak, RESTORE_WAIT_MS, answerFrame, answerMinFrame, answerRows, railOf, sheetCount, tileOf } from "./detailing.js";
-import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, optionChips, answerBox, confirmBox,
-  branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail } from "./views.js";
+  ACTION_STATES, strayBreak, RESTORE_WAIT_MS, railOf, sheetCount, tileOf, bodyOf, fieldRows } from "./detailing.js";
+import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, answerBox, confirmBox,
+  branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail, quoteLine } from "./views.js";
+import { choiceBody } from "./body-choice.js";
+import { checklistBody } from "./body-checklist.js";
 import { parseLink, resolvePath, isRelative, shownPath, editorOf, openerArgv } from "./links.js";
 import { openPath, revealPath, gitToplevel, statAt, clipboardImage } from "./opener.js";
 import { ATTACH, attachDir, attachName, attachLines, withAttach, withoutAttach, isOurs, baseName, extOf, appRelative, sizeWords, copyIn, prepareSlot,
@@ -119,13 +123,14 @@ const SAME_SOURCE_MS = 2000;
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 // A size over the image limit, in words that differ from the limit's own ("8,388,609 bytes", not "8 MiB").
 const overWords = (n) => (sizeWords(n) === sizeWords(ATTACH.maxBytes) ? `${thousands(n)} bytes` : sizeWords(n));
-// The left column's vertical padding and the gap between its parts (fitAnswer counts both).
+// The left column's (an ask's body's) vertical padding and the gap between its parts.
 const LEFT_PY = 12, LEFT_GAP = 12;
 // An item the answer box serves: not closed, and not a candidate (unconfirmed, 2026-12-07: it takes no answer
 // until promoted; its box is made but not drawn, so a Promote shows it at once).
 const answerable = (it) => !isClosed(it) && !isUnconfirmed(it);
-// How many items' answer-box measures the dialog keeps (fitOf: a step back finds its own).
-const FIT_KEEP = 32;
+// The body an ask is drawn with, by detailing.js bodyOf (2026-12-08, chartr P-0006; Detail.md 10.5): each file exports
+// one function that returns the body's elements; a free ask has none (its answer field is the whole answer).
+const BODIES = Object.freeze({ choice: choiceBody, checklist: checklistBody });
 
 export class Detail extends Reader {
   constructor(view, cx) {
@@ -151,18 +156,12 @@ export class Detail extends Reader {
     this.msgScroll = ScrollHandle.new();
     this.railScroll = ScrollHandle.new();   // the ask's rail (views.js askRail): brought to the shown ask once per target (railScrolledTo)
     this.railScrolledTo = null;
-    this.width = 900;              // from on_size_change; two columns from 760 px
+    this.width = 900;              // from on_size_change; two columns from 760 px (questions, pins, branches)
     this.answer = null;            // the ask's answer TextareaState (made in start or retarget, never in render)
     this.answerFor = null;
-    // The answer box's height (2026-11-23, fitAnswer): the frame last fitted, any item's (null: none yet; the
-    // first guess for an item not measured), and what each item's is fitted from, as on_size_change reported it:
-    // the left column's height (col), the item drawn (id), and per item id (fitOf, review fix 7.9: a step back
-    // to an item finds its own measures) the groups above and below its ANSWER section (null: not reported
-    // yet; 0: none drawn), the section less its frame (chrome), the gaps between the groups, the frame drawn
-    // last and the frame fitted (frame). rowsTold: the rows the textarea was last told.
-    this.frameH = null;
-    this.fit = { col: 0, id: null, by: new Map() };
-    this.rowsTold = null;
+    // The ask's whole reply, opened under its quote line (2026-12-08, Detail.md 10.3): closed on open and on every
+    // move to another record (retarget).
+    this.replyOpen = false;
     // An image in an answer (2026-11-23, attach.js): the drop or paste being attached ({id, at}: one at a time),
     // and each attachment's size and presence as read (path -> {size, gone} | {loading}).
     this.attaching = null;
@@ -331,20 +330,19 @@ export class Detail extends Reader {
     return true;
   }
 
-  // The ask's answer box (2026-11-11: several lines; 2026-11-23: the column's main region): a TextareaState
-  // of fixed rows, as many as the frame fitAnswer sizes holds (eight at first), past which it scrolls; no
-  // auto-grow, since the frame gives it its height (views.js answerBox). Each change is the draft (Reader
-  // typeDraft: posted 800 ms after the last one; flushPending on
+  // The ask's answer field (2026-11-11: several lines; 2026-12-08, Detail.md 10.4: "Add to your answer", growing
+  // with its text): a TextareaState that grows between two row counts and then scrolls (set_auto_grow; detailing.js
+  // fieldRows: from one row beside a choice or a checklist, from three for a free ask, where it is the whole answer,
+  // to eight). Each change is the draft (Reader typeDraft: posted 800 ms after the last one; flushPending on
   // close, sendDraft on a move), cut at LIMITS.answer with a word on the status line (the store keeps no
   // more). Enter is a new line; ⌘Enter pastes the turn's answers: the mod:ledgr `btw` command (command),
   // or the textarea's own submit when it carries ⌘ (secondary). pasteSheet takes the first of the two, so
   // one keypress is one paste. `typed` keeps the draft before the latest change and when it came, for
   // unbreak (a line break ⌘Enter itself may have put in).
   makeAnswer(it) {
-    const id = it.id, scale = textScaleOf(this.cfg);
-    const rows = answerRows(this.frameFor(id, scale), scale);
-    this.rowsTold = rows;
-    const inp = TextareaState.new({ placeholder: "Answer… (Enter: new line · ⌘Enter: paste the turn's answers)", value: it.draft ?? "", rows });
+    const id = it.id, rows = fieldRows(it);
+    const inp = TextareaState.new({ placeholder: BODY_WORDS.field, value: it.draft ?? "", rows: rows.min });
+    try { inp.set_auto_grow(rows.min, rows.max); } catch { /* it keeps its least rows, and scrolls */ }
     inp.on("change", (_e, cx) => {
       let v = inp.value();
       if (v.length > LIMITS.answer) { const c = cutDraft(v, LIMITS.answer); v = c.text; inp.set_value(v); this.flash = c.dropped ? ANSWER_CUT_IMAGE : ANSWER_CUT; cx.notify(); }
@@ -395,89 +393,18 @@ export class Detail extends Reader {
     return true;
   }
 
-  // The answer box's height (2026-11-23): what on_size_change reported (after a layout, from a handler, never
-  // in render): "col" the left column's height, "above" / "below" the groups around an item's ANSWER section,
-  // "ans" the section (its frame drawn at that item's `drawn` px: the rest is its chrome, the title and the
-  // rows under the box). Kept per item id (fitOf); a report for an id with no record is dropped. Then
-  // fitAnswer, when it is the item drawn (or the column).
-  noteFit(key, id, h, cx) {
-    const v = Number(h), f = this.fit;
-    if (!Number.isFinite(v) || v < 0 || this.released) return;
-    if (key === "col") { if (Math.abs(f.col - v) < 1) return; f.col = v; }
-    else {
-      const m = f.by.get(id);
-      if (!m) return;
-      if (key === "ans") m.chrome = Math.max(0, v - m.drawn);
-      else if (key === "above" || key === "below") m[key] = v;
-      else return;
-      if (id !== f.id) return;
-    }
-    this.fitAnswer(cx);
-  }
-
-  // The dialog's width (the root's on_size_change): two columns from 760 px. When that flips, the answer box
-  // is fitted again (one column: its least; two: the column's free height).
+  // The dialog's width (the root's on_size_change): a question, a pin or a branch is drawn in two columns from 760 px.
+  // An ask is one column at any width (its frame, Detail.md 9.3), and its answer field sizes itself by its text
+  // (makeAnswer), so nothing is fitted to a column (2026-12-08: the measured fitting of 2026-11-23 is gone with the box).
   noteWidth(size, cx) {
     const w = Number(size?.width) || 0;
     if (!w || Math.abs(w - this.width) <= 4) return;
-    const was = this.twoCol();
     this.width = w;
-    if (was !== this.twoCol()) this.fitAnswer(cx);
     cx.notify();
   }
 
-  // Two columns (the item, the message beside it): from 760 px wide, except in the ask's frame (2026-12-08), whose
-  // body is one column with the message under it, as the narrow layout's; there the answer box stays at its least.
-  isFramed() { return this.target?.kind === "ask"; }
-  twoCol() { return !this.isFramed() && twoColumns(this.width); }
-
-  // An item's measures (made on its first draw; the newest FIT_KEEP kept).
-  fitOf(id) {
-    const by = this.fit.by;
-    let m = by.get(id);
-    if (!m) {
-      m = { above: null, below: null, chrome: null, gaps: 0, drawn: 0, frame: null };
-      by.set(id, m);
-      while (by.size > FIT_KEEP) by.delete(by.keys().next().value);
-    }
-    return m;
-  }
-
-  // The frame an item is drawn at: in one column (review fix 7.7: the message and its marked passage follow in
-  // the same scrolling column) its least, never filling; in two, its own fitted frame, else the last one fitted
-  // (a guess until its measures are in), never under its least.
-  frameFor(id, scale) {
-    if (!this.twoCol()) return answerMinFrame(scale);
-    const m = this.fit.by.get(id);
-    return Math.max(m?.frame ?? this.frameH ?? 0, answerMinFrame(scale, this.fit.col));
-  }
-
-  // The frame takes the left column's free height (two columns only): the column less its padding (LEFT_PY),
-  // the groups above and below, the section's chrome and the gaps (detailing.js answerFrame: at least eight
-  // rows; the frame drawn kept while it fits and is under 4 px short). The textarea is told the rows that fill
-  // it too (set_rows: here, a handler, never in render), in case Herdr sizes it by its rows rather than by the
-  // height views.js gives it. A redraw only when the frame to draw differs from the one drawn. Nothing until
-  // every measure of the drawn item is in.
-  fitAnswer(cx) {
-    const f = this.fit, m = f.by.get(f.id);
-    if (!m || !this.answer || this.answerFor !== f.id || this.released) return;
-    const scale = textScaleOf(this.cfg);
-    let F;
-    if (!this.twoCol()) F = answerMinFrame(scale);
-    else {
-      if (!(f.col > 0) || m.above === null || m.below === null || m.chrome === null) return;
-      F = answerFrame({ col: f.col, used: 2 * LEFT_PY + m.above + m.below + m.chrome + m.gaps, scale, current: m.frame ?? m.drawn });
-      m.frame = F;
-      this.frameH = F;
-    }
-    const rows = answerRows(F, scale);
-    if (rows !== this.rowsTold) { this.rowsTold = rows; try { this.answer.set_rows(rows); } catch { /* sized by the height alone */ } }
-    if (F !== m.drawn) cx.notify();
-  }
-
-  // A click on the answer frame outside the textarea (its padding; or the frame's room should Herdr size the
-  // textarea by its rows): the keyboard into the textarea, unless it has it already (a click in the text
-  // keeps its caret).
+  // A click on the answer frame outside the textarea (its padding, its icon): the keyboard into the textarea,
+  // unless it has it already (a click in the text keeps its caret).
   focusAnswer(id) {
     if (this.answerFor !== id || !this.answer || this.fieldOn === this.answer || this.released) return;
     try { this.answer.focus(); } catch { /* typing still needs a click in the text */ }
@@ -789,6 +716,8 @@ export class Detail extends Reader {
     if (!o || !r) return;
     this.p.open = null;
     const x = r.x;
+    // "whole" shows the message whole; an ask's under its quote line, opened (Detail.md 10.3).
+    if (o === "whole" && r.kind === "ask") this.replyOpen = true;
     if (r.archived) { if (o === "whole") this.whole = true; return; }   // read-only: only the whole message
     if (o === "whole") this.whole = true;
     else if (o === "defer" || o === "more") this.dd = this.menuKey(r, o);
@@ -893,7 +822,7 @@ export class Detail extends Reader {
     // An archived record is read-only: the whole message, and Reopen (detail:reopen, for scripts); anything
     // that would change it says so (no answer, no Done); the panel's per-item commands are not for it.
     if (r.archived) {
-      if (c === "detail:whole") this.whole = !this.whole;
+      if (c === "detail:whole") this.toggleWhole(r);
       else if (c === "detail:reopen") this.reopenArchived(r.x, cx);
       else if (c === "detail:done" || c.startsWith("detail:pick:") || c.startsWith("detail:answer:")) this.flash = ARCHIVED_READONLY;
       return;
@@ -911,7 +840,7 @@ export class Detail extends Reader {
     const item = r.kind === "ask" || r.kind === "question";
     if (c === "detail:done") {
       if (item && !isClosed(x)) this.actClose(x, "resolve", null, cx); else this.flash = "Nothing to mark done here.";
-    } else if (c === "detail:whole") this.whole = !this.whole;
+    } else if (c === "detail:whole") this.toggleWhole(r);
     else if (c.startsWith("detail:pick:")) {
       const o = r.kind === "ask" ? choicesOf(x).options[Number(c.slice("detail:pick:".length))] : undefined;
       if (o === undefined) this.flash = "No such option here."; else this.setDraft(x, o, cx);
@@ -944,7 +873,7 @@ export class Detail extends Reader {
       else if (kind === "copy-answer" && r.kind === "ask" && s) this.copyAnswer(x, s, cx);
       else if (kind === "go" && r.kind === "pin") { if (s) this.goToPin(x, s, cx); }
       else if (kind === "go" && item && s) this.goTo(x, s, cx);
-      else if (kind === "whole") this.whole = !this.whole;
+      else if (kind === "whole") this.toggleWhole(r);
       else if (kind === "menu") this.dd = this.menuKey(r, arg);
       else if (kind === "ask-here" && r.kind === "question" && s && st.pinsOf(x).length) this.askPinsHere(x, s, cx);
     } else if (c === "conclude" || c === "ask-conclusion" || c === "copy-confluence" || c === "close-branch") {
@@ -955,6 +884,21 @@ export class Detail extends Reader {
       else if (this.closeAsk === x.id) this.closeBranch(x, cx);
       else this.closeAsk = x.id;
     }
+  }
+
+  // The message whole, or around the passage (detail:whole, whole:<h>): an ask's reply, under its quote line, is
+  // opened when it turns whole, so the command shows what it says (Detail.md 10.3).
+  toggleWhole(r) {
+    this.whole = !this.whole;
+    if (this.whole && r?.kind === "ask") this.replyOpen = true;
+  }
+
+  // The chevron of an ask's quote line (views.js quoteLine): its whole reply opened under it, or closed. Opened, the
+  // marked passage is brought into view once (render: scrolledTo).
+  toggleReply(cx) {
+    this.replyOpen = !this.replyOpen;
+    if (this.replyOpen) this.scrolledTo = null;
+    cx.notify();
   }
 
   // Whether handle h, looked up as the panel looks it up (panel.js resolveHandle), is this dialog's record:
@@ -1016,7 +960,7 @@ export class Detail extends Reader {
     if (was?.kind === "pin") this.saveNote(was.x, cx);
     this.target = { kind, id, session: session ?? this.target?.session ?? null, archived: archived ?? null };
     this.answer = null; this.answerFor = null; this.typed = null; this.note = null; this.confirm = null; this.conclude = null; this.closeAsk = null;
-    this.pinDel = null; this.whole = false; this.dd = null; this.scrolledTo = null; this.fieldOn = null; this.linkHit = null; this.reopening = null;
+    this.pinDel = null; this.whole = false; this.replyOpen = false; this.dd = null; this.scrolledTo = null; this.fieldOn = null; this.linkHit = null; this.reopening = null;
     if (archived && this.arch?.sid !== this.target.session) this.archiveFor(this.target.session, cx, true);
     // An ask's body opens at its top (the frame's review fix 1, 2026-12-08): the body keeps one scroll handle, so the
     // offset the last ask was read at would otherwise hide the next one's summary and answer box. Its first part
@@ -1271,6 +1215,7 @@ export class Detail extends Reader {
   // no keys are sent). The dialog closes when the pane was focused.
   goTo(it, s, cx) {
     this.whole = true;
+    if (isAgentAsk(it)) this.replyOpen = true;   // an ask's passage is shown under its quote line (Detail.md 10.3)
     const t = s?.terminal ?? it.terminal ?? null;
     this.flash = this.demo ? "(demo) Would focus the agent's pane and copy a search slice of the quote; the passage is shown here." : goToAnchor(it, s, cx);
     if (!this.demo && t && isLive(t)) this.closeTo(t);
@@ -1697,20 +1642,25 @@ export class Detail extends Reader {
         cx.notify();
       });
     }
-    // An ask (live, a candidate, lapsed, archived: 2026-12-08) is drawn in the ask's frame (askFrame); the rest as before.
-    const framed = r.kind === "ask";
-    const two = !framed && twoColumns(this.width);
+    // An ask (live, a candidate, lapsed, archived: 2026-12-08) is drawn in the ask's frame (askFrame) with its body
+    // (askParts, Detail.md 10); the rest as before.
+    const busy_ = this.closing || this.pastePending();
+    if (r.kind === "ask") {
+      const body = this.askParts(t, st, r);
+      // Its reply opened under the quote line: the marked passage scrolled into view once per open view (toggleReply
+      // clears the mark); closed, the body opens at its top (the frame's review fix 1), scrolled to nothing.
+      const view = `${r.x.id}:reply:${this.whole}:${body.size}`;
+      if (this.replyOpen && body.hitAt >= 0 && body.size && this.scrolledTo !== view) { this.scrolledTo = view; try { this.leftScroll.scroll_to_item(body.hitAt); } catch { /* stays where it is */ } }
+      return root.child(this.askFrame(t, st, r, body.parts, busy_));
+    }
+    const two = twoColumns(this.width);
     const left = this.leftParts(t, st, r);
     const msg = this.messageParts(t, st, r);
-    const busy_ = this.closing || this.pastePending();
-    if (framed) return root.child(this.askFrame(t, st, r, [...left, ...msg.parts], busy_));
     // The marked passage, scrolled into view once per message view.
     const hitIdx = msg.hitAt < 0 ? -1 : two ? msg.hitAt : left.length + msg.hitAt;
     const view = `${r.x.id}:${this.whole}:${two}:${msg.size}`;
     if (hitIdx >= 0 && msg.size && this.scrolledTo !== view) { this.scrolledTo = view; try { (two ? this.msgScroll : this.leftScroll).scroll_to_item(hitIdx); } catch { /* stays at the top */ } }
-    // Its height fits an open ask's answer box (noteFit, fitAnswer).
     const leftCol = v_flex().id("dt-left").min_h(0).h_full().overflow_y_scrollbar().track_scroll(this.leftScroll).px(16).py(LEFT_PY).gap(LEFT_GAP)
-      .on_size_change((size, cx) => this.noteFit("col", null, size?.height, cx))
       .when(two, (el) => el.flex_none().w(leftWidth(this.width)))
       .when(!two, (el) => el.flex_1().min_w(0))
       .children(two ? left : [...left, ...msg.parts]);
@@ -1833,11 +1783,10 @@ export class Detail extends Reader {
   // ── the ask's frame (2026-12-08, docs/design/Asks-UX.md 3; Detail.md 9) ──────────────────────────────
   // Every ask (live, a candidate, lapsed, archived) in one frame: the rail at the left (askRail: the bar, an entry per
   // ask of its turn, the primary button), then the ask: its header (askHead: the tile, the request as the title, at
-  // most two lines, close), the body (`dt-left`: today's sections less TEXT, in one column with the message under them,
-  // the narrow layout's, opening at its top), and the footer (askFoot: the status line, then Done, Defer, Not needed,
-  // Ask about this and More as icons, previous and next at the right). The surface carries no word of its own but the
-  // primary button's: every icon's word is its tooltip and accessible name (words.js). Questions, pins and branches
-  // keep their dialog.
+  // most two lines, close), the body (`dt-left`: askParts, Detail.md 10, one column opening at its top), and the
+  // footer (askFoot: the status line, then Done, Defer, Not needed, Ask about this and More as icons, previous and
+  // next at the right). The surface carries no word of its own but the primary button's: every icon's word is its
+  // tooltip and accessible name (words.js). Questions, pins and branches keep their dialog.
   askFrame(t, st, r, parts, busy_) {
     const rail = this.railView(st, r);
     // The rail follows the shown ask (the frame's review fix 5): its entry revealed once per target, with the smallest
@@ -1845,7 +1794,6 @@ export class Detail extends Reader {
     const at = rail.entries.findIndex((e) => e.current);
     if (at >= 0 && this.railScrolledTo !== r.x.id) { this.railScrolledTo = r.x.id; try { this.railScroll.scroll_to_item(at); } catch { /* it stays at its top */ } }
     const body = v_flex().id("dt-left").flex_1().min_h(0).w_full().overflow_y_scrollbar().track_scroll(this.leftScroll).px(24).py(LEFT_PY).gap(LEFT_GAP)
-      .on_size_change((size, cx) => this.noteFit("col", null, size?.height, cx))
       .when(busy_, (el) => el.opacity(0.55))
       .children(parts);
     // dt-ask takes the frame's height by h_full as well as items_stretch (fix 6), as the dialog's columns before it did.
@@ -2009,113 +1957,116 @@ export class Detail extends Reader {
     return [...branchBody(this, t, st, ts, r.x), this.branchFoot(t, st, r.x)];
   }
 
-  copyChip(t, id, text, what) {
-    return chip(t, id, "Copy", (_e, cx) => this.copyText(text, what, cx), { tip: `${what} as stored, to the clipboard; nothing is pasted` });
+  // A Copy chip: o's label, "Copy" when none given (the reply's own controls name what they copy: words.js BODY_WORDS).
+  copyChip(t, id, text, what, label = "Copy") {
+    return chip(t, id, label, (_e, cx) => this.copyText(text, what, cx), { tip: `${what} as stored, to the clipboard; nothing is pasted` });
   }
 
-  // The left column of an ask or a question (2.4). An ask (2026-11-23), top to bottom: ARCHIVED (an archived
-  // record), TEXT, WHAT TO DO (its summary, the agent's words: markdown, linkified as the text is; none, no
-  // section), OPTIONS, ANSWER (open, live, its session known: the column's main region), RESULT, QUESTIONS
-  // ABOUT IT, then QUOTE (dim: the message beside it marks the passage) and the foot line (who raised it, its
-  // level and turn). With an answer box the parts above and below it are drawn as two groups, each reporting
-  // its height, and the section reports its own (noteFit): the box takes what the column leaves free
-  // (fitAnswer). A question keeps its order: TEXT, QUOTE, ABOUT, PINS, BRANCHES, the confirmation, RESULT.
-  // A candidate (unconfirmed, 2026-12-07, docs/design/Asks.md 7.3): UNCONFIRMED first (what it is, the level
-  // Promote gives it), then as an ask, with "Promote it to answer it" where the ANSWER section would be. Its
-  // foot names no level (listing.js shownLevel), nor does a lapsed one's.
+  // The left column of a question (2.4), in its order: ARCHIVED (an archived record), TEXT, QUOTE, ABOUT, PINS,
+  // BRANCHES, the Branch confirmation, then RESULT and the foot line (who parked it, its turn). An ask is drawn in its
+  // frame with its own body (askParts, 2026-12-08), never here.
   itemParts(t, st, kind, it) {
     const closed = isClosed(it), here = this.target.session ?? it.anchor?.sessionId, ctx = rowCtx(this, st, here);
     const s = st.d.sessions[it.anchor?.sessionId] ?? null;
-    const ask = kind === "ask";
     const quote = it.anchor?.quote ? String(it.anchor.quote).trim() : "";
-    const mode = ask ? "markdown" : "verbatim";
-    const onLink = ask ? this.linkFn : null;   // an ask's text, summary and quote are markdown: their links open (openLink)
-    const above = [], below = [];
+    const mode = "verbatim";
+    const out = [];
     // An archived record (retention, 2026-11-19): marked first, with when and how it was closed (its state word
-    // as it was in the list) and where it is kept; read-only below (closed: no answer box, no options to click).
+    // as it was in the list) and where it is kept; read-only below.
     const archived = Boolean(it.archiveFile);
     if (archived) {
       const how = stateOf(kind, { ...it, archiveFile: null }, ctx).word;
-      above.push(section(t, `dt-sec-arch-${it.id}`, "ARCHIVED", [
+      out.push(section(t, `dt-sec-arch-${it.id}`, "ARCHIVED", [
         div().id(`dt-arch-when-${it.id}`).text_size(t.ts(12)).text_color(t.foreground).child(archivedWords(it, how)),
         div().id(`dt-arch-file-${it.id}`).text_size(t.ts(11)).text_color(t.dim).child(archiveFileWords(archiveDir(it.anchor?.sessionId), it.archiveFile)),
       ], { extra: badge(t, "archived", t.dim) }));
     }
-    // A candidate (unconfirmed, 2026-12-07, docs/design/Asks.md 7.3): first, what it is and what Promote does.
-    const guess = ask && isUnconfirmed(it) && !archived;
-    if (guess) above.push(section(t, `dt-sec-unc-${it.id}`, "UNCONFIRMED",
-      div().id(`dt-unc-${it.id}`).text_size(t.ts(12)).text_color(t.muted).child(unconfirmedWords(promoteLevel(it)))));
-    // An ask's text is the frame's title (2026-12-08, askHead); a question keeps its TEXT section. A title cut at two
-    // lines (titleCut, measured at the previous draw: the frame's review fix 3) brings TEXT back to the body, whole, as
-    // before the frame; its TextView takes another id than the title's (dt-text-<id> stays the title's).
-    const textId = ask ? `dt-textbody-${it.id}` : `dt-text-${it.id}`;
-    if (it.text && (!ask || this.titleCut(it.id))) above.push(section(t, `dt-sec-text-${it.id}`, "TEXT",
-      readable(t, textId, it.text, { mode, size: 13, onLink }), { extra: this.copyChip(t, `dt-cp-text-${it.id}`, it.text, "The text") }));
-    const quoteSec = quote ? section(t, `dt-sec-quote-${it.id}`, it.kind === "bookmark" ? "BOOKMARKED PASSAGE" : "QUOTE",
-      readable(t, `dt-quote-${it.id}`, quote, ask ? { mode, italic: true, dim: true, size: 12, onLink } : { mode, italic: true, muted: true, onLink }),
-      { extra: this.copyChip(t, `dt-cp-quote-${it.id}`, quote, "The quote") }) : null;
-    let box = null;
-    if (ask) {
-      // The summary, then the checklist's lines as a numbered list (listing.js todoOf, Asks.md 17).
-      const todo = todoOf(it);
-      if (todo) above.push(section(t, `dt-sec-todo-${it.id}`, "WHAT TO DO",
-        div().id(`dt-todo-edge-${it.id}`).w_full().min_w(0).pl(8).border_l(2).border_color(t.accent)
-          .child(readable(t, `dt-todo-${it.id}`, todo, { mode, size: 12.5, onLink })),
-        { tone: t.accent, extra: this.copyChip(t, `dt-cp-todo-${it.id}`, todo, "What to do") }));
-      // OPTIONS when the ask has choices (listing.js choicesOf, 2026-12-08: its own options, of any kind, or Yes and
-      // No for a confirm that names none).
-      if (choicesOf(it).options.length) above.push(section(t, `dt-sec-opts-${it.id}`, "OPTIONS", optionChips(this, t, it)));
-      // Never on an archived record, whatever status its line holds (it is read-only until Reopen). A candidate
-      // has no ANSWER section: one dim line in its place.
-      if (guess) above.push(div().id(`dt-unc-noanswer-${it.id}`).text_size(t.ts(11.5)).text_color(t.dim).child(PROMOTE_TO_ANSWER));
-      else if (!closed && !archived && s) box = this.answerSection(t, st, s, it);
-    } else {
-      if (quoteSec) above.push(quoteSec);
-      const about = this.aboutLines(t, st, it);
-      if (about.length) above.push(section(t, `dt-sec-about-${it.id}`, "ABOUT", about));
-      const pins = st.pinsOf(it);
-      if (pins.length) above.push(section(t, `dt-sec-pins-${it.id}`, `PINS (${pins.length})`,
-        pins.map((p) => subRow(t, rowModel("pin", p, ctx), (cx) => this.retarget("pin", p.id, here, cx)))));
-      const brs = st.branchesFor(it.id);
-      if (brs.length) above.push(section(t, `dt-sec-brs-${it.id}`, "BRANCHES",
-        brs.map((b) => subRow(t, rowModel("branch", b, ctx), (cx) => this.retarget("branch", b.id, here, cx)))));
-      if (this.confirm?.itemId === it.id && !closed && s) above.push(confirmBox(this, t, st, s, it));
-    }
+    if (it.text) out.push(section(t, `dt-sec-text-${it.id}`, "TEXT",
+      readable(t, `dt-text-${it.id}`, it.text, { mode, size: 13 }), { extra: this.copyChip(t, `dt-cp-text-${it.id}`, it.text, "The text") }));
+    if (quote) out.push(section(t, `dt-sec-quote-${it.id}`, it.kind === "bookmark" ? "BOOKMARKED PASSAGE" : "QUOTE",
+      readable(t, `dt-quote-${it.id}`, quote, { mode, italic: true, muted: true }), { extra: this.copyChip(t, `dt-cp-quote-${it.id}`, quote, "The quote") }));
+    const about = this.aboutLines(t, st, it);
+    if (about.length) out.push(section(t, `dt-sec-about-${it.id}`, "ABOUT", about));
+    const pins = st.pinsOf(it);
+    if (pins.length) out.push(section(t, `dt-sec-pins-${it.id}`, `PINS (${pins.length})`,
+      pins.map((p) => subRow(t, rowModel("pin", p, ctx), (cx) => this.retarget("pin", p.id, here, cx)))));
+    const brs = st.branchesFor(it.id);
+    if (brs.length) out.push(section(t, `dt-sec-brs-${it.id}`, "BRANCHES",
+      brs.map((b) => subRow(t, rowModel("branch", b, ctx), (cx) => this.retarget("branch", b.id, here, cx)))));
+    if (this.confirm?.itemId === it.id && !closed && s) out.push(confirmBox(this, t, st, s, it));
     const res = this.resultLines(t, st, s, it, ctx);
-    if (res.length) below.push(section(t, `dt-sec-res-${it.id}`, "RESULT", res));
-    if (ask) {
-      const kids = st.itemsOf(it.anchor?.sessionId).filter((c) => c.parentId === it.id && isHuman(c));
-      if (kids.length) below.push(section(t, `dt-sec-kids-${it.id}`, "QUESTIONS ABOUT IT",
-        kids.map((c) => subRow(t, rowModel("question", c, ctx), (cx) => this.retarget("question", c.id, here, cx)))));
-      if (quoteSec) below.push(quoteSec);
-    }
-    const gone = !archived && s && this.terminalGone(st, s), rs = s?.resume;
-    if (gone && rs?.state === "failed") below.push(div().id(`dt-resume-failed-${it.id}`).text_size(t.ts(10.5)).text_color(t.blocked).child(`Resume did not start: ${rs.error ?? "unknown error"}`));
-    if (gone && rs?.state === "launched" && rs.note) below.push(div().id(`dt-resume-note-${it.id}`).text_size(t.ts(10.5)).text_color(t.dim).child(`Resumed in ${P(rs.terminal)}: ${rs.note}`));
-    below.push(div().id(`foot-${it.id}`).text_size(t.ts(10)).text_color(t.dim)
-      .child([H(it), originWords(it.origin), ask ? shownLevel(it) : null, `turn ${it.anchor?.turn ?? "?"}`, it.anchor?.hash ? `#${it.anchor.hash}` : null].filter(Boolean).join(" · ")));
-    if (!box) return [...above, ...below];
-    // The answer box between two measured groups (the column's direct children: [above,] ANSWER, below).
-    const id = it.id, m = this.fitOf(id);
-    this.fit.id = id;
-    if (!above.length) m.above = 0;
-    m.gaps = LEFT_GAP * (above.length ? 2 : 1);
-    const group = (key, parts) => v_flex().id(`dt-${key}-${id}`).w_full().flex_none().gap(LEFT_GAP).children(parts)
-      .on_size_change((size, cx) => this.noteFit(key, id, size?.height, cx));
-    return [above.length ? group("above", above) : null, box, group("below", below)].filter(Boolean);
+    if (res.length) out.push(section(t, `dt-sec-res-${it.id}`, "RESULT", res));
+    out.push(...this.resumeLines(t, st, s, it, archived));
+    out.push(div().id(`foot-${it.id}`).text_size(t.ts(10)).text_color(t.dim)
+      .child([H(it), originWords(it.origin), `turn ${it.anchor?.turn ?? "?"}`, it.anchor?.hash ? `#${it.anchor.hash}` : null].filter(Boolean).join(" · ")));
+    return out;
   }
 
-  // The ANSWER section of an open ask: the box at the frame's height (frameFor: fitAnswer's; its least until
-  // the first measures, and always in one column), the section reporting its own height (noteFit "ans").
-  // Records the frame drawn (its `drawn`), so the section's report less it is its chrome.
+  // Resume's lines under a record whose terminal is gone: why it did not start, or the note it started with.
+  resumeLines(t, st, s, it, archived = false) {
+    const gone = !archived && s && this.terminalGone(st, s), rs = s?.resume, out = [];
+    if (gone && rs?.state === "failed") out.push(div().id(`dt-resume-failed-${it.id}`).text_size(t.ts(10.5)).text_color(t.blocked).child(`Resume did not start: ${rs.error ?? "unknown error"}`));
+    if (gone && rs?.state === "launched" && rs.note) out.push(div().id(`dt-resume-note-${it.id}`).text_size(t.ts(10.5)).text_color(t.dim).child(`Resumed in ${P(rs.terminal)}: ${rs.note}`));
+    return out;
+  }
+
+  // ── the ask's body (2026-12-08, chartr P-0006; docs/design/Asks-UX.md 3; Detail.md 10) ───────────────────────
+  // An ask's body in its frame, top to bottom, with no section label on it: the ask's text whole when the title is
+  // cut at two lines (titleCut: the frame's review fix 3); an archived record's words (when and how it closed, where
+  // it is kept) or a candidate's (what it is, the level Promote gives it); the agent's explanation (its summary whole,
+  // muted: listing.js summaryOf; none, no part); the quote line (views.js quoteLine), with the whole reply under it
+  // while it is open (messageParts: around or whole, the passage marked, Go to anchor and the Copy actions); the body
+  // bodyOf names (a choice's options, body-choice.js; a checklist's lines, body-checklist.js; a free ask, none);
+  // the answer field (answerSection: an open, live ask whose session is known), or "Promote it to answer it" on a
+  // candidate; then what became of it (resultLines), the person's questions about it (sub-rows) and Resume's lines.
+  // {parts, hitAt (the marked passage's index among the parts, -1: none or closed), size (the message's length)}.
+  askParts(t, st, r) {
+    const it = r.x, id = it.id, here = this.target.session ?? it.anchor?.sessionId, ctx = rowCtx(this, st, here);
+    const s = st.d.sessions[it.anchor?.sessionId] ?? null;
+    const archived = Boolean(r.archived || it.archiveFile), closed = isClosed(it), guess = isUnconfirmed(it) && !archived;
+    const quote = it.anchor?.quote ? String(it.anchor.quote).trim() : "";
+    const parts = [];
+    if (it.text && this.titleCut(id)) parts.push(div().id(`dt-sec-text-${id}`).w_full().min_w(0)
+      .child(readable(t, `dt-textbody-${id}`, it.text, { size: 14, onLink: this.linkFn })));
+    if (archived) {
+      const how = stateOf("ask", { ...it, archiveFile: null }, ctx).word;
+      parts.push(v_flex().id(`dt-sec-arch-${id}`).w_full().gap(3)
+        .child(div().id(`dt-arch-when-${id}`).text_size(t.ts(12)).text_color(t.muted).child(archivedWords(it, how)))
+        .child(div().id(`dt-arch-file-${id}`).text_size(t.ts(11)).text_color(t.dim).child(archiveFileWords(archiveDir(it.anchor?.sessionId), it.archiveFile))));
+    }
+    if (guess) parts.push(div().id(`dt-sec-unc-${id}`).w_full()
+      .child(div().id(`dt-unc-${id}`).text_size(t.ts(12)).text_color(t.muted).child(unconfirmedWords(promoteLevel(it)))));
+    const summary = summaryOf(it);
+    if (summary) parts.push(readable(t, `dt-summary-${id}`, summary, { size: 14, muted: true, onLink: this.linkFn }));
+    const text = this.passages.get(`${it.anchor?.sessionId}:${it.anchor?.turn}`);
+    parts.push(quoteLine(t, id, quote || firstLine(text ?? ""), { open: this.replyOpen, onToggle: (cx) => this.toggleReply(cx) }));
+    let hitAt = -1, size = 0;
+    if (this.replyOpen) {
+      const msg = this.messageParts(t, st, r);
+      if (msg.hitAt >= 0) hitAt = parts.length + msg.hitAt;
+      size = msg.size;
+      parts.push(...msg.parts);
+    }
+    const make = BODIES[bodyOf(it)];
+    if (make) parts.push(...make(this, t, it, { onLink: this.linkFn }));
+    if (guess) parts.push(div().id(`dt-unc-noanswer-${id}`).text_size(t.ts(11.5)).text_color(t.dim).child(PROMOTE_TO_ANSWER));
+    else if (!closed && !archived && s) parts.push(this.answerSection(t, st, s, it));
+    const res = this.resultLines(t, st, s, it, ctx);
+    if (res.length) parts.push(v_flex().id(`dt-sec-res-${id}`).w_full().gap(5).children(res));
+    const kids = st.itemsOf(it.anchor?.sessionId).filter((c) => c.parentId === id && isHuman(c));
+    if (kids.length) parts.push(v_flex().id(`dt-sec-kids-${id}`).w_full().gap(2)
+      .children(kids.map((c) => subRow(t, rowModel("question", c, ctx), (cx) => this.retarget("question", c.id, here, cx)))));
+    parts.push(...this.resumeLines(t, st, s, it, archived));
+    return { parts, hitAt, size };
+  }
+
+  // The answer field of an open ask (views.js answerBox, Detail.md 10.4): the textarea, the attach control and the
+  // attached images (attachRow, called here alone), a drop on the frame going to dropOnAnswer, a click on it to the
+  // textarea. It sizes itself by its text (makeAnswer); nothing measures it.
   answerSection(t, st, s, it) {
-    const scale = textScaleOf(this.cfg), id = it.id;
-    const frame = this.frameFor(id, scale);
-    this.fitOf(id).drawn = frame;
-    const below = [attachRow(this, t, it, this.attachRowFor(it), { busy: this.attachBusy() })];
-    return section(t, `dt-sec-ans-${id}`, "ANSWER", answerBox(this, t, st, s, it, { frame, below, onFrame: () => this.focusAnswer(id),
-      onDrop: (ev, cx) => this.dropOnAnswer(id, ev, cx) }))
-      .on_size_change((size, cx) => this.noteFit("ans", id, size?.height, cx));
+    const id = it.id, att = attachRow(this, t, it, this.attachRowFor(it), { busy: this.attachBusy() });
+    return answerBox(this, t, st, s, it, { attach: att.attach, chips: att.chips, onFrame: () => this.focusAnswer(id),
+      onDrop: (ev, cx) => this.dropOnAnswer(id, ev, cx) });
   }
 
   // A question's about lines: when it was parked and anchors, what it is about, its turn's fate.
@@ -2226,6 +2177,14 @@ export class Detail extends Reader {
       quote = text ? extractConclusion(text) : null;
       gone = messageGone(m?.turn);
     }
+    // An ask's whole reply, open under its quote line (2026-12-08, Detail.md 10.3): no title (the quote line says what
+    // it is), its controls first (replyHead), then the message with its passage marked, or why there is none.
+    if (r.kind === "ask") {
+      const head = this.replyHead(t, st, r, text || null);
+      if (!text) return { parts: [head, div().id("dt-msg-note").text_size(t.ts(11.5)).text_color(t.dim).child(text === undefined ? "Loading the message…" : gone)], hitAt: -1, size: 0 };
+      const blocks = messageBlocks(t, r.x.id, text, quote, { whole: this.whole, onLink: this.linkFn });
+      return { parts: [head, ...blocks], hitAt: blocks.hitAt < 0 ? -1 : 1 + blocks.hitAt, size: text.length };
+    }
     if (text === undefined) return this.messageNote(t, title, "Loading the message…");
     if (!text) return this.messageNote(t, title, gone);
     const id = r.x.id;
@@ -2236,6 +2195,25 @@ export class Detail extends Reader {
       .child(this.copyChip(t, `dt-cp-msg-${id}`, text, "The message"));
     const blocks = messageBlocks(t, id, text, quote, { whole: this.whole, onLink: this.linkFn });
     return { parts: [head, ...blocks], hitAt: blocks.hitAt < 0 ? -1 : 1 + blocks.hitAt, size: text.length };
+  }
+
+  // The controls of an ask's whole reply (Detail.md 10.3), what the message column's head and its Copy chips were:
+  // around and whole (the passage with about 600 characters either side, or the message whole); Go to anchor on a
+  // live ask whose terminal is there (or Resume session…, as More offers it: anchorItems; nothing when that is off);
+  // then the Copy actions: the quote, the explanation (the summary) and the reply (text: the message, null when none
+  // was read). An archived record: around, whole and the Copy actions.
+  replyHead(t, st, r, text) {
+    const it = r.x, id = it.id, s = st.d.sessions[it.anchor?.sessionId] ?? null;
+    const quote = it.anchor?.quote ? String(it.anchor.quote).trim() : "", summary = summaryOf(it);
+    const go = !r.archived && s ? this.anchorItems(st, s, it)[0] ?? null : null, goOn = Boolean(go) && !go[3]?.disabled;
+    return h_flex().id("dt-msg-head").flex_none().w_full().flex_wrap().gap(6).items_center()
+      .child(chip(t, `dt-around-${id}`, BODY_WORDS.around, (_e, cx) => { this.whole = false; cx.notify(); }, { on: !this.whole, tip: "The passage with about 600 characters either side" }))
+      .child(chip(t, `dt-whole-${id}`, BODY_WORDS.whole, (_e, cx) => { this.whole = true; cx.notify(); }, { on: this.whole, tip: "The whole message" }))
+      .child(div().flex_1())
+      .when(goOn, (el) => el.child(chip(t, `dt-${go[0]}-${id}`, go[1], go[2], { tip: go[3]?.tip })))
+      .when(Boolean(quote), (el) => el.child(this.copyChip(t, `dt-cp-quote-${id}`, quote, "The quote", BODY_WORDS.copyQuote)))
+      .when(Boolean(summary), (el) => el.child(this.copyChip(t, `dt-cp-summary-${id}`, summary, "The explanation", BODY_WORDS.copySummary)))
+      .when(Boolean(text), (el) => el.child(this.copyChip(t, `dt-cp-msg-${id}`, text, "The message", BODY_WORDS.copyReply)));
   }
 
   messageNote(t, title, words) {
