@@ -1304,6 +1304,8 @@ not scrolled into view; and a move to another ask (a rail entry, a chevron, ⌘�
 (`retarget`: the body's handle asked to reveal its first part), since one scroll handle serves every ask the dialog
 shows. The next pieces replace the body by what `detailing.js` `bodyOf(it)` says it is: `"checklist"` (a checklist
 with a line), `"choice"` (`listing.js` `choicesOf` has options: its own, or Yes and No for a confirm), else `"free"`.
+Replaced on 2026-12-08 by section 10 (the body with no section label, the reply behind the quote line, the answer
+field that grows with its text); what this section says of TEXT when the title is cut and of the body's top holds.
 
 ### 9.4 The footer, and where each action lives now
 
@@ -1348,7 +1350,8 @@ same floor and ceiling), not the first one opened. detailSpec reads the ask from
 an ask (`panel.js` `railFor`: the record from the store, or from the archived rows as the panel read them; the rail by
 the dialog's own rule, `listing.js` `laneOf`, then `railOf`; the scale `textScaleOf`). An ask the panel finds nowhere
 (and any opener that gives no item) opens 860 × 600 (`FRAME.guess`). A question, a pin or a branch keeps 0.6 × 0.75 of
-the window; a retarget keeps the size the dialog opened with, so the frame lays itself out in whatever it has.
+the window; a retarget keeps the size the dialog opened with, so the frame lays itself out in whatever it has. The
+estimate's parts are section 10's body since 2026-12-08 (10.6); the rest of this section holds.
 
 ### 9.6 Not settled
 
@@ -1361,6 +1364,168 @@ the window; a retarget keeps the size the dialog opened with, so the frame lays 
 - The rail of an ask outside ASKED OF YOU (a fold's asks, whatever their turn) is this piece's reading of the rule.
 - Whether revealing the body's first part (9.3) leaves its 12 px top padding above the view: Herdr's typings say only
   "the smallest scroll needed"; not seen drawn.
+
+## 10. The ask's body (2026-12-08, chartr P-0006; `docs/design/Asks-UX.md` 3 parts 1, 2 and 4, and 7)
+
+Inside the frame of section 9, every ask's body loses its section labels and takes the proposal's form: the agent's
+explanation, its quote in one line that opens the whole reply, the body its kind of answer needs, and one field for
+what the person types. It replaces 9.3's body (today's sections less TEXT, the message under them) and the parts of
+9.5's estimate; the rail, the header, the footer and paging are section 9's, unchanged. Questions, pins and branches
+keep sections 2 and 3. Built: `BUILD-NOTES-detail.md` 25. Nothing of it is seen drawn.
+
+```
+┌ ask ──────────────────────────────────────────────────────┐
+│ [tile] The ask's text, two lines at most…               ✕ │
+│ The agent's explanation (its summary, whole), muted        │
+│ [" the quoted sentence, cut to one line…              v ]  │
+│    (opened: around · whole ..... Go to anchor · Copy …     │
+│     the message, its passage marked)                       │
+│ the body: a choice's chips, or a checklist's lines         │
+│ [/ Add to your answer                          [+] [>]  ]  │
+│ what became of it; the person's questions about it         │
+└────────────────────────────────────────────────────────────┘
+```
+
+### 10.1 What the body holds, in order
+
+`detail.js` `askParts(t, st, r)`, the body's direct children (the column keeps its id `dt-left`, one column at any
+width, opening at its top as 9.3 says), with no section label on any of them:
+
+1. The ask's text whole, only when the title is cut at two lines (`titleCut`, as 9.3): `dt-sec-text-<id>` holding the
+   TextView `dt-textbody-<id>` at 14 px; no TEXT label and no Copy beside it (More's Copy the text stays).
+2. An archived record's words (`dt-sec-arch-<id>`: `archivedWords`, when and how it closed, in muted; `archiveFileWords`,
+   where it is kept, in dim), or a candidate's (`dt-sec-unc-<id>`: `unconfirmedWords`, what it is and the level Promote
+   gives it). No ARCHIVED or UNCONFIRMED label, no "archived" badge: their words say it, and the rail entry's tooltip
+   and the dim tile say it too.
+3. The explanation (10.2).
+4. The quote line, and under it, while it is open, the whole reply (10.3).
+5. The body `detailing.js` `bodyOf(it)` names (10.5): a choice's (`body-choice.js`), a checklist's
+   (`body-checklist.js`); a free ask has none.
+6. The answer field on an open, live ask whose session is known (10.4); on a candidate, in its place, "Promote it to
+   answer it" (`dt-unc-noanswer-<id>`, dim); a closed or archived ask has neither.
+7. What became of it (`resultLines`, unchanged: the answer that landed, who closed it, raised again with the earlier
+   ask's sub-row, its note, deferred until) as `dt-sec-res-<id>`, no RESULT label.
+8. The person's questions about it as sub-rows (`dt-sec-kids-<id>`), no QUESTIONS ABOUT IT label.
+9. Resume's lines when its terminal is gone (`resumeLines`, unchanged).
+
+Gone from an ask's body: the labels TEXT, WHAT TO DO, OPTIONS, ANSWER, QUOTE, RESULT, QUESTIONS ABOUT IT, UNCONFIRMED
+and ARCHIVED; the hint under the box; the message's title ("THE MESSAGE · turn N"); the foot line ("Ask 15 · declared
+by the agent · blocking · turn 17 · #hash": the tile's tooltip says the level, the kind, the handle, the turn and the
+origin; the passage's hash is on no surface); the measured groups `dt-above-<id>` and `dt-below-<id>`. The parts are
+12 px apart (`LEFT_GAP`), where the board has 12 to 16.
+
+### 10.2 The explanation
+
+The ask's `summary`, whole (`listing.js` `summaryOf`, not `todoOf`: a checklist's lines belong to its body), at 14 px in
+muted, markdown with the dialog's link handler (its paths and web links open as the text's do), selectable: the
+TextView `dt-summary-<id>`, its box `dt-summary-<id>-box`. No summary, no part. It is not cut (the board drops the
+summary's first sentence and its consequences; the build shows the summary as the agent wrote it). Its Copy moved into
+the reply's controls (10.3).
+
+### 10.3 The quote line and the whole reply
+
+- The line (`views.js` `quoteLine`): one row `dt-quote-row-<id>`, `t.ts(32)` high, raised, radius 6; the `quote` icon in
+  accent (`dt-quote-icon-<id>`, its name and tooltip "The agent's words"); the quote at 13 px cut to one line with an
+  ellipsis (`dt-quote-<id>`, plain text, whitespace collapsed; its tooltip the quote whole); the chevron at its right
+  (`dt-reply-<id>`, `chevron-down`, 24 px, no border). An ask with no quote shows its message's first line there once
+  the message is read, else the row holds the icons alone.
+- The chevron opens the whole reply under the line and closes it (`toggleReply`; `replyOpen`, closed on open and on
+  every move to another record, `retarget`). Its name and tooltip "Show the whole reply", and "Hide the reply" while it
+  is open, when it is drawn pressed (the selected colour). The quote line takes the place of QUOTE and of the message
+  under the parts.
+- Open, the reply is the message as the message column drew it (`messageParts` for an ask: `messageBlocks`, around the
+  passage by default, the passage marked), its links opening as before, preceded by its controls (`replyHead`,
+  `dt-msg-head`): around and whole (`dt-around-<id>`, `dt-whole-<id>`), then Go to anchor (`dt-go-<id>`; Resume
+  session… `dt-resume-<id>` when its terminal is gone, as More offers it; nothing when that is off, and nothing on an
+  archived record), Copy the quote (`dt-cp-quote-<id>`), Copy the explanation (`dt-cp-summary-<id>`, when there is a
+  summary) and Copy the reply (`dt-cp-msg-<id>`, when the message was read). No title. A message not read yet or gone:
+  its words under the controls (`dt-msg-note`).
+- Opened, the marked passage is brought into view once per open (`scrolledTo`, cleared by the chevron; the body's
+  scroll handle, `scroll_to_item` of the passage block's index among the body's parts). Closed, nothing is scrolled.
+- `detail:whole` and the panel's `whole:<handle>` (the props' `open: "whole"`) open the reply too when they make the
+  message whole (`toggleWhole`, `applyOpen`), and Go to anchor opens it (the demo says the passage is shown here).
+
+### 10.4 The answer field
+
+Today's answer box, drawn anew and sized by its text; how it works is unchanged (2.11, 2.12; `makeAnswer`).
+
+- The state (`makeAnswer`): `TextareaState.new({placeholder: "Add to your answer", value: the draft, rows})` and
+  `set_auto_grow(min, 8)`: it grows with its text, then scrolls. `detailing.js` `fieldRows(it)`: from one row when a
+  choice or a checklist carries the answer, from three for a free ask, where the field is the whole answer
+  (`ANSWER_FIELD` `{minRows: 1, freeRows: 3, maxRows: 8}`). The placeholder carries no key hint.
+- The wiring, unchanged: every change is the draft (`typeDraft`; `sendDraft` on a move; `flushPending` on a close), cut
+  at `LIMITS.answer` (`cutDraft`, an image's line whole), ⌘Enter's line break taken back (`unbreak`), ⌘Enter pastes the
+  turn's answers (the `btw` command or the textarea's own ⌘ submit, one paste, `pasteSheet`), and an image's path that
+  arrives whole in one change is taken in (`pathsIn`). An option picked is the draft, as before (what is pasted is the
+  draft).
+- Drawn (`views.js` `answerBox`): `dt-answer-<id>` holds the frame `dt-answer-frame-<id>`, raised, a 1 px line, radius 6,
+  the body's full width, with no height of its own: at its left the `note` icon in dim (`dt-answer-icon-<id>`, its name
+  "Add to your answer", its tooltip what the old hint said: `words.js` `fieldTip`); the textarea at 14 px; at its right,
+  each in a 30 px slot at the top so it stays by the first line as the field grows, the attach control and Paste answer.
+  A click on the frame outside the textarea puts the keyboard in it (`focusAnswer`); a file dropped on it is attached
+  (`dropOnAnswer`). Under the frame, only once an image is attached, the attachments' chips (`dt-att-row-<id>`, as
+  2.12: the thumbnail, the name, the size, Reveal and Remove). No ANSWER label, no hint row (`dt-answer-row-<id>` is
+  gone), no measured fitting: `noteFit`, `fitAnswer`, `frameFor`, `fitOf` and `detailing.js` `answerFrame`,
+  `answerMinFrame`, `answerRows`, `ANSWER_BOX` are removed (an ask was never two columns since section 9).
+- The attach control (`dt-att-paste-<id>`, `attach`, 28 px, no border): the clipboard's image, as Paste image was and as
+  ⌘V in the box is when the clipboard holds no text (`pasteImage`); drawn pressed, its tooltip "Attaching…", while one
+  is. Its name "Attach an image"; its tooltip (`attachTip`) says it takes the clipboard's image and that pasting or
+  dropping an image file attaches it too. `views.js` `attachRow` returns `{chips, attach}` and is still called once,
+  from `answerSection`, so rule 16 of `test_no_keystrokes.py` holds unchanged.
+- Paste answer (`dt-copy1-<id>`, `paste`, 28 px, no border): this ask's answer alone, as before; its name "Paste answer"
+  ("Copy answer" with `ui.pasteIntoPrompt` off), its tooltip where it goes; drawn off with the tooltip "Type an answer or
+  pick an option first" until there is an answer. The rail's primary button pastes the turn's.
+
+### 10.5 The bodies
+
+Each file exports one function that returns the body's elements for an ask (an array), `detail.js` draws the one
+`bodyOf(it)` names (`BODIES`), and each has its own test file (`bin/tests/test_body_choice.mjs`,
+`test_body_checklist.mjs`, run from `test-detail.sh`), so the next two pieces touch separate files. This round both
+are stubs:
+
+- `body-choice.js` `choiceBody(host, t, it, o)`: `dt-choice-<id>` holding today's option chips (`views.js`
+  `optionChips`: a click makes the option the draft; the recommended one "(rec.)"; the draft's in accent; a candidate's,
+  a closed and an archived ask's shown, never picked), no OPTIONS label. No choices: nothing.
+- `body-checklist.js` `checklistBody(host, t, it, o)`: `dt-checklist-<id>`, a row per line (`listing.js`
+  `checklistOf`): its number in dim, then the line whole at 14 px (markdown, selectable, its links to `o.onLink`, the
+  dialog's handler), never cut, since the summary need not repeat the lines; then, when the ask also has choices (a
+  confirm's Yes and No, or options of its own), today's option chips, so nothing the dialog offered before is lost. No
+  line: nothing.
+
+### 10.6 Size
+
+`detailing.js` `askSize` estimates this body (9.5's rule otherwise): the explanation's lines (`explain` 21 px,
+`explainChars` 76 to a line), the quote line (`quote` 32), the checklist's lines (`line` 21, `lineChars` 76 to a line,
+each line at least one), the option chips' rows (`chips` 30, `chipsPerRow` 4), and the field at the rows its draft takes
+between `fieldRows`' least and eight (`field` 36 for one row, `fieldRow` 21 each row more, `fieldChars` 70 to a row), or
+what an ask that takes no answer shows instead (`result` 54); every text height at the text scale. The reply opened from
+the quote line is not counted (the body scrolls). Most asks now open at the floor (430 px).
+
+### 10.7 Words on the body's surface
+
+The ask's content: its text when the title is cut, the explanation, the quote, the options and "(rec.)" (the stub's
+mark of the recommended one), the checklist's lines and their numbers, what is typed and the placeholder "Add to your
+answer". What says why there is no field: an archived record's two sentences, a candidate's sentence and "Promote it to
+answer it". What became of it: the result's sentences and the questions' sub-rows (handle, pill, first line, state
+word). Once an image is attached: its name, its size, "Reveal", "Remove", or "missing from ledgr-data/attachments/". When
+its terminal is gone: Resume's line. Inside the reply, only once it is opened: "around", "whole", "Go to anchor" (or
+"Resume session…"), "Copy the quote", "Copy the explanation", "Copy the reply", and the message, or "Loading the
+message…" or why it is gone. Every other word is a tooltip or an accessible name.
+
+### 10.8 Not settled
+
+- Not seen drawn: everything above. Herdr's check built the body on scratch copies (a free ask, a choice, a checklist,
+  a candidate, an archived record and a confirm's Yes and No, with the reply closed and open, whole too), which shows
+  that each call exists, not that it lays out or paints.
+- Whether the textarea's own height at one row lines up with the 30 px slots of its icons (the board's field is 36 px);
+  whether `set_auto_grow` grows the field live as lines are added here (the Conclude editor calls it; not seen here).
+- Whether the quote line's `truncate` cuts the sentence where expected at every text scale; whether its tooltip and the
+  field icon's show over a dialog.
+- The reply opens under the quote line, between it and the field: a long message pushes the field down until the reply
+  is closed. The alternative, opening it under the field, was not tried.
+- The explanation is shown whole, as the agent wrote it, where the board shows it without its first sentence and its
+  consequences.
+- The stubs: the cards (Asks-UX.md 3 part 3) and the checklist's rows and fields are the next pieces'.
 
 ## 11. The list for orienting: a card for what blocks you, one line for the rest (2026-12-08, chartr P-0011)
 

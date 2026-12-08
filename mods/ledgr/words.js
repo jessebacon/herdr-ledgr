@@ -203,6 +203,21 @@ export const primaryPasteWords = (n, paste = true) => `${paste ? "Paste" : "Copy
 export const PRIMARY_KEYCAP = "⌘↵";
 export const NOTHING_TO_PASTE = "Type an answer or pick an option first";
 
+// ── the ask's body (2026-12-08, chartr P-0006; Asks-UX.md 3; Detail.md 10) ──────────────────────────
+// No section label on its surface: the agent's explanation, its quote in one line, the body (a choice's options, a
+// checklist's lines) and the answer field. What a label or the hint under the old box said is in a tooltip here.
+// field: the answer field's placeholder (and its icon's name); attach: the attach control's name; quote: the quote
+// line's icon; reply / replyOpen: the chevron that opens and closes the whole reply under the quote line; the
+// reply's own controls once it is open (around, whole, and the three Copy actions).
+export const BODY_WORDS = Object.freeze({ field: "Add to your answer", attach: "Attach an image", quote: "The agent's words",
+  reply: "Show the whole reply", replyOpen: "Hide the reply", around: "around", whole: "whole",
+  copyReply: "Copy the reply", copyQuote: "Copy the quote", copySummary: "Copy the explanation" });
+// The answer field's icon's tooltip: what the old hint under the box said, less the image's (the attach control's).
+export const fieldTip = (turn, paste = true) => `${BODY_WORDS.field}: what you type, or the option you pick, is your answer. ⌘Enter ${paste ? "pastes" : "copies"} the answers for turn ${turn ?? "?"} (Enter starts a new line); answers reach the agent only that way, and Done only records it here.`;
+// The attach control's tooltip (the clipboard's image, as Paste image did; the other ways an image arrives).
+export const attachTip = (busy = false) => (busy ? "Attaching…"
+  : "Attach the image on the clipboard: saved as a PNG in ledgr-data/attachments/ and named in the answer. ⌘V in the box does the same when the clipboard holds no text; pasting or dropping an image file attaches it too.");
+
 // ── pins (docs/design/Pins.md 4.7) ──────────────────────────────────────
 export const pinsWords = (n) => `${n} pin${n === 1 ? "" : "s"}`;
 export const PINS_EMPTY = "No pins in this session. Select a passage in the agent's pane, ⌘J, then ⌘S.";
