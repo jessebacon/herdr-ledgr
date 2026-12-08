@@ -6,7 +6,9 @@
 // recommended one; the picked card (host.answerHead, else the draft's head) outlined in accent with its tick; a click
 // going to host.pickChoice; a candidate's, a closed and an archived ask's cards drawn and taking no click; nothing for
 // an ask with no choices; the drawn one agreeing with detailing.js bodyOf; the words on its surface and in its
-// accessible names; every text size through the theme's scale.   node tests/test_body_choice.mjs
+// accessible names; every text size through the theme's scale; every cell of a row (the empty one beside a last card
+// alone included) one box, so every card of a set has one width, and a long label wraps (2026-12-08, chartr P-0015).
+//   node tests/test_body_choice.mjs
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -57,7 +59,8 @@ export function el(kind, extra = {}) {
     if (k === "role") return (v) => { t._role = v; return p; };
     if (k === "text_size") return (v) => { R().sizes.push(v); return p; };
     if (k.startsWith("on_")) return (f) => { t._h[k] = f; return p; };
-    return () => p;
+    // Every other call recorded with its arguments (2026-12-08, chartr P-0015: a cell's box, the label's width).
+    return (...a) => { if (!t._calls) Object.defineProperty(t, "_calls", { value: [], enumerable: false }); t._calls.push([k, ...a]); return p; };
   } });
   return p;
 }`;
@@ -146,6 +149,32 @@ try {
     A.deepEqual([0, 1, 2, 3].map((i) => texts(node(`dt-card-rq_b1-${i}-leads`)).join("")), ["a", "b", "c", "d"], "each its consequence"); }
   { draw(ask({ options: ["1", "2", "3", "4", "5"] }));
     A.deepEqual(kidIds(node("dt-choice-rq_b1")), ["dt-cards-rq_b1-0", "dt-cards-rq_b1-1", "dt-cards-rq_b1-2"], "five: three rows"); }
+  // Every card of a set has one width (2026-12-08, chartr P-0015; Detail.md 15): every cell of every row, the empty one
+  // beside a last card alone included, takes the same box (an equal share from a basis of 0, min_w(0), the card's padding
+  // and its 1 px line), whatever the number of choices and whatever their labels' lengths, and nothing gives a cell a
+  // width of its own. Before, the empty cell had neither padding nor line, so a lone card was drawn wider by its own.
+  { const BOX = /^(flex|min_w|max_w|w$|w_|size|p$|px$|py$|pl$|pr$|pt$|pb$|border_(?!color)|whitespace|truncate|overflow)/;
+    const box = (n) => (n?._calls ?? []).filter(([k]) => BOX.test(k)).map(([k, ...a]) => `${k}(${a.join(",")})`).sort();
+    const CELL = ["border_1()", "flex_1()", "min_w(0)", "p(14)"];
+    const LONG = "A much longer option label that keeps going well past what one card's line can hold at any width";
+    for (const n of [1, 2, 3, 4, 5]) for (const labels of [Array.from({ length: n }, (_x, i) => `O${i + 1}`), Array.from({ length: n }, (_x, i) => (i === n - 1 ? LONG : `O${i + 1}`))]) {
+      const out = draw(ask({ options: labels, leadsTo: labels.map((_l, i) => (i % 2 ? "" : "What it leads to.")) }));
+      const rows = out[0]._kids, cells = rows.flatMap((r) => r._kids);
+      const what = `${n} choice${n > 1 ? "s" : ""}${labels.includes(LONG) ? ", the last label long" : ""}`;
+      A.equal(cells.length, rows.length * 2, `${what}: two cells to a row`);
+      A.deepEqual(cells.map(box), cells.map(() => CELL), `${what}: every cell (the empty one included) the same box: an equal share, min_w(0), padding 14, a 1 px line`);
+      A.ok(rows.every((r) => (r._calls ?? []).some(([k]) => k === "items_stretch")), `${what}: each row's cells stretched to one height`);
+      if (n % 2) { const filler = rows.at(-1)._kids[1];
+        A.deepEqual([filler._border, filler._bg, filler._role, texts(filler)], ["#00000000", undefined, undefined, []], `${what}: the empty cell's line has no colour, and it draws nothing`); }
+    }
+    // A long label wraps inside its card: the label may shrink to nothing (min_w(0)) and nothing keeps it on one line.
+    draw(ask({ options: ["Rye", LONG], recommended: LONG }), host(LONG));
+    const label = node("dt-card-rq_b1-1-label"), line = node("dt-card-rq_b1-1-head");
+    A.ok((label._calls ?? []).some(([k, v]) => k === "min_w" && v === 0), "a long label: min_w(0), so it shrinks and wraps");
+    A.ok(!(label._calls ?? []).some(([k]) => /^(whitespace_nowrap|truncate|flex_none|flex_shrink|w$|w_|line_clamp|text_ellipsis)/.test(k)), "...nothing keeps it on one line or gives it a width");
+    A.ok((line._calls ?? []).some(([k]) => k === "w_full"), "...in a line as wide as the card");
+    A.deepEqual([node("dt-card-rq_b1-1-star"), node("dt-card-rq_b1-1-tick")].map((x) => (x._calls ?? []).some(([k]) => k === "flex_none")), [true, true], "...the star and the tick keep their size beside it");
+    A.deepEqual(box(card(0)), box(card(1)), "...its card the same box as the short one beside it"); }
   // leadsTo that does not match the options (an older build's, Asks.md 16.4) or is not a list: no second line at all.
   for (const leadsTo of [["only one"], ["a", "b", "c"], "a b", null, ["", "  "]]) {
     draw(ask({ options: ["Rye", "Spelt"], leadsTo }));
@@ -193,7 +222,7 @@ try {
     A.match(src, /const make = BODIES\[bodyOf\(it\)\];/, "...drawing the body bodyOf names");
     A.ok(!own.includes("optionChips(") && !/import \{[^}]*optionChips/.test(own), "body-choice.js draws no option chips");
     A.match(own, /host\.pickChoice\(it, label, cx\)/, "a card's click is the dialog's pickChoice"); }
-  console.log(`OK: body-choice, ${checks} checks (cards two to a row, three, four and five, their consequences (some, none, mismatched), the star, the picked card and its tick, the head from the dialog or the draft, a click to pickChoice, shown never picked, Yes and No, none without choices, bodyOf, the words, the scale), 0 failure(s)`);
+  console.log(`OK: body-choice, ${checks} checks (cards two to a row, three, four and five, their consequences (some, none, mismatched), the star, the picked card and its tick, the head from the dialog or the draft, a click to pickChoice, shown never picked, Yes and No, none without choices, bodyOf, the words, the scale; one box for every cell of a row, the empty one included, for one to five choices and a long label, which wraps), 0 failure(s)`);
 } catch (e) {
   console.error(e);
   console.log(`FAIL: body-choice, after ${checks} checks`);

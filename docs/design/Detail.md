@@ -2047,3 +2047,79 @@ cards'): `CHECK_WORDS` ("Answered", "Not answered yet"), `checkRowName`, `checkN
 - A line typed by hand in the answer field that reads as a head line, with no row answered, is the field's while the
   dialog is open and a row's once the field is made again (as a choice's label); the answer is the same.
 - The escape's blank line is in the stored draft; an older build's dialog shows it in its answer box.
+
+## 15. The first look's fixes (2026-12-08, chartr P-0015)
+
+The owner saw the installed dialog drawn for the first time, said it is looking good, and named three faults: no
+division between the title and the body, a lone third card wider than the two above it, and the caret jumping to the
+start of the answer field after an image is attached. Each is fixed with a check; nothing else in the dialog changed.
+Built: `BUILD-NOTES-detail.md` 30. Nothing of it is seen drawn.
+
+### 15.1 A line under the header
+
+- `detail.js` `askHead` (`dt-head`): a 1 px bottom line in the theme's border colour, 12 px of room above it (the
+  header's bottom padding, 2 before), and below it the body's own 12 px of top padding (`LEFT_PY`). The header still
+  neither scrolls nor shrinks (`flex_none`).
+- The body (`dt-left`) is the element after the header in `dt-ask`, never inside it, and scrolls on its own
+  (`overflow_y_scrollbar`, `leftScroll`): its text scrolls under the line and is cut at its own top, never under the
+  title. A checklist's segments stay with the title, in `dt-title-col-<id>`, above the line.
+- The estimate counts it: `detailing.js` `FRAME.head` 34 to 45 (the 10 px of room more and the line). An ask at the
+  floor still opens at 430 px; a taller one opens 11 px taller (14.5's four short lines at 458, was 447, and eight at
+  662, was 651).
+
+### 15.2 Cards of one width
+
+- The cause, as the brief read it: a card is `flex_1` (an equal share from a basis of 0) with 14 px of padding and a
+  1 px line, and the empty cell beside a last card alone was `flex_1` with neither, so the lone card kept its padding
+  and line on top of its half (in the owner's window about 320 px against about 303).
+- `body-choice.js` `cell(el)`: the one box every cell of a row takes, a card and the empty cell alike: `flex_1`,
+  `min_w(0)`, padding 14, a 1 px line. A card is `cell(v_flex())` with its colours, radius and click; the empty cell is
+  `cell(div())` with its line in no colour (`#00000000`, `NO_LINE`) and nothing else drawn. So no cell can take more of
+  a row than another, whatever the number of choices; and since a cell grows from 0 and may shrink to nothing
+  (`min_w(0)`), a label's length never widens its card: the label (`min_w(0)`, nothing keeping it on one line) wraps
+  beside the star and the tick (`flex_none`). Rows keep `items_stretch`: the cards of one row share one height.
+- One choice is a card beside an empty cell, half the row, as before.
+
+### 15.3 The caret stays where it was in the text
+
+Herdr's `set_value` puts the caret at the start. Every time the dialog sets the text of a field the person types in,
+it now sets the caret with it, through one helper, `detail.js` `withCaret(state, put).set_value(text)`: it reads the
+field's text and its selection (`selected_range()`, UTF-16 offsets), sets the text, then sets the selection
+(`set_selected_range`) where the rule says; a state that cannot report or take a selection gets the text alone.
+
+The rule, `detail.js` `caretAfter(was, now, range, put)` (pure, exported; offsets in UTF-16 code units, as the state
+gives them and JavaScript indexes a string): the write is read as one change, `now` less the longest prefix it shares
+with `was`, then the longest suffix of what is left, neither ending inside a surrogate pair. An offset before the
+change stays; one at the start of text the change replaced or removed stays; one after the change moves by the change's
+length, and so does one where the change only inserted (an image's line appended at the caret is passed, as typing it
+would be; an insertion after the caret does not move it); one inside text the change replaced or removed goes to the
+end of what replaced it. `put`: the span the write put in as a whole, an image's attachment line with its line break
+(`lineSpan`): an offset that would land inside it goes to its end. Both ends of a selection move by the rule.
+
+So, in the answer field:
+
+- An image attached (`attachWritten`, the seam of the drop, the clipboard and the pasted path, which passes its line to
+  `setDraft` as `o.line`): appended at the end with the caret at the end, or put in a pasted path's place with the
+  caret just after that path, the caret stands right after the attachment line's line break; a caret elsewhere in
+  the words stays there.
+- Removed (`removeAttach`), a raw path taken out, a whole draft written (`detail:answer`, a checklist's chip), the cut
+  at `LIMITS.answer`, ⌘Enter's stray line break taken back (in the change handler and in `unbreak`): the caret stays
+  where it was in the text, moved only by what was inserted or removed before it.
+- A card picked or unpicked sets no text in the field (the head changes, the field's text is kept after it), so the
+  caret does not move at all.
+- In a checklist's row: rewritten from the head (`syncRows`) or set back when refused at the limit, the same rule.
+
+`withCaret` is the only place `detail.js` sets such a text; the Conclude editor's two `set_value` calls (a scripted
+`conclude-edit:` line, the prefill) are its own text and stay as they were.
+
+### 15.4 Not settled
+
+- Not seen drawn: the line and its room, the cards' widths, a long label wrapping, the caret after an attachment.
+  `herdr-app check` built the dialog on scratch copies (three choices, a checklist), and failed with a method no element
+  has put in the header and in the empty cell, so it reached both; it does not run the state's `selected_range` or
+  `set_selected_range`, which only an edit calls.
+- That Herdr's `set_selected_range` on a textarea also shows the caret where it is set (scrolls it into view) while the
+  field holds the keyboard; that a `set_selected_range` made while the field does not hold the keyboard is kept for
+  when it does.
+- That an empty cell's line with no colour (`#00000000`) paints nothing in every theme.
+- An insertion exactly at the caret passes it: an empty row filled by a whole draft has its caret after the answer.

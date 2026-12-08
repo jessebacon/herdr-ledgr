@@ -105,7 +105,7 @@ import { checklistBody, checklistSegments } from "./body-checklist.js";
 import { parseLink, resolvePath, isRelative, shownPath, editorOf, openerArgv } from "./links.js";
 import { openPath, revealPath, gitToplevel, statAt, clipboardImage } from "./opener.js";
 import { ATTACH, attachDir, attachName, attachLines, withAttach, withoutAttach, isOurs, baseName, extOf, appRelative, sizeWords, copyIn, prepareSlot,
-  fileInfo, thumbSize, cutDraft, pastedPaths, withAttachAt, withoutRaw } from "./attach.js";
+  fileInfo, thumbSize, cutDraft, pastedPaths, withAttachAt, withoutRaw, attachLine } from "./attach.js";
 
 const DAY = 86400e3;
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -137,6 +137,69 @@ const BODIES = Object.freeze({ choice: choiceBody, checklist: checklistBody });
 // What a body draws under the ask's title (2026-12-08, chartr P-0008; Detail.md 14): a checklist's segments, one a line,
 // filled as its rows are (body-checklist.js checklistSegments). askHead draws the one bodyOf names, if any.
 const BODY_HEADS = Object.freeze({ checklist: checklistSegments });
+
+// ── the caret when the dialog sets a field's text (2026-12-08, chartr P-0015; Detail.md 15) ──────────────────
+// Herdr's set_value puts the caret at the start of the text. Every time the dialog sets the text of a field the person
+// types in (the answer field: an image's line added or taken out, a whole draft written, the cut at LIMITS.answer, the
+// stray line break taken back after ⌘Enter; a checklist's row: rewritten from the head, or set back when refused), it
+// goes through withCaret, which sets the text and then the caret, where caretAfter says. A pick or an unpick of a card
+// sets no text (the field's text is kept after the head), so its caret does not move at all.
+
+const isHigh = (c) => c >= 0xd800 && c <= 0xdbff;
+const isLow = (c) => c >= 0xdc00 && c <= 0xdfff;
+
+// The caret after a write that changes a field's text from was to now (pure; offsets in UTF-16 code units, as the
+// state's selected_range gives them and as JavaScript indexes a string). The write is read as one change: now less the
+// longest prefix it shares with was, then the longest suffix of what is left, neither ending inside a surrogate pair.
+// An offset stays where it was in the text, moved only by what was inserted or removed before it: before the change,
+// it stays; at the start of text the change replaced or removed, it stays; after the change, it moves by the change's
+// length, and so does one where the change only inserted (a line appended at the caret is passed, as typing it would
+// be; an insertion after the caret does not move it); inside text the change replaced or removed, it goes to the end
+// of what replaced it. put ({start, end} in now, or null): text the write put in as a whole (an image's attachment
+// line with its line break, lineSpan); an offset that would land inside it goes to its end, so typing goes on after
+// the line, never in it. range: {start, end}; both ends are moved; the result is {start, end}.
+export function caretAfter(was, now, range, put = null) {
+  const a = String(was ?? ""), b = String(now ?? ""), max = Math.min(a.length, b.length);
+  let p = 0;
+  while (p < max && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+  if (p > 0 && isHigh(a.charCodeAt(p - 1))) p--;
+  let s = 0;
+  while (s < max - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
+  if (s > 0 && isLow(a.charCodeAt(a.length - s))) s--;
+  const aEnd = a.length - s, bEnd = b.length - s;
+  const span = put && Number.isInteger(put.start) && Number.isInteger(put.end) && put.start < put.end ? put : null;
+  const move = (x) => {
+    const o = Math.min(a.length, Math.max(0, Number.isFinite(Number(x)) ? Math.trunc(Number(x)) : a.length));
+    let c;
+    if (o < p || (o === p && aEnd > p)) c = o;
+    else if (o >= aEnd) c = o + (b.length - a.length);
+    else c = bEnd;
+    if (span && c > span.start && c < span.end) c = span.end;
+    return Math.min(b.length, Math.max(0, c));
+  };
+  const start = move(range?.start), end = move(range?.end ?? range?.start);
+  return { start, end: Math.max(start, end) };
+}
+
+// Where line stands in text with the line break after it, as caretAfter's put ({start, end}), or null when it is not there.
+export function lineSpan(text, line) {
+  const t = String(text ?? ""), l = String(line ?? ""), at = l ? t.indexOf(l) : -1;
+  if (at < 0) return null;
+  return { start: at, end: at + l.length + (t[at + l.length] === "\n" ? 1 : 0) };
+}
+
+// The one place the dialog sets the text of a field the person types in: withCaret(state, put).set_value(text) sets
+// the text, then puts the caret (the selection) where caretAfter says, from the text and the caret before. A state
+// that cannot report or take a selection gets the text alone.
+function withCaret(state, put = null) {
+  return { set_value(text) {
+    const now = String(text ?? "");
+    let was = null, range = null;
+    try { was = String(state.value() ?? ""); range = state.selected_range(); } catch { range = null; }
+    state.set_value(now);
+    if (range) try { state.set_selected_range(caretAfter(was, now, range, put)); } catch { /* the text is set; the caret where Herdr left it */ }
+  } };
+}
 
 export class Detail extends Reader {
   constructor(view, cx) {
@@ -368,7 +431,7 @@ export class Detail extends Reader {
       let field = inp.value(), v = draftJoin(cur, this.fieldHead, field);
       if (v.length > LIMITS.answer) {
         const c = cutDraft(v, LIMITS.answer), sp = this.splitDraft(cur, c.text);
-        this.fieldHead = sp.head; field = sp.rest; v = draftJoin(cur, sp.head, field); inp.set_value(field); this.syncRows(cur);
+        this.fieldHead = sp.head; field = sp.rest; v = draftJoin(cur, sp.head, field); withCaret(inp).set_value(field); this.syncRows(cur);
         this.flash = c.dropped ? ANSWER_CUT_IMAGE : ANSWER_CUT; cx.notify();
       }
       const before = String(this.viewStore().item(id)?.draft ?? "");
@@ -376,7 +439,7 @@ export class Detail extends Reader {
       // The field's text before this change (the draft less the same head).
       const was = this.splitDraft(cur, before).rest;
       // ⌘Enter's line break arriving after its paste (the command came first): the text goes back.
-      if (Date.now() - this.sheetAt < STRAY_MS && strayBreak(was, field)) { inp.set_value(was); return; }
+      if (Date.now() - this.sheetAt < STRAY_MS && strayBreak(was, field)) { withCaret(inp).set_value(was); return; }
       this.typed = { id, before, rest: was, at: Date.now() };
       this.typeDraft(id, v, cx);
       this.pathsIn(id, before, v, cx);
@@ -414,7 +477,7 @@ export class Detail extends Reader {
         if (this.checkRows !== rows || !this.checkFields(cur)) return;
         const head = checklistHead(made, rows.fields.map((f) => f.value()));
         if (head === this.fieldHead) return;
-        if (!this.setHead(cur, head, cx)) inp.set_value(checklistValues(made, this.fieldHead)[i] ?? "");
+        if (!this.setHead(cur, head, cx)) withCaret(inp).set_value(checklistValues(made, this.fieldHead)[i] ?? "");
       });
       inp.on("submit", (e, cx) => { if (e?.secondary) this.pasteSheet(id, cx); });
       this.track(inp);
@@ -440,7 +503,7 @@ export class Detail extends Reader {
     const rows = this.checkRows;
     if (!rows || rows.id !== it?.id) return;
     const values = checklistValues(rows.made, this.fieldHead);
-    rows.fields.forEach((f, i) => { const v = values[i] ?? ""; if (checkAnswer(f.value()) !== v) f.set_value(v); });
+    rows.fields.forEach((f, i) => { const v = values[i] ?? ""; if (checkAnswer(f.value()) !== v) withCaret(f).set_value(v); });
   }
 
   // A checklist ask whose rows are missing or were made for other lines (the agent declared it again while the dialog
@@ -487,7 +550,7 @@ export class Detail extends Reader {
     if (!strayBreak(was, this.answer.value())) return false;
     this.typed = null;
     this.typeDraft(id, it ? draftJoin(it, this.fieldHead, was) : k.before, cx);
-    this.answer.set_value(was);
+    withCaret(this.answer).set_value(was);
     return true;
   }
 
@@ -572,7 +635,7 @@ export class Detail extends Reader {
       else if (attachLines(draft).length >= ATTACH.perAnswer) words = ATTACH_WORDS.tooMany(name, ATTACH.perAnswer);
       else if (next.length > LIMITS.answer) words = ATTACH_WORDS.tooLong(name, thousands(LIMITS.answer));
       else {
-        this.setDraft(it, next, cx);
+        this.setDraft(it, next, cx, { line: attachLine(path) });
         if (Number(o.size) > 0 && o.dims) this.attachInfo.set(path, { size: Number(o.size), dims: o.dims, gone: false });
         words = ATTACH_WORDS.attached(name, H(it), o.how ?? "");
       }
@@ -1185,14 +1248,16 @@ export class Detail extends Reader {
 
   // A whole draft, typed, picked or given by a command, or an image's line added or taken out (attachWritten, pathsIn,
   // removeAttach). A candidate takes none (the store refuses its draft): said. The field shows the draft less the
-  // head the field follows, kept when the draft still begins with it (splitDraft; Detail.md 13).
-  setDraft(it, text, cx) {
+  // head the field follows, kept when the draft still begins with it (splitDraft; Detail.md 13). The caret stays where
+  // it was in the field's text (withCaret; Detail.md 15); o.line: an attachment line this write put in, which the caret
+  // never lands inside (it stands after the line's line break).
+  setDraft(it, text, cx, o = {}) {
     if (isUnconfirmed(it)) { this.flash = unconfirmedNoAnswerWords(it); cx.notify(); return; }
     this.typeDraft(it.id, text, cx);
     if (this.answerFor === it.id && this.answer) {
       const sp = this.splitDraft(it, text);
       this.fieldHead = sp.head;
-      this.answer.set_value(sp.rest);
+      withCaret(this.answer, o.line ? lineSpan(sp.rest, o.line) : null).set_value(sp.rest);
       this.syncRows(it);
     }
     cx.notify();
@@ -2022,7 +2087,9 @@ export class Detail extends Reader {
       .when(cut, (el) => el.tooltip(squash(it.text)))
       .child(text)
       .when(cut, (el) => el.child(div().id(`dt-title-more-${id}`).absolute().right(0).bottom(0).h(L).pl(12).bg(t.popover).text_size(t.ts(18)).child("…")));
-    return h_flex().id("dt-head").flex_none().w_full().pt(20).pb(2).px(24).gap(12).items_start()
+    // A 1 px line under the header (2026-12-08, chartr P-0015; Detail.md 15), 12 px of room above it, the body's own
+    // 12 px of padding below it: the body (dt-left) scrolls under the line, never under the title. FRAME.head counts it.
+    return h_flex().id("dt-head").flex_none().w_full().pt(20).pb(12).px(24).gap(12).items_start().border_b(1).border_color(t.border)
       .child(askTile(t, `dt-tile-${id}`, tileOf({ kind: it.kind, level, waiting }), tip))
       .child(under ? v_flex().id(`dt-title-col-${id}`).flex_1().min_w(0).gap(8).child(title).child(under) : title)
       .child(iconButton(t, "dt-esc", "close", () => { this.closedBy = "esc"; this.close(); }, { bare: true, word: FRAME_WORDS.close, tip: frameTip("close") }));

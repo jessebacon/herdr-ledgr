@@ -263,7 +263,9 @@ export const draftJoin = (it, head, rest) => splitterOf(it).join(it, String(head
 // resizes an open one, so the height is chosen before it opens). width: the board's; rail: the rail's width; floor
 // and ceil: the least and the most height (a script cannot read the window's size, so the most is a number that fits
 // a laptop's window); guess: the height when the opener gives no ask. The rest are the estimate's parts at text scale
-// 1, in px (Detail.md 10.6): head, the header's padding and the gap under it; title, one line of the title (two at
+// 1, in px (Detail.md 10.6): head, the header's padding, its line and the gap under it (2026-12-08, chartr P-0015,
+// Detail.md 15: 34 before the header took a 1 px line under it and 12 px of room above that line, where it had 2, so
+// 34 + 10 + 1); title, one line of the title (two at
 // most, titleChars to a line); segs, a checklist's segments under the title and the gap above them (Detail.md 14);
 // foot, the footer; pad, the body's padding; gap, between the body's parts; explain, a line of the agent's explanation
 // (explainChars to a line); quote, the quote line; a checklist's rows (Detail.md 14) in their box (rowBox, its line
@@ -276,7 +278,7 @@ export const draftJoin = (it, head, rest) => splitterOf(it).join(it, String(head
 // a row as tall as its taller card; field, the answer field at one row, and
 // fieldRow, each row more (fieldChars to a row of what it shows: the draft less a picked card's line); result, what an
 // ask that takes no answer shows instead (an unconfirmed ask's words, a closed one's result, an archived one's).
-export const FRAME = { width: 860, rail: 248, floor: 430, ceil: 720, guess: 600, head: 34, title: 24, titleChars: 52, segs: 12, foot: 56,
+export const FRAME = { width: 860, rail: 248, floor: 430, ceil: 720, guess: 600, head: 45, title: 24, titleChars: 52, segs: 12, foot: 56,
   pad: 24, gap: 12, explain: 21, explainChars: 76, quote: 32, rowBox: 2, rowSep: 1, rowPad: 20, rowField: 30, rowLine: 21, rowChars: 36,
   chips: 30, chipsPerRow: 4,
   cardsPerRow: 2, cardsGap: 12, cardPad: 30, cardLabel: 20, cardLabelChars: 24, cardGap: 6, cardLine: 18, cardLineChars: 36,

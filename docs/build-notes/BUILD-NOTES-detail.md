@@ -2595,3 +2595,109 @@ that a row's `Input` reports focus and blur as the textarea does (Tab's ring and
 paste of several lines into a row keeps its breaks (compose makes them spaces either way); that our `set_value` on a
 row fires no change that matters (the handler is written for either). `tests/run-all.sh` was not run (the lead runs it
 after the merge).
+
+## 30. The first look's fixes (2026-12-08, chartr P-0015; branch `p-0015-first-look-fixes`)
+
+The owner's first look at the installed dialog named three faults: no division between the title and the body, a
+lone third card drawn wider than the two above it, and the caret jumping to the start of the answer field after an
+image is attached. Three small fixes, each with its check (the spec as built: `Detail.md` 15). Built against the brief
+`chartr/B-01/P-0015/brief.md`; nothing of it is seen drawn.
+
+### 30.1 Where it lives
+
+- `detail.js`: `askHead` (`dt-head`: `.pb(12)`, was 2, and `.border_b(1).border_color(t.border)`); `caretAfter` and
+  `lineSpan` (pure, exported, beside the module's constants), `withCaret` (the one helper); its six callers: the
+  answer field's change handler (the cut, the stray break set back), `makeRows` (a row refused), `syncRows`, `unbreak`
+  and `setDraft` (which takes `o.line`, the attachment line `attachWritten` names, `attach.js` `attachLine`, now
+  imported).
+- `body-choice.js`: `cell(el)` (the box of every cell of a row), `CARD_PAD`, `NO_LINE`; `card` builds on `cell`, and the
+  empty cell is `cell(div()).border_color(NO_LINE)`.
+- `detailing.js`: `FRAME.head` 34 to 45 (the size only).
+
+### 30.2 UI methods
+
+Element methods: none new (`border_b`, `border_color`, `pb`, `p`, `border_1`, `flex_1`, `min_w` were all in use).
+State methods new to the mod, called only from `withCaret`, inside a `try`:
+- `selected_range()` on the answer field's `TextareaState` (`gpui-kit.d.ts` 21541, `selected_range(): InputRange;`, in
+  `export interface TextareaState` at 21534, `declare module "gpui-base"` at 20681) and on a row's `InputState` (21464,
+  in `export interface InputState` at 21457); `InputRange` is `{ start: number; end: number }` (20728), UTF-16 offsets
+  by the comment above each.
+- `set_selected_range(range)` on the `TextareaState` (21539, `set_selected_range(range: InputRange): void;`); on an
+  `InputState` (21462) it was already called (`capture.js` 72).
+
+`herdr-app check` does not reach either: only an edit calls `withCaret`. The test stub's state answers both.
+
+### 30.3 Decisions (the brief left them open, or the code made them)
+
+- The helper is `withCaret(state, put).set_value(text)` rather than a method such as `setField(state, text)`:
+  `test_no_keystrokes.py` rule 7 holds `unbreak`'s body to contain `set_value(` ("unbreak only sets the box and the
+  draft back"), and the rules may not change; a call written `withCaret(this.answer).set_value(was)` keeps that true
+  and still sets the text and the caret in one place. Rules 7 and 16 pass unchanged (1220).
+- `caretAfter` lives in `detail.js`, exported: the brief allows `detailing.js` sizes only.
+- The rule reads a write as one change (common prefix, then common suffix), never ending either inside a surrogate
+  pair. Where the change only inserts at the caret, the caret passes it, as typing would: that is what puts the caret
+  after an image's line appended at the end. An insertion after the caret leaves it; inside replaced text, the caret
+  goes to the end of the replacement; at the start of replaced text, it stays.
+- The brief wants the caret right after the attachment line's line break. When a path pasted mid-text is replaced,
+  its line's break is the old one, and the shared suffix (".png" and what follows) leaves the caret at the end of the
+  attachment line, before its break; so `put` (the line and its break, `lineSpan`) moves a caret that lands strictly
+  inside it to its end. `attachWritten` names its line (`setDraft`'s `o.line`); every other write passes none.
+- A caret elsewhere in the words when an image is appended at the end stays there (it is not moved to the end): the
+  brief's "the caret stays where it was in the text, moved only by what was inserted or removed before it".
+- A pick and an unpick set no text (the field's text is kept after the head since P-0007), so the caret is not
+  touched; the checks hold that no `set_value` is made.
+- The empty cell takes the card's box and paints its line in no colour (`#00000000`, a `Color` by the typings' form
+  `#${string}`; `views.js` `withAlpha` already makes eight-digit colours), rather than wrapping each card in a slot
+  with no padding: the cards stay direct children of the row, so `items_stretch` still gives a row's cards one height
+  and every id the tests and the panel read is unchanged.
+- The header's room: 12 px above the line, the body's own 12 px below it, so the line sits midway; `overflow_hidden`
+  on the header was considered and left out (the body already scrolls apart and is cut at its own top).
+- The Conclude editor's two `set_value` calls stay as they were: its text, not the ask's answer field.
+
+### 30.4 Tests
+
+`bash tests/test-detail.sh`: list 965, detail 3730 (was 3642), settings 966, links 476, clip 38, body-choice 127 (was
+86), body-checklist 103, 0 failures. `python3 -I -B tests/test_no_keystrokes.py`: 1220, unchanged. `herdr-app check`
+of the mod from the worktree passes (the scheduler warning as before), and so do two scratch copies (outside the repo
+and Herdr's home, `main.js` constructing the dialog, its props fixed to a demo ask): A15 with three options (the third
+long) and A6 given a checklist of three lines and a draft. A method no element has, put in the header, fails both; put
+in the empty cell, it fails the three options and not the checklist (which draws no cards): so the check reached both.
+
+New checks. `test_detail.mjs`: the header draws `border_b(1)` in the border colour, `pt(20)` and `pb(12)`, neither
+scrolls nor shrinks; the body after it in `dt-ask`, not inside it, scrolling on its own with its 12 px; a checklist's
+segments inside the header; `FRAME.head` is 34 plus the room and the line. `caretAfter` and `lineSpan`, pure: an image
+appended (the caret at the end, in the words, an empty field, trailing spaces trimmed), one in a path's place in the
+middle (with and without `put`, a caret at the line's start, before, after, a path between words), a pick and a
+selection, the cut (at the end, inside, before, taking an image's line), the stray break (at the end, in the middle),
+an insertion after, before and at the caret, a removal around it, a row rewritten and set back, an emoji before the
+caret (two code units, an attachment, a stray break, an insertion before it, a shared high surrogate), out-of-range
+input. The dialog (A15, a card picked): a pick and an unpick make no `set_value` and keep the caret; an image appended
+puts it after the line's break (text set, then caret); Remove; a caret in the words stays; an image in a pasted path's
+place mid-text; an emoji; `unbreak` and the break arriving after the paste; the cut with and without a card;
+`detail:answer`. Live (A6): a path pasted mid-text, copied in through `pathsIn`, the caret right after the line's break.
+A checklist's row: rewritten by `detail:answer` (its caret kept, an empty one filled), set back when refused. The
+source: every `set_value(` in `detail.js` is `withCaret`'s own, a call through it, or the Conclude editor's two; no
+answer field or row set otherwise; each of the six callers named; `attachWritten` names its line.
+`test_body_choice.mjs`: for one to five choices, short labels and the last one long, every cell of every row (the
+empty one included) the same box, `flex_1()`, `min_w(0)`, `p(14)`, `border_1()`, and nothing else that sizes it; each
+row `items_stretch`; the empty cell's line no colour, nothing drawn; a long label `min_w(0)`, nothing keeping it on one
+line, its line `w_full`, the star and the tick `flex_none`, its card the same box as the short one.
+
+The checks were shown to reach the fixes on a scratch copy of the mod: the header's line taken out, the empty cell
+made `div().flex_1().min_w(0)` again, `withCaret`'s `set_selected_range` skipped, or `syncRows` set back to a bare
+`f.set_value(v)`: each fails `test_detail.mjs` or `test_body_choice.mjs`.
+
+Checks changed, each because this piece moves what it pinned:
+- `test_detail.mjs` "two short lines: the header and its segments, …": its header term 34 is 45.
+- The stubs: `test_detail.mjs`'s state's `set_value` now puts the selection at the start (as Herdr's does) and logs,
+  `selected_range` is added and `set_selected_range` records; both files' elements record every call not recorded
+  otherwise (`_calls`, not enumerable). No check depended on the old stubs.
+Nothing was removed.
+
+### 30.5 Not verified
+
+Nothing is seen drawn: the header's line and its room, the cards' widths in a row of one, a long label wrapping, the
+empty cell's line painting nothing. Not tried live: that Herdr's `set_value` puts the caret at the start (the owner's
+report; the stub assumes it), that `selected_range` reports the caret of a field that does not hold the keyboard, and
+that `set_selected_range` on a textarea shows the caret where it is set. `tests/run-all.sh` was not run (the lead runs it
+after the merge).

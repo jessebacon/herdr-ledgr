@@ -32,11 +32,23 @@ export function choiceBody(host, t, it, o = {}) {
   const per = FRAME.cardsPerRow, rows = [];
   for (let r = 0; r * per < cards.length; r++) {
     const row = cards.slice(r * per, (r + 1) * per);
-    // A last card alone keeps a card's width: an empty cell beside it.
-    while (row.length < per) row.push(div().flex_1().min_w(0));
+    // A last card alone keeps a card's width: an empty cell beside it, drawn by the same box as a card (cell).
+    while (row.length < per) row.push(cell(div()).border_color(NO_LINE));
     rows.push(h_flex().id(`dt-cards-${it.id}-${r}`).w_full().gap(FRAME.cardsGap).items_stretch().children(row));
   }
   return [v_flex().id(`dt-choice-${it.id}`).w_full().gap(FRAME.cardsGap).children(rows)];
+}
+
+// A card's padding, its line's width (FRAME.cardPad counts both, both sides) and the empty cell's line: no colour.
+const CARD_PAD = 14, NO_LINE = "#00000000";
+
+// The box of every cell of a row (2026-12-08, chartr P-0015; Detail.md 15): a card, and the empty cell beside a last
+// card alone. One box for both, so no cell can take more of a row than another: an equal share from a basis of 0
+// (flex_1), never widened by what it holds (min_w(0): a long label wraps inside its card), the card's padding and its
+// 1 px line. Before, the empty cell had neither, so a lone card kept its padding and line on top of its half and was
+// drawn wider than the cards above it.
+function cell(el) {
+  return el.flex_1().min_w(0).p(CARD_PAD).border_1();
 }
 
 // One card (Asks-UX.md 3 part 3): raised, radius 8, padding 14, a 1 px line; its label at 15 px semibold, the star in
@@ -54,7 +66,7 @@ function card(host, t, it, i, label, c) {
     .child(div().flex_1().min_w(0))
     .when(c.picked, (el) => el.child(div().id(`${id}-tick`).flex_none().size(18).rounded(9).bg(t.accent).flex().items_center().justify_center()
       .role("image").accessibility_label(CARD_WORDS.picked).tooltip(CARD_WORDS.picked).child(icon("done", t.accent_foreground, 12))));
-  return v_flex().id(id).flex_1().min_w(0).p(14).gap(6).rounded(8).border_1()
+  return cell(v_flex().id(id)).gap(6).rounded(8)
     .border_color(c.picked ? t.accent : t.border).bg(c.picked ? t.selected : t.raised)
     .accessibility_label(cardName(label, c))
     .when(c.pickable, (el) => el.role("button").cursor_pointer().when(!c.picked, (x) => x.hover((s) => s.bg(t.hover)))
