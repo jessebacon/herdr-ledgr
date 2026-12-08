@@ -1,0 +1,132 @@
+{
+ "v": 1,
+ "name": "option-leads-to",
+ "about": "Asks.md 16: an option can say what it leads to. A decision declared with two options as {label, leads_to} and one as a plain label, recommended naming a label: recorded with no note, the labels as options, the consequences beside them as leadsTo (\"\" for the plain one), and the Stop's re-emit keeps both.",
+ "green_from": 14,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Set up the weekly meal plan email for the recipe site."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Choose the day the weekly meal plan email goes out",
+     "options": [
+      {
+       "label": "Sunday morning",
+       "leads_to": "Readers plan the week's shopping before Monday; the first email goes out this Sunday."
+      },
+      {
+       "label": "Friday evening",
+       "leads_to": "Weekend cooks get it first; the first email waits five days."
+      },
+      "Hold the email"
+     ],
+     "recommended": "Sunday morning",
+     "summary": "Pick the day the weekly meal plan email goes out. It is built and tested; I stopped before scheduling the first one."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "new",
+      "state": "open",
+      "counted": true
+     }
+    ],
+    "rejected": [],
+    "notes": [],
+    "pointer": "ledgr: 1 item for you, 1 blocking"
+   }
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A3",
+      "options": [
+       "Sunday morning",
+       "Friday evening",
+       "Hold the email"
+      ],
+      "recommended": "Sunday morning",
+      "leads_to": [
+       "Readers plan the week's shopping before Monday; the first email goes out this Sunday.",
+       "Weekend cooks get it first; the first email waits five days.",
+       ""
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The weekly meal plan email is built and tested; only its day is open.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "text": "Choose the day the weekly meal plan email goes out",
+    "summary": "Pick the day the weekly meal plan email goes out. It is built and tested; I stopped before scheduling the first one.",
+    "options": [
+     "Sunday morning",
+     "Friday evening",
+     "Hold the email"
+    ],
+    "recommended": "Sunday morning",
+    "leads_to": [
+     "Readers plan the week's shopping before Monday; the first email goes out this Sunday.",
+     "Weekend cooks get it first; the first email waits five days.",
+     ""
+    ],
+    "turn": 5,
+    "created_turn": 5
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "count": 1,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

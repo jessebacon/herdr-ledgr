@@ -86,6 +86,11 @@
 // same item brings a usable one, keeps it when the event brings none (as options); an item without one has no
 // key. snapshot() leaves it out; the archive, cold files, thaw, merge and restore carry the item whole.
 //
+// An option's consequence (docs/design/Asks.md 16): a declared ask's options stay its labels, and `leadsTo` beside
+// them says what choosing each leads to (the event's `leads_to`; optionsOf): as long as `options`, "" where an option
+// has none, the key left out when none has one. It follows `options`: a declaration with options replaces both, one
+// without keeps both; a model event sets neither; snapshot() leaves it out, as it does the summary.
+//
 // Asks declared first (2026-12-07, docs/design/Asks.md 3): the agent's declaration (a tool call or a block) is
 // the ledger; the extractor's model only proposes. A model event makes candidates and changes nothing else:
 // `status: "unconfirmed"`, the model's level as `levelHint` (no `level`, no `blocking`, so levelOf and
@@ -291,6 +296,24 @@ export function cleanSummary(v) {
   let s = v.replace(/\r\n?/g, "\n").replace(/\n(?:[^\S\n]*\n)+/g, "\n\n").trim();
   if (s.length > LIMITS.summary) s = Array.from(s).slice(0, LIMITS.summary).join("").trimEnd();
   return s || null;
+}
+
+// An asks event item's options and their consequences (Asks.md 16): `leads_to` is a list beside `options`
+// (bin/lib/ledgr_asks.py options_of, the tool's declaration and its Stop re-emit). Each label is paired with its
+// consequence before the labels' own filter (strings, the first 8), so the labels are exactly what they are without
+// one. A consequence: a string, squashed to one line and cut at LIMITS.leadsTo code points (as Python counts), never
+// refused; anything else is "". leadsTo is null (the key left out) when no option has one. hasOpts: the event has an
+// `options` list at all (without one, the item keeps its labels and their consequences).
+export function optionsOf(a) {
+  if (!Array.isArray(a?.options)) return { hasOpts: false, options: [], leadsTo: null };
+  const cons = Array.isArray(a.leads_to) ? a.leads_to : [];
+  const pairs = a.options.map((o, i) => [o, cons[i]]).filter(([o]) => typeof o === "string").slice(0, 8);
+  const leadsTo = pairs.map(([, c]) => {
+    if (typeof c !== "string") return "";
+    const s = squash(c);
+    return s.length > LIMITS.leadsTo ? Array.from(s).slice(0, LIMITS.leadsTo).join("").trimEnd() : s;
+  });
+  return { hasOpts: true, options: pairs.map(([o]) => o), leadsTo: leadsTo.some(Boolean) ? leadsTo : null };
 }
 
 // Pin search folding (capture.js unmark, plus `_` and case): lower case, `*`, backtick and `_`
@@ -742,15 +765,16 @@ export class Store {
       const hash = str(a.hash) ?? (quote ? passageHash(quote) : passageHash(text));
       const key = `${s.sessionId}|a|${norm(text)}`;
       // No `options` key at all (the Stop hook's re-emit of a declaration that did not keep them):
-      // an existing item keeps its options and recommendation.
-      const hasOpts = Array.isArray(a.options);
-      const options = hasOpts ? a.options.filter((o) => typeof o === "string").slice(0, 8) : [];
+      // an existing item keeps its options and recommendation, and their consequences (Asks.md 16).
+      const { hasOpts, options, leadsTo } = optionsOf(a);
       // The hooks' validator always sends a level; an older event has only `blocking`.
       const level = LEVELS.includes(a.level) ? a.level : a.blocking === true ? "blocking" : "needed";
-      // A guess carries the model's level as `levelHint` in place of `level` and `blocking` (Asks.md 3.3 item 4).
+      // A guess carries the model's level as `levelHint` in place of `level` and `blocking` (Asks.md 3.3 item 4),
+      // and never an option's consequence (a declaration's alone).
       const fields = declared ? {
         text, kind: ASK_KINDS.has(a.kind) ? a.kind : "do", level, options,
         recommended: options.includes(a.recommended) ? a.recommended : null,
+        ...(leadsTo ? { leadsTo } : {}),
         blocking: level === "blocking",
       } : {
         text, kind: ASK_KINDS.has(a.kind) ? a.kind : "do", levelHint: level, options,
@@ -762,6 +786,9 @@ export class Store {
       // kept); a new item gets it from `fields` or goes without the key.
       const summary = cleanSummary(a.summary);
       if (summary) fields.summary = summary;
+      // `fields` lands on a recorded ask through take(): options in the event replace the consequences too, so an
+      // item's consequences go when the event's options have none (Asks.md 16); without options both stay.
+      const take = (it) => { Object.assign(it, fields); if (hasOpts && !leadsTo) delete it.leadsTo; };
       // Quote source: the block's, the model's, or the tool's ("tool_unverified" until the Stop hook
       // has checked the quote against the turn's text).
       const quoteSource = tool ? (a.quote_verified === false ? "tool_unverified" : "tool") : ev.source === "block" ? "block" : "model";
@@ -824,7 +851,7 @@ export class Store {
       // candidate's handle, id and creation. Without a usable summary in the event the extractor's goes (a
       // declared item never carries the extractor's words).
       const confirm = (it) => {
-        Object.assign(it, fields);
+        take(it);
         if (!fields.summary) delete it.summary;
         rekey(it);
         it.anchor = { ...it.anchor, ...anchor };
@@ -840,7 +867,7 @@ export class Store {
       // `key` from its text: a later declaration of an older wording is then a new ask, not this one rewritten back).
       if (same && !closedSame) {
         raised.add(same.id);
-        Object.assign(same, fields); rekey(same); same.origin = origin; same.updatedAt = at;
+        take(same); rekey(same); same.origin = origin; same.updatedAt = at;
         if (tool) {
           same.anchor = { ...same.anchor, ...anchor, uuid: uuid ?? same.anchor?.uuid ?? null, promptId: anchor.promptId ?? same.anchor?.promptId ?? null };
           if (!midTurn && same.status === "open" && this.counts(same)) created++;   // the turn ended with it: surface the chip
@@ -862,7 +889,7 @@ export class Store {
       if (prior && isAgentAsk(prior)) {
         raised.add(prior.id);
         if (prior.status === "open" || prior.status === "deferred") {
-          prior.lastSeenTurn = turn; prior.anchor = { ...prior.anchor, ...anchor }; Object.assign(prior, fields); rekey(prior); prior.origin = origin; prior.updatedAt = at;
+          prior.lastSeenTurn = turn; prior.anchor = { ...prior.anchor, ...anchor }; take(prior); rekey(prior); prior.origin = origin; prior.updatedAt = at;
           return;
         }
         // Answered: reopened as it was (its text, options and summary unchanged; the person's answer stands).
@@ -1399,8 +1426,8 @@ export class Store {
       createdTurn: s.turnSource === "herdr-status" ? s.turn : num(r.createdTurn, anchor.turn), createdAt: num(r.createdAt, at), updatedAt: at, seq: 0,
     };
     // The Request is spread, so the fields only the store sets are never taken from it. A parked question has no
-    // summary (2026-11-23: an agent ask's field alone).
-    delete it.askedVia; delete it.pinsAsked; delete it.summary;
+    // summary (2026-11-23: an agent ask's field alone), nor an option's consequences (Asks.md 16).
+    delete it.askedVia; delete it.pinsAsked; delete it.summary; delete it.leadsTo;
     // Its pins (the box in pins mode): the ids that name a pin (open or archived), each once, in the
     // order given, at most LIMITS.pinsPerQuestion; none left drops the field. Each pin records the
     // question in usedIn, with its handle and head, so the pin can say so after the question is gone.
@@ -1725,7 +1752,7 @@ export class Store {
 
   // ledgr-data/snapshot.json, read by the extractor: open, answered and deferred items and the extractor's
   // candidates (OPEN_STATES), plus items dismissed in the last 7 days, lapsed ones among them (so the model can mark a re-raise with repeat_of);
-  // quotes over 200 characters dropped; no draft, no pin ids, no summary. Pins never reach it (they are not items), nor do a
+  // quotes over 200 characters dropped; no draft, no pin ids, no summary, no leadsTo. Pins never reach it (they are not items), nor do a
   // question's pin ids: the extractor and the MCP server see no pin this round.
   // Cold sessions (Phase 2): `cold` names each one's file and the writer's fault (its error, or null), and
   // their items are not here (the readers read the file: bin/lib ledgr_extract.session_items, with this
@@ -1745,6 +1772,7 @@ export class Store {
       delete c.draft;
       delete c.pins;
       delete c.summary;   // an ask's summary (2026-11-23): the extractor and open_asks do not need it (bin/lib snapshot_copy drops it too)
+      delete c.leadsTo;   // an option's consequences (Asks.md 16), as the summary
       return c;
     });
     const cold = {};

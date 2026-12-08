@@ -51,7 +51,8 @@
 //                agent ask isSuggestion at the threshold is a suggestion, else open), counted (store.counts), text,
 //                summary, turn (the anchor's), created_turn, how (resolved: resolvedBy agent, answer or branch,
 //                else person; dismissed: dismissedBy lapse: lapsed, clear: cleared, else dismissed), raised_from
-//                (the handle the item's repeatOf names)
+//                (the handle the item's repeatOf names), options and recommended (the item's labels, [] and null
+//                when it has none), leads_to (the item's leadsTo, Asks.md 16; null when it has none)
 //     open_asks  {counted, unconfirmed, closed}: handles. A row of `open` counts by its `counted`, else when its
 //                status is open and suggestion is false; closed is the handles of `closed` and of `dismissed`; an
 //                array the result lacks reads as empty
@@ -448,7 +449,8 @@ class Case {
     const rep = it.repeatOf ? (this.st.item(it.repeatOf)?.handle ?? (/^A\d+$/.test(it.repeatOf) ? it.repeatOf : null)) : null;
     return { handle: it.handle, origin: { tool: "declared", extract_block: "declared", extract_model: "extracted" }[it.origin] ?? it.origin ?? null,
       level, state, counted: this.st.counts(it), text: it.text ?? null, summary: it.summary ?? null, turn: it.anchor?.turn ?? null,
-      created_turn: it.createdTurn ?? null, how, raised_from: rep };
+      created_turn: it.createdTurn ?? null, how, raised_from: rep,
+      options: it.options ?? [], recommended: it.recommended ?? null, leads_to: it.leadsTo ?? null };
   }
   panelOf() {
     const now = this.clk.now(), lanes = {}, asks = [];
