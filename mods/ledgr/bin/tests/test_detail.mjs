@@ -31,6 +31,15 @@
 //     and after typing, another, unpicked, a label typed by hand (never doubled), the commands, the sheet, ⌘Enter's
 //     stray break, the cut at 4,000 and a pick refused there, an image's line (attachWritten, a drop and a pasted
 //     path, Remove), a move along the rail and back, a field left behind writing nothing, closed and reopened (live);
+//   a checklist answered line by line (2026-12-08, chartr P-0008, Detail.md 14): its splitter (the numbered head, the
+//     escape, a draft typed by hand, eight rows, a checklist changed after the draft), compose and read back
+//     (checklistHead, checklistValues, checkAnswer), checklistCount held equal to listing.js checklistAnswered, the
+//     three rules over a checklist's heads, askSize's rows and segments; the dialog: rows made with the field (and
+//     anew when the checklist changes while open), each change one head with the field's text kept, an echo or a
+//     trailing space writing nothing, the escape and its read back, ⌘Enter and a row's ⌘ submit, Tab and Shift-Tab
+//     through the rows to the field, the limit refused, a whole draft written, an image, a move and back, a closed
+//     ask's, a candidate's and an archived record's rows taking no typing, closed and reopened (live, the keyboard
+//     in the first empty row);
 //   an image in an answer (2026-11-23): attach.js's pure parts; a drop copied into a scratch ledgr-data byte for
 //     byte and named in the draft, its chip and thumbnail; every refusal writing nothing; busy; Remove, Reveal;
 //     the clipboard's PNG through a stubbed exec (paste_other and Paste image), its answers, the fifth and no
@@ -464,19 +473,78 @@ try {
       ["attached image (read this file): /a/b.png\n", "", "attached image (read this file): /a/b.png\n", "an image's line"]])
       A.deepEqual(P_(ch, d), { head, rest }, `draftParts, a choice: ${why}`);
     A.deepEqual([P_(yn, "Yes"), P_(yn, "No\nbut after lunch"), P_(yn, "yes")], [{ head: "Yes", rest: "" }, { head: "No", rest: "but after lunch" }, { head: "", rest: "yes" }], "draftParts, a confirm's Yes and No");
-    A.deepEqual([P_(free, "Rye\nmore"), P_(cl, "Rye\nmore")], [{ head: "", rest: "Rye\nmore" }, { head: "", rest: "Rye\nmore" }], "a free ask and a checklist (until its piece): no head, the whole draft the rest");
+    A.deepEqual([P_(free, "Rye\nmore"), P_(cl, "Rye\nmore")], [{ head: "", rest: "Rye\nmore" }, { head: "", rest: "Rye\nmore" }], "a free ask, and a checklist's draft with no numbered line first: no head, the whole draft the rest");
     A.deepEqual([P_(ch, undefined), P_(ch, null), P_(ch, 7)], [{ head: "", rest: "" }, { head: "", rest: "" }, { head: "", rest: "7" }], "draftParts: not a string reads as its text, or \"\"");
     A.deepEqual([J_(ch, "Rye", ""), J_(ch, "Rye", "x"), J_(ch, "", "x"), J_(ch, "", ""), J_(ch, "Rye", "\n"), J_(ch, null, undefined)], ["Rye", "Rye\nx", "x", "", "Rye\n\n", ""], "draftJoin, a choice");
+    // A checklist's head (2026-12-08, chartr P-0008; Asks.md 17.3, Detail.md 14): the numbered lines it answers, from the
+    // draft's first line, numbers rising, at most its count, each `<n>. <answer>` with no space at either end of the answer.
+    const CK = ["The oven's top temperature", "Its inner width in cm", "Gas or electric", "The flour brand"];
+    const ck = ask({ kind: "provide", checklist: CK }), ck8 = ask({ kind: "provide", checklist: Array.from({ length: 8 }, (_, i) => `Line ${i + 1}`) });
+    for (const [d, head, rest, why] of [["", "", "", "empty"], ["1. 250 °C", "1. 250 °C", "", "one line answered, nothing typed"],
+      ["1. 250 °C\n3. Gas", "1. 250 °C\n3. Gas", "", "some answered"], ["1. 250 °C\n2. 60\n3. Gas\n4. Rye 1150", "1. 250 °C\n2. 60\n3. Gas\n4. Rye 1150", "", "all answered"],
+      ["1. 250 °C\n3. Gas\nand a pizza stone", "1. 250 °C\n3. Gas", "and a pizza stone", "some answered, then words typed"],
+      ["and a pizza stone", "", "and a pizza stone", "none answered, words typed"],
+      ["1. 250 °C\nand\n2. 60", "1. 250 °C", "and\n2. 60", "a numbered line after words is the words'"],
+      ["2. 60\n1. 250 °C", "2. 60", "1. 250 °C", "out of order: the head ends"], ["1. a\n1. b", "1. a", "1. b", "a number again: the head ends"],
+      ["5. past the checklist", "", "5. past the checklist", "a line numbered past the checklist is text"], ["1. a\n5. b", "1. a", "5. b", "...after the head too"],
+      ["1.x", "", "1.x", "no space"], [" 1. a", "", " 1. a", "a space before"], ["1. a ", "", "1. a ", "a space after the answer"], ["1.  a", "", "1.  a", "two spaces"],
+      ["1. ", "", "1. ", "no answer"], ["01. a", "", "01. a", "a leading zero"], ["1) a", "", "1) a", "another mark"],
+      ["1. a\n", "", "1. a\n", "a head, then a lone line break: no head (it would come back without the break)"],
+      ["1. a\n\nwords", "1. a", "\nwords", "a blank line after the head is the rest's"],
+      ["1. a\n\n3. c", "1. a", "3. c", "the escape: one blank line before what would read as the head's next line, taken out"],
+      ["1. a\n\n\n3. c", "1. a", "\n3. c", "...only one"], ["1. a\n\n2. b\nx", "1. a", "2. b\nx", "...whatever follows it"]])
+      A.deepEqual(P_(ck, d), { head, rest }, `draftParts, a checklist: ${why}`);
+    A.deepEqual(P_(ck8, Array.from({ length: 8 }, (_, i) => `${i + 1}. ${i}`).join("\n")).head.split("\n").length, 8, "eight rows: all eight read");
+    A.deepEqual([J_(ck, "1. a", "3. c"), J_(ck, "1. a", "\n3. c"), J_(ck, "1. a", "x"), J_(ck, "1. a", "1. again"), J_(ck, "3. c", "2. b"), J_(ck, "1. a", ""), J_(ck, "", "3. c")],
+      ["1. a\n\n3. c", "1. a\n\n\n3. c", "1. a\nx", "1. a\n1. again", "3. c\n2. b", "1. a", "3. c"], "draftJoin, a checklist: the escape only where the rest would read as the head's next line");
+    // Compose and read back (checklistHead, checklistValues): none, some and all rows filled, with and without words.
+    A.deepEqual([D.checklistHead(ck, []), D.checklistHead(ck, ["", " ", "\n"]), D.checklistHead(ck, null)], ["", "", ""], "compose: no row filled, no head");
+    A.equal(D.checklistHead(ck, ["250 °C", "", "Gas"]), "1. 250 °C\n3. Gas", "compose: some, a line not answered left out");
+    A.equal(D.checklistHead(ck, ["250 °C", "60", "Gas", "Rye 1150"]), "1. 250 °C\n2. 60\n3. Gas\n4. Rye 1150", "compose: all");
+    A.equal(D.checklistHead(ck, ["  250 °C ", "60\nor 62", "Gas\r\n", `a${String.fromCharCode(0x2028)}b`]), "1. 250 °C\n2. 60 or 62\n3. Gas\n4. a b", "compose: the ends trimmed, a line break with its whitespace one space");
+    A.equal(D.checklistHead(ck, ["a", "b", "c", "d", "past the checklist"]), "1. a\n2. b\n3. c\n4. d", "compose: a value past the checklist's lines left out");
+    A.deepEqual([D.checkAnswer(" x\n\n y "), D.checkAnswer(null), D.checkAnswer(7), D.checkAnswer("a  b")], ["x y", "", "7", "a  b"], "checkAnswer: breaks one space, ends trimmed, inner spaces kept");
+    A.deepEqual(D.checklistValues(ck, ""), ["", "", "", ""], "read back: none");
+    A.deepEqual(D.checklistValues(ck, "1. 250 °C\n3. Gas"), ["250 °C", "", "Gas", ""], "read back: some");
+    A.deepEqual(D.checklistValues(ck, "1. a\n2. b\n3. c\n4. d"), ["a", "b", "c", "d"], "read back: all");
+    A.deepEqual(D.checklistValues(ck, P_(ck, "1. 250 °C\n3. Gas\nand a pizza stone").head), ["250 °C", "", "Gas", ""], "read back a draft with words: its head");
+    A.deepEqual(D.checklistValues(ck, P_(ck, "The oven gets to 250, gas.").head), ["", "", "", ""], "a draft typed by hand that does not fit: no row filled (the field holds it)");
+    A.deepEqual(D.checklistValues(ck8, Array.from({ length: 8 }, (_, i) => `${i + 1}. v${i}`).join("\n")), Array.from({ length: 8 }, (_, i) => `v${i}`), "eight rows: read back");
+    for (const vals of [["a", "", "c", ""], ["a", "b", "c", "d"], ["", "", "", "d"], ["x y", "z\nw", "", "  q  "]]) {
+      const h = D.checklistHead(ck, vals);
+      A.deepEqual(D.checklistValues(ck, h), vals.map(D.checkAnswer), `read back what compose made: ${JSON.stringify(vals)}`);
+      A.equal(D.checklistHead(ck, D.checklistValues(ck, h)), h, "...and compose of that is the head again");
+    }
+    // A checklist that changed after its draft was written: fewer lines (a line answered past the new count goes to the
+    // rest, nothing lost), more lines (the answers keep their numbers), each line a different text (the numbers stand).
+    { const d = "1. 250 °C\n2. 60\n4. Rye 1150\nand a stone", fewer = ask({ checklist: CK.slice(0, 2) }), more = ask({ checklist: [...CK, "The proofing time", "The pan size"] });
+      A.deepEqual(P_(fewer, d), { head: "1. 250 °C\n2. 60", rest: "4. Rye 1150\nand a stone" }, "a checklist cut to two lines: the line answered past it goes to the field");
+      A.equal(J_(fewer, P_(fewer, d).head, P_(fewer, d).rest), d, "...nothing lost");
+      A.deepEqual(D.checklistValues(more, P_(more, d).head), ["250 °C", "60", "", "Rye 1150", "", ""], "a checklist grown to six: the answers kept by number");
+      A.deepEqual(P_(ask({ checklist: ["A", "B", "C", "D"] }), d).head, "1. 250 °C\n2. 60\n4. Rye 1150", "lines reworded: the numbers stand");
+      A.deepEqual(P_(ask({ checklist: ["Only one"] }), "1. x\n2. y"), { head: "1. x", rest: "2. y" }, "a single line (a store that kept one): its number alone"); }
+    // How many lines a draft answers: detailing.js checklistCount, and listing.js checklistAnswered (the list's copy, since
+    // neither module may import the other) held equal to it.
+    A.deepEqual([D.checklistCount(ck, ""), D.checklistCount(ck, "1. a\n3. c\nwords"), D.checklistCount(ck, "1. a\n"), D.checklistCount(free, "1. a")], [0, 2, 0, 0], "checklistCount");
+    { const CKD = ["", "1. a", "1. a\n", "1. a\n2. b", "1. a\n2. b\n", "1. a\n\n3. c", "2. b\n1. a", "1. a\n5. e", "5. e", " 1. a", "1. a ", "1.  a", "words\n1. a",
+        "1. a\n2. b\n3. c\n4. d", "1. a\n2. b\n3. c\n4. d\nmore", "01. a", "1. a\r", "3. c", "1. a\n3. c\n\n4. d", "x".repeat(50)];
+      for (const it of [ck, ck8, ask({ checklist: ["A", "  ", 7, "B"] }), free, ch])
+        for (const d of CKD) A.equal(LS.checklistAnswered({ ...it, draft: d }), D.checklistCount(it, d), `listing.js checklistAnswered equals detailing.js checklistCount (${String(it.checklist?.length ?? 0)} lines, ${JSON.stringify(d).slice(0, 24)})`);
+      A.equal(LS.checklistAnswered({ ...ck, draft: 7 }), D.checklistCount(ck, 7), "...a draft that is not a string"); }
     // The three rules every splitter keeps, over drafts typed by hand and heads put in.
     const DRAFTS = ["", "Rye", "Rye\n", "Rye\n\n", "\nRye", "Rye\nwith seeds\n", "Spelt", "Spelt, please", "Rye and spelt", "x\nRye", "Yes", "No\n", "Yes\nNo", " ", "\n", "\n\n",
-      "attached image (read this file): /a/b.png\n", "Rye\nattached image (read this file): /a/b.png\n", "y".repeat(4000)];
-    for (const [what, it] of [["a choice", ch], ["a confirm", yn], ["a free ask", free], ["a checklist", cl]]) {
+      "attached image (read this file): /a/b.png\n", "Rye\nattached image (read this file): /a/b.png\n", "y".repeat(4000),
+      "1. a", "1. a\n", "1. a\n3. c", "3. c", "\n3. c", "\n\n4. d", "2. b\n1. a", "5. e", "1.x", " 1. a", "1. a ", "01. a", "1. a\n\n3. c", "4. d\nwords", "x\n2. b"];
+    // A checklist's heads put in: what its rows compose, none, some and all filled, one at the last line.
+    const CK_HEADS = [["a"], ["", "b"], ["a", "", "c"], ["", "", "", "d"], ["a", "b", "c", "d"], ["x y"]].map((v) => D.checklistHead(ck, v));
+    for (const [what, it] of [["a choice", ch], ["a confirm", yn], ["a free ask", free], ["a checklist", cl], ["a checklist of four", ck], ["a checklist of eight", ck8]]) {
       for (const d of DRAFTS) {
         A.equal(J_(it, "", d), d, `${what}, rule 1: an empty head joins to the rest unchanged (${JSON.stringify(d).slice(0, 30)})`);
         const p = P_(it, d); A.equal(J_(it, p.head, p.rest), d, `${what}, rule 2: nothing lost or doubled (${JSON.stringify(d).slice(0, 30)})`);
       }
-      for (const h of D.bodyOf(it) === "choice" ? D.choiceLabels(it) : []) for (const r of DRAFTS)
-        A.deepEqual(P_(it, J_(it, h, r)), { head: h, rest: r }, `${what}, rule 3: the head ${h} put in comes back out with its rest (${JSON.stringify(r).slice(0, 30)})`);
+      const heads = D.bodyOf(it) === "choice" ? D.choiceLabels(it) : it === ck ? CK_HEADS : it === ck8 ? [D.checklistHead(ck8, ["a", "", "", "", "", "", "", "h"])] : [];
+      for (const h of heads) for (const r of DRAFTS)
+        A.deepEqual(P_(it, J_(it, h, r)), { head: h, rest: r }, `${what}, rule 3: the head ${JSON.stringify(h).slice(0, 24)} put in comes back out with its rest (${JSON.stringify(r).slice(0, 30)})`);
     }
     // askSize: the board's width; within the floor and the ceiling; taller with more to draw; no ask: the guess.
     const F = D.FRAME;
@@ -492,6 +560,19 @@ try {
     A.ok(h({ summary: "x".repeat(1000) }) > hl({}), "a longer explanation: taller");
     A.ok(hl({ checklist: ["a", "b", "c", "d", "e", "f"] }) > hl({ checklist: ["a"] }), "more checklist lines: taller");
     A.ok(hl({ checklist: ["x".repeat(200)] }) > hl({ checklist: ["a"] }), "a checklist line that wraps: taller");
+    // A checklist's rows (2026-12-08, chartr P-0008, Detail.md 14): each the taller of its field and its line's text, in an
+    // outlined box, a line between two rows; the segments under the title.
+    A.deepEqual([F.segs, F.rowBox, F.rowSep, F.rowPad, F.rowField, F.rowLine, F.rowChars], [12, 2, 1, 20, 30, 21, 36], "the rows' numbers");
+    A.equal(hl({ checklist: ["a", "b"] }), 34 + 24 + 12 + 24 + (21 * 11 + 32 + (2 + 1 + 2 * (20 + 30)) + 36) + 12 * 3 + 56,
+      "two short lines: the header and its segments, the explanation, the quote line, the box of two rows (padding and field each), the field at one row, the gaps, the footer");
+    A.equal(hl({ checklist: ["a", "b", "c"] }) - hl({ checklist: ["a", "b"] }), F.rowSep + F.rowPad + F.rowField, "a third short line: one row, its padding and its field, and a line above it");
+    A.equal(hl({ checklist: ["a", "x".repeat(30)] }), hl({ checklist: ["a", "b"] }), "a line of one text line (30 characters, 36 to a line) beside its 30 px field: no taller");
+    A.equal(hl({ checklist: ["a", "x".repeat(40)] }) - hl({ checklist: ["a", "b"] }), 2 * F.rowLine - F.rowField, "a line that wraps to two: its text taller than the field");
+    A.equal(h({ checklist: Array(8).fill("l") }) - h({ checklist: Array(4).fill("l") }), 4 * (F.rowSep + F.rowPad + F.rowField), "eight rows (no explanation): four more than four");
+    A.ok(h({ checklist: Array(8).fill("l") }) < F.ceil, `...under the ceiling (${h({ checklist: Array(8).fill("l") })})`);
+    A.equal(hl({ checklist: ["a", "b"], draft: "1. x\n2. y" }), hl({ checklist: ["a", "b"] }), "the rows' answers are the rows', not the field's: the field stays at one row");
+    A.ok(hl({ checklist: ["a", "b"], draft: "1. x\nfirst\nsecond" }) > hl({ checklist: ["a", "b"] }), "...words typed are the field's");
+    A.ok(hl({ checklist: ["a", "b"] }, 1.2) > hl({ checklist: ["a", "b"] }), "the text scale: taller");
     A.ok(hl({ kind: "decide", options: ["1", "2", "3", "4", "5"] }) > hl({ kind: "decide", options: ["1", "2"] }), "a second row of choices: taller");
     // A choice's cards (2026-12-08, chartr P-0007; Detail.md 13): two to a row, a row as tall as its tallest card (its
     // padding and line, its label's lines, then a consequence's gap and lines); a checklist's options keep the chips.
@@ -1087,7 +1168,9 @@ try {
     A.deepEqual(ids_(UI().ids.get("dt-left")).slice(0, 5), [`dt-summary-${id}-box`, `dt-quote-row-${id}`, `dt-checklist-${id}`, `dt-opts-${id}`, `dt-answer-${id}`],
       "a checklist: its lines, then the choices, then the field");
     A.deepEqual(ids_(UI().ids.get(`dt-checklist-${id}`)), [`dt-check-${id}-0`, `dt-check-${id}-1`], "a row per line");
-    A.deepEqual([texts(UI().ids.get(`dt-check-${id}-0`)), texts(UI().ids.get(`dt-check-${id}-1`))], [["1.", "Which night works"], ["2.", "Who signs it off"]], "numbered, each line whole");
+    // Since 2026-12-08 (chartr P-0008, Detail.md 14) a row is a mark, the line and a field, with no number on the surface.
+    A.deepEqual([0, 1].map((i) => UI().md.get(`dt-check-text-${id}-${i}`)), ["Which night works", "Who signs it off"], "each line whole");
+    A.ok(![0, 1].some((i) => texts(UI().ids.get(`dt-check-${id}-${i}`)).some((w) => /^\d+\.$/.test(w))), "...no number drawn");
     noLabel("dt-left", "a checklist");
     A.deepEqual(d.answer._grow, [1, 8], "beside a checklist the field starts at one row");
     delete it.checklist;
@@ -1311,6 +1394,143 @@ try {
     const again = await open(id, { demo: false, width: 900 });
     A.deepEqual([again.d.answer.value(), again.d.answerHead(again.d.viewStore().item(id))], ["tell ops first", "Thursday night"], "reopened: the field holds the words, the card its line");
     draw(again.d, again.cx); A.ok(UI().ids.has(`dt-card-${id}-1-tick`) && !UI().ids.has(`dt-card-${id}-0-tick`), "...drawn picked");
+    again.d.close(); await again.d.release();
+    A.equal(H().writes.filter(([p, t]) => p.includes("-act-") && JSON.parse(t).action === "draft").length, 0, "...and nothing rewritten by opening it");
+    fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText); }
+
+  // ── a checklist answered line by line (2026-12-08, chartr P-0008; Detail.md 14): a row and a field per line; the
+  // draft's head the numbered lines the rows answer, the answer field the rest; the segments under the title; Tab
+  // through the rows to the field; nothing typed lost or doubled by a redraw, an echo, the limit, a whole draft
+  // written, an image, a move along the rail and back, a checklist changed while open, a close and reopen ──
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  const CKL = ["The oven's top temperature", "Its inner width in cm", "Gas or electric", "The flour brand"];
+  { const id = by("A6").id, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
+    A.deepEqual([D.bodyOf(it()), d.checkRows], ["free", null], "A6: a free ask, no rows");
+    it().checklist = [...CKL]; d.setDraft(it(), "", cx);
+    draw(d, cx);
+    A.ok(UI().ids.has(`dt-checklist-${id}`) && !kinds(UI().ids.get(`dt-checklist-${id}`)).includes("input"), "a checklist arriving while open: its rows drawn, not typed in yet");
+    await drain(cx);
+    A.equal(d.checkRows?.fields?.length, 4, "...then the rows made, from a timer (rowsStale, makeAnswer): one field a line");
+    const rows = () => d.checkRows.fields;
+    const typeRow = (i, v) => { rows()[i].set_value(v); rows()[i]._on.change({}, cx); };
+    const type = (v) => { d.answer.set_value(v); d.answer._on.change({}, cx); };
+    const state = () => [it().draft, d.answer.value(), d.answerHead(it()), rows().map((f) => f.value())];
+    const look = () => { draw(d, cx); const f = (i) => UI().ids.get(`dt-check-${id}-${i}-field`);
+      return { segs: [0, 1, 2, 3].map((i) => UI().ids.get(`dt-check-seg-${id}-${i}`)._bg === COLOR("done")), outlined: [0, 1, 2, 3].map((i) => f(i)._border === COLOR("accent")),
+        ticks: [0, 1, 2, 3].map((i) => svgsIn(UI().ids.get(`dt-check-${id}-${i}-mark`)).length === 1), bar: UI().ids.get(`dt-check-bar-${id}`)._label }; };
+    draw(d, cx);
+    const inputs = [0, 1, 2, 3].map((i) => UI().ids.get(`dt-check-${id}-${i}-field`)._kids.find((k) => k?._kind === "input"));
+    A.deepEqual(inputs.map((x) => x?._state), rows(), "each field an Input over its row's own state");
+    A.match(fs.readFileSync(path.join(MOD, "detail.js"), "utf8"), /const inp = InputState\.new\(\{ value: values\[i\] \?\? "" \}\);/, "...made with its value and no placeholder");
+    A.ok(holds(UI().ids.get(`dt-title-col-${id}`), `dt-title-${id}`) && holds(UI().ids.get(`dt-title-col-${id}`), `dt-check-bar-${id}`), "under the title, in one column: the segments");
+    A.deepEqual(ids_(UI().ids.get("dt-head")), [`dt-tile-${id}`, `dt-title-col-${id}`, "dt-esc"], "...the header otherwise as before");
+    A.deepEqual(ids_(UI().ids.get("dt-left")).slice(0, 3), [`dt-quote-row-${id}`, `dt-checklist-${id}`, `dt-answer-${id}`], "the body: the quote line, the rows, the answer field");
+    A.deepEqual([state(), look()], [["", "", "", ["", "", "", ""]], { segs: [false, false, false, false], outlined: [true, false, false, false], ticks: [false, false, false, false], bar: "0 of 4 answered" }],
+      "none answered: an empty draft, no segment filled, the first field outlined");
+    // Some rows, then words typed, then another row: each change one head, the field's text kept after it.
+    typeRow(0, "250 °C");
+    A.deepEqual(state(), ["1. 250 °C", "", "1. 250 °C", ["250 °C", "", "", ""]], "a row typed: its numbered line is the draft");
+    A.deepEqual(look(), { segs: [true, false, false, false], outlined: [false, true, false, false], ticks: [true, false, false, false], bar: "1 of 4 answered" }, "...its tick and segment, the next field outlined");
+    typeRow(2, "Gas"); A.equal(it().draft, "1. 250 °C\n3. Gas", "another row: line 2 left out");
+    type("and a pizza stone"); A.deepEqual(state(), ["1. 250 °C\n3. Gas\nand a pizza stone", "and a pizza stone", "1. 250 °C\n3. Gas", ["250 °C", "", "Gas", ""]], "words typed: after the rows' lines");
+    typeRow(1, "60"); A.deepEqual(state().slice(0, 2), ["1. 250 °C\n2. 60\n3. Gas\nand a pizza stone", "and a pizza stone"], "a row after the words: its line in its place, the words kept");
+    typeRow(1, "60 "); A.equal(it().draft, "1. 250 °C\n2. 60\n3. Gas\nand a pizza stone", "a space at a row's end: nothing written (no head changes)"); A.equal(rows()[1].value(), "60 ", "...the field keeps it");
+    rows()[2].set_value("Gas"); rows()[2]._on.change({}, cx); A.equal(it().draft, "1. 250 °C\n2. 60\n3. Gas\nand a pizza stone", "a set_value echoing back: nothing written");
+    typeRow(0, ""); A.deepEqual(state().slice(0, 3), ["2. 60\n3. Gas\nand a pizza stone", "and a pizza stone", "2. 60\n3. Gas"], "a row emptied: its line out");
+    A.deepEqual(look().outlined, [true, false, false, false], "...outlined again");
+    typeRow(3, "Rye\n1150"); A.equal(it().draft, "2. 60\n3. Gas\n4. Rye 1150\nand a pizza stone", "a line break in a row: one space (the answer on its line)");
+    // Words typed that would read as the head's next line: the escape, then read back where they were typed.
+    typeRow(3, ""); type("4. Rye, as typed here");
+    A.deepEqual(state().slice(0, 3), ["2. 60\n3. Gas\n\n4. Rye, as typed here", "4. Rye, as typed here", "2. 60\n3. Gas"], "\"4. …\" typed in the field: one blank line keeps it the field's");
+    d.retarget("ask", id, SID, cx);
+    A.deepEqual(state(), ["2. 60\n3. Gas\n\n4. Rye, as typed here", "4. Rye, as typed here", "2. 60\n3. Gas", ["", "60", "Gas", ""]], "...remade from the draft: the field and the rows as they were");
+    // ⌘Enter from a row (the dialog holds the keyboard there), and a row's own ⌘ submit: the turn's sheet, the blank line out.
+    d.fieldOn = rows()[0]; d.sheetAt = 0; cx.clip = null; d.command("btw", cx);
+    A.ok(String(cx.clip).includes(`\nA6: 2. 60\n  3. Gas\n  4. Rye, as typed here\n`), "⌘Enter in a row: the sheet, its lines indented, the blank line left out");
+    d.sheetAt = 0; cx.clip = null; rows()[1]._on.submit({ secondary: true }, cx); A.ok(String(cx.clip).includes("\nA6: 2. 60"), "a row's ⌘ submit: the same");
+    d.sheetAt = 0; cx.clip = null; rows()[1]._on.submit({}, cx); A.equal(cx.clip, null, "...a plain Enter in a row pastes nothing");
+    // Tab and Shift-Tab: the rows in order, then the answer field, then the dialog; back the other way.
+    const focusOf = () => [...rows(), d.answer].map((f) => f._focused);
+    const tab = async (from, dir) => { d.fieldOn = from; const was = focusOf(); d.command(dir, cx); await drain(cx); return focusOf().map((n, i) => n - was[i]); };
+    A.deepEqual(d.fieldsOf(d.resolve(d.viewStore())), [...rows(), d.answer], "the dialog's fields: the rows, then the answer");
+    A.deepEqual(await tab(rows()[0], "tab"), [0, 1, 0, 0, 0], "Tab in the first row: the second");
+    A.deepEqual(await tab(rows()[3], "tab"), [0, 0, 0, 0, 1], "Tab in the last row: the answer field");
+    A.deepEqual(await tab(d.answer, "backtab"), [0, 0, 0, 1, 0], "Shift-Tab in the answer field: the last row");
+    A.deepEqual(await tab(rows()[0], "backtab"), [0, 0, 0, 0, 0], "Shift-Tab in the first row: the dialog itself");
+    { const k = d.keys._f; await tab(d.answer, "tab"); A.equal(d.keys._f, k + 1, "Tab in the answer field: the dialog itself"); }
+    d.fieldOn = null;
+    // The limit: a row that would take the draft past LIMITS.answer is refused, said, and goes back.
+    d.setDraft(it(), "", cx); type("y".repeat(3990)); d.flash = "";
+    typeRow(0, "z".repeat(20));
+    A.deepEqual([it().draft, rows()[0].value(), d.flash], ["y".repeat(3990), "", W.checkNoRoom("4,000")], "a row past the limit: refused, said, the field back to what the head holds");
+    typeRow(0, "z"); A.equal(it().draft, `1. z\n${"y".repeat(3990)}`, "...one that fits is written");
+    // A whole draft written (detail:answer, a chip, an image): the rows shown what its head holds.
+    d.setDraft(it(), "", cx); typeRow(1, "60");
+    d.command("detail:answer:1. 250 °C\n4. Rye 1150\nand a stone", cx);
+    A.deepEqual(state(), ["1. 250 °C\n4. Rye 1150\nand a stone", "and a stone", "1. 250 °C\n4. Rye 1150", ["250 °C", "", "", "Rye 1150"]], "detail:answer with rows answered: the rows follow its head");
+    d.setDraft(it(), "", cx); A.deepEqual(state(), ["", "", "", ["", "", "", ""]], "setDraft \"\": every row empty");
+    d.command("detail:answer:1. 250 °C", cx);
+    A.deepEqual(state(), ["1. 250 °C", "1. 250 °C", "", ["", "", "", ""]], "detail:answer with no row answered: the field's, as a choice's label typed by hand is (the answer the same)");
+    d.retarget("ask", id, SID, cx); A.deepEqual(state(), ["1. 250 °C", "", "1. 250 °C", ["250 °C", "", "", ""]], "...remade: the row holds it");
+    { const AT0 = await import(`${dir}/attach.js`), P0 = `${AT0.attachDir()}/20261208-111111-abc123.png`, L0 = `attached image (read this file): ${P0}`;
+      type("see the photo"); d.attachWritten(id, P0, cx);
+      A.deepEqual(state(), [`1. 250 °C\nsee the photo\n${L0}\n`, `see the photo\n${L0}\n`, "1. 250 °C", ["250 °C", "", "", ""]], "an image with a row answered: its line in the field, the rows kept");
+      d.removeAttach(id, P0, cx); A.deepEqual(state().slice(0, 3), ["1. 250 °C\nsee the photo", "see the photo", "1. 250 °C"], "Remove: the line out, the rows kept"); }
+    // A move along the rail and back: a row left behind writes nothing; back, the rows remade from the draft.
+    const left = rows()[0], before = it().draft;
+    A.equal(d.step(1, cx), true); const other = d.target.id, otherDraft = d.viewStore().item(other).draft;
+    left.set_value("stale"); left._on.change({}, cx);
+    A.deepEqual([it().draft, d.viewStore().item(other).draft], [before, otherDraft], "a change from a row a move left behind: nothing written");
+    A.equal(d.step(-1, cx), true); A.equal(d.target.id, id);
+    A.deepEqual(state(), [before, "see the photo", "1. 250 °C", ["250 °C", "", "", ""]], "back: the rows and the field as they were");
+    // The checklist changed while open: the rows take no typing until made anew, and nothing answered is lost.
+    d.setDraft(it(), "", cx); typeRow(0, "250 °C"); typeRow(1, "60"); typeRow(3, "Rye 1150"); type("words");
+    it().checklist = CKL.slice(0, 2);
+    draw(d, cx); A.ok(!kinds(UI().ids.get(`dt-checklist-${id}`)).includes("input"), "two lines now: the rows drawn, not typed in");
+    A.equal(d.fieldsOf(d.resolve(d.viewStore())).length, 1, "...and out of Tab's ring (the answer field alone)");
+    typeRow(1, "61"); A.equal(it().draft, "1. 250 °C\n2. 60\n4. Rye 1150\nwords", "a change meanwhile (not drawn as a field): nothing written, nothing lost");
+    await drain(cx);
+    A.deepEqual(state(), ["1. 250 °C\n2. 60\n4. Rye 1150\nwords", "4. Rye 1150\nwords", "1. 250 °C\n2. 60", ["250 °C", "60"]], "made anew: two rows, the line past them in the field, nothing lost");
+    typeRow(1, "61"); A.equal(it().draft, "1. 250 °C\n2. 61\n4. Rye 1150\nwords", "...typed in again: the field's \"4. …\" kept after the two rows' lines");
+    it().checklist = [...CKL]; draw(d, cx); await drain(cx);
+    A.deepEqual(state(), ["1. 250 °C\n2. 61\n4. Rye 1150\nwords", "words", "1. 250 °C\n2. 61\n4. Rye 1150", ["250 °C", "61", "", "Rye 1150"]], "four again: the draft read anew, line 4 back in its row");
+    // A closed ask's rows: drawn, no typing, nothing outlined, out of Tab's ring.
+    it().status = "resolved"; it().resolvedBy = "agent"; draw(d, cx);
+    A.ok(!kinds(UI().ids.get(`dt-checklist-${id}`)).includes("input") && !look().outlined.some(Boolean), "a closed ask: its rows drawn with no typing, nothing outlined");
+    A.deepEqual(d.checkFields(it()), null); it().status = "open"; delete it().resolvedBy; draw(d, cx); }
+  // A candidate's rows (A13): drawn, never typed in; its answer never written by them.
+  { const id = ids.A13, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
+    it().checklist = ["The oven's top temperature", "Gas or electric"]; draw(d, cx); await drain(cx);
+    draw(d, cx);
+    A.ok(UI().ids.has(`dt-checklist-${id}`) && !kinds(UI().ids.get(`dt-checklist-${id}`)).includes("input"), "a candidate: its rows drawn, no field takes typing");
+    A.ok(UI().ids.has(`dt-check-bar-${id}`), "...its segments under the title");
+    A.deepEqual([d.checkFields(it()), d.fieldsOf(d.resolve(d.viewStore()))], [null, []], "...out of Tab's ring");
+    d.checkRows.fields[0].set_value("250 °C"); d.checkRows.fields[0]._on.change({}, cx); A.equal(it().draft, undefined, "nothing reaches its draft from a row"); }
+  // Close and reopen (live): the rows' answers and the words posted as one draft, handed to the panel; reopened, the rows
+  // hold their answers, the field the words, the keyboard in the first empty row, nothing rewritten.
+  { const live = JSON.parse(storeText), id = by("A6").id;
+    const items = Array.isArray(live.items) ? live.items : Object.values(live.items ?? {});
+    const rec = items.find((x) => x.id === id); rec.checklist = [...CKL];
+    fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), JSON.stringify(live));
+    reset({ files: { [`${APP}/AGENTS.md`]: "x" }, agents: agentsLive, terminals: [{ address: "t21", state: "live" }], panes: [{ terminal: "t21" }] });
+    const { d, cx } = await open(id, { demo: false, width: 900 }), it = () => d.viewStore().item(id);
+    A.equal(d.checkRows?.fields?.length, 4, "live: the rows made on open");
+    A.ok(d.checkRows.fields[0]._focused > 0 && d.answer._focused === 0, "...the keyboard in the first empty row (the outlined one), not the answer field");
+    d.checkRows.fields[0].set_value("250 °C"); d.checkRows.fields[0]._on.change({}, cx);
+    d.checkRows.fields[2].set_value("Gas"); d.checkRows.fields[2]._on.change({}, cx);
+    d.answer.set_value("and a stone"); d.answer._on.change({}, cx);
+    A.equal(it().draft, "1. 250 °C\n3. Gas\nand a stone");
+    d.close(); await d.release();
+    A.equal(H().shared["ledgr.detail"].closed.drafts[id], "1. 250 °C\n3. Gas\nand a stone", "closed: the panel gets the whole draft");
+    const ev = H().writes.map(([p, t]) => (p.includes("-act-") ? JSON.parse(t) : null)).filter((e) => e?.action === "draft" && e.item === id).at(-1);
+    A.equal(ev?.arg, "1. 250 °C\n3. Gas\nand a stone", "...and the draft posted is whole");
+    rec.draft = ev.arg;
+    fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), JSON.stringify(live));
+    reset({ files: { [`${APP}/AGENTS.md`]: "x" }, agents: agentsLive, terminals: [{ address: "t21", state: "live" }], panes: [{ terminal: "t21" }] });
+    const again = await open(id, { demo: false, width: 900 });
+    A.deepEqual([again.d.checkRows.fields.map((f) => f.value()), again.d.answer.value()], [["250 °C", "", "Gas", ""], "and a stone"], "reopened: the rows hold their answers, the field the words");
+    A.ok(again.d.checkRows.fields[1]._focused > 0, "...the keyboard in the first empty row");
+    draw(again.d, again.cx); A.equal(UI().ids.get(`dt-check-bar-${id}`)._label, "2 of 4 answered", "...the segments as the rows");
     again.d.close(); await again.d.release();
     A.equal(H().writes.filter(([p, t]) => p.includes("-act-") && JSON.parse(t).action === "draft").length, 0, "...and nothing rewritten by opening it");
     fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText); }
@@ -2682,6 +2902,16 @@ try {
       draw(d, cx); A.ok(UI().ids.has(`dt-summary-${A16}-box`) && UI().md.get(`dt-summary-${A16}`).includes("**replica**"), "an archived ask shows its summary, its explanation (2026-11-23)");
       A.ok(!UI().ids.has(`dt-answer-${A16}`), "...read-only: no answer field");
       if (had === undefined) delete rec.summary; else rec.summary = had; draw(d, cx); }
+    // An archived checklist (2026-12-08, chartr P-0008): its rows drawn with what its draft answers, no field typed in.
+    { const rec = d.arch.list.find((x) => x.id === A16), had = { checklist: rec.checklist, draft: rec.draft };
+      rec.checklist = ["Which replica", "How stale it may be"]; rec.draft = "2. An hour at most";
+      draw(d, cx);
+      A.ok(UI().ids.has(`dt-checklist-${A16}`) && !kinds(UI().ids.get(`dt-checklist-${A16}`)).includes("input"), "an archived checklist: its rows drawn, no field takes typing");
+      A.deepEqual([texts(UI().ids.get(`dt-check-${A16}-0-field`)).join(""), texts(UI().ids.get(`dt-check-${A16}-1-field`)).join("")], ["", "An hour at most"], "...what its draft answers shown");
+      A.equal(UI().ids.get(`dt-check-bar-${A16}`)?._label, "1 of 2 answered", "...its segments under the title");
+      A.equal(d.checkFields(rec), null, "...no fields handed to it");
+      for (const [k, v] of Object.entries(had)) { if (v === undefined) delete rec[k]; else rec[k] = v; }
+      draw(d, cx); }
     for (const b of ["done", "reopen", "promote", "branch", "askhere", "dismiss", "ask", "sheet"]) A.ok(!UI().ids.has(`dt-${b}-${A16}`), `no ${b}`);
     A.ok(![...UI().ids.keys()].some((k) => k.startsWith("ddt-defer-")), "no Defer");
     A.ok(holds(UI().ids.get("dt-rail"), `dt-restore-${A16}`), "Reopen: the rail's primary button, its one action");
@@ -3331,7 +3561,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);

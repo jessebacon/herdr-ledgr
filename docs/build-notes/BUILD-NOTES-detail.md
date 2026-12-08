@@ -2442,3 +2442,156 @@ conflicts only where both appended to `Detail.md` and to this file (main's secti
 both, in that order); the code merges by itself, and on that merged tree (a scratch extract) `test-detail.sh` (list
 952, detail 2841, settings 951, links 476, clip 38, body-choice 86, body-checklist 39), `test_no_keystrokes.py` (1220)
 and `herdr-app check` pass.
+
+## 29. A checklist answered line by line (2026-12-08, chartr P-0008; branch `p-0008-checklist-rows`)
+
+An ask with a checklist is answered in place: a row per line with a field beside it, a tick once the field is filled,
+the next empty field outlined, and under the title a bar of segments that fills as the rows do (the spec as built:
+`Detail.md` 14). The rows own the head of the ask's one draft, through the seam of 28.4. Built against the brief
+`chartr/B-01/P-0008/brief.md`; nothing of it is seen drawn.
+
+### 29.1 Where it lives
+
+- `detailing.js` (still importing nothing): `checkSplit`, the `checklist` entry of `SPLITTERS` (`CHECK_LINE`,
+  `headLine`, `headRun`, `continuesHead`); the two pure functions, `checklistHead` (compose) and `checklistValues`
+  (read back), with `checkAnswer` (a field's text as a line's answer) and `checklistCount`; `checkList` beside
+  `checkLines`; `FRAME`'s row numbers (`segs`, `rowBox`, `rowSep`, `rowPad`, `rowField`, `rowLine`, `rowChars`, in place
+  of the stub's `line` and `lineChars`) and `askSize`'s use of them.
+- `body-checklist.js`: `checklistBody` (the box of rows: mark, line, field; the option chips after them, as the stub's)
+  and `checklistSegments` (the segments under the title), `CHECK_FIELD_W`. It reads the head from the dialog
+  (`host.answerHead`) and the rows' InputStates from it (`host.checkFields`); it makes no state.
+- `detail.js`: `checkRows` (the rows' state), `makeRows` (called at the end of `makeAnswer`), `checkFields`, `syncRows`
+  (called where `fieldHead` changes by a whole draft: `setDraft`, the answer field's cut), `rowsStale` (and render's
+  remaking from a timer), `nextRow` (the keyboard on open, `focusFirst`), `fieldsOf` (the rows first in Tab's ring),
+  `setHead` (a checklist's own refusal words), `retarget` (clears `checkRows`), `BODY_HEADS` and `askHead` (the
+  segments under the title).
+- `listing.js`: `checklistAnswered` (the list's copy of `checklistCount`) and `rowModel`'s `bar.filled`; `panel.js`: its
+  comment only (it already drew `i < m.bar.filled`).
+- `words.js`, directly after `pickNoRoom`: `CHECK_WORDS`, `checkRowName`, `checkNoRoom`. The segments reuse the list's
+  `checklistBarWords`.
+
+### 29.2 UI methods
+
+None the mod did not already call. `Input.new` over an `InputState` (the pin note's, the capture box's, the settings
+dialog's), `w_full`, `border_t`, `role`, `accessibility_label`, `tooltip`, `truncate`, `rounded`, `size` were all in use.
+Two `Role` values are new to the mod: `"list"` on the box and `"list_item"` on each row (`gpui-kit.d.ts` 101 `| "list"`
+and 85 `| "list_item"`, in `export type Role =` at 77; `role` itself at 1034, `role<Self extends Element>(this: Self,
+name: Role): Self;`). `InputState.new` is called with `{ value }` alone (21500, `new: (options?: { placeholder?: string;
+value?: string }) => InputState;`). `herdr-app check` built each (29.4).
+
+### 29.3 Decisions (the brief left them open, or the code made them)
+
+- What a head is (Detail.md 14.2): exactly `<n>. <answer>` lines from the top, n rising and at most the checklist's
+  count, the answer with no whitespace at either end and no line break. Strict on purpose: then compose and read back
+  are each other's inverse (`checklistHead(it, checklistValues(it, h)) === h` for every head parts gives), and every
+  head line survives the sheet and the landing parser, which trim each line. A lenient reading (`1.  x`, `1. x `) would
+  have changed a hand-typed line the first time a row was edited.
+- The escape. Rule 3 must hold for any rest, and a greedy run cannot tell a rest whose first line reads as the head's
+  next line (`3. …` typed in the answer field after the rows' `1. …`) from the head. Considered: always a blank line
+  between head and rest (it changes Asks.md 17.3's format for every answer, and the sheet drops it anyway); taking such
+  typed lines into the rows (text moves under the caret, the cards' builder's decision 2 rejected the same); refusing
+  them (loses words). Chosen: one blank line, only where needed, taken out again by parts. The agent never sees it (the
+  sheet leaves blank lines out); an older build's answer box would show it.
+- A head followed by a lone line break is no head, as a choice's `"Yes\n"`: otherwise rule 2 fails (the break lost).
+- A line break in a row's answer becomes one space (`checkAnswer`), the ends trimmed. Considered: keeping it, which
+  would end the head and push the later rows' answers into the field; continuation lines indented under the head line,
+  which the landing parser strips (the round trip would not return the same lines). The field is an `Input`, a single
+  line, so a break can only arrive by a paste, and whether Herdr keeps one there is not known (29.5).
+- A row whose text is only whitespace is a line not answered (no head line, no tick); its text stays in the field.
+- The rows are made in a method of their own, `makeRows`, called at the end of `makeAnswer`: `makeAnswer`'s body is
+  pinned by `test_no_keystrokes.py` rules 7 and 16 (one `pasteSheet(`, one `this.pathsIn(`), and a row's ⌘ submit adds
+  a `pasteSheet(` of its own. The rules are unchanged and pass (1220).
+- A row's change writes only while the rows take typing (`checkFields`): an open, live ask whose session is known, not
+  a candidate, a closed ask or an archived record, and rows made for the lines the ask has now. Otherwise the body draws
+  plain elements (no `Input`), so no change can come from the UI; the guard covers one in flight. The cards' decision 6
+  (a field a move left behind writes nothing) is kept: a row checks that `checkRows` is still its own.
+- A checklist declared again while the dialog is open: render sees the lines differ (`rowsStale`) and remakes the answer
+  field and the rows from the draft in a timer, as a record reaching the store late is prepared. Not by folding the
+  lines into `prepKey`: `lookInArchive` compares `preparedFor` with the target's id, and a changed key would stop it.
+  The rows compose against the lines they were made for (`made`), so even a write in that window keeps every answer.
+- `syncRows` sets a row only when its answer differs from the head's, so a whole draft written (an image, a chip,
+  `detail:answer`) never moves a caret in a row whose answer did not change, and the `set_value` echo writes nothing
+  (no new head).
+- A row past the limit is refused, said (`checkNoRoom`) and set back to what the head holds; the answer field's text is
+  never cut for it (the cards' decision 3, for the same reason).
+- The keyboard on open goes to the first empty row (the outlined one), else the answer field (`focusFirst`, `nextRow`).
+  This is a departure from the brief's "in `detail.js` only what the fields need to save the draft and to take Tab":
+  without it the dialog opens with the keyboard in the answer field at the bottom while the outline says to type at the
+  top, and Shift-Tab from there reaches the last row. One expression in `focusFirst`; taking it out leaves the rest whole.
+- A row's own ⌘ submit pastes the turn's answers (`pasteSheet`), as the answer field's does, in case the `mod:ledgr`
+  binding does not reach an `Input`; a plain Enter in a row does nothing (moving to the next row was not asked for).
+- A field that takes no typing is a plain element showing the answer, not an `Input`: Herdr's `InputState` has no
+  read-only or disabled mode in the typings.
+- The segments' hook is the smallest one: `BODY_HEADS[bodyOf(it)]`, a function of the body's file, drawn under the title
+  in one column only when it returns something, so every other ask's header is unchanged (the frame's checks pin its
+  children: tile, title, close).
+- The list fills its first N segments by count (Detail.md 11.5's "as many filled as the draft answers"); the dialog's
+  fill by line (the board's: segment i is filled when field i is). The list's count is a copy (`checklistAnswered`),
+  because `listing.js` may not import `detailing.js` nor it `listing.js`; `test_detail.mjs` holds the two equal.
+- No number on the surface (the board draws a mark, not "1."); the numbers are the draft's. Each row's accessible name
+  is its line and whether it is answered; the box is a list whose name is the count.
+- The field is 220 px wide whatever the text scale (layout, as the board's), its height `t.ts(30)`.
+- With no row answered, `detail:answer:1. x` (or a line `1. x` typed in the answer field) stays in the field while the
+  dialog is open and is the row's once the field is made again: the same as a choice's label typed by hand (28.3).
+- The round trip to the agent is checked by one `python3 -I -B` run in `test_body_checklist.mjs` (the sheet built by
+  `confluence.js`, parsed by `ledgr_landing.py` `detect_all`); `test-detail.sh`'s comment now names that process.
+
+### 29.4 Tests
+
+`bash tests/test-detail.sh`: list 965 (was 954), detail 3642 (was 2841), settings 966, links 476, clip 38, body-choice
+86, body-checklist 103 (was 39), 0 failures. `python3 -I -B tests/test_no_keystrokes.py`: 1220, unchanged. `herdr-app
+check` of the mod from the worktree passes (the scheduler warning as before), and so do eight scratch copies (outside
+the repo and Herdr's home) whose main view is the dialog on a demo ask given a checklist (`main.js` and `detail.js`'s
+props patched, the demo store's ask, or the demo archive's A16, given its lines and draft): none, some and all
+answered, the escape, eight rows, a checklist with options (A15), a candidate (A13) and the archived A16. A method no
+element has, put in the row's `Input`, fails the six live cases and not the candidate or the archived one; put in the
+field that takes no typing, it fails those two and not the six; put in a row or a segment, it fails all eight. So the
+check reached each path.
+
+New checks. `test_body_checklist.mjs` (rewritten for the rows): the box and its rows, a row's three parts, the lines
+whole and linked, no number or label, the rings and ticks with their words, the fields that take no typing (the answer
+muted and cut, its tooltip), the answers from the dialog's head or from the draft, an `Input` over each of the dialog's
+states, the next empty one outlined (and none when all are answered, or when the fields are for other lines), eight
+rows, the chips after the rows, a confirm's Yes and No, none without a line, a closed ask's rows, the segments (their
+size, colours, name, by line), the words and their place in `words.js`, every size scaled, `detail.js`'s wiring as
+text, and the draft of a filled checklist (one answer with a line break) through `answersSheet` and `ledgr_landing.py`
+back as the same lines, one with the escape back as its lines less the blank one, and what landed read back into the
+same rows. `test_detail.mjs`: `draftParts` on 23 checklist drafts (none, some, all, with and without words, a draft
+typed by hand, out of order, past the checklist, every near miss, the lone break, the escape), eight rows, `draftJoin`'s
+escape; compose and read back (none, some, all, a line break, past the lines, `checkAnswer`); a checklist that changed
+after the draft (fewer lines, more, reworded, one); `checklistCount` held equal to `listing.js` `checklistAnswered` over
+20 drafts and five asks; the three rules over 34 drafts and two checklists with seven heads; `askSize`'s rows (the
+numbers, the sum for two lines, a third, a line beside its field, one that wraps, eight under the ceiling, the rows'
+answers not the field's, the scale); the dialog: rows made when a checklist arrives while open, each field an `Input`
+over its state, the segments under the title in one column, the body's order, none answered, a row typed, another,
+words, a row after the words, a trailing space and an echo writing nothing, a row emptied, a line break, the escape
+and its remaking, ⌘Enter from a row and a row's ⌘ submit (a plain Enter pastes nothing), Tab and Shift-Tab through
+the ring, the limit refused and said, `detail:answer` with and without a row answered, an image's line and Remove, a
+move along the rail and back with a row left behind, the checklist changed while open (shrunk and grown back), a closed
+ask's, a candidate's and an archived record's rows, and close and reopen live (the whole draft posted and handed to the
+panel, the rows and the field as they were, the keyboard in the first empty row, nothing rewritten). `test_list.mjs`:
+the segments filled as the draft answers (one, some out of a row, all, with words, a draft typed by hand, past the
+checklist, the lone break, out of order, the escape's blank line, an answered ask), `checklistAnswered` on no
+checklist, a question and nothing.
+
+Checks changed, each because the rows replace the stub's numbered lines:
+- `test_detail.mjs` "numbered, each line whole" (`["1.", "Which night works"]`) is now "each line whole" (the line's
+  markdown) and "no number drawn";
+- `test_detail.mjs` "a free ask and a checklist (until its piece): no head" keeps its assertion (that draft has no
+  numbered first line) under words that no longer say the checklist has no splitter;
+- `test_list.mjs` "a checklist: its segments, none filled until the dialog reads its draft" keeps its assertion (that
+  ask has no draft) under "a checklist with no answer";
+- `test_body_checklist.mjs`'s stub checks (the numbers "1." to "3.", the number dim, "no word but the numbers and the
+  lines") are replaced by the rows' above; its checks of the lines' links, the chips after them, a confirm's Yes and
+  No, nothing without a line, a closed ask's chips, the scale and `detail.js`'s wiring are kept, rewritten for the rows.
+Nothing was removed without a replacement.
+
+### 29.5 Not verified
+
+Nothing is seen drawn: the rows' look, the field's 30 px against Herdr's own `Input` frame, the outline, the ticks, the
+segments under the title, the tooltips over a dialog, what VoiceOver reads for a list and its items. Not tried live:
+that a row's `Input` reports focus and blur as the textarea does (Tab's ring and ⌘Enter from a row rely on it); that
+`mod:ledgr`'s ⌘Enter reaches the dialog while a row holds the keyboard (a row's own ⌘ submit is the fallback); whether a
+paste of several lines into a row keeps its breaks (compose makes them spaces either way); that our `set_value` on a
+row fires no change that matters (the handler is written for either). `tests/run-all.sh` was not run (the lead runs it
+after the merge).

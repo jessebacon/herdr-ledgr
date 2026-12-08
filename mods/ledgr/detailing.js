@@ -7,7 +7,8 @@
 // detailSpec's for an ask), the rail (railOf, railDone), the count the
 // primary button pastes (sheetCount) and the header's tile (tileOf); and the seam by which a body owns the head of
 // the answer's draft (draftParts, draftJoin; Detail.md 13), with a choice's labels and consequences as the cards
-// read them (choiceLabels, leadsOf). Imports nothing (no herdr, no gpui, no other
+// read them (choiceLabels, leadsOf) and a checklist's answers as its rows read and write them (checklistHead,
+// checklistValues, checkAnswer, checklistCount; Detail.md 14). Imports nothing (no herdr, no gpui, no other
 // module of the mod: opener.js and attach.js load it and their tests copy it alone): it loads in Node
 // (bin/tests/test_detail.mjs) as in Herdr. Not an engine file.
 
@@ -122,8 +123,9 @@ export function leadsOf(it) {
   const out = it.leadsTo.map((l) => (typeof l === "string" ? squashed(l) : ""));
   return out.some(Boolean) ? out : null;
 }
-// The lines of its checklist (listing.js checklistOf: the non-empty strings).
-const checkLines = (it) => (isAsk(it) && Array.isArray(it.checklist) ? it.checklist.filter((l) => typeof l === "string" && l.trim()).length : 0);
+// The lines of its checklist (listing.js checklistOf: the non-empty strings), and how many.
+const checkList = (it) => (isAsk(it) && Array.isArray(it.checklist) ? it.checklist.filter((l) => typeof l === "string" && l.trim()) : []);
+const checkLines = (it) => checkList(it).length;
 
 // The body an ask is drawn with, the seam for the pieces after the frame: "checklist" (a checklist with a line),
 // "choice" (choices: listing.js choicesOf has options), else "free". Anything but an agent ask: "free".
@@ -143,11 +145,11 @@ export const fieldRows = (it) => ({ min: bodyOf(it) === "free" ? ANSWER_FIELD.fr
 // ── the answer's draft, shared by a body and the field (2026-12-08, chartr P-0007; Detail.md 13) ─────────────────
 // An ask's answer stays one draft string (the store's `draft`: what the answer sheet pastes, what the rail counts as
 // done, what the cut at LIMITS.answer and the attachment lines work on). A body may own its head: a choice's picked
-// card is the draft's first line, and the answer field shows and edits only the rest (attachment lines included).
-// draftParts(it, draft) reads a draft into {head, rest}; draftJoin(it, head, rest) makes the draft from them. Both
-// go by bodyOf(it) through SPLITTERS, one {parts, join} per body; a body with no head of its own ("free", and
-// "checklist" until its piece puts its own splitter in its entry) reads every draft as head "" and the whole draft
-// as the rest. Every splitter keeps three rules (test_detail.mjs holds them on each): draftJoin(it, "", rest) is
+// card is the draft's first line, a checklist's answered lines its first lines (checkSplit, below), and the answer
+// field shows and edits only the rest (attachment lines included). draftParts(it, draft) reads a draft into {head,
+// rest}; draftJoin(it, head, rest) makes the draft from them. Both go by bodyOf(it) through SPLITTERS, one {parts,
+// join} per body; a body with no head of its own ("free") reads every draft as head "" and the whole draft as the
+// rest. Every splitter keeps three rules (test_detail.mjs holds them on each): draftJoin(it, "", rest) is
 // rest; draftJoin(it, head, rest) of draftParts(it, d) is d, for every string d, so nothing typed by hand is lost or
 // doubled; and a head draftJoin put in comes back out of draftParts with the same rest.
 
@@ -169,8 +171,86 @@ const plainSplit = Object.freeze({
   parts: (it, d) => ({ head: "", rest: d }),
   join: (it, head, rest) => (head ? (rest ? `${head}\n${rest}` : head) : rest),
 });
-// One per body bodyOf names. The checklist's piece replaces its entry with a splitter of its own that keeps the rules.
-const SPLITTERS = Object.freeze({ choice: choiceSplit, checklist: plainSplit, free: plainSplit });
+
+// ── a checklist's answers (2026-12-08, chartr P-0008; docs/design/Asks.md 17.3, Detail.md 14) ─────────────────────
+// The answer to a checklist ask stays one draft: `1. <answer>`, `2. <answer>`, … for the lines answered, in the
+// checklist's numbering, then any other words. Its head is that block of numbered lines, what the rows' fields hold;
+// the rest is what the answer field holds.
+// A head line is exactly `<n>. <answer>`: n written without a leading zero, greater than the line before it and at
+// most the checklist's number of lines (checkLines), one space, then an answer that starts and ends with a character
+// that is not whitespace and holds no line break. The head is the longest run of head lines from the draft's first
+// line. Anything else (a line numbered past the checklist or out of order, "1.x", " 1. x", "1. x " with its space,
+// a blank line) ends the head, and what follows is the rest: a draft typed by hand that does not fit goes whole, or
+// from its first line that does not fit, into the answer field, and loses nothing.
+// Two cases keep draftJoin(draftParts(d)) === d for every string d:
+// - a head followed by a line break and nothing ("1. 41 GB\n") is no head: read as one it would come back without
+//   the break (as a choice's "Yes\n");
+// - the escape: when the rest's first line that is not blank would itself read as the head's next line ("3. …"
+//   typed in the answer field after the rows' "1. …"), join puts one blank line between the head and the rest, and
+//   parts takes that one blank line out again. So a head put in comes back out with exactly its rest, whatever was
+//   typed. The blank line is the draft's alone: the answer sheet leaves blank lines out (confluence.js answerLines).
+const CHECK_LINE = /^([1-9]\d*)\. (\S(?:.*\S)?)$/;
+// {n, answer} when `line` is a head line after number `after` in a checklist of `of` lines; else null.
+const headLine = (line, after, of) => {
+  const m = CHECK_LINE.exec(line);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return n > after && n <= of ? { n, answer: m[2] } : null;
+};
+// The head lines from the top of `lines`: {k, last}, k how many, last the last one's number (0: none).
+const headRun = (lines, of) => {
+  let k = 0, last = 0;
+  for (; k < lines.length; k++) { const h = headLine(lines[k], last, of); if (!h) break; last = h.n; }
+  return { k, last };
+};
+// Whether `text`'s first line that is not blank would read as a head line after number `last`.
+const continuesHead = (text, last, of) => Boolean(headLine(String(text).replace(/^\n+/, "").split("\n")[0], last, of));
+const checkSplit = Object.freeze({
+  parts(it, d) {
+    const of = checkLines(it), lines = d.split("\n"), { k, last } = headRun(lines, of);
+    if (!k) return { head: "", rest: d };
+    const head = lines.slice(0, k).join("\n");
+    if (k === lines.length) return { head, rest: "" };
+    const after = lines.slice(k).join("\n");
+    if (after === "") return { head: "", rest: d };
+    if (after.startsWith("\n") && continuesHead(after, last, of)) return { head, rest: after.slice(1) };
+    return { head, rest: after };
+  },
+  join(it, head, rest) {
+    if (!head) return rest;
+    if (!rest) return head;
+    const of = checkLines(it), { last } = headRun(head.split("\n"), of);
+    return continuesHead(rest, last, of) ? `${head}\n\n${rest}` : `${head}\n${rest}`;
+  },
+});
+// A field's text as a line's answer: every line break, with the whitespace around it, one space; the ends trimmed.
+// "" is a line not answered.
+// The breaks: CR, LF and the two Unicode line terminators (U+2028, U+2029), which a regex's "." does not cross either.
+const BREAKS = new RegExp(`\\s*[\\r\\n${String.fromCharCode(0x2028, 0x2029)}]+\\s*`, "g");
+export const checkAnswer = (v) => String(v ?? "").replace(BREAKS, " ").trim();
+// The head the rows' fields make ("compose"): values, one per line of the ask's checklist in order (a missing or
+// blank one is a line not answered), each read by checkAnswer; `<n>. <answer>` for each line answered. Always a head
+// checkSplit reads back whole.
+export function checklistHead(it, values) {
+  const of = checkLines(it), v = Array.isArray(values) ? values : [], out = [];
+  for (let i = 0; i < of; i++) { const a = checkAnswer(v[i]); if (a) out.push(`${i + 1}. ${a}`); }
+  return out.join("\n");
+}
+// The rows' values a head holds ("read back"): one per line of the ask's checklist, "" for a line not answered. Read
+// from the head's top as checkSplit reads it: checklistHead(it, checklistValues(it, h)) === h for every head h
+// draftParts gives. A whole draft: pass draftParts(it, draft).head.
+export function checklistValues(it, head) {
+  const of = checkLines(it), out = Array(of).fill("");
+  let last = 0;
+  for (const line of String(head ?? "").split("\n")) { const h = headLine(line, last, of); if (!h) break; out[h.n - 1] = h.answer; last = h.n; }
+  return out;
+}
+// How many of an ask's checklist lines its draft answers (the dialog's segments under the title read the head it holds;
+// the panel's row reads the stored draft: listing.js checklistAnswered, a copy test_detail.mjs holds equal to this).
+export const checklistCount = (it, draft) => checklistValues(it, draftParts(it, draft).head).filter(Boolean).length;
+
+// One per body bodyOf names.
+const SPLITTERS = Object.freeze({ choice: choiceSplit, checklist: checkSplit, free: plainSplit });
 const splitterOf = (it) => SPLITTERS[bodyOf(it)] ?? plainSplit;
 
 // {head, rest} of an ask's draft (a string; anything else reads as ""): head what its body owns ("" for none), rest
@@ -184,17 +264,21 @@ export const draftJoin = (it, head, rest) => splitterOf(it).join(it, String(head
 // and ceil: the least and the most height (a script cannot read the window's size, so the most is a number that fits
 // a laptop's window); guess: the height when the opener gives no ask. The rest are the estimate's parts at text scale
 // 1, in px (Detail.md 10.6): head, the header's padding and the gap under it; title, one line of the title (two at
-// most, titleChars to a line); foot, the footer; pad, the body's padding; gap, between the body's parts; explain, a
-// line of the agent's explanation (explainChars to a line); quote, the quote line; line, a line of the checklist
-// (lineChars to a line); chips, a row of option chips (chipsPerRow to a row; a checklist's, beside its lines); a
+// most, titleChars to a line); segs, a checklist's segments under the title and the gap above them (Detail.md 14);
+// foot, the footer; pad, the body's padding; gap, between the body's parts; explain, a line of the agent's explanation
+// (explainChars to a line); quote, the quote line; a checklist's rows (Detail.md 14) in their box (rowBox, its line
+// above and below), rowSep apart (the line between two rows), each rowPad (its padding, above and below) plus the
+// taller of its field (rowField) and its line's text (rowLine a line, rowChars to a line beside the mark and the
+// 220 px field); chips, a row of option chips (chipsPerRow to a row; a checklist's, after its rows); a
 // choice's cards (Detail.md 13), two to a row (cardsPerRow) cardsGap apart: a card's padding and border, both sides
 // told (cardPad), its label's lines (cardLabel, cardLabelChars to a line beside the star and the tick), then, when it
 // has a consequence, the gap under the label (cardGap) and the consequence's lines (cardLine, cardLineChars to a line),
 // a row as tall as its taller card; field, the answer field at one row, and
 // fieldRow, each row more (fieldChars to a row of what it shows: the draft less a picked card's line); result, what an
 // ask that takes no answer shows instead (an unconfirmed ask's words, a closed one's result, an archived one's).
-export const FRAME = { width: 860, rail: 248, floor: 430, ceil: 720, guess: 600, head: 34, title: 24, titleChars: 52, foot: 56,
-  pad: 24, gap: 12, explain: 21, explainChars: 76, quote: 32, line: 21, lineChars: 76, chips: 30, chipsPerRow: 4,
+export const FRAME = { width: 860, rail: 248, floor: 430, ceil: 720, guess: 600, head: 34, title: 24, titleChars: 52, segs: 12, foot: 56,
+  pad: 24, gap: 12, explain: 21, explainChars: 76, quote: 32, rowBox: 2, rowSep: 1, rowPad: 20, rowField: 30, rowLine: 21, rowChars: 36,
+  chips: 30, chipsPerRow: 4,
   cardsPerRow: 2, cardsGap: 12, cardPad: 30, cardLabel: 20, cardLabelChars: 24, cardGap: 6, cardLine: 18, cardLineChars: 36,
   field: 36, fieldRow: 21, fieldChars: 70, result: 54 };
 
@@ -215,9 +299,9 @@ function cardsHeight(it, s) {
   return h;
 }
 
-// An ask's frame, {width, height} in px (detailSpec): the header with its title's lines (one or two), the body's
-// parts as Detail.md 10 and 13 draw them (the explanation's lines, the quote line, the checklist's lines, a choice's
-// cards or a checklist's option chips, the answer field at the rows what it shows takes, between fieldRows' least and
+// An ask's frame, {width, height} in px (detailSpec): the header with its title's lines (one or two) and a checklist's
+// segments, the body's parts as Detail.md 10, 13 and 14 draw them (the explanation's lines, the quote line, a
+// checklist's rows, a choice's cards or a checklist's option chips, the answer field at the rows what it shows takes, between fieldRows' least and
 // most, for an ask that takes an answer, else what says why not), and the footer; every text height at the text
 // scale. Between FRAME.floor and FRAME.ceil: a taller body scrolls (the whole reply, opened from the quote line, is not
 // counted). No ask: the guess.
@@ -230,7 +314,10 @@ export function askSize(it, { scale = 1 } = {}) {
   const parts = [];
   if (summary) parts.push(px(F.explain) * linesOf(summary, F.explainChars));
   parts.push(px(F.quote));
-  if (checkLines(it)) parts.push(px(F.line) * it.checklist.filter((l) => typeof l === "string" && l.trim()).reduce((n, l) => n + linesOf(l, F.lineChars), 0));
+  // A checklist's rows (Detail.md 14): each as tall as the taller of its field and its line's text.
+  const rows = checkList(it);
+  if (rows.length) parts.push(F.rowBox + F.rowSep * (rows.length - 1)
+    + rows.reduce((h, l) => h + F.rowPad + Math.max(px(F.rowField), px(F.rowLine) * linesOf(l, F.rowChars)), 0));
   if (bodyOf(it) === "choice") parts.push(cardsHeight(it, s));
   else if (hasChoices(it)) {
     const n = Array.isArray(it.options) && it.options.length ? it.options.length : 2;
@@ -242,7 +329,7 @@ export function askSize(it, { scale = 1 } = {}) {
     parts.push(px(F.field) + (Math.min(rows.max, Math.max(rows.min, drafted)) - 1) * px(F.fieldRow));
   } else parts.push(px(F.result));
   const body = F.pad + parts.reduce((a, b) => a + b, 0) + F.gap * (parts.length - 1);
-  const h = F.head + title * px(F.title) + body + F.foot;
+  const h = F.head + title * px(F.title) + (rows.length ? F.segs : 0) + body + F.foot;
   return { width: F.width, height: Math.round(Math.min(F.ceil, Math.max(F.floor, h))) };
 }
 

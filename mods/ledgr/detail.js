@@ -34,8 +34,10 @@
 // and the footer described above.
 // An ask's body (2026-12-08, chartr P-0006; Detail.md 10), with no section label: the agent's explanation (its
 // `summary`, whole), its quote in one line whose chevron opens the whole reply under it (the passage marked, Go to
-// anchor and the Copy actions there), the body detailing.js bodyOf names (a choice's options, body-choice.js; a
-// checklist's lines, body-checklist.js), and the answer field ("Add to your answer": today's answer box, growing with
+// anchor and the Copy actions there), the body detailing.js bodyOf names (a choice's cards, body-choice.js; a
+// checklist's rows, body-checklist.js: a field a line, kept here, makeRows, each change the draft's numbered head,
+// the segments under the title, Tab through the rows to the answer field; Detail.md 14), and the answer field ("Add
+// to your answer": today's answer box, growing with
 // its text from one row, three for a free ask, to eight; its note icon's tooltip says what the hint under the box
 // said). An image in the answer (2026-11-23, attach.js): a file dropped on the field (dropOnAnswer: copied into
 // ledgr-data/attachments/ by fs), an image's path that a paste or a drop puts into it whole (pathsIn), or the
@@ -91,14 +93,15 @@ import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, s
   copiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
   restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
   unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords, FRAME_WORDS, FRAME_KEYS, frameTip, COPY_TEXT, tileWords,
-  railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE, BODY_WORDS, pickNoRoom } from "./words.js";
-import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine } from "./listing.js";
+  railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE, BODY_WORDS, pickNoRoom, checkNoRoom } from "./words.js";
+import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine, checklistOf } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
-  ACTION_STATES, strayBreak, RESTORE_WAIT_MS, railOf, sheetCount, tileOf, bodyOf, fieldRows, draftParts, draftJoin } from "./detailing.js";
+  ACTION_STATES, strayBreak, RESTORE_WAIT_MS, railOf, sheetCount, tileOf, bodyOf, fieldRows, draftParts, draftJoin, checklistHead, checklistValues,
+  checkAnswer } from "./detailing.js";
 import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, answerBox, confirmBox,
   branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail, quoteLine } from "./views.js";
 import { choiceBody } from "./body-choice.js";
-import { checklistBody } from "./body-checklist.js";
+import { checklistBody, checklistSegments } from "./body-checklist.js";
 import { parseLink, resolvePath, isRelative, shownPath, editorOf, openerArgv } from "./links.js";
 import { openPath, revealPath, gitToplevel, statAt, clipboardImage } from "./opener.js";
 import { ATTACH, attachDir, attachName, attachLines, withAttach, withoutAttach, isOurs, baseName, extOf, appRelative, sizeWords, copyIn, prepareSlot,
@@ -131,6 +134,9 @@ const answerable = (it) => !isClosed(it) && !isUnconfirmed(it);
 // The body an ask is drawn with, by detailing.js bodyOf (2026-12-08, chartr P-0006; Detail.md 10.5): each file exports
 // one function that returns the body's elements; a free ask has none (its answer field is the whole answer).
 const BODIES = Object.freeze({ choice: choiceBody, checklist: checklistBody });
+// What a body draws under the ask's title (2026-12-08, chartr P-0008; Detail.md 14): a checklist's segments, one a line,
+// filled as its rows are (body-checklist.js checklistSegments). askHead draws the one bodyOf names, if any.
+const BODY_HEADS = Object.freeze({ checklist: checklistSegments });
 
 export class Detail extends Reader {
   constructor(view, cx) {
@@ -163,6 +169,10 @@ export class Detail extends Reader {
     // body owns of it (a choice's picked card), "" for none. The draft is always draftJoin(it, fieldHead, the field's
     // text); set with the field (makeAnswer), by a pick (setHead) and by a whole draft written (setDraft).
     this.fieldHead = "";
+    // A checklist's rows (2026-12-08, chartr P-0008; Detail.md 14): {id, key (its lines as made for), made (the ask's
+    // shape the rows compose against), fields (one InputState a line)}, made with the answer field (makeRows), never in
+    // render; null for an ask with no checklist.
+    this.checkRows = null;
     // The ask's whole reply, opened under its quote line (2026-12-08, Detail.md 10.3): closed on open and on every
     // move to another record (retarget).
     this.replyOpen = false;
@@ -358,7 +368,7 @@ export class Detail extends Reader {
       let field = inp.value(), v = draftJoin(cur, this.fieldHead, field);
       if (v.length > LIMITS.answer) {
         const c = cutDraft(v, LIMITS.answer), sp = this.splitDraft(cur, c.text);
-        this.fieldHead = sp.head; field = sp.rest; v = draftJoin(cur, sp.head, field); inp.set_value(field);
+        this.fieldHead = sp.head; field = sp.rest; v = draftJoin(cur, sp.head, field); inp.set_value(field); this.syncRows(cur);
         this.flash = c.dropped ? ANSWER_CUT_IMAGE : ANSWER_CUT; cx.notify();
       }
       const before = String(this.viewStore().item(id)?.draft ?? "");
@@ -379,6 +389,73 @@ export class Detail extends Reader {
     this.answerFor = id;
     this.fieldHead = parts.head;
     this.typed = null;
+    this.makeRows(it);
+  }
+
+  // A checklist's rows (2026-12-08, chartr P-0008; body-checklist.js, Detail.md 14), made with the answer field (never
+  // in render): one InputState a line, with no placeholder, each holding that line's answer as the draft's head has it
+  // (detailing.js checklistValues of fieldHead). A change makes the head from every row (checklistHead) and writes it
+  // with setHead, the answer field's text kept after it; a head that would take the draft past LIMITS.answer is refused
+  // (the status line says so) and that row goes back to what the head holds. A change from a row a move or a remaking
+  // left behind, from rows that take no typing now (a candidate, a closed ask, a checklist declared again while the
+  // dialog is open: checkFields; render makes them anew, rowsStale), or one that changes no head (a set_value of ours
+  // echoing back, a space at a line's end), writes nothing. ⌘ with Enter in a row pastes the turn's answers, as the
+  // answer field's own submit does.
+  makeRows(it) {
+    this.checkRows = null;
+    const lines = checklistOf(it);
+    if (bodyOf(it) !== "checklist" || !lines.length) return;
+    const id = it.id, made = { direction: it.direction, checklist: [...lines] }, values = checklistValues(made, this.fieldHead);
+    const rows = { id, key: lines.join("\n"), made, fields: [] };
+    rows.fields = lines.map((_l, i) => {
+      const inp = InputState.new({ value: values[i] ?? "" });
+      inp.on("change", (_e, cx) => {
+        const cur = this.viewStore().item(id) ?? it;
+        if (this.checkRows !== rows || !this.checkFields(cur)) return;
+        const head = checklistHead(made, rows.fields.map((f) => f.value()));
+        if (head === this.fieldHead) return;
+        if (!this.setHead(cur, head, cx)) inp.set_value(checklistValues(made, this.fieldHead)[i] ?? "");
+      });
+      inp.on("submit", (e, cx) => { if (e?.secondary) this.pasteSheet(id, cx); });
+      this.track(inp);
+      return inp;
+    });
+    this.checkRows = rows;
+  }
+
+  // The rows' InputStates for checklistBody when they take typing (the answer field is drawn: an open, live ask whose
+  // session is known; not a candidate, a closed ask or an archived record) and were made for the lines the ask has
+  // now; else null (the body draws the answers in fields that take no typing).
+  checkFields(it) {
+    const rows = this.checkRows;
+    if (!it || !rows || rows.id !== it.id || this.answerFor !== it.id || !this.answer) return null;
+    if (!answerable(it) || it.archiveFile || rows.key !== checklistOf(it).join("\n")) return null;
+    return this.viewStore().d.sessions[it.anchor?.sessionId] ? rows.fields : null;
+  }
+
+  // The rows shown what the head holds now, after the head changed by a whole draft (setDraft: an image's line, a chip,
+  // detail:answer) or the cut: a row is set only when its answer differs (checkAnswer), so a row typed in keeps its
+  // text and its caret.
+  syncRows(it) {
+    const rows = this.checkRows;
+    if (!rows || rows.id !== it?.id) return;
+    const values = checklistValues(rows.made, this.fieldHead);
+    rows.fields.forEach((f, i) => { const v = values[i] ?? ""; if (checkAnswer(f.value()) !== v) f.set_value(v); });
+  }
+
+  // A checklist ask whose rows are missing or were made for other lines (the agent declared it again while the dialog
+  // is open): render makes the field and the rows anew from the draft (makeAnswer, from a timer).
+  rowsStale(it) {
+    if (!it || this.answerFor !== it.id || !this.answer || bodyOf(it) !== "checklist") return false;
+    return this.checkRows?.id !== it.id || this.checkRows.key !== checklistOf(it).join("\n");
+  }
+
+  // The row to type in first (the one the body outlines): the first whose answer is empty, while the rows take typing.
+  nextRow(it) {
+    const fields = this.checkFields(it);
+    if (!fields) return null;
+    const i = checklistValues(it, this.fieldHead).findIndex((v) => !v);
+    return i >= 0 ? fields[i] ?? null : null;
   }
 
   // A whole draft split for the answer field (Detail.md 13): the head the field follows now kept when the draft still
@@ -786,7 +863,8 @@ export class Detail extends Reader {
     return `${which === "defer" ? "defer" : "more"}-${r.x.id}`;
   }
 
-  // The keyboard on open (2.7): the note or the Conclude text when opened on them, an open ask's answer,
+  // The keyboard on open (2.7): the note or the Conclude text when opened on them, an open ask's answer (a
+  // checklist's: its first empty row, the one the body outlines, Detail.md 14; all filled, the answer field),
   // else the dialog itself. Once now and once after 400 ms (as the capture box does), unless a field of
   // the dialog has it by then.
   focusFirst(cx) {
@@ -794,7 +872,7 @@ export class Detail extends Reader {
       if (this.released) return;
       if (late && (this.fieldOn || this.keys.is_focused())) return;
       const st = this.viewStore(), r = this.resolve(st);
-      const field = this.note?.input ?? this.conclude?.input ?? (r?.kind === "ask" && answerable(r.x) && this.answerFor === r.x.id ? this.answer : null);
+      const field = this.note?.input ?? this.conclude?.input ?? (r?.kind === "ask" && answerable(r.x) && this.answerFor === r.x.id ? this.nextRow(r.x) ?? this.answer : null);
       try { (field ?? this.keys).focus(); } catch { /* clicks still work */ }
     };
     cx.timer.after(0, () => pick(false));
@@ -960,9 +1038,9 @@ export class Detail extends Reader {
     return brs.find((b) => b.status === "rejoined" && !b.closedAt) ?? null;
   }
 
-  // Tab / Shift-Tab: the next or previous field of the dialog (the answer, the note, the Conclude text,
-  // then the dialog itself), only while the dialog or one of its fields holds the keyboard, so a Tab in a
-  // capture box opened on top is never taken.
+  // Tab / Shift-Tab: the next or previous field of the dialog (a checklist's rows, the answer, the note, the
+  // Conclude text, then the dialog itself), only while the dialog or one of its fields holds the keyboard, so a
+  // Tab in a capture box opened on top is never taken.
   tabField(d, cx) {
     const st = this.viewStore(), r = this.resolve(st);
     const fields = this.fieldsOf(r);
@@ -974,9 +1052,11 @@ export class Detail extends Reader {
     cx.timer.after(0, () => { try { next.focus(); } catch { /* a click still reaches it */ } });
   }
 
-  // The dialog's fields for record r: the open ask's answer, the pin note, the Conclude text.
+  // The dialog's fields for record r: the open ask's checklist rows (when they take typing: checkFields) and its
+  // answer, the pin note, the Conclude text.
   fieldsOf(r) {
-    return [r?.kind === "ask" && answerable(r.x) && this.answerFor === r.x.id ? this.answer : null, this.note?.input ?? null, this.conclude?.input ?? null].filter(Boolean);
+    const ask = r?.kind === "ask" && answerable(r.x) && this.answerFor === r.x.id;
+    return [...(ask ? this.checkFields(r.x) ?? [] : []), ask ? this.answer : null, this.note?.input ?? null, this.conclude?.input ?? null].filter(Boolean);
   }
 
   // The dialog, or one of its fields, holds the keyboard (a field reported focus more recently than blur).
@@ -996,7 +1076,7 @@ export class Detail extends Reader {
     const was = this.resolve(this.viewStore());
     if (was?.kind === "pin") this.saveNote(was.x, cx);
     this.target = { kind, id, session: session ?? this.target?.session ?? null, archived: archived ?? null };
-    this.answer = null; this.answerFor = null; this.fieldHead = ""; this.typed = null; this.note = null; this.confirm = null; this.conclude = null; this.closeAsk = null;
+    this.answer = null; this.answerFor = null; this.fieldHead = ""; this.checkRows = null; this.typed = null; this.note = null; this.confirm = null; this.conclude = null; this.closeAsk = null;
     this.pinDel = null; this.whole = false; this.replyOpen = false; this.dd = null; this.scrolledTo = null; this.fieldOn = null; this.linkHit = null; this.reopening = null;
     if (archived && this.arch?.sid !== this.target.session) this.archiveFor(this.target.session, cx, true);
     // An ask's body opens at its top (the frame's review fix 1, 2026-12-08): the body keeps one scroll handle, so the
@@ -1113,6 +1193,7 @@ export class Detail extends Reader {
       const sp = this.splitDraft(it, text);
       this.fieldHead = sp.head;
       this.answer.set_value(sp.rest);
+      this.syncRows(it);
     }
     cx.notify();
   }
@@ -1139,11 +1220,11 @@ export class Detail extends Reader {
 
   // The draft with a new head and the field's text kept (draftJoin): the field's own text when the field is this ask's,
   // else the rest of its draft. A draft that would pass LIMITS.answer is not written and the status line says so, so a
-  // pick never cuts what was typed. true when it was written.
+  // pick never cuts what was typed (a checklist's row: its own words, checkNoRoom). true when it was written.
   setHead(it, head, cx) {
     const mine = this.answerFor === it.id && this.answer;
     const rest = mine ? this.answer.value() : draftParts(it, it.draft ?? "").rest, text = draftJoin(it, head, rest);
-    if (text.length > LIMITS.answer) { this.flash = pickNoRoom(head, thousands(LIMITS.answer)); cx.notify(); return false; }
+    if (text.length > LIMITS.answer) { this.flash = bodyOf(it) === "checklist" ? checkNoRoom(thousands(LIMITS.answer)) : pickNoRoom(head, thousands(LIMITS.answer)); cx.notify(); return false; }
     if (mine) this.fieldHead = head;
     this.typeDraft(it.id, text, cx);
     cx.notify();
@@ -1722,6 +1803,14 @@ export class Detail extends Reader {
     // (askParts, Detail.md 10); the rest as before.
     const busy_ = this.closing || this.pastePending();
     if (r.kind === "ask") {
+      // A checklist whose lines changed under its rows (rowsStale): the field and the rows made anew from the draft, in
+      // a timer (never in render); the rows meanwhile take no typing (checkFields).
+      if (!r.archived && this.rowsStale(r.x)) cx.timer.after(0, (cx) => {
+        const now = this.resolve(this.viewStore());
+        if (this.released || now?.kind !== "ask" || now.archived || !this.rowsStale(now.x)) return;
+        this.makeAnswer(now.x);
+        cx.notify();
+      });
       const body = this.askParts(t, st, r);
       // Its reply opened under the quote line: the marked passage scrolled into view once per open view (toggleReply
       // clears the mark); closed, the body opens at its top (the frame's review fix 1), scrolled to nothing.
@@ -1917,15 +2006,17 @@ export class Detail extends Reader {
   // the person; its tooltip and name the level, the kind, the handle, the turn and the origin), the ask's text as the
   // title (markdown, selectable, its links opening as the old TEXT section's did; at most two lines: the box is cut at
   // two of its lines and, when the text is taller, a "…" covers the end of the second and the box's tooltip is the text
-  // whole: noteTitle), and close.
+  // whole: noteTitle), and close. Under the title, what the body draws there (BODY_HEADS: a checklist's segments,
+  // 2026-12-08, Detail.md 14): the title and it in one column, 8 px apart; any other ask's header is as before.
   askHead(t, st, r) {
     const it = r.x, id = it.id, L = t.ts(24), level = shownLevel(it);
     const waiting = !r.archived && !isClosed(it) && !isUnconfirmed(it) && !isSuggestion(it, st.threshold);
     const tip = tileWords({ level, kind: it.kind, handle: it.handle, turn: it.anchor?.turn, origin: it.origin });
     const cut = this.titleCut(id);
+    const under = BODY_HEADS[bodyOf(it)]?.(this, t, it) ?? null;
     const text = readable(t, `dt-text-${id}`, it.text ?? "", { size: 18, onLink: this.linkFn })
       .on_size_change((size, cx) => this.noteTitle(id, "text", size?.height, cx));
-    const title = div().id(`dt-title-${id}`).relative().flex_1().min_w(0).mt(2).max_h(2 * L).overflow_hidden()
+    const title = div().id(`dt-title-${id}`).relative().when(!under, (el) => el.flex_1()).when(Boolean(under), (el) => el.w_full()).min_w(0).mt(2).max_h(2 * L).overflow_hidden()
       .line_height(`${L}px`).text_size(t.ts(18)).font_semibold()
       .on_size_change((size, cx) => this.noteTitle(id, "box", size?.height, cx))
       .when(cut, (el) => el.tooltip(squash(it.text)))
@@ -1933,7 +2024,7 @@ export class Detail extends Reader {
       .when(cut, (el) => el.child(div().id(`dt-title-more-${id}`).absolute().right(0).bottom(0).h(L).pl(12).bg(t.popover).text_size(t.ts(18)).child("…")));
     return h_flex().id("dt-head").flex_none().w_full().pt(20).pb(2).px(24).gap(12).items_start()
       .child(askTile(t, `dt-tile-${id}`, tileOf({ kind: it.kind, level, waiting }), tip))
-      .child(title)
+      .child(under ? v_flex().id(`dt-title-col-${id}`).flex_1().min_w(0).gap(8).child(title).child(under) : title)
       .child(iconButton(t, "dt-esc", "close", () => { this.closedBy = "esc"; this.close(); }, { bare: true, word: FRAME_WORDS.close, tip: frameTip("close") }));
   }
 

@@ -1146,7 +1146,7 @@ export class Panel extends Reader {
   // outline in the blocked colour, the diamond and the request on at most ROW.cardLines lines (cut by height, a
   // measured "…" over the end of the last: noteCut, rowCut, as the dialog's title is cut); "line": the marker in its
   // level's colour and the request on one line, cut with an ellipsis. Under the request a checklist's segments
-  // (m.bar: none filled until the dialog reads a checklist's draft). At the right the tick (m.tick: an answer typed,
+  // (m.bar: as many filled as its draft answers, listing.js checklistAnswered). At the right the tick (m.tick: an answer typed,
   // picked or sent; views.js icon "done" in the done colour, its tooltip and name its words) and, on the hovered or
   // cursor row, Done as an icon (views.js iconButton, "Done" its name and tooltip). The handle, pill and state word
   // are not drawn: the row's tooltip (m.tip) opens with them in words, and its accessible name (m.name) is the
