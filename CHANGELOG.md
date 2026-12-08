@@ -30,7 +30,10 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
   keystrokes 1,200, nav 364, list 737, detail 1,898, settings 956, seams 240, MCP 342 (322), the corpus 51 of 51 at 14,
   the installer's test 395, `herdr-app check` of both mods passing. Not installed; nothing of it seen drawn.
 - No builder's chartr report is in the repository: Claude Code refuses a subagent's write of a report file. Each
-  builder returned its report as text; how it is recorded is asked of the owner, and no piece is closed meanwhile.
+  builder returned its report as text. Asked how to record them, the owner first asked why a chartr file was being
+  written at all ("that's for the chartr mod to manage"), then chose "Turn reports off in this repo": `chartr.toml`
+  `layers = []` (27ef26a), a piece closes on its merge, and the first two are closed (27ef26a). chartr's own skill
+  text has the builder write that file; a way for chartr to take a report itself would be a change in chartr.
 
 ### 3ec8135: a confirm that names no options is answered Yes or No
 
