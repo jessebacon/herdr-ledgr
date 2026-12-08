@@ -34,6 +34,14 @@ const DAY = 86400e3, HOUR = 3600e3;
 // dialog's WHAT TO DO and the row's tooltip read it here.
 export const summaryOf = (it) => (isAgentAsk(it) && typeof it.summary === "string" ? it.summary.trim() : "");
 
+// An agent ask's checklist (2026-12-08, docs/design/Asks.md 17; store.js checklistOf kept it): its lines, each a
+// non-empty string, trimmed; none for anything else. todoOf: what the dialog's WHAT TO DO shows, the summary and
+// then the lines as a numbered list. The summary need not repeat the lines (Asks.md 17), so until the checklist has
+// rows of its own in the dialog this is the only place the person sees them.
+export const checklistOf = (it) => (isAgentAsk(it) && Array.isArray(it.checklist)
+  ? it.checklist.filter((l) => typeof l === "string" && l.trim()).map((l) => l.trim()) : []);
+export const todoOf = (it) => [summaryOf(it), checklistOf(it).map((l, i) => `${i + 1}. ${l}`).join("\n")].filter(Boolean).join("\n\n");
+
 // An ask's choices (2026-12-08, docs/design/Asks-UX.md 5.3), the one reading of them: the dialog's option chips
 // draw them and its pick commands index them, and the dialog's cards and the sidebar's chips are to read the
 // same. {options, recommended, implied}: an agent ask's own options, as stored, with its recommendation when that

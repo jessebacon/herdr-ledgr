@@ -791,6 +791,15 @@ try {
     A.ok(texts(UI().ids.get(`dt-sec-todo-${id}`)).includes("WHAT TO DO"), "the section's title");
     const md = UI().md.get(`dt-todo-${id}`);
     A.ok(md.includes("**Thursday**") && md.includes("](https://ledgr.invalid/path/"), "the summary as markdown, its path linkified as the text's are");
+    // A checklist's lines follow the summary as a numbered list (2026-12-08, listing.js todoOf): the summary need not repeat them.
+    A.ok(!/\n1\. /.test(md), "no checklist: no numbered lines after the summary");
+    it.checklist = ["Which night works", "Who signs it off"];
+    draw(d, cx);
+    { const md2 = UI().md.get(`dt-todo-${id}`);
+      A.ok(md2.includes("**Thursday**") && md2.includes("1. Which night works") && md2.includes("2. Who signs it off"), "WHAT TO DO: the summary, then the checklist's lines numbered");
+      A.ok(md2.indexOf("**Thursday**") < md2.indexOf("1. Which night works"), "the lines come after the summary"); }
+    delete it.checklist;
+    draw(d, cx);
     const tv = UI().ids.get(`dt-todo-${id}-box`)?._kids?.[0];
     A.equal(tv?._selectable, true, "selectable"); A.ok(tv?._h?.on_link_click, "its links take clicks (openLink)");
     click(`dt-cp-todo-${id}`, cx); A.equal(cx.clip, SUM, "Copy: the summary as stored"); A.equal(d.flash, W.copiedWords("What to do", SUM.length));

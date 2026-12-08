@@ -79,7 +79,7 @@ import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, s
   copiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
   restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
   unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords } from "./words.js";
-import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf } from "./listing.js";
+import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, todoOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
   ACTION_STATES, strayBreak, RESTORE_WAIT_MS, answerFrame, answerMinFrame, answerRows } from "./detailing.js";
 import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, optionChips, answerBox, confirmBox,
@@ -1821,7 +1821,8 @@ export class Detail extends Reader {
       { extra: this.copyChip(t, `dt-cp-quote-${it.id}`, quote, "The quote") }) : null;
     let box = null;
     if (ask) {
-      const todo = summaryOf(it);
+      // The summary, then the checklist's lines as a numbered list (listing.js todoOf, Asks.md 17).
+      const todo = todoOf(it);
       if (todo) above.push(section(t, `dt-sec-todo-${it.id}`, "WHAT TO DO",
         div().id(`dt-todo-edge-${it.id}`).w_full().min_w(0).pl(8).border_l(2).border_color(t.accent)
           .child(readable(t, `dt-todo-${it.id}`, todo, { mode, size: 12.5, onLink })),

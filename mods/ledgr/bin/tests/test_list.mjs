@@ -250,7 +250,17 @@ try {
     A.ok(!M("question", q("Q2", { text: "Why?", summary: "not for a question" })).tip.includes("What to do"), "a question: no summary line");
     A.ok(M("ask", ask("A5", { summary: "Archived too", archiveFile: "items-1-abcdef.jsonl", status: "resolved" })).tip.includes("What to do: Archived too"), "an archived ask's tooltip has it too");
     A.equal(LS.summaryOf(ask("A5", { summary: "  x \n" })), "x"); A.equal(LS.summaryOf(ask("A5")), ""); A.equal(LS.summaryOf(ask("A5", { summary: 7 })), "", "not a string: none");
-    A.equal(LS.summaryOf(q("Q2", { summary: "x" })), "", "summaryOf: agent asks only"); A.equal(LS.summaryOf(null), ""); }
+    A.equal(LS.summaryOf(q("Q2", { summary: "x" })), "", "summaryOf: agent asks only"); A.equal(LS.summaryOf(null), "");
+    // The checklist's lines and what WHAT TO DO shows (2026-12-08, Asks.md 17).
+    const CL = ["The oven's top temperature", "  Its inner width in cm ", "", 7, "Gas or electric"];
+    A.deepEqual(LS.checklistOf(ask("A5", { checklist: CL })), ["The oven's top temperature", "Its inner width in cm", "Gas or electric"], "checklistOf: strings, trimmed, blanks and others out");
+    A.deepEqual(LS.checklistOf(ask("A5")), []); A.deepEqual(LS.checklistOf(ask("A5", { checklist: "x" })), [], "not a list: none");
+    A.deepEqual(LS.checklistOf(q("Q2", { checklist: ["a", "b"] })), [], "checklistOf: agent asks only"); A.deepEqual(LS.checklistOf(null), []);
+    A.equal(LS.todoOf(ask("A5", { summary: "Three facts about your oven.", checklist: CL })),
+      "Three facts about your oven.\n\n1. The oven's top temperature\n2. Its inner width in cm\n3. Gas or electric", "todoOf: the summary, a blank line, the lines numbered");
+    A.equal(LS.todoOf(ask("A5", { summary: " x " })), "x", "todoOf: no checklist, the summary alone");
+    A.equal(LS.todoOf(ask("A5", { checklist: ["a", "b"] })), "1. a\n2. b", "todoOf: no summary, the lines alone");
+    A.equal(LS.todoOf(ask("A5")), "", "todoOf: neither, nothing"); A.equal(LS.todoOf(q("Q2", { summary: "x", checklist: ["a", "b"] })), ""); }
   // pins
   m = M("pin", pins["pn_test-pin-0001"]);
   A.equal(m.key, "pin:pn_test-pin-0001"); A.equal(m.kind, "pin"); A.equal(m.handle, "Pin 1"); A.equal(m.pill, null); A.equal(m.text, "Pinned passage P1");
