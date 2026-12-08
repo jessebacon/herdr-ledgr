@@ -26,10 +26,14 @@
 // under its questions (one line each, with their live word from Herdr), and ledgr.branch, conclude,
 // ask-conclusion, copy-confluence and close-branch open the dialog in that state. The session menu
 // nests branch sessions under their parent and offers Forget for sessions whose terminal is gone.
-// "Paste N answers" (a turn group's sheet line) stages the answer sheet through
-// Reader.stage (the clipboard, the pane focused, `terminal.paste` once Herdr reports that pane
-// focused; never Enter). ui.pasteIntoPrompt false: clipboard plus focus only (words.js stageLabels).
-// Severity: asks below extract.threshold (config.json) sit in a folded "below threshold (N)" line at
+// The paste block (2026-12-08, chartr P-0013; docs/design/Detail.md 12) under a turn's asks: a thin bar (how many
+// of the turn's cards and lines are answered, said by its tooltip and name) and the dialog rail's own button,
+// "Paste N" with its keycap, which stages the answer sheet through Reader.stage (the clipboard, the pane
+// focused, `terminal.paste` once Herdr reports that pane focused; never Enter); no words beside it. ⌘Enter while
+// the list holds the keyboard does the same for the cursor's turn. ui.pasteIntoPrompt false: "Copy N",
+// clipboard plus focus only (words.js stageLabels).
+// Severity: asks below extract.threshold (config.json; set in the settings dialog, the one place since chartr
+// P-0013) sit in a folded "below threshold (N)" line at
 // the bottom of their turn group, uncounted, each with Promote; blocking asks sort first, each a card with
 // its ◆. Turn groups: the newest is open, and so is every group that holds an open blocking ask; the
 // person's click wins over both (groupOpen). A folded group with a blocker shows "◆ N blocking".
@@ -72,12 +76,17 @@
 // "older" pill; the status line names a session the writer cannot read, and its view names the session's other
 // files in cold/ (Reader coldOthers), one of which may hold what is missing.
 // Candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): what ledgr's extractor read in the agent's prose and
-// the agent did not declare is `unconfirmed`, never counted, and in no lane: one folded line at the bottom of
-// ASKED OF YOU, "unconfirmed (N)" (per session, closed by default: uncOpen; its cursor key `unc`; the command
-// `unconfirmed`), lit once when a new one arrives; open, its rows (listing.js candidatesOf), each with Promote
-// and Done. One that lapsed (closed as not confirmed when the next turn ended) is in CLOSED.
+// the agent did not declare is `unconfirmed`, never counted, and in no lane: one folded line, "unconfirmed (N)"
+// (per session, closed by default: uncOpen; its cursor key `unc`; the command `unconfirmed`), lit once when a
+// new one arrives; open, its rows (listing.js candidatesOf), each with Promote and Done. One that lapsed (closed
+// as not confirmed when the next turn ended) is in CLOSED.
+// The quiet line (2026-12-08, chartr P-0013; Detail.md 12): everything quiet is behind one closed line at the
+// bottom of ASKED OF YOU, its words what is there ("1 unconfirmed · 3 closed", listing.js quietOf), a chevron at
+// its right (its cursor key `quiet`, the command `quiet`). Open, the folds the footer held before, each a line of
+// its own with today's rows and actions: "unconfirmed (N)", "older than a day (N)", "deferred (N)", "closed (N)"
+// with its archived rows; only the parts that hold something. It stands in place of the footer.
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Popup, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, props, shared, setShared, focused, run, openOverlay, closeOverlay, agents, panes, spaces, home } from "herdr";
 import * as fs from "fs/promises";
 import { randomUUID } from "crypto";
@@ -91,13 +100,13 @@ import { THRESHOLD_WORDS, itemWords as H, paneWords as P, sessionWords, stageLab
   archivedLineWords, ARCHIVED_LINE_TIP, ARCHIVE_READING, archiveEmptyWords, archiveFailedWords,
   olderSessionsWords, idleWords, olderPillTip, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY, COLD_RESET, coldResetConfirm, coldLostWords,
   coldFaultsLine, coldWaitWords, coldUnreadWords, UNCONFIRMED_TIP, unconfirmedLineWords, unconfirmedPromoteTip, unconfirmedNoAnswerWords,
-  DEMO_PILL, DEMO_LEAVE_PILL, DEMO_LEAVE_TIP, DEMO_ENTER, DEMO_ENTER_FORCED, FRAME_WORDS } from "./words.js";
+  DEMO_PILL, DEMO_LEAVE_PILL, DEMO_LEAVE_TIP, DEMO_ENTER, DEMO_ENTER_FORCED, FRAME_WORDS, QUIET_TIP, QUIET_FOLD_TIPS, quietFoldWords } from "./words.js";
 import { loadAdapters, adapterOf, asksMode } from "./adapters.js";
 import { thenRequest, thenStale } from "./pinning.js";
 import { Reader, ARCHIVE_RETRY_MS, COLD_ARM_MS } from "./reader.js";
-import { rowModel, entryKey, moveCursor, keepPlace, ROW, archivedCount, touchedOf, candidatesOf, promoteLevel, isUnconfirmed, placeOf, laneOf } from "./listing.js";
+import { rowModel, entryKey, moveCursor, keepPlace, ROW, archivedCount, touchedOf, candidatesOf, promoteLevel, isUnconfirmed, placeOf, laneOf, sheetModel, quietOf } from "./listing.js";
 import { detailSpec, settingsSpec, railOf } from "./detailing.js";
-import { icon as frameIcon, iconButton, withAlpha } from "./views.js";
+import { icon as frameIcon, iconButton, withAlpha, shareBar, primaryButton } from "./views.js";
 
 const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
 // The panel's one indent: a child question's row (under the ask it is about) hangs here, the status
@@ -105,8 +114,8 @@ const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
 const IND = 18;
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const HOUR = 3600e3;
-// extract.threshold as the ASKED OF YOU control names it.
-// The three thresholds in words (words.js THRESHOLD_WORDS: the settings dialog names them alike).
+// The three thresholds in words (words.js THRESHOLD_WORDS: the settings dialog names them alike), as the
+// "below threshold (N)" line's tooltip and the `threshold:` command's words say them.
 const TH_WORDS = THRESHOLD_WORDS;
 const DONE_TIP = "Done: you did or decided it";
 // How long Clear N waits for its second click.
@@ -119,8 +128,9 @@ const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
 const LIST_KEYS = new Set(["up", "down", "pageup", "pagedown", "home", "end", "enter", "space", "escape"]);
 const NAV_KEYS = new Set(["up", "down", "pageup", "pagedown"]);
 // Commands every shown copy gets that are not the panel's: the capture box's keys (keys.json mod:ledgr)
-// and the detail dialog's own (they need its state). detail:* and conclude-edit:* too (command()).
-const PANEL_IGNORES = new Set(["tab", "backtab", "btw", "pin", "submit", "escape", "launch-branch", "branch-split", "branch-agent", "send-to-trunk",
+// and the detail dialog's own (they need its state). detail:* and conclude-edit:* too (command()). `btw` (⌘Enter)
+// is the panel's too since chartr P-0013, only while the list holds the keyboard (pasteKey).
+const PANEL_IGNORES = new Set(["tab", "backtab", "pin", "submit", "escape", "launch-branch", "branch-split", "branch-agent", "send-to-trunk",
   "detail-next", "detail-prev"]);
 // ledgr.demo-detail without a handle opens the dialog on this demo ask (fixtures.js DEMO_DETAIL).
 const DEMO_DETAIL_HANDLE = "A15";
@@ -136,7 +146,11 @@ export class Panel extends Reader {
     this.folded = new Set();
     this.sugOpen = new Set();      // turn groups whose "below threshold (N)" line is open
     this.uncOpen = new Set();      // sessions whose "unconfirmed (N)" line is open (closed by default)
+    // The folds behind the quiet line (chartr P-0013): each open or closed by the person, every session, as the
+    // footer's were; the quiet line itself the same (closed by default), save where it opens on its own (quietShown).
     this.folds = { older: false, deferred: false, closed: false };
+    this.quiet = false;
+    this.quietShut = new Set();    // sessions whose quiet line opens on its own (olderAuto) that the person shut
     // Lane folds are the person's alone: changed only by a click (or the fold-* commands), kept
     // across reloads. ui.foldAsksWhileWorking brings back the Phase 1 auto-fold (asksOpen).
     this.collapsed = { pins: false, asks: false, mine: false };
@@ -148,9 +162,6 @@ export class Panel extends Reader {
     this.clearAsk = null;          // {sid, at}: Clear N armed, awaiting its second click
     this.clearing = null;          // {sid, evId, at, n}: a clear_questions event not yet in store.json
     this.demoOff = false;          // demo only: draw the "ledgr is off in this space" state
-    this.dd = null;                // the open dropdown's key (menuButton): one at a time
-    this.ddShut = null;            // {key, at}: closed by a press outside (that press may be its own trigger)
-    this.ddFocus = cx.focus_handle();
     this.menu = false;
     this.seenSent = new Map();
     this.override = null;
@@ -434,11 +445,19 @@ export class Panel extends Reader {
     else if (c === "fold-mine") this.setCollapsed("mine", !this.collapsed.mine);
     // `archived` (retention, 2026-11-19): CLOSED open, the shown session's archived rows shown or hidden, as
     // its line's click does.
+    // Since chartr P-0013 CLOSED is behind the quiet line, which it opens too.
     else if (c === "archived") {
       const st = this.viewStore(), sid = this.current(st);
       if (!sid) this.flash = "No session shown.";
-      else { this.folds.closed = true; if (this.archShown.has(sid)) this.archShown.delete(sid); else this.archShown.add(sid); }
+      else { this.folds.closed = true; this.openQuiet(st, st.d.sessions[sid]); if (this.archShown.has(sid)) this.archShown.delete(sid); else this.archShown.add(sid); }
     }
+    // `quiet` (chartr P-0013): the quiet line at the bottom of ASKED OF YOU opened or closed, as its click.
+    else if (c === "quiet") {
+      const st = this.viewStore(), sid = this.current(st);
+      if (!sid) this.flash = "No session shown."; else this.toggleQuiet(st, st.d.sessions[sid]);
+    }
+    // `btw` (keys.json: ⌘Enter): the paste block's keycap, only while the list holds the keyboard (pasteKey).
+    else if (c === "btw") this.pasteKey(cx);
     // `pick:<handle>:<n>` posts option n (from 0) of that ask as its answer; `copy-answer:<handle>` pastes its
     // answer alone (Copy answer when ui.pasteIntoPrompt is off), what the row's Paste button did before
     // 2026-12-08. The dialog open on that ask does both.
@@ -474,8 +493,10 @@ export class Panel extends Reader {
       const r = this.resolveHandle(this.demoStore, DEMO_SESSION, h);
       if (r) this.openDetail(r.kind, r.id, r.sid, {}, cx); else this.flash = `No ${h} in the demo.`;
     }
-    // menu:threshold and menu:off open the lane's menu as a click does.
-    else if (c === "menu:threshold" || c === "menu:off") this.dd = c === "menu:off" ? null : "threshold";
+    // menu:threshold opened the ASKED OF YOU head's threshold menu; since chartr P-0013 the threshold is set in the
+    // settings dialog alone, so it opens Settings. menu:off closed that menu: the panel has none now, so it does nothing.
+    else if (c === "menu:threshold") this.openSettings(this.demo, cx);
+    else if (c === "menu:off") { /* no menu in the panel */ }
     // go:<handle>, whole:<handle>, menu:<handle>:<defer|more>, ask-here:<Q handle> (a question with pins):
     // the dialog on that item with Go to anchor done, the whole message, that menu open, or Ask here
     // done; the dialog already open on it does it itself.
@@ -489,7 +510,7 @@ export class Panel extends Reader {
     }
     else if (c === "fold-asks") { const st = this.viewStore(), sid = this.current(st), s = sid ? st.d.sessions[sid] : null; if (s) this.setAsksOpen(s, !this.asksOpen(s)); }
     // Closes the open dialog and clears the cursor.
-    else if (c === "collapse-all") { this.closeDetail(); this.cursor = null; this.dd = null; this.flash = ""; }
+    else if (c === "collapse-all") { this.closeDetail(); this.cursor = null; this.flash = ""; }
     // Demo only, for a staged shot: hide-branch:<hc name> (br-q2-a41b) drops that branch from the demo store.
     else if (this.demo && c.startsWith("hide-branch:")) {
       const name = c.slice("hide-branch:".length), st = this.demoStore;
@@ -506,13 +527,15 @@ export class Panel extends Reader {
       if (!it || !["resolve", "dismiss", "reopen", "promote"].includes(action)) this.flash = `No ${h} in this session, or not one of resolve, dismiss, reopen, promote.`;
       else this.act(it.id, action, null, cx);
     }
-    // threshold:<blocking|needed|optional>: the lane head's menu choice (writes config.json).
+    // threshold:<blocking|needed|optional>: writes config.json, for scripts (the lane head's menu, which made the same
+    // choice, left the panel in chartr P-0013: the settings dialog's Threshold row is where a person sets it).
     else if (c.startsWith("threshold:")) { const lv = c.slice("threshold:".length); if (LEVELS.includes(lv)) this.setThreshold(lv, cx); else this.flash = `No threshold ${lv}.`; }
-    // `unconfirmed`: the shown session's "unconfirmed (N)" line opened or closed, as its click.
+    // `unconfirmed`: the shown session's "unconfirmed (N)" line opened or closed, as its click; opening it opens the
+    // quiet line it sits behind (chartr P-0013).
     else if (c === "unconfirmed") {
       const st = this.viewStore(), sid = this.current(st);
       if (!sid) this.flash = "No session shown.";
-      else if (this.uncOpen.has(sid)) this.uncOpen.delete(sid); else this.uncOpen.add(sid);
+      else if (this.uncOpen.has(sid)) this.uncOpen.delete(sid); else { this.uncOpen.add(sid); this.openQuiet(st, st.d.sessions[sid]); }
     }
     else if (c === "suggestions" || c === "below-threshold") {
       const st = this.viewStore(), sid = this.current(st);
@@ -871,7 +894,6 @@ export class Panel extends Reader {
       .child(this.header(t, st, s, off, bare))
       .when(this.menu, (el) => el.child(this.sessionMenu(t, st, sid)))
       .child(v_flex().id("ledgr-list").track_scroll(this.listScroll).flex_1().min_h(0).overflow_y_scrollbar().px(8).py(8).gap(4).children(list))
-      .when(Boolean(s) && !off && !cold, (el) => el.child(this.footer(t, st, s)))
       .when(Boolean(note), (el) => el.child(
         div().flex_none().px(12).py(6).border_t(1).border_color(t.border).text_size(t.ts(11)).text_color(t.muted).child(note)));
   }
@@ -914,10 +936,10 @@ export class Panel extends Reader {
 
   // The root's keys (1.6). ↑ ↓ and PageUp/PageDown also come up from the pins search box; Home, End,
   // Enter, Space and Esc only while the list itself has the keyboard (typing a space in the box never
-  // checks a pin). An open menu keeps its own keys.
+  // checks a pin). (An open menu kept its own keys; the panel has none since chartr P-0013.)
   onKey(e, cx) {
     const k = String(e?.keystroke ?? "");
-    if (!LIST_KEYS.has(k) || this.dd) return;
+    if (!LIST_KEYS.has(k)) return;
     let mine = false;
     try { mine = this.keys.is_focused(); } catch { /* none */ }
     if (!mine && !NAV_KEYS.has(k)) return;
@@ -1222,43 +1244,11 @@ export class Panel extends Reader {
     cx.notify();
   }
 
-  // A small menu under a trigger: gpui-base's Popup (a choice, a press outside or Esc closes it).
-  // One open at a time (this.dd); a choice, a press outside or Esc closes it. Items are
-  // [id, label, fn, {tip, disabled, danger, hint}]; o.small draws a quiet trigger for a lane head.
-  menuButton(t, key, label, items, o = {}) {
-    const open = this.dd === key;
-    const trigger = div().id(`ddt-${key}`).flex_none().flex().items_center().rounded(o.small ? 5 : 6).cursor_pointer()
-      .when(o.small, (el) => el.h(t.ts(18)).px(5).text_size(t.ts(10.5)).text_color(open ? t.foreground : t.dim).hover((x) => x.bg(t.hover).text_color(t.foreground)))
-      .when(!o.small, (el) => el.h(t.ts(22)).px(7).border_1().border_color(open ? t.accent : t.border).bg(t.background).text_size(t.ts(11)).text_color(t.foreground).hover((x) => x.opacity(0.85)))
-      .when(Boolean(o.tip), (el) => el.tooltip(o.tip))
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        const justShut = this.ddShut?.key === key && Date.now() - this.ddShut.at < 300;
-        this.dd = open || justShut ? null : key;
-        this.ddShut = null;
-        if (this.dd) cx.timer.after(30, () => { try { this.ddFocus.focus(); } catch { /* no keyboard: clicks still work */ } });
-        cx.notify();
-      })
-      .child(label);
-    const list = v_flex().id(`ddl-${key}`).min_w(o.width ?? 190).p(4).gap(1).rounded(8).border_1().border_color(t.border).bg(t.popover ?? t.surface).shadow_md()
-      .text_color(t.foreground)
-      .track_focus(this.ddFocus)
-      .on_key_down((e, cx) => { if (e.key === "escape") { this.dd = null; cx.stop_propagation(); cx.notify(); } })
-      .on_mouse_down_out((_e, cx) => { if (this.dd === key) { this.dd = null; this.ddShut = { key, at: Date.now() }; cx.notify(); } })
-      .children(items.filter(Boolean).map(([id, text, fn, io = {}]) => h_flex().id(`ddi-${key}-${id}`).h(t.ts(26)).px(8).gap(8).items_center().rounded(5).text_size(t.ts(11.5))
-        .text_color(io.disabled ? t.dim : io.danger ? t.blocked : t.foreground)
-        .when(Boolean(io.tip), (el) => el.tooltip(io.tip))
-        .when(!io.disabled, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover))
-          .on_click((e, cx) => { cx.stop_propagation(); this.dd = null; fn(e, cx); cx.notify(); }))
-        .child(div().flex_1().min_w(0).child(text))
-        .when(Boolean(io.hint), (el) => el.child(div().flex_none().text_size(t.ts(10.5)).text_color(t.dim).child(io.hint)))));
-    return Popup.new(`ddp-${key}`, trigger).anchor(o.anchor ?? "top_left").when(open, (el) => el.content(list));
-  }
-
-  // The ASKED OF YOU threshold: written to ledgr-data/config.json (extract.threshold) through Reader
-  // saveConfig (reader.js editConfig, the compare-and-swap writer the settings dialog uses too); the
-  // writer watches the file (chips) and this panel re-reads it. Not a motion: rows just move. The demo
-  // keeps it in memory.
+  // The threshold (extract.threshold), from the `threshold:<level>` command only: the ASKED OF YOU head's menu that
+  // also called it left the panel in chartr P-0013, and a person sets it in the settings dialog's Threshold row.
+  // Written to ledgr-data/config.json through Reader saveConfig (reader.js editConfig, the compare-and-swap writer
+  // the settings dialog uses too); the writer watches the file (chips) and this panel re-reads it. Not a motion:
+  // rows just move. The demo keeps it in memory.
   setThreshold(level, cx) {
     if (!LEVELS.includes(level)) return;
     this.cfg = { ...this.cfg, extract: { ...(this.cfg.extract ?? {}), threshold: level } };
@@ -1731,7 +1721,7 @@ export class Panel extends Reader {
 
   // `note`: extraction running (spinner). `status`: a quiet word in the header, never a fold
   // (the asks lane says "agent working" while the turn runs).
-  // `extra`: a control drawn before the count (the asks lane's threshold menu). `statusTip`: the
+  // `extra`: a control drawn before the count (YOUR QUESTIONS' Clear N). `statusTip`: the
   // status word's tooltip (the asks lane: who owns the closing list, asks.handoff). `countWord`: how
   // the count reads ("N open" by default; the PINS lane's "N pins"); `grow`: the extra, not the title,
   // takes the free width (the PINS lane's search box). A click gives the list the keyboard; the cursor
@@ -1749,14 +1739,6 @@ export class Panel extends Reader {
         .when(Boolean(statusTip), (x) => x.tooltip(statusTip)).child(status)))
       .when(Boolean(extra), (el) => el.child(extra))
       .child(div().flex_none().text_size(t.ts(11)).text_color(count ? t.accent : t.dim).child(countWord(count)));
-  }
-
-  // The threshold control on the ASKED OF YOU head: which levels are open rows that count on the chip.
-  thresholdMenu(t, st) {
-    const th = st.threshold;
-    const item = (lv) => [lv, TH_WORDS[lv], (_e, cx) => this.setThreshold(lv, cx), { hint: lv === th ? "✓" : "" }];
-    return this.menuButton(t, "threshold", `${TH_WORDS[th]} ▾`, [item("blocking"), item("needed"), item("optional")],
-      { small: true, anchor: "top_right", width: 170, tip: "Which asks are open rows and count on the chip; the rest wait below the threshold (saved to ledgr-data/config.json)" });
   }
 
   // The asks lane's fold belongs to the person: only a click (or ledgr.fold-asks) changes it, and it
@@ -1781,9 +1763,10 @@ export class Panel extends Reader {
 
   // The lanes (docs/design/Detail.md 1.5): every line is a direct child of `ledgr-list`, and every line a
   // click acts on is an entry of the keyboard cursor (put): lane heads, rows, fold lines, turn group
-  // heads, a turn's sheet line, its error line and its "below threshold (N)" line, the "unconfirmed (N)" line.
+  // heads, a turn's paste block, its error line and its "below threshold (N)" line, the quiet line and the fold
+  // lines behind it ("unconfirmed (N)" and the rest: quietLines).
   body(t, st, s) {
-    const now = Date.now(), L = stageLabels(this.pasteOn());
+    const now = Date.now();
     const items = st.itemsOf(s.sessionId);
     // Where each item is drawn (listing.js placeOf, Asks.md 7.1): the lanes' one age rule. A counted ask stays
     // in ASKED OF YOU under its turn however old; OLDER THAN A DAY holds old suggestions and old parked questions.
@@ -1829,7 +1812,7 @@ export class Panel extends Reader {
     const asksOpen = this.asksOpen(s);
     const togAsks = (open) => this.setAsksOpen(s, open);
     put(this.laneHead(t, "asks", "ASKED OF YOU", asks.filter((it) => st.counts(it)).length, asksOpen, togAsks,
-      pend !== null ? `extracting turn ${pend}` : null, s.state === "working" ? "agent working" : null, this.thresholdMenu(t, st),
+      pend !== null ? `extracting turn ${pend}` : null, s.state === "working" ? "agent working" : null, null,
       HANDOFF_WORDS[handoffOf(this.cfg)]), "lane:asks", () => togAsks(!this.asksOpen(s)));
     if (asksOpen) {
       const turnsRec = st.d.turns[s.sessionId] ?? {};
@@ -1871,37 +1854,121 @@ export class Panel extends Reader {
           draw(it);
           for (const c of items.filter((c) => c.parentId === it.id && isHuman(c) && !isClosed(c))) draw(c, true);
         }
-        if (real(g).some((it) => !isClosed(it)) || real(sug).some((it) => this.answerOf(it))) {
-          const n = real([...g, ...sug]).filter((it) => it.status === "open" && this.answerOf(it)).length;
-          const sheet = (cx) => { if (n > 0) this.copyAnswers(s, turn, cx); };
-          // The row wraps: the words keep ROW.sheetHowMinW beside the button or go under it (listing.js ROW).
-          put(h_flex().id(`sheet-${turn}`).flex_none().flex_wrap().pl(6 + IND).pr(6).py(3).gap(8).items_center().rounded(5)
-            .when(this.isCur(`sheet:${turn}`), (el) => el.bg(t.selected))
-            .child(this.btn(t, `copy-${turn}`, L.sheet(n, s.terminal), (_e, cx) => sheet(cx),
-              { primary: n > 0, disabled: n === 0, tip: n ? `The answer sheet for turn ${turn}: ${this.pasteOn() ? `pasted into the prompt in ${P(s.terminal, "the pane")} once it has the focus; never sent` : `clipboard + focus ${P(s.terminal, "the pane")}`}` : "Type an answer or pick an option on an ask first" }))
-            .child(div().flex_1().min_w(t.ts(ROW.sheetHowMinW)).text_size(t.ts(10.5)).text_color(t.dim).child(n ? L.how : "type an answer or pick an option first")), `sheet:${turn}`, sheet);
-        }
+        // The paste block (listing.js sheetModel): the bar and the one button, under the turn's cards and lines.
+        const sm = sheetModel({ rows: g, below: sug, paste: this.pasteOn(), terminal: s.terminal });
+        if (sm.show) this.pasteBlock(out, t, s, turn, sm);
         if (sug.length) this.suggestions(out, t, st, s, turn, sug);
       }
       if (!turns.length) put(div().px(6).py(3).text_size(t.ts(11.5)).text_color(t.dim).child("Nothing asked of you in this session."));
-      // The candidates (unconfirmed): after the turn groups, one folded line; in no turn group and no count.
-      const unc = candidatesOf(items);
-      if (unc.length) this.unconfirmedFold(out, t, st, s, unc);
     }
+    // Everything quiet (the candidates, OLDER THAN A DAY, DEFERRED, CLOSED and its archived rows): one line at the
+    // bottom of ASKED OF YOU, drawn whether the lane is open or not, as the footer was.
+    this.quietLines(out, t, st, s, items, at);
+    return out;
+  }
 
-    for (const [key, title, pick] of [
-      ["older", "OLDER THAN A DAY", placed("older")],
-      ["deferred", "DEFERRED", placed("deferred")],
-      ["closed", "CLOSED", placed("closed")],
+  // A turn's paste block (2026-12-08, chartr P-0013; docs/design/Detail.md 12), listing.js sheetModel's: a thin bar,
+  // the share of the turn's cards and lines that are answered (its name and tooltip "N of M answered"; none when
+  // the turn has no card or line), then the dialog rail's own button (views.js shareBar, primaryButton): the paste
+  // icon, "Paste N" ("Copy N" with ui.pasteIntoPrompt off), the keycap ⌘↵; off with nothing to paste, its tooltip
+  // saying why. No words beside it. One entry of the cursor (`sheet:<turn>`): Enter, a click or ⌘Enter (pasteKey)
+  // stages the turn's answer sheet (Reader copyAnswers).
+  pasteBlock(out, t, s, turn, sm) {
+    const paste = (cx) => { if (sm.n > 0) this.copyAnswers(s, turn, cx); };
+    this.put(out, v_flex().id(`sheet-${turn}`).flex_none().px(6).pt(4).pb(6).gap(8).rounded(6)
+      .when(this.isCur(`sheet:${turn}`), (el) => el.bg(t.selected))
+      .when(Boolean(sm.bar), (el) => el.child(shareBar(t, `sheet-bar-${turn}`, sm.share, sm.bar?.tip)))
+      .child(primaryButton(t, { ...sm.button, id: `copy-${turn}`, icon: "paste", onClick: (_e, cx) => paste(cx) })), `sheet:${turn}`, paste);
+  }
+
+  // ⌘Enter (keys.json mod:ledgr `btw`) while the list itself holds the keyboard (chartr P-0013: the paste block's
+  // keycap): the answers of the cursor's turn (cursorTurn), else of the newest turn that has one to paste, through
+  // Reader copyAnswers as the block's click. Every shown copy gets the command: the capture box's ⌘Enter is its
+  // /btw and the dialog's pastes from its own answer box, and neither leaves the keyboard with the list.
+  pasteKey(cx) {
+    let mine = false;
+    try { mine = this.keys.is_focused(); } catch { /* none */ }
+    if (!mine) return;
+    const st = this.viewStore(), sid = this.current(st), s = sid ? st.d.sessions[sid] : null;
+    if (!s || this.offState(st, s) || this.coldShown(st, s)) return;
+    const at = { threshold: st.threshold, now: Date.now() };
+    const ready = st.itemsOf(sid).filter((it) => isAgentAsk(it) && placeOf(it, at) === "asks" && it.status === "open" && this.answerOf(it));
+    const turn = this.cursorTurn(st) ?? (ready.length ? Math.max(...ready.map((it) => Number(it.anchor?.turn) || 0)) : null);
+    if (turn === null) { this.flash = "No answer waiting to paste in this session."; return; }
+    this.copyAnswers(s, turn, cx);
+  }
+
+  // The turn the cursor stands in: a turn group's head, its paste block, its below-threshold line or error line, or a
+  // row of an ask drawn in ASKED OF YOU (placeOf "asks"); else null.
+  cursorTurn(st) {
+    const k = String(this.cursor ?? ""), m = /^(?:group|sheet|sug|err):(\d+)$/.exec(k);
+    if (m) return Number(m[1]);
+    const it = k.startsWith("item:") ? st.item(k.slice("item:".length)) : null;
+    return it && isAgentAsk(it) && placeOf(it, { threshold: st.threshold, now: Date.now() }) === "asks" && it.anchor?.turn != null ? Number(it.anchor.turn) : null;
+  }
+
+  // The quiet line (2026-12-08, chartr P-0013; docs/design/Detail.md 12): one closed line at the bottom of ASKED OF YOU
+  // naming what is behind it with its counts (listing.js quietOf: "1 unconfirmed · 3 closed"), a 1 px line above it
+  // and a chevron at its right; none when nothing is behind it. Its click, Enter on it (cursor key `quiet`) and the
+  // command `quiet` open or close it (quietShown). Lit once, while closed, when a new candidate arrives (the
+  // candidates' light, unc:<session>, which lights "unconfirmed (N)" when it is open). Open, the folds the footer held
+  // and the candidates' line, each a line of its own, closed or open as the person left it, with today's rows and
+  // actions: "unconfirmed (N)" (unconfirmedFold: per session), "older than a day (N)", "deferred (N)" and "closed (N)"
+  // with its archived rows (this.folds, every session; OLDER THAN A DAY opens on its own for a cold session:
+  // foldOpen); a part with nothing is not drawn, but CLOSED is while the archive holds the session's rows.
+  quietLines(out, t, st, s, items, at) {
+    const sid = s.sessionId, arch = this.archivedNow(st, s), placed = (p) => (it) => placeOf(it, at) === p;
+    const q = quietOf(items, { ...at, archived: arch.n });
+    if (!q.any) return;
+    const open = this.quietShown(st, s), f = open ? null : this.fxOf(`unc:${sid}`);
+    const tog = () => this.toggleQuiet(st, s);
+    this.put(out, h_flex().id("quiet-line").flex_none().relative().h(t.ts(32)).mt(4).px(6).gap(8).items_center().border_t(1).border_color(t.border).cursor_pointer()
+      .when(this.isCur("quiet"), (el) => el.bg(t.selected))
+      .hover((x) => x.bg(t.hover))
+      .role("button").accessibility_label(q.words).tooltip(QUIET_TIP)
+      .on_click((_e, cx) => { this.focusList(); tog(); cx.notify(); })
+      .when(Boolean(f), (el) => el.child(this.glow("quiet-glow", t.accent + "26", f, 0)))
+      .child(div().flex_1().min_w(0).truncate().text_size(t.ts(11.5)).text_color(t.dim).child(q.words))
+      .child(svg(ICON(open ? "chevron-down" : "chevron-right")).size(16).flex_none().text_color(t.dim)), "quiet", () => tog());
+    if (!open) return;
+    const unc = candidatesOf(items);
+    if (unc.length) this.unconfirmedFold(out, t, st, s, unc);
+    for (const [key, pick] of [
+      ["older", placed("older")],
+      ["deferred", placed("deferred")],
+      ["closed", placed("closed")],
     ]) {
-      if (!this.foldOpen(key, st, s)) continue;
       const list = items.filter(pick).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-      rule();
-      put(div().px(4).py(2).text_size(t.ts(10.5)).font_semibold().text_color(t.dim).child(`${title} (${list.length})`));
+      if (!list.length && !(key === "closed" && arch.n)) continue;
+      const fold = this.foldOpen(key, st, s), togF = () => this.toggleFold(key, st, s);
+      this.put(out, h_flex().id(`fold-${key}`).flex_none().h(t.ts(24)).px(6).gap(6).items_center().rounded(5).cursor_pointer().hover((x) => x.bg(t.hover))
+        .when(this.isCur(`fold:${key}`), (el) => el.bg(t.selected))
+        .tooltip(QUIET_FOLD_TIPS[key])
+        .on_click((_e, cx) => { this.focusList(); togF(); cx.notify(); })
+        .child(svg(ICON(fold ? "chevron-down" : "chevron-right")).size(10).flex_none().text_color(t.dim))
+        .child(div().flex_1().text_size(t.ts(11)).text_color(t.dim).child(quietFoldWords(key, list.length))), `fold:${key}`, () => togF());
+      if (!fold) continue;
       for (const it of list) this.rowEntry(out, t, st, s, "item", it);
       if (key === "closed") this.archivedLines(out, t, st, s);
     }
-    return out;
+  }
+
+  // The quiet line, open: the person's choice (this.quiet, every session), save for a session whose OLDER THAN A DAY
+  // opens on its own (olderAuto: cold, or brought back within a day), whose quiet line opens on its own too, so its
+  // older items show as the menu's count promised, unless the person shut it for that session (quietShut).
+  quietShown(st, s) {
+    if (s && this.olderAuto(st, s)) return !this.quietShut.has(s.sessionId);
+    return this.quiet;
+  }
+
+  toggleQuiet(st, s) {
+    if (s && this.olderAuto(st, s)) { if (this.quietShut.has(s.sessionId)) this.quietShut.delete(s.sessionId); else this.quietShut.add(s.sessionId); return; }
+    this.quiet = !this.quiet;
+  }
+
+  // Opened by a command that reaches a fold behind it (`unconfirmed`, `archived`).
+  openQuiet(st, s) {
+    if (s && this.olderAuto(st, s)) this.quietShut.delete(s.sessionId); else this.quiet = true;
   }
 
   // ── cold sessions (retention Phase 2, 2026-11-19) ────────────────────
@@ -1946,9 +2013,7 @@ export class Panel extends Reader {
     // Read when shown (or to learn whether a count of 0 hides legacy rows), when the count moved, and again
     // ARCHIVE_RETRY_MS after a read that failed or got no answer (readArchive is bounded).
     if ((shown || !count) && !a?.loading && (!a || a.count !== count || (a.error && Date.now() >= (a.retryAt ?? 0)))) this.readArchive(sid, count);
-    // Rows read for another count are kept on screen while shown (read again meanwhile); hidden, the count says it.
-    const list = a?.list && (shown || a.count === count) ? a.list.filter((r) => !st.item(r.id)) : null;
-    const n = archivedCount(count, list);
+    const { list, n } = this.archivedNow(st, s);
     if (!n) return;
     const tog = () => { if (shown) this.archShown.delete(sid); else this.archShown.add(sid); };
     this.put(out, div().id("arch-items").flex_none().px(6).py(2).text_size(t.ts(11)).text_color(t.dim).cursor_pointer().rounded(5)
@@ -1961,6 +2026,15 @@ export class Panel extends Reader {
     if (!list) return note(ARCHIVE_READING);
     if (!list.length) return note(archiveEmptyWords(count));
     for (const r of list) this.rowEntry(out, t, st, s, "item", r);
+  }
+
+  // The session's archived rows as this copy knows them, read nothing: {list, n}. Rows read for another count are
+  // kept on screen while shown (read again meanwhile); hidden, the count says it (listing.js archivedCount: the
+  // rows read, the store's ids left out, else session.archived). archivedLines draws them; the quiet line counts n.
+  archivedNow(st, s) {
+    const sid = s.sessionId, count = archivedCount(s.archived), a = this.archRows.get(sid) ?? null, shown = this.archShown.has(sid);
+    const list = a?.list && (shown || a.count === count) ? a.list.filter((r) => !st.item(r.id)) : null;
+    return { list, n: archivedCount(count, list) };
   }
 
   // Reads a session's archive (Reader readArchiveWithin: loadArchive, at most ARCHIVE_READ_MS) in a task:
@@ -1995,7 +2069,7 @@ export class Panel extends Reader {
     const tog = () => { if (open) this.sugOpen.delete(k); else this.sugOpen.add(k); };
     this.put(out, h_flex().id(`sug-${turn}`).flex_none().h(t.ts(24)).px(6).gap(6).items_center().rounded(5).relative().cursor_pointer().hover((x) => x.bg(t.hover))
       .when(this.isCur(`sug:${turn}`), (el) => el.bg(t.selected))
-      .tooltip(`Asks below the threshold (now ${TH_WORDS[th]}, set on the ASKED OF YOU head): kept, not counted on the chip`)
+      .tooltip(`Asks below the threshold (now ${TH_WORDS[th]}, set in Settings): kept, not counted on the chip`)
       .on_click((_e, cx) => { this.focusList(); tog(); cx.notify(); })
       .when(Boolean(f), (el) => el.child(this.glow(`sug-glow-${turn}`, t.accent + "26", f, 5)))
       .child(svg(ICON(open ? "chevron-down" : "chevron-right")).size(10).flex_none().text_color(t.dim))
@@ -2004,7 +2078,7 @@ export class Panel extends Reader {
   }
 
   // The candidates (2026-12-07, docs/design/Asks.md 7.2): what the extractor read in the agent's prose and the
-  // agent did not declare. One line at the bottom of ASKED OF YOU, "unconfirmed (N)", closed by default (per
+  // agent did not declare. One line, the first behind the quiet line (chartr P-0013), "unconfirmed (N)", closed by default (per
   // session: uncOpen; its cursor key `unc`; the command `unconfirmed`), with its tooltip; lit once when a new
   // candidate arrives (observe, as a suggestion's line). Open: the rows in listing.js candidatesOf's order
   // (newest createdTurn first, then seq), each with Promote and Done. Never counted.
@@ -2035,21 +2109,8 @@ export class Panel extends Reader {
       .when(!this.demo, (el) => el.child(this.btn(t, `retry-${turn}`, busyRetry ? "Retrying…" : "Retry", (_e, cx) => retry(cx), { disabled: busyRetry }))), `err:${turn}`, retry);
   }
 
-  footer(t, st, s) {
-    const now = Date.now();
-    const items = st.itemsOf(s.sessionId);
-    // Each fold's count from placeOf, as body draws them (Asks.md 7.1).
-    const at = { threshold: st.threshold, now }, counts = { older: 0, deferred: 0, closed: 0 };
-    for (const it of items) { const p = placeOf(it, at); if (p in counts) counts[p]++; }
-    const fold = (key, label) => { const open = this.foldOpen(key, st, s); return div().id(`fold-${key}`).px(5).py(1).rounded(5).cursor_pointer()
-      .text_color(open ? t.foreground : t.dim).when(open, (el) => el.bg(t.selected))
-      .hover((x) => x.bg(t.hover)).on_click((_e, cx) => { this.toggleFold(key, st, s); cx.notify(); })
-      .child(`${label} (${counts[key]}) ${open ? "▾" : "›"}`); };
-    return h_flex().flex_none().h(t.ts(30)).px(8).gap(4).items_center().border_t(1).border_color(t.border).text_size(t.ts(11))
-      .child(fold("older", "older than a day")).child(fold("deferred", "deferred")).child(fold("closed", "closed"));
-  }
-
-  // A footer fold, open: the person's choice (this.folds, every session). A cold session's open suggestions and
+  // A fold behind the quiet line (the footer's until chartr P-0013), open: the person's choice (this.folds, every
+  // session). A cold session's open suggestions and
   // parked questions are all older than a day (it went cold for being untouched; its counted asks are in ASKED OF
   // YOU, placeOf), so its OLDER THAN A DAY fold is open unless the person shut it for that session (olderShut):
   // showing one shows its items, as the menu's count promised. The same
