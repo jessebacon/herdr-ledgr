@@ -725,7 +725,7 @@ export class Writer {
   }
 
   // snapshot.json is behind what snapshot() would write with the store unchanged: the threshold it was written at is
-  // not the store's now (Settings, the threshold menu, config.json by hand), and with it each item's state, counted and
+  // not the store's now (Settings, the threshold: command, config.json by hand), and with it each item's state, counted and
   // level, and the file's own `threshold` (Asks.md 3.5). Unknown (this copy has written none yet): behind only when
   // `unknown` says so (snapshotAgain, after a config change), never for a save of an unchanged store.
   snapBehind(unknown = false) { return this.snapTh === undefined ? unknown : this.snapTh !== this.live.threshold; }

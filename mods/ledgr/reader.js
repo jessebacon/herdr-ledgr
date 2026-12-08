@@ -9,7 +9,7 @@
 // focused; never Enter). No other file stages: bin/tests/test_no_keystrokes.py enforces the chain.
 // Never pings, never claims ledgr.writer, never runs a Writer: the panel adds its fallback writer on
 // top (fallback, viewStore). The one writer of ledgr-data/config.json is here too (editConfig, through
-// saveConfig): the panel's threshold menu and space switch, and the settings dialog (settings.js, a
+// saveConfig): the panel's space switch and threshold: command, and the settings dialog (settings.js, a
 // Reader too). The archive (retention, 2026-11-19): loadArchive reads a session's archived items back from
 // ledgr-data/archive/ for the panel's Closed fold and the dialog (listing.js archiveRecords decides which
 // line counts). Cold sessions (retention Phase 2, 2026-11-19): a session nobody touched for

@@ -2,9 +2,10 @@
 
 A side panel that keeps a two-direction list of asks beside one agent conversation. Questions you
 park while reading (cmd-J, even while the agent is still streaming) sit in one lane; the asks the
-agent made of you at the end of each turn sit in the lane below, one line each, and a click opens
-one in a centered dialog where you answer it. Every ask is blocking, needed or optional, and those
-below your threshold fold away as suggestions. Passages you pin (cmd-J, then cmd-S) are kept
+agent made of you at the end of each turn sit in the lane below, one line each (a card for one
+that blocks you), and a click opens one in a centered dialog where you answer it. Every ask is
+blocking, needed or optional, and those below your threshold fold away as suggestions. Passages
+you pin (cmd-J, then cmd-S) are kept
 verbatim for good, searchable across sessions, and become the context of a later question. A parked
 question can branch into its own forked Claude Code session whose one approved answer comes back to
 the end of the main conversation. A small always-visible ledgr button counts what is open; an
@@ -30,7 +31,7 @@ beside it).
   band, wordless when too wide.
 - **Panel.** By default a child of the right panel stack, its column's width (280 to 900 px):
   a rounded card on background, 1 px border (bare, as Files in 0.1.19's main layout: no card, a 32
-  px header, no line), 12.5 px text, three lanes between a header and a footer.
+  px header, no line), 12.5 px text, three lanes under a header.
   - Header, 42 px: ledgr; a session button (an agent pill such as claude or codex, the session name,
     a small dim "pane t21", a chevron) that opens the session list; the hold control (a faint "hold"
     while the panel follows focus, an accent pill "held" when it stays on one session); "turn N", in
@@ -62,52 +63,62 @@ beside it).
     it. A branch row: the git-branch icon (a spinner while it works), "branch of Question 3", its
     short id as a dim pill, its live word. While open or deferred questions without a branch exist,
     the head carries a quiet "Clear 3" (10.5 px, dim).
-  - ASKED OF YOU lane: folded or open only by your click; while the agent works the head says
-    "agent working" in working, and its threshold menu reads "blocking only ▾",
-    "blocking + needed ▾" or "everything ▾". Grouped by turn: the newest group and any group with an
-    open blocking ask are open, older ones one line ("turn 12 · 2 asks, 1 open"; a folded one still
-    holding a blocker adds "◆ 1 blocking" in blocked). A row: glyph, Ask 5, one pill (its kind, or
-    "blocking" in blocked), the text's first line, a state word (open, answer ready, raised again in
-    accent, answered, answered by you, closed by agent, done, not needed, deferred, or "drafted" in
-    dim when an answer is typed and not sent). Blocking asks sort first with a ◆ glyph in blocked.
-    Asks below the threshold sit in one folded line at the bottom of their group,
-    "below threshold (N)": dim rows with a hollow glyph, their level as the pill and Promote; they
-    never count. Below the groups, a closed "unconfirmed (N)" line: the extractor's guesses (?,
-    Promote, Done), never counted; a counted ask never folds by age. While extraction runs, a spinner
-    and "extracting turn N" sit in the head; a failure shows "asks not extracted for turn N: <error>"
-    and Retry. Under an open group with answers typed: "Paste 2 answers into pane t21" and a dim
-    "pasted into the prompt, never sent".
-  - Row buttons, 18 px, bordered: Done on the hovered and the cursor row; Paste in place of the
-    state word once an ask's answer is typed or picked; Promote below the threshold and on an
-    unconfirmed row. A click
-    elsewhere on a row opens its dialog, and that row is drawn raised. Once a click has given the
-    list the keyboard, the cursor row is selected with a 2 px accent left edge.
-  - Footer, 30 px: the folds "older than a day (n) ›", "deferred (n) ›", "closed (n) ›", and a
-    status line with the last action's result. The closed fold ends with "archived (N) · show": the
-    session's archived items, dim rows with the state word "archived" and no button; each opens in the
-    dialog read-only (an ARCHIVED section first, no answer box), its one action Reopen.
+  - ASKED OF YOU lane: folded or open only by your click; while the agent works the head says "agent
+    working" in working. Grouped by turn: the newest group and any group with an open blocking ask
+    are open, older ones one line ("turn 12 · 2 asks, 1 open"; a folded one still holding a blocker
+    adds "◆ 1 blocking" in blocked). An open ask shows its request alone, blocking first: a card
+    when it blocks (raised, radius 8, a blocked outline at 40 %, ◆, at most two 18 px lines, a drawn
+    "…" when cut), else a 26 px line (● accent, ◐ once its answer landed);
+    at the right a 14 px tick in done once it has an answer; a checklist ask, a 16 × 4 px segment
+    per line under it; its handle, kind and state are in its tooltip. Any other row: glyph, Ask 5,
+    one pill (its kind, or "blocking" in blocked), the text's first line, a state word (open, answer
+    ready, raised again in accent, answered, answered by you, closed by agent, done, not needed,
+    deferred, or "drafted" in dim when an answer is typed and not sent). Asks below the threshold
+    sit in one folded line at the bottom of their group, "below threshold (N)": dim rows with a
+    hollow glyph, their level as the pill and Promote; they never count; a counted ask never folds
+    by age. While extraction runs, a spinner and "extracting turn N" sit in the head; a failure
+    shows "asks not extracted for turn N: <error>" and Retry. Under a group's asks: a 4 px bar ("2
+    of 4 answered") and the dialog's 30 px solid button "Paste 2 ⌘↵", off at 0.
+  - Row buttons: Done on the hovered and the cursor row (a 24 px icon on a card or a line, else 18
+    px, bordered); Promote below the threshold and on an unconfirmed row. A click elsewhere on a row
+    opens its dialog, and that row is drawn raised. Once a click has given the list the keyboard,
+    the cursor row is selected with a 2 px accent left edge.
+  - Quiet line, last in ASKED OF YOU, 32 px, a 1 px line above: dim words naming what is folded,
+    with counts ("1 unconfirmed · 1 deferred · 4 closed · 3 archived"), and a chevron. Open, a line
+    per fold: "unconfirmed (N)" (the extractor's guesses: ?, Promote, Done; never counted), "older
+    than a day (n)", "deferred (n)", "closed (n)", which ends with "archived (N) · show": the
+    session's archived items, dim rows with the state word "archived" and no button; each opens in
+    the dialog read-only, its one action Reopen. Under the list, a status line with the last result.
   - Off in this space: instead of the lanes, "ledgr is off in this space", a dim line (nothing is
     captured or extracted here; items are kept), a primary button "ledgr on in this space", and a
     line pointing at the session menu. A held session whose own space is off reads "ledgr is off in
     <space name>".
-- **Detail dialog** (a click or Enter on a row). Centered, 60 % by 75 % of the window, which dims;
-  popover fill inside Herdr's dialog frame. Header, 44 px: glyph, Ask 15 (13 px semibold), its pill,
-  the facts ("decide · turn 17 · declared by the agent"), the state word, the session,
+- **Detail dialog** (a click or Enter on a row). Centered, the window dimmed; popover fill inside
+  Herdr's dialog frame. A question, pin or branch: 60 % by 75 % of the window. Header, 44 px: glyph,
+  Question 3 (13 px semibold), its pill, the facts, the state word, the session,
   "← prev  3 of 19  next →" (dimmed at either end) and Esc. From 760 px wide, two columns that
   scroll on their own: the item (46 %), and THE MESSAGE (the turn as markdown, the passage marked
   with a 2 px accent bar on an accent tint and scrolled into view; around or whole; Copy); narrower,
-  one column. Sections: an ask's TEXT, WHAT TO DO (its summary behind a 2 px accent edge, Copy),
-  OPTIONS (chips, "(rec.)" on the recommended one), ANSWER (a box the column's width and free
-  height, at least eight lines, eight in one column; under it a chip per attached image, a PNG's or
-  JPEG's thumbnail in 112 × 72, its name, Reveal and Remove, and Paste image; then the hint and Paste
-  answer), RESULT, QUESTIONS ABOUT IT, QUOTE (dim); a question's TEXT, QUOTE, ABOUT, PINS (N),
+  one column. Sections: a question's TEXT, QUOTE, ABOUT, PINS (N),
   BRANCHES, the Branch confirmation; a pin's PASSAGE (badges unverified, clipped, archived), NOTE, ANCHOR, USED IN, ITS
   MESSAGE (or "That message is no longer saved; the pin keeps the passage."); a branch's QUESTION,
   MANIFEST, ASKED IN THIS BRANCH, CONCLUSION, Conclude editor, PREAMBLE. Footer: the status line; the
   buttons (a primary where the kind has one, Done, Defer ▾, the kind's own, ⋯ for the rest); the
-  hints "Esc close · Tab next field · ⌘Enter paste the turn's answers · Enter newline · ⌘V attach an
-  image". Reading text is selectable, the person's and pinned text exactly as stored, with Copy
+  key hints. Reading text is selectable, the person's and pinned text exactly as stored, with Copy
   beside it; the dialog dims while a paste is pending.
+  An ask: 860 px wide, 430 to 720 high, for the tallest ask on its rail. The rail, 248 px: a 4 px
+  bar in done ("3 of 7 answered"), one entry per ask of its turn (or its fold), a tick or an 8 px
+  ring and its first line; at its foot one solid button, "Paste 3 ⌘↵" (or Promote, Reopen).
+  Header: a 28 px tile (the kind's glyph; blocked or accent while it waits on you, else dim; the
+  facts in its tooltip), the text at 18 px semibold cut at two lines, close. Body, one column, no
+  labels: the summary, muted; a 32 px quote line (the quote cut to one line, a chevron opening the
+  message under it, with around, whole, Go to anchor and Copy); cards two to a row (raised, radius
+  8, the label at 15 px semibold, what it leads to muted, a star on the recommended one; picked, an
+  accent line and a tick); a checklist's numbered lines; the answer field ("Add to your answer", one
+  row, three for a free ask, growing to eight, attach and paste icons inside; under it a chip per
+  attached image, a PNG's or JPEG's thumbnail in 112 × 72, its name, Reveal and Remove); the result.
+  Footer: the status line, then icons whose word is their tooltip (Done, Defer, Not needed, Ask
+  about this, More) and the chevrons.
 - **Settings dialog** (the gear). Centered, 50 % by 70 %, popover fill. Header, 44 px: the gear in
   accent, "ledgr settings" (13 px semibold), Esc. Rows of a semibold label, its control at the right
   and one dim line below: Text scale (− 120 % + and a 100 % reset), Threshold (blocking only,
@@ -182,35 +193,38 @@ beside it).
   last session.
 - **The list's keyboard.** A click gives the list the keyboard: Up and Down move one, PageUp and
   PageDown eight, Home and End to either end, over every row, lane head and fold line; Enter does
-  what a click there does (a row opens its dialog); Space checks a pin; Esc clears the cursor. Up
-  and Down also work from the pins search box, where Enter opens the cursor's pin or the first
-  result.
+  what a click there does (a row opens its dialog); Space checks a pin; Esc clears the cursor;
+  cmd-Enter pastes the answers of the cursor's turn. Up and Down also work from the pins search
+  box, where Enter opens the cursor's pin or the first result.
 - **The dialog.** One at a time (opening another closes the first; a line inside it opens in place).
   It takes the keyboard: Esc or a click outside closes it; Tab and Shift-Tab move between fields;
   Enter in the answer box is a new line; cmd-Enter pastes the turn's answers (this ask's own too
-  when deferred or answered); Enter in a note saves it. cmd-Down and cmd-Up (or next → and ← prev)
-  show the next or previous item of its lane in place, in the panel's order (asks by turn, newest
-  first, blocking first, below the threshold last; questions; pins), posting the typed answer first;
+  when deferred or answered); Enter in a note saves it. cmd-Down and cmd-Up (or next → and ← prev;
+  on an ask, its rail) show the next or previous item of its lane in place, in the panel's order
+  (an ask's turn, blocking first, below the threshold last, or its fold; questions; pins), posting
+  the typed answer first;
   the panel's cursor follows, and at either end nothing moves. A several-line answer is read back as
   one; the box holds 4,000 characters, and a sheet over 24,000 is refused. On close, a typed answer
   is posted, the cursor returns to the row, the dialog's last words show in the status line, and the
   keyboard returns to the list after Esc or a closing act, stays in the pane after a paste or Go to
   anchor, and stays where you clicked otherwise. A Conclude text being edited is kept for a day.
   An image joins an answer when its file's path is pasted or dropped into the box (a capture tool's
-  copy), when dropped on the frame, or by cmd-V with an image and no text on the clipboard, or Paste
-  image: saved under ledgr-data/attachments/, it puts the line "attached image (read this file):
-  <path>" in the answer, and the agent reads the file (4 an answer, 8 MiB each; Remove takes
-  the line out and keeps the file).
+  copy), when dropped on the frame, or by cmd-V with an image and no text on the clipboard, or
+  the attach icon: saved under ledgr-data/attachments/, it puts the line "attached image (read
+  this file): <path>" in the answer, and the agent reads the file (4 an answer, 8 MiB each;
+  Remove takes the line out and keeps the file).
 - **Its actions.** Done; Defer ▾ (tomorrow, in a week, next session); the kind's own step (Promote,
-  Branch…, Paste confluence again, Reopen); and ⋯ with Not needed, Ask about this, Copy for prompt
+  Branch…, Paste confluence again, Reopen); and ⋯ (on an ask, More, with Not needed and Ask about
+  this as icons) with Not needed, Ask about this, Copy for prompt
   ("[Q3] <question>"), Stage /btw, Call off and Go to anchor, which shows the message whole with the
   passage marked, focuses the pane, puts a 20 to 40 character slice of the quote on the clipboard,
   says how to search for it (in Claude: ctrl+o, /, cmd-V, Enter) and closes the dialog, pressing no
   keys. Done, Not needed, Defer, Archive and Delete close it. A session whose terminal is gone
   offers Resume session… (claude --resume in a new pane). An archived pin's Delete reads "Delete Pin
   4? It cannot come back" in blocked for 4 s and needs a second click.
-- **Answering.** Paste answers (a turn's, under its group or by cmd-Enter) and Paste answer (one
-  ask's) build one message: a marker line naming the session, "Answers to your asks from turn N:",
+- **Answering.** Paste N (a turn's, under its group, on the rail or by cmd-Enter) and Paste answer
+  (one ask's) build one message (a picked card is an answer's first line): a marker line naming
+  the session, "Answers to your asks from turn N:",
   one "A5: …" line per answer. When that prompt is sent, the hook marks those asks answered, and
   each closes when that turn's asks arrive unless the reply raised it again ("answered by you at
   turn N"). Typing [A5] in a prompt marks Ask 5 answered; [Q3] marks Question 3 sent. With the MCP
@@ -223,12 +237,13 @@ beside it).
 - **Cold sessions.** A session nobody touched for 7 days (Settings: Idle sessions move out of
   store.json; "never" brings every one back) moves its items and turn records into a file of its own;
   its record and counts stay, so its menu row still says what is open, blocking asks included.
-  Showing it reads the file ("Reading this session's items…", then its lanes, OLDER THAN A DAY open)
+  Showing it reads the file ("Reading this session's items…", then its lanes, OLDER THAN A DAY open
+  with its quiet line)
   and brings nothing back; the first act on it, or any event of its agent, brings it back first. A file
   the writer cannot read: "can't read", the status line names the session, its new events are kept
   aside until Try again, Use without its older items (two clicks; the file stays), or Forget, and its
   view names any other file of the session on disk.
-- **The paste.** Paste answer, Paste answers, Paste into trunk, Paste confluence again and Ask here
+- **The paste.** Paste answer, Paste N, Paste into trunk, Paste confluence again and Ask here
   put the message on the clipboard, focus the target pane, and paste with Herdr's own paste action
   once Herdr reports that terminal focused on two looks 50 ms apart, within 600 ms, with the
   clipboard still holding the message. Nothing is sent: "Answer for Ask 2 pasted into the prompt in
@@ -237,7 +252,7 @@ beside it).
   menu), or when the focus is late; the status line then says to paste with cmd-V. A second click
   while a paste is pending stages nothing; a dialog stays open until the paste is decided. A paste
   joins a draft already in the prompt. With Paste into the prompt off, the buttons read Copy
-  answers, Copy answer, Send to trunk, Copy confluence again, Copy to ask here, and you type a
+  N, Copy answer, Send to trunk, Copy confluence again, Copy to ask here, and you type a
   lead-in, then cmd-V, Enter. Every message ends with one empty line, so two pastes into one prompt
   stay apart and land one by one.
 - **Parking.** cmd-J opens the capture box over a streaming agent; the box takes the keyboard. Enter
@@ -286,7 +301,7 @@ beside it).
   a new text scale as you click). Clicks queue; a save that finds the file changed underneath writes
   nothing and says to try once more. Every view follows within a second. The dialog stages, copies
   and runs nothing.
-- **Links in the dialog.** In the agent's message and an ask's text and quote, a web link opens in
+- **Links in the dialog.** In the agent's message and an ask's text and summary, a web link opens in
   the browser on a click, and a file path the agent wrote is a link too (src/app.js:12, ~/x, or a
   code span that is exactly a path; fenced code and prose that only looks like a path, such as
   and/or or Node.js, stay as written). A click looks for the path as given, then in the record's
@@ -314,6 +329,7 @@ beside it).
   pane stop). The rest: `reader.js` (the `Reader` the panel and both dialogs extend; `editConfig`,
   the only writer of `config.json`: compare-and-swap through `writeTextFile`, queued); `listing.js`
   (pure: rows, cursor, `laneOf`); `views.js`, `detailing.js` (the dialogs' renderers and specs);
+  `body-choice.js`, `body-checklist.js` (an ask's cards, its checklist); `icons/` (SVG);
   `attach.js` (an answer's images: names, checks, the drop's copy with `fs`);
   `links.js` (pure) and `opener.js` (the reading copies' only process calls); `writer.js`
   (`ENGINE_FILES`); `store.js` (event application, chips, snapshot); `spool.js`; `nav.js`;
@@ -451,7 +467,7 @@ retention.coldDays    7                 0 (never) to 60  [Idle sessions move out
 ```
 
 - **`keys.json`** (the installer writes `mod:ledgr` from its `MOD_KEYS`; `ledgr.btw` is the box's
-  /btw and, in the dialog, the turn's answers):
+  /btw and, in the dialog and the list, the turn's answers):
 
 ```json
 { "global": { "cmd-j": "mod.open:ledgr", "cmd-shift-j": "ledgr.toggle" },
@@ -470,7 +486,8 @@ retention.coldDays    7                 0 (never) to 60  [Idle sessions move out
 
 - **Dialogs.** `openOverlay({mod: "ledgr", kind: "dialog", width: 0.6, height: 0.75, props: {view:
   "detail", session, kind, id, open, sel, opener, demo}})` and `{width: 0.5, height: 0.7, props:
-  {view: "settings", opener, demo}}` (`detailing.js` `detailSpec`, `settingsSpec`); `mod.json` keeps
+  {view: "settings", opener, demo}}` (`detailing.js` `detailSpec`, `settingsSpec`; an ask's in px,
+  `askSize`, `railSize`); `mod.json` keeps
   its one overlay, the box. Each dialog is a reading copy: it never claims the writer and writes
   only `shared("ledgr.detail")` `{open, closed}`, which the panel reads to raise the open row and,
   on close, restore its cursor, typed answers and keyboard. Text is
@@ -557,15 +574,16 @@ adding it):
   chosen editor (`open <path>`, `open -R` for an app, `open -t` for a script; `zed`, `code -g`, or
   the person's command, never a shell, interpreter or terminal), `open -R` (Reveal in Finder),
   `git -C <cwd> rev-parse --show-toplevel`; and one pinned call, only on the person's cmd-V into the
-  answer box (no text on the clipboard) or click on Paste image: `/usr/bin/osascript -l JavaScript
-  -e <a constant script> <png path> <8 MiB>`, which reads the clipboard's image and creates one new
+  answer box (no text on the clipboard) or click on its attach icon: `/usr/bin/osascript -l
+  JavaScript -e <a constant script> <png path> <8 MiB>`, which reads the clipboard's image and
+  creates one new
   PNG directly under `ledgr-data/attachments/`, never over a file, and nothing else (a test pins its
   text, sha256 and callers). Web links go to `cx.open_url` (http and https only). The hooks run
   `python3`, `/usr/bin/security find-generic-password`, `/usr/bin/curl`, and
   `hc get $HC_TERMINAL_ID --json` (read only, killed after 300 ms) at session start and each prompt.
 - **The terminal and the clipboard.** The box reads the clipboard when it opens; a paste reads it
-  back first; the dialog reads its image on cmd-V or Paste image. The only write into a terminal is
-  Herdr's `terminal.paste` after a confirmed focus (`ui.pasteIntoPrompt: false` turns it off).
+  back first; the dialog reads its image on cmd-V or the attach icon. The only write into a terminal
+  is Herdr's `terminal.paste` after a confirmed focus (`ui.pasteIntoPrompt: false` turns it off).
   Never `hc send` (it presses Enter and would submit a draft), never `hc keys` (Go to anchor once
   pressed `ctrl+o /`, which toggles Claude's transcript viewer), never `terminal.search`, never
   Enter. `bin/tests/test_no_keystrokes.py` and `test_nav.mjs` enforce it, and hold every `exec(` of
@@ -604,18 +622,20 @@ What tripped the build up:
 - The list's keyboard needs a click or `ledgr.focus-list`: `mod.json` has no `focusable`. After a
   dialog closes, Herdr gives the keyboard to the focused terminal; the panel takes it back (30 ms,
   again at 300 ms) after Esc or an act.
-- Never cap a text box with `max_h` plus `overflow_hidden`: at a line height of about 1.6, a 34 px
-  cap cut a 12.5 px ask in its second line; short boxes scroll. A selection cannot run across the
+- Never cap a text box with `max_h` plus `overflow_hidden` at Herdr's own line height: a 34 px cap
+  cut a 12.5 px ask in its second line; short boxes scroll. A two-line cut (a card, an ask's title)
+  sets `line_height` and draws its own "…" (no line clamp). A selection cannot run across the
   message's three blocks (before, the passage, after); its Copy takes the turn whole.
 - No mod API yields the clipboard's image (a paste with no text fires the textarea's `paste_other`,
   with no data): hence the one `osascript` call; pin its script by full text, not banned words (a
   stripper that cut at any `//`, even in a string, let an edited script pass). But a capture tool's
   copy (a file reference) pastes as the file's path, as a drop on the text does: a path that arrives
-  whole in one change is taken in by `fs`, a typed one never. A Textarea takes `rows` or `.h(px)`; a
-  box grown by flex in a scrolling column sizes by its content, so measure the column and set both.
+  whole in one change is taken in by `fs`, a typed one never. A Textarea takes `rows`, `.h(px)` or
+  `set_auto_grow`; one grown by flex in a scrolling column sizes by its content, so the field grows.
   Seen live: `image()` of an app-relative path draws; a path arrived whole once (paste or drop).
 - cmd-Enter in the answer box: which of the textarea and the `mod:ledgr` section takes it first is
-  not settled live; a line break it adds within 300 ms is put back (`detailing.js` `strayBreak`).
+  not settled live, nor whether it reaches the list; a line break it adds within 300 ms is put back
+  (`detailing.js` `strayBreak`).
   The same is open for cmd-Down and cmd-Up (`docs/design/Detail.md` 6.5).
 - The pin key: the first choice clashed with Herdr's global picker; `cmd-s` is bound in no shipped
   Herdr section. A change touches `pinning.js` `PIN_KEY`, `keys.json`, the installer's `MOD_KEYS`
@@ -663,17 +683,19 @@ What tripped the build up:
   `herdr-app do mod.open --name ledgr` over a working agent opens the box; Enter writes a `capture`
   event and the row appears in YOUR QUESTIONS, the chip showing `? 1 · 0`.
 - `herdr-app do ledgr.demo` draws the three lanes with every status: Pin 1 and Pin 2, Question 9
-  with "2 pins"; at the default threshold (needed), turn 17 with Ask 6 and Ask 15 first (◆,
-  blocking) and its seven other asks, with no "below threshold" line, and Ask 3, two days old, still
-  in ASKED OF YOU under turn 12; below the groups a closed "unconfirmed (1)" line whose one row, Ask
-  13, reads "unconfirmed" with Promote (Done on hover); CLOSED holds Ask 14 reading "not confirmed"; every
-  row is one line at 280 and 360 px. `ledgr.demo-detail` opens Ask 15's dialog with WHAT TO DO and the
-  passage marked, and `demo-detail:Q3`, `:P2`, `:br-q3-7c1e` draw their sections, in two columns
-  and, narrow, in one; Esc leaves the cursor on that row. `ledgr.demo-settings` shows two sample
-  spaces and a stale id, and saves nothing. After `ledgr.archived`, CLOSED ends with "archived (3) ·
-  hide" and three dim rows; Enter on Ask 17 opens it read-only with the newer file's line, and
-  Reopen restores it in the demo. The demo is left by the header's "demo · leave" or by running
-  `ledgr.demo` once more; a click on the pill leaves it and shows your own sessions again.
+  with "2 pins"; at the default threshold (needed), turn 17 with Ask 6 and Ask 15 first as cards (◆)
+  and its seven other asks as lines, then "2 of 9 answered" and "Paste 1", with no "below threshold"
+  line, and Ask 3, two days old, still in ASKED OF YOU under turn 12; below the groups a closed
+  quiet line; opened, "unconfirmed (1)" holds Ask 13, "unconfirmed" with Promote (Done on hover),
+  and CLOSED Ask 14, "not confirmed"; a card is at most two lines, every other row one, at 280 and
+  360 px. `ledgr.demo-detail` opens Ask 15's dialog with turn 17's rail, its summary and two cards,
+  the passage marked once the quote line opens, and `demo-detail:Q3`, `:P2`, `:br-q3-7c1e` draw
+  their sections, in two columns and, narrow, in one; Esc leaves the cursor on that row.
+  `ledgr.demo-settings` shows two sample spaces and a stale id, and saves nothing. After
+  `ledgr.archived`, CLOSED ends with "archived (3) · hide" and three dim rows; Enter on Ask 17 opens
+  it read-only with the newer file's line, and Reopen restores it in the demo. The demo is left by
+  the header's "demo · leave" or by running `ledgr.demo` once more; a click on the pill leaves it
+  and shows your own sessions again.
 - With a store over 1 MiB, the first start after the install writes `store.pre-retention-<ms>.json`,
   files under `ledgr-data/archive/<sid>/` (none over 512 KiB) and a store under the cap; `writer.log`
   says what the run took, and the next save is one `writeTextFile`.
@@ -682,7 +704,7 @@ What tripped the build up:
   idle a week, at the first tick after housekeeping's first run, `writer.log` says "cold: N session(s)
   moved out of store.json into cold/"; Done on an item of a cold session brings it back, its rows
   and handles unchanged; and `./install.sh --thaw-all` ends with "no cold sessions".
-- A threshold chosen on the lane head, or edited in `config.json`, changes the counts within a
+- A threshold chosen in Settings, or edited in `config.json`, changes the counts within a
   couple of seconds; + on Text scale grows every view within a second, and `config.json` holds
   `ui.textScale` 1.05 with every other key as it was.
 - In a throwaway Claude Code session in a scratch folder (never a large live one), with the MCP

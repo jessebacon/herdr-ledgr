@@ -18,7 +18,7 @@
 // longer has, by id, with Drop). The footer names config.json for the rest.
 // Its own copy of the mod: a Reader (reader.js) that reads config.json (startReading, and again whenever it
 // changes: watchStore) and writes it only through Reader saveConfig (reader.js editConfig, the one
-// compare-and-swap writer the panel's threshold menu and space switch use too). Every click writes at once and
+// compare-and-swap writer the panel's space switch and threshold: command use too). Every click writes at once and
 // shows at once; a write that finds the file changed under it writes nothing, reads the file again and says
 // so. It reads no store.json, posts no spool event, stages nothing, copies nothing to the clipboard and runs
 // no command (bin/tests/test_no_keystrokes.py holds it to that).
