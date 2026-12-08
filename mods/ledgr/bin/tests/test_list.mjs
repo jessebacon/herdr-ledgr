@@ -656,7 +656,13 @@ try {
   for (const name of ["post", "act", "typeDraft", "reload", "overlayLocal", "watchStore", "stageAnswers", "copyAnswers", "copyAnswer", "loadPassage", "pinAct"]) {
     A.ok(!new RegExp(`^  ${name}\\(`, "m").test(psrc), `panel.js does not define ${name} again`);
   }
-  A.ok(/openOverlay\(detailSpec\(\{ session: sid, kind, id, open: o\.open \?\? null, sel, opener: this\.panelId, demo: this\.demo, archived: o\.archived \?\? null,\s+item: kind === \"ask\" \? st\.item\(id\) \?\? null : null, scale: textScaleOf\(this\.cfg\) \}\)\)/.test(psrc), "openDetail opens detailSpec with the props of 5.2 (and an archived row's file)");
+  A.ok(/openOverlay\(detailSpec\(\{ session: sid, kind, id, open: o\.open \?\? null, sel, opener: this\.panelId, demo: this\.demo, archived: o\.archived \?\? null,\s+item: ask\.item, rail: ask\.rail, scale: textScaleOf\(this\.cfg\) \}\)\)/.test(psrc), "openDetail opens detailSpec with the props of 5.2 (and an archived row's file)");
+  // ...an ask's with its record and its rail's (the frame's review fix 2, 2026-12-08: the dialog sized for the tallest
+  // ask on its rail), worked out by the dialog's own rule: laneOf, then railOf.
+  A.ok(/const ask = kind === "ask" \? this\.railFor\(st, id, sid, o\.archived \?\? null\) : \{ item: null, rail: \[\] \};/.test(psrc), "openDetail: an ask's record and rail from railFor");
+  { const rf = (psrc.match(/^  railFor\(st, id, sid, archived\) \{[\s\S]*?^  \}$/m) ?? [""])[0];
+    A.ok(rf.includes('railOf(laneOf(st, "ask", item, { threshold: thresholdOf(this.cfg), archive: arch }), get, id)') && rf.includes("m.entries.map((e) => get(e.id))"),
+      "railFor: the rail's records by detail.js railModel's rule (laneOf, then railOf; the archived rows as read)"); }
   // The archive (retention, 2026-11-19): reader.js reads it with this copy's own reads, never the writer's; CLOSED ends with its line.
   const la = (rsrc.match(/^  async loadArchive\(sessionId\) \{[\s\S]*?^  \}$/m) ?? [""])[0];
   A.ok(la.includes("archiveRecords(") && la.includes("namesIn(own, ARCHIVE_ITEMS)") && la.includes("namesIn(root, ARCHIVE_LEGACY)") && /fs\.readFile\(path, "utf8"\)/.test(la),

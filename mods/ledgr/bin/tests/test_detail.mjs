@@ -42,7 +42,10 @@
 //     Promote, Reopen), the header (the tile's colour, glyph and words, the title cut at two lines, close), the body (one
 //     column, no TEXT, the box at its least, nothing scrolled), the footer (each icon's name and tooltip, More); the
 //     surface's words; every action of today's ask dialog reachable; the stub records tooltips, accessible names,
-//     roles and colours (each theme name its own colour);
+//     roles and colours (each theme name its own colour); its second round (the outside review's eight fixes,
+//     BUILD-NOTES-detail.md 24): the body back at its top on a move, railSize and the panel sizing for the tallest ask
+//     on the rail, TEXT back when the title is cut, a question's steps over a mixed fold's asks, the rail following the
+//     shown ask, h_full, withAlpha, the rail's and the tile's words;
 //   links (2026-11-10): the message's paths linked and every markdown TextView taking the click, a question's
 //     verbatim text taking none; a web link to cx.open_url; a path found in the session's folder, then the
 //     repository's top (git's answer), opened with links.editor (open, zed) through a recording exec; a
@@ -177,6 +180,9 @@ export function el(kind, extra = {}) {
     if (k === "role") return (v) => { t._role = v; return p; };
     if (k === "text_color") return (v) => { t._color = v; return p; };
     if (k === "bg") return (v) => { t._bg = v; return p; };
+    if (k === "border_color") return (v) => { t._border = v; return p; };
+    if (k === "track_scroll") return (v) => { t._track = v; return p; };
+    if (k === "h_full") return () => { t._hfull = true; return p; };
     if (k === "h") return (v) => { t._hpx = v; return p; };
     if (k === "w") return (v) => { t._wpx = v; return p; };
     if (k.startsWith("on_")) return (f) => { t._h[k] = f; return p; };
@@ -450,8 +456,21 @@ try {
     const sp = D.detailSpec({ session: "s1", kind: "ask", id: "rq_x", item: ask({ summary: "Pick one." }), scale: 1.2 });
     A.deepEqual([sp.width, sp.height], [860, D.askSize(ask({ summary: "Pick one." }), { scale: 1.2 }).height], "an ask: its size in px");
     A.ok(!("item" in sp.props) && !("scale" in sp.props), "...the item and the scale stay out of the props");
-    A.deepEqual([D.detailSpec({ kind: "ask", id: "rq_1" }).width, D.detailSpec({ kind: "ask", id: "rq_1" }).height], [860, F.guess], "no item (the panel's call of today): the guess");
+    A.deepEqual([D.detailSpec({ kind: "ask", id: "rq_1" }).width, D.detailSpec({ kind: "ask", id: "rq_1" }).height], [860, F.guess], "no item: the guess");
     for (const kind of ["question", "pin", "branch"]) { const s2 = D.detailSpec({ kind, id: kind === "pin" ? pn(1) : "x", item: ask() }); A.deepEqual([s2.width, s2.height], [0.6, 0.75], `a ${kind}: today's shares`); }
+    // The frame's review fix 2: sized for the tallest ask on the rail it will show (railSize), not the first-opened one.
+    { const short = ask({ id: "rq_s" }), tall = ask({ id: "rq_t", summary: "w".repeat(600), kind: "decide", options: ["1", "2", "3", "4", "5"] });
+      const hs = D.askSize(short).height, ht = D.askSize(tall).height;
+      A.ok(ht > hs, `a taller rail-mate (${ht} over ${hs})`);
+      A.deepEqual(D.railSize([short, tall]), { width: 860, height: ht }, "railSize: the tallest ask's height, the board's width");
+      A.deepEqual(D.railSize([short, tall], { scale: 1.4 }), { width: 860, height: D.askSize(tall, { scale: 1.4 }).height }, "...at the text scale");
+      A.deepEqual(D.railSize([short]), D.askSize(short), "one ask: its own size");
+      A.deepEqual(D.railSize([]), { width: 860, height: F.guess }, "none: the guess"); A.deepEqual(D.railSize([null, { id: "q", direction: "human_to_agent" }]), { width: 860, height: F.guess }, "...nor a question");
+      A.equal(D.railSize([ask({ summary: "z\n".repeat(200) }), short]).height, F.ceil, "never past the ceiling");
+      const sp2 = D.detailSpec({ session: "s1", kind: "ask", id: "rq_s", item: short, rail: [tall, short] });
+      A.deepEqual([sp2.width, sp2.height], [860, ht], "detailSpec: the shown ask short, its rail's tallest governs");
+      A.ok(!("rail" in sp2.props), "...the rail stays out of the props");
+      A.equal(D.detailSpec({ kind: "ask", id: "rq_s", item: short, rail: "not a list" }).height, hs, "a rail that is not a list: the ask's own size"); }
     // railOf: the lane's asks in its order (a question out), only the shown ask's turn in the asks lane; the current, done
     // and open; the bar's share; the shown ask always on it; no wrap.
     const recs = new Map(), put = (o) => { const it = ask(o); recs.set(it.id, it); return it.id; };
@@ -485,13 +504,25 @@ try {
     A.equal(D.tileOf({ kind: "constructor" }).icon, null, "a name Object has is no kind");
     for (const n of Object.values(D.KIND_ICONS)) A.ok(fs.existsSync(path.join(MOD, "icons", `${n}.svg`)), `icons/${n}.svg is there`);
     // The words (words.js): the tile's, a rail entry's, the bar's, the primary's, every icon's name and tooltip.
-    A.equal(W.tileWords({ level: "blocking", kind: "confirm", handle: "A25", turn: 12, origin: "tool" }), "Blocking, a yes or no (Ask 25, turn 12, declared by the agent (tool))");
-    A.equal(W.tileWords({ level: null, kind: "provide", handle: "A3", turn: 2, origin: "extract_model" }), "Unconfirmed, something to give (Ask 3, turn 2, found by the extractor)");
-    A.equal(W.tileWords({ level: "needed", kind: "do" }), "Needed, something to do", "no facts: no brackets");
+    // The frame's review fix 8: the facts after a stop, not in brackets, since the origin's words may hold brackets.
+    A.equal(W.tileWords({ level: "blocking", kind: "confirm", handle: "A25", turn: 12, origin: "tool" }), "Blocking, a yes or no. Ask 25, turn 12, declared by the agent (tool)");
+    A.equal(W.tileWords({ level: null, kind: "provide", handle: "A3", turn: 2, origin: "extract_model" }), "Unconfirmed, something to give. Ask 3, turn 2, found by the extractor");
+    for (const origin of ["tool", "btw", "extract_block", "extract_model", "capture", null]) {
+      const w = W.tileWords({ level: "needed", kind: "decide", handle: "A1", turn: 1, origin }); let depth = 0, max = 0;
+      for (const c of w) { if (c === "(") max = Math.max(max, ++depth); else if (c === ")") depth--; }
+      A.ok(max <= 1 && depth === 0, `the tile's words never nest brackets (origin ${origin}: ${w})`);
+    }
+    A.equal(W.tileWords({ level: "needed", kind: "do" }), "Needed, something to do", "no facts: none said");
     A.equal(W.tileWords({ level: "optional", kind: "constructor" }), "Optional, constructor", "an unknown kind as it is");
     A.equal(W.railEntryWords("Pick the flour", { handle: "A2", level: "needed", state: "answer ready", current: true }), "Pick the flour (Ask 2, needed, answer ready, current)");
     A.equal(W.railEntryWords("Pick the flour", { state: "open" }), "Pick the flour (open)");
     A.equal(W.railBarWords(3, 7), "3 of 7 answered"); A.equal(W.primaryPasteWords(3), "Paste 3"); A.equal(W.primaryPasteWords(1, false), "Copy 1");
+    // ...the rail's name and its bar's words by what the rail holds (railOf's lane): a fold's asks are not this turn's,
+    // and in a fold of closed asks done means closed, not answered.
+    A.deepEqual(["asks", "unconfirmed", "closed", "archive", "deferred", "older", null, "constructor"].map(W.railNameWords),
+      ["This turn's asks", "Unconfirmed asks", "Closed asks", "Archived asks", "Deferred asks", "Asks older than a day", "This turn's asks", "This turn's asks"], "the rail's name by its lane");
+    A.deepEqual(["asks", "unconfirmed", "closed", "archive", "deferred", "older"].map((l) => W.railBarWords(2, 3, l)),
+      ["2 of 3 answered", "2 of 3 answered", "2 of 3 closed", "2 of 3 closed", "2 of 3 answered", "2 of 3 answered"], "the bar's words by its lane");
     A.deepEqual(Object.keys(W.FRAME_WORDS).map(W.frameTip), ["Done", "Defer", "Not needed", "Ask about this", "More", "Previous ask (⌘↑)", "Next ask (⌘↓)", "Close (Esc)", "Paste the answers (⌘Enter)", "This turn's asks"],
       "every icon's tooltip: its word, with its key when it has one");
     for (const n of ["done", "defer", "not-needed", "ask-about", "more", "chevron-left", "chevron-right", "close", "paste", "kind-confirm", "kind-decide", "kind-provide"]) {
@@ -685,6 +716,21 @@ try {
   const mb = V.messageBlocks(t0, "x", T, "The quote is here", { whole: false });
   A.equal(mb.length, 3); A.equal(mb.hitAt, 1); A.equal(UI().md.get("dt-msg-h-x"), "The quote is here, in the middle.");
   A.equal(V.messageBlocks(t0, "y", "nothing", "absent").hitAt, -1);
+  // The frame's review fix 7: an alpha is appended only to a colour of exactly # and six hex digits; any other form a
+  // theme may give (#rrggbbaa, #rgb, a name) is used as it is, in the tile's tint and the rail's keycap alike.
+  A.equal(V.withAlpha("#a1B2c3", "22"), "#a1B2c322"); A.equal(V.withAlpha("#a1b2c3ff", "22"), "#a1b2c3ff"); A.equal(V.withAlpha("#f00", "59"), "#f00");
+  A.equal(V.withAlpha("red", "22"), "red"); A.equal(V.withAlpha(undefined, "22"), undefined); A.equal(V.withAlpha("#a1b2c3", "zz"), "#a1b2c3", "an alpha that is not two hex digits: the colour as it is");
+  { const { withScale } = await import(`${dir}/config.js`);
+    for (const [form, blocked, fg] of [["#rgb", "#e33", "#fff"], ["#rrggbbaa", "#ee3333cc", "#ffffffee"], ["#rrggbb", "#ee3333", "#ffffff"]]) {
+      const tt = withScale(new Proxy({}, { get: (_t, k) => (k === "blocked" ? blocked : k === "solid_foreground" ? fg : "#778899") }), 1);
+      globalThis.__ui = { ids: new Map(), md: new Map(), scrolls: [] };
+      const tile = V.askTile(tt, "tile-x", { icon: null, tone: "blocked" }, "Blocking");
+      A.equal(tile._bg, form === "#rrggbb" ? `${blocked}22` : blocked, `the tile's tint, ${form}: ${form === "#rrggbb" ? "its alpha appended" : "the colour as it is"}`);
+      V.askRail({ railTo() {}, railScroll: null }, tt, { share: 0, barTip: "0 of 1 answered", name: "This turn's asks", entries: [] },
+        { id: "pb", label: "Paste 1", keycap: "⌘↵", onClick() {} });
+      const cap = (UI().ids.get("pb")?._kids ?? []).find((k) => k?._border !== undefined);
+      A.equal(cap?._border, form === "#rrggbb" ? `${fg}59` : fg, `the rail's keycap line, ${form}: ${form === "#rrggbb" ? "its alpha appended" : "the colour as it is"}`);
+    } }
 
   // ── the dialog (detail.js) ─────────────────────────────────────────────
   const { Detail } = await import(`${dir}/detail.js`);
@@ -1431,7 +1477,7 @@ try {
     // The header: the tile, the title, close; no word of its own.
     A.deepEqual(ids_(UI().ids.get("dt-head")), [`dt-tile-${id}`, `dt-title-${id}`, "dt-esc"], "the header: tile, title, close");
     const tile = UI().ids.get(`dt-tile-${id}`), tip = W.tileWords({ level: "blocking", kind: "decide", handle: "A15", turn: 17, origin: it.origin });
-    A.ok(tip.startsWith("Blocking, a decision (Ask 15, turn 17, ") && tip.endsWith(`${W.originWords(it.origin)})`), `the tile's tooltip: level, kind, handle, turn, origin (${tip})`);
+    A.ok(tip.startsWith("Blocking, a decision. Ask 15, turn 17, ") && tip.endsWith(W.originWords(it.origin)), `the tile's tooltip: level, kind, handle, turn, origin (${tip})`);
     A.deepEqual([tile._tip, tile._label, tile._role], [tip, tip, "image"], "...its tooltip and its accessible name");
     A.equal(tileTone(tile), "blocked", "its colour: the level (blocking)"); A.deepEqual(svgsIn(tile), ["mods/ledgr/icons/kind-decide.svg"], "its glyph: the kind (a decision)");
     A.deepEqual(texts(UI().ids.get("dt-head")).filter((x) => x !== UI().md.get(`dt-text-${id}`)), [], "the header draws no word but the ask's text");
@@ -1532,6 +1578,87 @@ try {
   { const id = ids.A15, { d, cx } = await open(id, { demo: false }); d.transcriptOk = () => true; d.dd = `more-${id}`; draw(d, cx);
     A.ok(UI().ids.has(`ddi-more-${id}-resume`) && !UI().ids.has(`ddi-more-${id}-go`), "its terminal gone: Resume session… in More");
     A.equal(typeof UI().ids.get(`ddi-more-${id}-resume`)._h.on_click, "function", "...live"); }
+
+  // ── the frame's second round (2026-12-08, the outside review's eight fixes; BUILD-NOTES-detail.md 24) ──
+  // 1: a move to another ask brings the body back to its top (the body keeps one scroll handle).
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const { d, cx } = await open(ids.A15); draw(d, cx);
+    A.deepEqual(d.leftScroll._to, [], "1: opened, nothing asked of the body's scroll");
+    d.step(1, cx); A.deepEqual(d.leftScroll._to, [0], "1: ⌘↓ to the next ask: its body revealed from its first part, its top");
+    draw(d, cx); click("dt-next", cx); A.deepEqual(d.leftScroll._to, [0, 0], "1: the footer's chevron too");
+    const other = d.railModel(d.viewStore(), d.resolve(d.viewStore())).entries.find((e) => !e.current).id;
+    draw(d, cx); click(`dt-rail-${other}`, cx); A.deepEqual(d.leftScroll._to, [0, 0, 0], "1: a click on a rail entry too");
+    d.retarget("question", ids.Q3, SID, cx); A.deepEqual(d.leftScroll._to, [0, 0, 0], "1: a move to a question asks nothing of it here (its passage is scrolled to as before)"); }
+  // 6: the rail and the ask take the frame's height by h_full as well as items_stretch.
+  { const { d, cx } = await open(ids.A15); draw(d, cx);
+    A.equal(UI().ids.get("dt-rail")._hfull, true, "6: the rail: h_full"); A.equal(UI().ids.get("dt-ask")._hfull, true, "6: the ask's column: h_full"); }
+  // 5: the rail follows the shown ask: its list keeps a scroll handle, brought to the current entry once per target.
+  { const { d, cx } = await open(ids.A15); d.viewStore().item(by("A12").id).level = "optional";
+    const order = ["A6", "A15", "A5", "A7", "A8", "A9", "A10", "A11", "A12"].map((h) => by(h).id);
+    draw(d, cx); A.equal(UI().ids.get("dt-rail-list")._track, d.railScroll, "5: the rail's list tracks the dialog's rail handle");
+    A.deepEqual(d.railScroll._to, [1], "5: opened on the second entry: the rail brought to it");
+    draw(d, cx); A.deepEqual(d.railScroll._to, [1], "5: ...once per target, not at every draw");
+    d.railTo(order[8], cx); draw(d, cx); A.deepEqual(d.railScroll._to, [1, 8], "5: a move to the ninth: the rail brought to it");
+    d.step(-1, cx); draw(d, cx); draw(d, cx); A.deepEqual(d.railScroll._to, [1, 8, 7], "5: a step back: to the eighth, once"); }
+  // 3: a text cut at two lines in the title comes back whole in the body, as TEXT (its own TextView id); not cut, none.
+  { const id = ids.A15, { d, cx } = await open(id); draw(d, cx);
+    A.ok(!UI().ids.has(`dt-sec-text-${id}`), "3: not measured yet: no TEXT in the body");
+    UI().ids.get(`dt-title-${id}`)._h.on_size_change({ width: 500, height: 48 }, cx); UI().ids.get(`dt-text-${id}-box`)._h.on_size_change({ width: 500, height: 96 }, cx);
+    draw(d, cx);
+    A.ok(holds(UI().ids.get("dt-left"), `dt-sec-text-${id}`), "3: the title cut: TEXT in the body");
+    A.ok(UI().md.get(`dt-textbody-${id}`)?.includes("Choose the cutover night") && holds(UI().ids.get(`dt-sec-text-${id}`), `dt-textbody-${id}-box`), "3: ...the text whole, under its own id");
+    A.ok(holds(UI().ids.get("dt-head"), `dt-text-${id}-box`) && !holds(UI().ids.get("dt-left"), `dt-text-${id}-box`), "3: ...the title keeps dt-text-<id>");
+    A.equal(ids_(UI().ids.get(`dt-above-${id}`))[0], `dt-sec-text-${id}`, "3: ...first in the body, where TEXT stood before the frame");
+    A.ok(UI().ids.get(`dt-textbody-${id}-box`)?._kids?.[0]?._selectable === true && UI().ids.get(`dt-textbody-${id}-box`)._kids[0]._h.on_link_click, "3: ...selectable, its links taking clicks");
+    UI().ids.get(`dt-text-${id}-box`)._h.on_size_change({ width: 500, height: 48 }, cx); draw(d, cx);
+    A.ok(!UI().ids.has(`dt-sec-text-${id}`), "3: two lines that fit: no TEXT"); }
+  // 8: the rail's name and its bar's words say what it holds: this turn's asks, or a fold's.
+  { const { d, cx } = await open(ids.A15); draw(d, cx);
+    const m = d.railModel(d.viewStore(), d.resolve(d.viewStore()));
+    A.deepEqual([UI().ids.get("dt-rail")._label, UI().ids.get("dt-rail-bar")._label], ["This turn's asks", `${m.done} of ${m.of} answered`], "8: in ASKED OF YOU: this turn's asks, answered"); }
+  { const { d, cx } = await open(ids.A13); draw(d, cx);
+    A.equal(UI().ids.get("dt-rail")._label, "Unconfirmed asks", "8: a candidate's rail: the unconfirmed asks"); }
+  { const { d, cx } = await open(ids.A14); draw(d, cx);
+    const m = d.railModel(d.viewStore(), d.resolve(d.viewStore()));
+    A.deepEqual([m.lane, UI().ids.get("dt-rail")._label, UI().ids.get("dt-rail-bar")._label], ["closed", "Closed asks", `${m.done} of ${m.of} closed`], "8: a lapsed ask's rail: the closed asks, closed"); }
+  // 4: a question in a fold that mixes asks and questions walks its own kind; an ask's rail holds no question.
+  // The demo's CLOSED holds Question 2 among closed asks; Question 5 closed too, the fold reads ask, Q2, ask, Q5, ask.
+  { const mixClosed = (st) => {
+      const asks = LSm.laneOf(st, "question", st.item(ids.Q2), { threshold: "needed" }).ids.filter((x) => st.item(x)?.direction === "agent_to_human");
+      A.ok(asks.length >= 3, `4: the demo's CLOSED holds closed asks (${asks.length})`);
+      st.item(ids.Q5).status = "resolved";
+      const order = [asks[0], ids.Q2, asks[1], ids.Q5, asks[2]], now = Date.now();
+      order.forEach((x, i) => { st.item(x).updatedAt = now - (i + 1) * 1000; });
+      return order;
+    };
+    for (const [from, dir, want] of [[ids.Q2, 1, [ids.Q2, ids.Q5]], [ids.Q5, -1, [ids.Q5, ids.Q2]]]) {
+      const { d, cx } = await open(from), order = mixClosed(d.viewStore());
+      A.deepEqual(LSm.laneOf(d.viewStore(), "question", d.viewStore().item(from), { threshold: "needed" }).ids, order, "4: the fold as the panel lists it: ask, Q2, ask, Q5, ask");
+      draw(d, cx);
+      const seen = [d.target.id];
+      while (d.step(dir, cx)) { seen.push(d.target.id); draw(d, cx); }
+      A.deepEqual(seen, want, `4: ${dir > 0 ? "next" : "previous"} from a closed question: the fold's questions alone, the asks stepped over, no wrap`);
+      A.equal(d.target.kind, "question", "4: ...still a question's dialog"); } }
+  // ...and in CLOSED's archived rows (Question 1, Ask 17, Ask 16): the archived question is alone in its kind.
+  { const { d, cx } = await open("rq_demo_q1", { kind: "question", archived: FX.DEMO_ARCHIVE_FILES[0] }); draw(d, cx);
+    A.ok(d.resolve(d.viewStore())?.archived, "4: the archived question, read from the archive");
+    A.equal(d.step(1, cx), false, "4: next from the archived question: none (Ask 17 is an ask: its own rail)"); A.equal(d.target.id, "rq_demo_q1"); }
+  // 2: the panel opens an ask's dialog sized for the tallest ask on its rail, not the one clicked.
+  { const { Panel: PanelX } = await import(`${dir}/panel.js`), { textScaleOf } = await import(`${dir}/config.js`);
+    H().props = { view: "panel", demo: true }; const cx = mkcx(), pn = new PanelX({}, cx); await drain(cx);
+    const st = pn.viewStore(), sc = textScaleOf(pn.cfg), size = (id) => D.askSize(st.item(id), { scale: sc }).height;
+    // The shortest ask of turn 17's group opened; another of the group made the tallest.
+    const group = ["A6", "A15", "A5", "A7", "A8", "A9", "A10", "A11"].map((h) => by(h).id);
+    const low = group.reduce((a, b) => (size(b) < size(a) ? b : a)), mate = group.find((x) => x !== low);
+    Object.assign(st.item(mate), { summary: "Say which flour the loaf uses and why it suits a long proof.\n".repeat(14), options: ["Rye", "Spelt", "Wheat", "Oat", "Barley"] });
+    const own = size(low), tall = Math.max(...group.map(size));
+    A.ok(tall > own, `2: a rail-mate taller than the ask opened (${tall} over ${own})`);
+    pn.openDetail("ask", low, SID, {}, cx);
+    const spec = H().overlays.at(-1)[1];
+    A.deepEqual([spec.props.id, spec.width, spec.height], [low, 860, tall], "2: the dialog sized for the tallest ask on its rail");
+    A.ok(!("rail" in spec.props) && !("item" in spec.props), "2: ...nothing of it in the props");
+    pn.openDetail("ask", by("A3").id, SID, {}, cx);
+    A.equal(H().overlays.at(-1)[1].height, D.askSize(st.item(by("A3").id), { scale: sc }).height, "2: an ask alone on its rail (turn 12's A3): its own size"); }
 
   // 2: ⌘Enter in a deferred or answered ask's box carries that ask's own answer (copyAnswers keeps only the
   // open asks of the turn otherwise); its Paste answer stages it alone, whatever its status.
@@ -1782,7 +1909,7 @@ try {
     }
     const { d, cx } = await open(id, { width: 900 }); draw(d, cx);
     const tile = UI().ids.get(`dt-tile-${id}`);
-    A.ok(/^Unconfirmed, a yes or no \(Ask 13, turn \d+, found by the extractor\)$/.test(tile._tip) && tile._label === tile._tip, `the tile: no level, its kind, handle, turn, origin (${tile._tip})`);
+    A.ok(/^Unconfirmed, a yes or no\. Ask 13, turn \d+, found by the extractor$/.test(tile._tip) && tile._label === tile._tip, `the tile: no level, its kind, handle, turn, origin (${tile._tip})`);
     A.equal(svgsIn(tile)[0], "mods/ledgr/icons/kind-confirm.svg", "...a yes or no's glyph");
     A.ok(/\(Ask 13, unconfirmed, current\)$/.test(UI().ids.get(`dt-rail-${id}`)._tip), "its rail entry: unconfirmed, no level");
     A.ok(!/\b(needed|blocking)\b/.test(texts(UI().ids.get(`foot-${id}`)).join("")), "the foot line names no level");
@@ -1828,7 +1955,7 @@ try {
   { const id = ids.A14, { d, cx } = await open(id, { width: 900 }); draw(d, cx);
     A.equal(texts(UI().ids.get(`dt-sec-res-${id}`)).filter((x) => x !== "RESULT").join(""), W.lapsedWords(18), "RESULT: not confirmed at turn 18, Reopen");
     const tip = UI().ids.get(`dt-tile-${id}`)._tip, entry = UI().ids.get(`dt-rail-${id}`)._tip;
-    A.ok(/^Unconfirmed, something to do \(Ask 14, /.test(tip) && /\(Ask 14, not confirmed, current\)$/.test(entry), `the tile: no level, its kind; its rail entry: not confirmed (${tip} / ${entry})`);
+    A.ok(/^Unconfirmed, something to do\. Ask 14, /.test(tip) && /\(Ask 14, not confirmed, current\)$/.test(entry), `the tile: no level, its kind; its rail entry: not confirmed (${tip} / ${entry})`);
     A.equal(tileTone(UI().ids.get(`dt-tile-${id}`)), "dim", "...the tile dim (closed)");
     A.ok(!/\bneeded\b/.test(texts(UI().ids.get(`foot-${id}`)).join("")), "...and no level in the foot");
     A.ok(holds(UI().ids.get("dt-rail"), `dt-reopen-${id}`), "Reopen: the rail's primary button");
@@ -2164,7 +2291,12 @@ try {
     click("arch-items", cx); draw(pn, cx); await until(cx, () => pn.archRows.get(DS)?.loading === false); draw(pn, cx);
     for (const id of [A16, A17, Q1]) A.ok(UI().ids.has(`row-${id}`), `the demo's archived ${id}`);
     pn.cursor = `item:${A16}`; pn.listKey("enter", cx);
-    A.equal(H().overlays.at(-1)[1].props.demo, true); A.equal(H().overlays.at(-1)[1].props.archived, F0, "the demo dialog on it"); }
+    A.equal(H().overlays.at(-1)[1].props.demo, true); A.equal(H().overlays.at(-1)[1].props.archived, F0, "the demo dialog on it");
+    // The frame's review fix 2: sized for the archived rows' asks (Ask 17, Ask 16) as read here, not the guess.
+    { const { textScaleOf } = await import(`${dir}/config.js`), recs = pn.archRows.get(DS).list.filter((r) => r.id === A16 || r.id === A17);
+      const want = D.railSize(recs, { scale: textScaleOf(pn.cfg) }).height, spec = H().overlays.at(-1)[1];
+      A.equal(recs.length, 2); A.ok(want !== D.FRAME.guess, `2: the archived asks' size is not the guess (${want})`);
+      A.deepEqual([spec.width, spec.height], [860, want], "2: an archived ask's dialog sized for its rail, the archived rows' asks"); } }
 
   // The dialog, demo: every archived case renders; read-only; the lane; Reopen restores it in its own store.
   reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
@@ -2204,6 +2336,7 @@ try {
     // The rail: the asks of CLOSED's archived rows (Ask 17, Ask 16; Question 1 is a question, in today's dialog),
     // stepped in place.
     draw(d, cx); A.equal(railPos(d), "2 of 2", "the archive's asks"); A.deepEqual(ids_(UI().ids.get("dt-rail-list")), [`dt-rail-${A17}`, `dt-rail-${A16}`]);
+    A.deepEqual([UI().ids.get("dt-rail")._label, UI().ids.get("dt-rail-bar")._label], ["Archived asks", "2 of 2 closed"], "8: the rail's name and its bar: the archived asks, closed");
     A.equal(d.step(-1, cx), true); A.equal(d.target.id, A17); A.equal(d.target.archived, F1, "a step carries the next record's file"); A.equal(d.target.kind, "ask");
     draw(d, cx); A.equal(railPos(d), "1 of 2"); A.equal(d.step(-1, cx), false, "no wrap (the archived question is not on the rail)");
     A.equal(H().shared["ledgr.detail"].open.id, A17, "the open record follows (the panel's cursor with it)");

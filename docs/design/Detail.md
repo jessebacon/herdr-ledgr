@@ -1239,7 +1239,14 @@ here; everything not said here is as sections 2 to 3 have it. Built: `BUILD-NOTE
   message's order, the turn's suggestions last). An ask the panel lists elsewhere (a candidate in `unconfirmed (N)`, a
   closed or lapsed one in CLOSED, a deferred one, an old suggestion in OLDER THAN A DAY, an archived record among
   CLOSED's archived rows) has that fold's asks, whatever their turn; a fold's questions are left out (they open in their
-  own dialog). The shown ask is always on it.
+  own dialog). The shown ask is always on it. Its accessible name says what it holds (`words.js` `railNameWords`):
+  "This turn's asks" in ASKED OF YOU, else the fold's ("Unconfirmed asks", "Closed asks", "Archived asks", "Deferred
+  asks", "Asks older than a day").
+- Each kind walks its own (2026-12-08, the review's fix 4): in a fold that mixes asks and questions (CLOSED, its
+  archived rows, OLDER THAN A DAY, DEFERRED), a question's next and previous (2.8's lane, `laneSpot`) step over the
+  asks, as an ask's rail leaves the questions out; a step never crosses into the other kind's dialog.
+- It follows the shown ask: the list keeps a scroll handle (`railScroll`), and the shown ask's entry is revealed once
+  per target, with the smallest scroll (an entry already in sight stays put).
 - It is the only pager: a click on an entry shows that ask in place (`railTo`, then `retarget` as a step does: the draft
   typed here posted first, the open record rewritten, so the panel's cursor follows); ⌘↓ / ⌘↑ and the footer's
   chevrons move along it (`step` over `laneSpot`, which for an ask is the rail). No wrap. For an ask in ASKED OF YOU this
@@ -1249,7 +1256,9 @@ here; everything not said here is as sections 2 to 3 have it. Built: `BUILD-NOTE
   landed (`answered`), or an answer typed or picked that the sheet would carry (a draft that is not blank; never a
   candidate's). No handle, no number, no blocking mark: each entry is a button whose tooltip and accessible name say
   the ask whole, then its handle, level and state, and "current" on the shown one (`words.js` `railEntryWords`).
-- The bar, 4 px, fills in the done colour by the share done; its name and tooltip "3 of 7 answered" (`railBarWords`).
+- The bar, 4 px, fills in the done colour by the share done; its name and tooltip "3 of 7 answered" (`railBarWords`),
+  "3 of 3 closed" in a fold of closed asks (CLOSED, the archived rows), where an ask closed as not needed is done but
+  not answered.
 - The one primary button, at the bottom (`primaryOf`): Reopen on an archived record (the restore of 2.5, "Reopening…"
   while it waits); Promote on a candidate; Reopen on a closed ask, a lapsed one included; else "Paste N" (with
   `ui.pasteIntoPrompt` off "Copy N"), N the answers the turn's sheet carries (`sheetCount`, Reader `copyAnswers`' rule
@@ -1263,8 +1272,10 @@ here; everything not said here is as sections 2 to 3 have it. Built: `BUILD-NOTE
   `kind-provide`; a 6 px dot for `do`, `review` and anything else); its colour the level while the ask waits on the
   person (open, answered or deferred, not below the threshold): blocking in the blocked colour on its tint, needed in
   accent; anything else dim. Its tooltip and accessible name (`words.js` `tileWords`): the level, the kind, then the
-  handle, the turn and the origin: "Blocking, a decision (Ask 15, turn 17, declared by the agent)"; a candidate's, with
-  no level of its own, "Unconfirmed, …".
+  handle, the turn and the origin, after a stop rather than in brackets (an origin's words may hold brackets: "declared
+  by the agent (tool)"): "Blocking, a decision. Ask 15, turn 17, declared by the agent"; a candidate's, with no level
+  of its own, "Unconfirmed, …". Its tint on blocking, and the primary's keycap line, append an alpha to the theme's
+  colour only when it is written `#rrggbb` (`views.js` `withAlpha`); any other form is used as it is.
 - The title: the ask's text as TEXT drew it (markdown, selectable, its links opening; its TextView keeps the id
   `dt-text-<id>`), 18 px semibold, at most two lines of `t.ts(24)`: the box is cut at two lines, and when its text is
   taller (`noteTitle`, from both heights `on_size_change` reports) a "…" covers the end of the second line and the box's
@@ -1276,12 +1287,16 @@ here; everything not said here is as sections 2 to 3 have it. Built: `BUILD-NOTE
 ### 9.3 The body, this round
 
 Today's sections less TEXT (the title carries it), in one column with the message under them, as the narrow layout of
-2.2 has them (the column keeps its id `dt-left`), whatever the dialog's width: an ask is never drawn in two columns, so
-its answer box stays at its least (eight rows, `answerMinFrame`) and is never fitted to the column's free height
-(`twoCol()` is false for an ask; `fitAnswer`'s fitting stays for the two-column dialog it was made for, which no ask now
-reaches). The body opens at its top, the answer region: unlike 2.3, the marked passage is not scrolled into view. The
-next pieces replace the body by what `detailing.js` `bodyOf(it)` says it is: `"checklist"` (a checklist with a line),
-`"choice"` (`listing.js` `choicesOf` has options: its own, or Yes and No for a confirm), else `"free"`.
+2.2 has them (the column keeps its id `dt-left`), whatever the dialog's width. When the title is cut at two lines
+(`titleCut`, measured at the previous draw, so the first draw has none and the redraw adds it), TEXT comes back first
+in the body, whole, as before the frame (its TextView `dt-textbody-<id>`; the title keeps `dt-text-<id>`). An ask is
+never drawn in two columns, so its answer box stays at its least (eight rows, `answerMinFrame`) and is never fitted to
+the column's free height (`twoCol()` is false for an ask; `fitAnswer`'s fitting stays for the two-column dialog it was
+made for, which no ask now reaches). The body opens at its top, the answer region: unlike 2.3, the marked passage is
+not scrolled into view; and a move to another ask (a rail entry, a chevron, ⌘↓ / ⌘↑) brings it back to its top
+(`retarget`: the body's handle asked to reveal its first part), since one scroll handle serves every ask the dialog
+shows. The next pieces replace the body by what `detailing.js` `bodyOf(it)` says it is: `"checklist"` (a checklist
+with a line), `"choice"` (`listing.js` `choicesOf` has options: its own, or Yes and No for a confirm), else `"free"`.
 
 ### 9.4 The footer, and where each action lives now
 
@@ -1299,7 +1314,7 @@ rail). An icon an ask has no use for is not drawn (as today's buttons were not).
 | Go to anchor; Resume session…; Transcript gone (under ⋯) | More (`ddt-more-<id>`), as before (`anchorItems`) |
 | Promote on a suggestion | More: Promote |
 | Reopen on a deferred ask | More: Reopen |
-| Copy (TEXT's) | More: Copy the text |
+| Copy (TEXT's) | More: Copy the text; and TEXT's own Copy when the title is cut (9.3) |
 | Promote on a candidate; Reopen on a closed ask; Reopen on an archived record | the rail's primary button |
 | ⌘Enter, the turn's answers | ⌘Enter as before, and the rail's primary button |
 | ← prev, next → (the header) | the footer's chevrons, ⌘↓ / ⌘↑, and a click on a rail entry |
@@ -1317,12 +1332,16 @@ height estimated from what this round draws: the title's lines (one or two), WHA
 characters to a line, then the checklist's), the option chips' rows, the answer box at its least for an ask that takes
 an answer (else the section that says why not), the quote (at most four lines), the foot line, the header and the
 footer, every text height at the text scale; between 430 and 720 px (`FRAME.floor`, `FRAME.ceil`), the body scrolling
-when it is taller. The message under the parts is not counted. The estimate is all in `askSize` and `FRAME`, so the
-probe's second round (`BUILD-NOTES-detail.md` 22.6) can change the rule without touching the frame. detailSpec reads
-the ask from `p.item` and the scale from `p.scale`, neither of which goes into the props; without an item (the panel's
-`openDetail` gives none this round: panel.js is outside this piece) an ask opens 860 × 600 (`FRAME.guess`). A question,
-a pin or a branch keeps 0.6 × 0.75 of the window; a retarget keeps the size the dialog opened with (nothing resizes an
-open overlay), so the frame lays itself out in whatever it has.
+when it is taller. The message under the parts is not counted, nor TEXT when the title is cut (9.3). The estimate is all
+in `askSize` and `FRAME`, so the probe's second round (`BUILD-NOTES-detail.md` 22.6) can change the rule without
+touching the frame. Since nothing resizes an open overlay, the dialog is sized for the tallest ask on the rail it will
+show (the review's fix 2, `railSize`: the largest `askSize` of the shown ask and the rail's records, so between the
+same floor and ceiling), not the first one opened. detailSpec reads the ask from `p.item`, the rail's records from
+`p.rail` and the scale from `p.scale`, none of which goes into the props. The panel's `openDetail` gives all three for
+an ask (`panel.js` `railFor`: the record from the store, or from the archived rows as the panel read them; the rail by
+the dialog's own rule, `listing.js` `laneOf`, then `railOf`; the scale `textScaleOf`). An ask the panel finds nowhere
+(and any opener that gives no item) opens 860 × 600 (`FRAME.guess`). A question, a pin or a branch keeps 0.6 × 0.75 of
+the window; a retarget keeps the size the dialog opened with, so the frame lays itself out in whatever it has.
 
 ### 9.6 Not settled
 
@@ -1333,3 +1352,5 @@ open overlay), so the frame lays itself out in whatever it has.
 - The size: whether 860 px fits every window the owner uses, and how close the estimate comes to what is drawn.
 - Whether More, a fifth icon, should stay, and whether each of its items belongs there.
 - The rail of an ask outside ASKED OF YOU (a fold's asks, whatever their turn) is this piece's reading of the rule.
+- Whether revealing the body's first part (9.3) leaves its 12 px top padding above the view: Herdr's typings say only
+  "the smallest scroll needed"; not seen drawn.

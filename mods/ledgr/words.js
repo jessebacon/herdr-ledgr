@@ -148,13 +148,15 @@ export const COPY_TEXT = "Copy the text";
 // The kinds as a person says them (the tile's tooltip).
 export const KIND_WORDS = Object.freeze({ confirm: "a yes or no", decide: "a decision", provide: "something to give", do: "something to do", review: "something to review" });
 const cap = (s) => (s ? `${s[0].toUpperCase()}${s.slice(1)}` : s);
-// The tile's tooltip and name: the level and the kind, then the handle, the turn and where it came from.
-// "Blocking, a yes or no (Ask 25, turn 12, declared by the agent (tool))"; no level (a candidate): "Unconfirmed, …".
+// The tile's tooltip and name: the level and the kind, then the handle, the turn and where it came from, after a
+// stop rather than in brackets, since an origin's words may hold brackets of their own (the frame's review fix 8: no
+// nested brackets). "Blocking, a yes or no. Ask 25, turn 12, declared by the agent (tool)"; no level (a candidate):
+// "Unconfirmed, …".
 export function tileWords({ level = null, kind = null, handle = null, turn = null, origin = null } = {}) {
   const said = Object.prototype.hasOwnProperty.call(KIND_WORDS, String(kind)) ? KIND_WORDS[kind] : kind ? String(kind) : null;
   const what = [cap(level ?? "unconfirmed"), said].filter(Boolean).join(", ");
   const facts = [handle ? handleWords(handle) : null, turn != null ? `turn ${turn}` : null, originWords(origin) || null].filter(Boolean).join(", ");
-  return facts ? `${what} (${facts})` : what;
+  return facts ? `${what}. ${facts}` : what;
 }
 // A rail entry's tooltip and name: the ask whole, then its handle, level and state, and "current" on the one shown.
 export function railEntryWords(text, { handle = null, level = null, state = null, current = false } = {}) {
@@ -162,8 +164,15 @@ export function railEntryWords(text, { handle = null, level = null, state = null
   const what = String(text ?? "").trim();
   return facts ? `${what} (${facts})` : what;
 }
-// The rail's bar (its name and tooltip): how many of the turn's asks have an answer.
-export const railBarWords = (n, of) => `${n} of ${of} answered`;
+// The rail's name (its accessible name), by what it holds (detailing.js railOf's lane, the frame's review fix 8): in
+// ASKED OF YOU the turn's asks, else the asks of the fold it was opened from (listing.js laneOf's lanes).
+const RAIL_NAMES = Object.freeze({ asks: FRAME_WORDS.rail, unconfirmed: "Unconfirmed asks", closed: "Closed asks", archive: "Archived asks",
+  deferred: "Deferred asks", older: "Asks older than a day" });
+export const railNameWords = (lane) => (Object.prototype.hasOwnProperty.call(RAIL_NAMES, String(lane)) ? RAIL_NAMES[lane] : FRAME_WORDS.rail);
+// The rail's bar (its name and tooltip): how many of the rail's asks are done (detailing.js railDone), said by what
+// done means there: answered, or closed in a fold of closed asks (CLOSED, the archived rows), where an ask closed as not
+// needed is done but not answered.
+export const railBarWords = (n, of, lane = "asks") => `${n} of ${of} ${lane === "closed" || lane === "archive" ? "closed" : "answered"}`;
 // The primary button's words when it pastes the turn's answers: "Paste 3" (ui.pasteIntoPrompt off: "Copy 3"); its key
 // as a keycap beside them.
 export const primaryPasteWords = (n, paste = true) => `${paste ? "Paste" : "Copy"} ${n}`;

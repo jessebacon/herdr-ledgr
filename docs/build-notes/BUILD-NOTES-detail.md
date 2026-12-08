@@ -1828,9 +1828,10 @@ A method an installed Herdr lacks throws at render and takes the dialog down. Ea
   for the next pieces to remove with the answer box.
 - The header's session, pane, state word and demo pill are on no surface of the frame (the brief allows the primary's
   words alone); the demo's acts still say "(demo) …" in the status line.
-- The size: 860 px wide; the height estimated by `askSize` from this round's sections, 430 to 720 px. The panel
-  (`openDetail`, outside this piece) passes no item, so every ask opens 860 × 600 until it does: one line there,
-  `detailSpec({ …, item: st.item(id) ?? null, scale: textScaleOf(this.cfg) })`, and `test_list.mjs`'s check of that call.
+- The size: 860 px wide; the height estimated by `askSize` from this round's sections, 430 to 720 px. As this round
+  left it, the panel (`openDetail`, outside this piece) passed no item, so every ask opened 860 × 600. The lead's
+  e4645e6 then passed the ask and the text scale; the second round (24, fix 2) passes the rail's records too, so the
+  dialog is sized for the tallest ask on its rail (`railSize`), an archived ask's from the archived rows the panel read.
 
 ### 23.4 Tests
 
@@ -1880,3 +1881,66 @@ the box's `line_height`), the tile's tint, the tooltips over a dialog, VoiceOver
 opening upward from an icon, whether 860 px fits, and how near `askSize`'s estimate comes to what Herdr lays out.
 `tests/run-all.sh` was not run (the lead runs it after the merge), nor `test_list.mjs`'s check of the panel's call
 beyond `test-detail.sh`'s run of it.
+
+## 24. The frame's second round: the outside review's eight fixes (2026-12-08, chartr P-0005.2; branch `p-0005-frame-fixes`)
+
+An outside review of section 23 found no render fault and eight things to fix; this round makes those and nothing
+else (the spec as it now stands: `docs/design/Detail.md` 9). Each has checks in `test_detail.mjs` (fix 2 also in
+`test_list.mjs`) that fail on main and pass here: the new tests run against main's mod with a non-throwing assert gave
+51 failing checks in `test_detail.mjs` and 3 in `test_list.mjs`, covering all eight; nothing fails on the branch.
+
+1. **The body returns to its top on a move.** `detail.js` `retarget`: when the new target is an ask,
+   `this.leftScroll.scroll_to_item(0)` (Herdr reveals the first part with the smallest scroll, after the next layout:
+   the new ask's). A move to a question asks nothing of it there (its passage is scrolled to as before, 2.3). Rule 7 of
+   `test_no_keystrokes.py` still holds (`this.keys.focus()` kept, nothing of its banned list). Checks: "1: …" (⌘↓, the
+   footer's chevron, a rail entry: each records a `scroll_to_item(0)` on the body's handle).
+2. **Sized for the tallest ask on the rail.** `detailing.js` `railSize(items, {scale})`: the largest `askSize` of the
+   asks given (each already between the floor and the ceiling); none: the guess. `detailSpec` takes `p.rail` beside
+   `p.item` and keeps both out of the props. `panel.js` `railFor` works the rail out by the dialog's own rule
+   (`laneOf`, then `railOf`, both already pure; the archived rows as the panel read them, `archRows`), and `openDetail`
+   passes `item`, `rail` and `scale`; so an archived ask is now sized too (before, it opened at the guess). Checks:
+   `railSize` and `detailSpec` in the pure half; "2: the dialog sized for the tallest ask on its rail" (the demo
+   panel opening the shortest ask of turn 17 with a taller rail-mate); "2: an archived ask's dialog sized for its
+   rail"; `test_list.mjs`'s pinned call, `railFor`'s body.
+3. **A cut title's text comes back.** `detail.js` `itemParts`: TEXT is drawn for an ask when `titleCut(it.id)`, first in
+   the body, its TextView `dt-textbody-<id>` (the title keeps `dt-text-<id>`), with its Copy chip, as before the frame.
+   Checks: "3: …" (none before a measure, TEXT once the text is taller than its box, none again when it fits).
+4. **Each kind walks its own.** `detail.js` `laneSpot`: a question's lane less the asks (`isAgentAsk` on the store's
+   record or the archived one). Checks: "4: …" (the demo's CLOSED made ask, Q2, ask, Q5, ask: next from Q2 and previous
+   from Q5 visit the two questions alone; the archived Question 1's next is none). The pointer that two existing checks
+   would move was not borne out: the questions' `pos()` checks are in YOUR QUESTIONS, which holds no ask, and the
+   archive block checked only the asks' rail; both pass unchanged.
+5. **The rail follows the shown ask.** A `ScrollHandle` made in the constructor (`railScroll`), tracked by
+   `dt-rail-list` (`views.js` `askRail`), and in `askFrame` a `scroll_to_item(<the current entry's index>)` once per
+   target (`railScrolledTo`, guarded as `scrolledTo` is). Checks: "5: …" (the list tracks the handle; opened on the
+   second entry, a move to the ninth, a step back to the eighth; once per target, not per draw).
+6. **`h_full()`** on `dt-rail` (`views.js` `askRail`) and `dt-ask` (`detail.js` `askFrame`). Checks: "6: …" (the stub
+   now records `h_full`).
+7. **An alpha only on `#rrggbb`.** `views.js` `withAlpha(color, aa)`: appended only to a colour of exactly `#` and six
+   hex digits (and an alpha of two hex digits), else the colour as it is; used by `askTile`'s blocking tint and the
+   rail's keycap line. Checks: `withAlpha` on six forms; the tile and the keycap drawn with a theme giving `#rgb`,
+   `#rrggbbaa` and `#rrggbb` (the stub now records `border_color`).
+8. **Words true to the rail.** `words.js` `railNameWords(lane)` (the rail's accessible name: "This turn's asks" in
+   ASKED OF YOU, else "Unconfirmed asks", "Closed asks", "Archived asks", "Deferred asks", "Asks older than a day") and
+   `railBarWords(n, of, lane)` ("… closed" in CLOSED and the archived rows, where done is closed, not answered; else
+   "… answered"); `detail.js` `railView` passes `railOf`'s lane. `tileWords` puts the facts after a stop, not in
+   brackets: "Blocking, a yes or no. Ask 25, turn 12, declared by the agent (tool)". Detail.md 9.5 and 23.3 above now
+   say what the code does. Checks: the words' own; "8: …" on the dialogs of A15, A13, A14 and the archived A16; "the
+   tile's words never nest brackets" over six origins.
+
+Decisions: the panel's method is `railFor`, not `askRail` (that is `views.js`'s renderer); `railSize` lives in
+`detailing.js` beside `askSize`, which still imports nothing; the panel calls `railOf` itself rather than a copy of its
+filter, so the dialog and the panel cannot drift; the archived ask's sizing is included in fix 2 because its rail is
+the one the dialog will show; a lapsed or closed rail's bar says "closed", a candidate's keeps "answered" (none is ever
+done); `withAlpha` also refuses an alpha that is not two hex digits; TEXT keeps its Copy chip (More's Copy the text
+stays). `askSize` does not count TEXT in the body when the title is cut: the body scrolls (not in the brief).
+
+Tests: `node tests/test_list.mjs` 749 (was 747); `bash tests/test-detail.sh`: list 749, detail 2242 (was 2167), settings
+958, links 476, clip 38, 0 failures; `python3 -I -B tests/test_no_keystrokes.py` 1200, unchanged; `herdr-app check` of
+the mod passes, and so does a scratch copy whose main view is the dialog on the demo's A15, A13, A14 and A6 with the
+title taken as cut (a bogus method placed after `track_scroll` on the rail list fails that check, so it renders the
+frame through there).
+
+Not verified: anything drawn. Whether `scroll_to_item(0)` leaves the body's 12 px top padding above the view (the
+typings say "the smallest scroll needed"); whether the rail's reveal lands where it should in a long rail; how the TEXT
+section's reappearance one draw after the title's measure looks; the sizes against what Herdr lays out.

@@ -58,11 +58,12 @@ export function detailProps(p, maxSel = 12, isArchiveFile = null) {
 
 // The OverlaySpec the panel opens the dialog with (2.2): a centered dialog of this mod, never a layout.
 // p.archived (an archived row's file, retention 2026-11-19) goes into the props only when given. An ask (2026-12-08,
-// the ask's frame, Detail.md 9) opens in pixels, its height from the ask (askSize: p.item, the record, and p.scale,
-// the text scale, when the opener gives them; neither goes into the props); a question, a pin or a branch keeps
-// today's shares of the window.
+// the ask's frame, Detail.md 9) opens in pixels, sized for the tallest ask on the rail it will show (railSize over
+// p.item, the record, and p.rail, the rail's records, with p.scale, the text scale, when the opener gives them; none
+// of them goes into the props), since nothing resizes an open dialog and a walk along the rail stays in it; a
+// question, a pin or a branch keeps today's shares of the window.
 export function detailSpec(p = {}) {
-  const ask = p?.kind === "ask" ? askSize(p?.item ?? null, { scale: p?.scale }) : null;
+  const ask = p?.kind === "ask" ? railSize([p?.item ?? null, ...(Array.isArray(p?.rail) ? p.rail : [])], { scale: p?.scale }) : null;
   return { mod: "ledgr", kind: "dialog", width: ask ? ask.width : DETAIL.width, height: ask ? ask.height : DETAIL.height,
     props: { view: "detail", session: p?.session ?? null, kind: p?.kind ?? null, id: p?.id ?? null, open: p?.open ?? null,
       sel: Array.isArray(p?.sel) ? [...p.sel] : [], opener: p?.opener ?? null, demo: p?.demo === true,
@@ -193,6 +194,16 @@ export function askSize(it, { scale = 1 } = {}) {
   const body = F.pad + parts.reduce((a, b) => a + b, 0) + F.gap * (parts.length - 1);
   const h = F.head + title * px(F.title) + body + F.foot;
   return { width: F.width, height: Math.round(Math.min(F.ceil, Math.max(F.floor, h))) };
+}
+
+// The frame for a rail (detailSpec; the second review's fix 2): the tallest askSize of the asks given (the shown one
+// and the rail's records the opener worked out: listing.js laneOf, then railOf), so the first-opened ask's height does
+// not govern the walk along the rail. Each askSize is between FRAME.floor and FRAME.ceil, so their largest is too;
+// no ask among them: the guess.
+export function railSize(items, { scale = 1 } = {}) {
+  const asks = (Array.isArray(items) ? items : []).filter(isAsk);
+  if (!asks.length) return askSize(null, { scale });
+  return { width: FRAME.width, height: Math.max(...asks.map((it) => askSize(it, { scale }).height)) };
 }
 
 // A rail entry is done when nothing is left to give it this turn: closed, its answer landed (answered), or an answer
