@@ -4,7 +4,31 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The turn's paste block and one line for the quiet folds (2026-12-08)
+### Answers as cards, and the draft's head (2026-12-08)
+
+- 7db1b31 (merged as 2def654; `chartr/B-01/P-0007`, `docs/design/Detail.md` 13, `BUILD-NOTES-detail.md` 28). An ask's
+  choices (`choicesOf`: its own options, or Yes and No for a confirm that names none) are cards in the dialog, two to
+  a row: the label, a star on the one the agent recommends, and under it what choosing it leads to (the item's
+  `leadsTo`, `Asks.md` 16). The picked card has the accent border and a tick; a click on it again unpicks it. A
+  candidate's, a closed ask's and an archived record's cards are drawn and take no click.
+- The seam under it, for every body: an ask's answer is still one draft string, and a body may own its head.
+  `detailing.js` `draftParts(it, draft)` gives `{head, rest}` and `draftJoin(it, head, rest)` the draft, through one
+  table of splitters by `bodyOf`. For a choice the head is the draft's first line when it is exactly one of the
+  choices; the answer field shows and edits the rest; a pick writes the head. Everything else that touches the draft
+  (the cut at the limit, the attachment lines and the three image routes, the flush on a move or a close, the answer
+  sheet, the rail's done) works on the whole draft as before. Three rules hold for every string and are checked in a
+  loop: joining with no head gives the rest; splitting and joining gives the draft back; a head the body owns comes
+  back out with the same rest.
+- The builder's decisions the lead accepted: a label followed by a lone line break is not a head (it would not join
+  back the same); the head lives in the dialog and is not re-read on every keystroke (a label typed by hand would
+  double); a pick that would pass the limit is refused with a message, not cut; commands pick and never unpick; a
+  change event from a field that is no longer current writes nothing.
+- Its runs: detail 2,764 checks (2,353), the cards' own 86, no keystrokes 1,220 with rule 16 unchanged, `herdr-app
+  check` of the mod and of seven scratch copies (two, three and four options, a card picked, a yes or no, a candidate,
+  an archived record), each also shown to fail with a wrong call in a card. The lead's, on the tree merged with the
+  paste block: list 954, detail 2,841, settings 966. Not seen drawn.
+
+### 4c8ebc4: the turn's paste block and one line for the quiet folds
 
 - 238e1ad (merged as 75be403; `chartr/B-01/P-0013`, `docs/design/Detail.md` 12, `BUILD-NOTES-detail.md` 27). Under a
   turn's cards and lines, where the sheet line and its sentence stood: a thin bar (N of M answered, the ticked asks of
