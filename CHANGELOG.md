@@ -4,7 +4,53 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks: installed, seen live (2026-12-07)
+### Asks: the documents for plain words, the checklist and the demo's way out (2026-12-07)
+
+- The documents brought in line with 81fb33d, feaeb72 and debf91e; no code, test or fixture changed: `CLAUDE.md` (status
+  row, Architecture 4 and 8, Testing, the 2026-12-07 log entry), `README.md` and `RECIPE.md` (the instruction's size,
+  828 words for `ledgr` and 766 for `both`, the two new rules, the demo's way out), `mods/ledgr/bin/mcp/README.md`
+  (`text_hints`, `turn_hints`, 322 checks), the two build notes, and `docs/design/Asks.md`'s status line.
+- Installed again after this commit.
+
+### debf91e: asks, one ask per decision, with a checklist
+
+- The owner, on seven asks one agent declared in a single turn toward one release, asked whether they were not related
+  enough to be one ask handled as a checklist. Nothing told an agent when several needs are one ask.
+- The rule, in both instruction files after the plain-words paragraph: one ask per decision or hand-over, not per
+  detail; things that belong together are one ask whose text says what they are for and whose summary is a short
+  numbered checklist; separate asks only for what blocks different work or is answered at different times. 757 to 828
+  words (`ledgr`), 695 to 766 (`both`); one sentence of it in the `declare_asks` description (1,378 characters).
+- A nudge, never a refusal: when a turn's open declared asks number more than three, the result carries `turn_hints:
+  ["many_asks"]` and a note telling the agent to fold the related ones into one and withdraw the rest. ledgr merges
+  nothing itself, and the summary's limit stays 1,000 characters.
+- Suites: MCP 313 to 322, hooks 302 to 303; the corpus gains two cases (49 at 13). `docs/design/Asks.md` Section 15.
+
+### feaeb72: the demo has a way out
+
+- The owner ran `ledgr.demo` and could not get his panel back: the only way out was to run the command again, and
+  nothing on screen said so.
+- The header's pill reads "demo · leave" and a click leaves the demo through the code the command's toggle uses
+  (`panel.js` `leaveDemo`); its tooltip names the command too. Entering the demo says once in the status line that
+  nothing is saved and how to leave (`words.js` `DEMO_LEAVE_PILL`, `DEMO_LEAVE_TIP`, `DEMO_ENTER`).
+- The preview build's forced demo, which cannot be left, keeps the plain pill and the old line.
+- Suites: detail 1,822 to 1,856. The pill has not been seen drawn.
+
+### 81fb33d: asks, an ask's text in plain words, the request first
+
+- The owner, on an ask an agent had declared after the install: "this statement is meaningless to me". Its one-line
+  text opened with the agent's own work-package id and a version, the list shows only the start of that line, and its
+  summary opened with a label and five ids. Nothing told an agent otherwise.
+- The rule, in both instruction files after "each item must stand on its own": write the text and the summary in the
+  user's words; name each thing by what it is or does, an id of your own after the name in brackets, never in its
+  place; the first fifty characters of the text carry the request; begin the summary with the request. 687 to 757
+  words (`ledgr`), 625 to 695 (`both`). The `text` and `summary` field descriptions of `declare_asks` say the same.
+- A nudge, never a refusal: `text_hints` on the item (`leads_with_id`, `ends_with_colon`, `summary_leads_with_label`)
+  and one note each in the result. The ask is still recorded.
+- The extractor's prompt is unchanged: a clause was tried and one live run fell from 12 to 10 of 13, so it was taken
+  out rather than tuned.
+- Suites: MCP 299 to 313, hooks 301 to 302; the corpus gains two cases (47 at 12). `docs/design/Asks.md` Section 14.
+
+### 4154f4b: asks, installed, seen live, and the pre-publication audit's fixes
 
 - Installed at 17:43 from 4588ce7 on the owner's word ("please install the latest, update docs and determine if this
   is fit to push public") with the maintainer's answers file: 93 files written to `mods/ledgr`, 3 engine files copied

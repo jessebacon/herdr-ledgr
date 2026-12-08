@@ -6,8 +6,10 @@ runs, 8.1), 7ebd731 (4), ddfca98 (5), bca658a (6), 2efc0ec (7), 2e7e032 (the out
 then the documents (8: 40a6b7b), then the setting of Section 13 (75e9bba, asks below the threshold, the corpus's
 9), then 6e47fcb (the second outside review's findings, the corpus's 10), then fbd7a13 (the third check's one
 finding: an un-named candidate waits one turn, then lapses; the corpus's 11), documented in 4588ce7; installed on
-the owner's machine 2026-12-07 at 17:43 from 4588ce7, seen live in part (Section 12, "Seen live"); not pushed. The
-text below is the contract the builders followed, with the places where the build changed it brought in line with
+the owner's machine 2026-12-07 at 17:43 from 4588ce7, seen live in part (Section 12, "Seen live"); then 4154f4b (the install's record and the
+pre-publication audit's two fixes, documents only), 81fb33d (plain words: Section 14, the corpus's 12), feaeb72 (the
+demo's way out, which touches no ask) and debf91e (one ask per decision: Section 15, the corpus's 13), installed
+again that evening; not pushed. The text below is the contract the builders followed, with the places where the build changed it brought in line with
 the code: 3.3.4's order and 3.7's thaw (commit 4), 8.1's tuned prompt (a530f56), 3.3.1, 3.3.4, 3.4, 3.6, 3.7, 5.1,
 6, 8, 10, 11 and 12 after the first review (2e7e032), 3.3.3, 3.3.4, 6, 11, 12 and 13 after the second (6e47fcb), and 3.3.4, 10, 11 and 12 after the third (fbd7a13). File and line numbers are e07b616's, and Section 12's "Not checked" is the contract's
 own state before the build (the build notes and `CHANGELOG.md` say what was run). Builds on `Herdr ledger mod design.md` (the store, the hooks),

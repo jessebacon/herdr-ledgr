@@ -1504,3 +1504,6 @@ panel never read it, so the lists draw as before whatever it says. Tests: `test_
 place, its two values and lines, `belowThresholdOf` on odd inputs, `editFor` with bad values refused and an `extract`
 that is not an object replaced, the saved line, a click writing that key and nothing else). Not seen drawn.
 
+### 21.7 The demo's way out (2026-12-07, feaeb72)
+
+The `ledgr.demo` command is a toggle and nothing on screen said so: the owner could not get his panel back. The header's demo pill now reads "demo · leave" (`words.js` `DEMO_LEAVE_PILL`, tooltip `DEMO_LEAVE_TIP`) and a click runs `panel.js` `leaveDemo`, the code the command's second run uses; entering says once in the status line that nothing is saved and how to leave (`DEMO_ENTER`). The preview build's forced demo cannot be left and keeps the plain pill and its old line (`DEMO_PILL`, `DEMO_ENTER_FORCED`). `test_detail.mjs` 1,822 to 1,856. Not seen drawn.

@@ -1044,3 +1044,32 @@ the agent (block 0, tool 52), 148 extracted by the model". Read from `hook.log` 
   `asks_note … items=1 (after turn N)` at the next prompt, and its lapse at that turn's end; a second was confirmed
   under its handle by a declaration of its text); the gate on a turn with a ledgr tool call; the blocking-only text (the setting is at its
   default). Not pushed.
+
+## Plain words and the checklist (81fb33d, debf91e)
+
+Two rules for what an agent declares, added after the install of 2026-12-07 from live examples the owner showed: an ask
+whose text opened with the agent's own id, and seven asks in one turn that were one job. The contract is
+`docs/design/Asks.md` 14 (plain words) and 15 (one ask per decision); every example in them, in the tests and in the
+corpus is invented. Python side only; nothing in the store, the writer or the panel changed.
+
+- The words: one paragraph in each of `bin/lib/asks-instruction-ledgr.txt` and `-both.txt` after "Each item must stand
+  on its own" (plain words), and a second right after it (one ask per decision, a numbered checklist in the summary).
+  `ledgr_mcp.py` `ITEM_SCHEMA`: the `text` description ("One line: … in plain words … The first 50 characters must
+  carry the request.") and the start of the `summary` description ("Begin with the request itself."); one sentence in
+  the `declare_asks` description. 687 to 828 words (`ledgr`), 625 to 766 (`both`); the description 1,268 to 1,378
+  characters, so `test_mcp.py`'s cap on it went from 1,300 to 2,048. The server's `INSTRUCTIONS` and the extractor's
+  prompt are unchanged: a clause tried in the prompt's `text` bullet fell a live run from 12 to 10 of 13 (the model
+  wrote "(A5 already recorded)" after a text, since "id" there already means a recorded handle) and was taken out.
+- The hints, in the result only (not in the spooled event, the turn file or the store): `text_hints` on an accepted
+  item's row (`text_hints`, `lead_id`, `ID_LIKE`, `LEAD_WORDS`, `LABEL_LEAD`, `HINT_WORDS`, `hint_note`), one note each
+  naming the handle to revise with `repeat_of`; `turn_hints: ["many_asks"]` and `MANY_ASKS_NOTE` when `turn_declared`
+  after the call holds more than `MANY_ASKS` (3). One `mcp.log` line for each.
+- Tests: `test_mcp.py` 299 to 313 (`plain_words_section`) to 322 (`many_asks_section`); `test-hooks.sh` 301 to 303 (both
+  wordings carry each paragraph word for word, in order); the corpus's `text-opens-with-id`, `text-id-revised-plain`
+  (green from 12), `many-asks-hint`, `many-asks-one-checklist` (green from 13), `at.json` 13.
+- Limits: a nudge, never a refusal, so an agent may ignore it and the ask stands as declared; an id in lower case
+  (`wp-0102`) is not caught, since `[A-Z]+-\d+` needs capitals and `utf-8` must not match; no hint for a block's items or
+  the extractor's candidates, since only a tool result reaches the agent in the turn; ledgr merges nothing, the agent
+  revises one ask and withdraws the rest with `resolve_asks`; the summary's limit stays 1,000 characters
+  (`MAX_SUMMARY`, `LIMITS.summary`), so a long checklist must be terse or split; not seen: any agent's ask written under
+  the new rules.
