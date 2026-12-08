@@ -4,7 +4,21 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The turn's paste line no longer squeezes its words (2026-12-08)
+### A confirm that names no options is answered Yes or No (2026-12-08)
+
+- 3ec8135, the first piece of the dialog work to land (`chartr/B-01/P-0003`), by a builder in its own worktree.
+  `listing.js` `choicesOf(it)` is the one reading of an ask's choices, `{options, recommended, implied}`: its own
+  options as stored, or Yes and No (`words.js` `YES_NO`) for a `confirm` that names none. Today's dialog draws its
+  OPTIONS chips from it and both pick commands index it, so a confirm is answered with one click.
+- Two things change with it: OPTIONS now shows for an ask of any kind that has options (it was drawn for a `decide`
+  only), and a closed confirm shows Yes and No, not clickable, as a closed decide shows its options.
+- Left as it was: the panel's own `pick:<handle>:<n>` with no dialog open still reads the stored options, so on such a
+  confirm it says there is no option; the piece that puts answers in the row takes it up.
+- The builder's runs: list 737 checks (712), detail 1,898 (1,856), no keystrokes 1,200, `herdr-app check` passing.
+  Not seen drawn. Also in this range: the repository went onto the chartr contract (edf07f3, edf07f3, edf07f3) and
+  `CLAUDE.md` says so (382b180).
+
+### edf07f3: the turn's paste line no longer squeezes its words
 
 - The owner's screenshot of the installed panel: beside "Paste 0 answers into pane t26" the words "type an answer or
   pick an option first" stood in a column about 65 px wide, four lines of two words, pushed to the row's right edge. The
