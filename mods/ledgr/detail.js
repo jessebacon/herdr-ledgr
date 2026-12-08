@@ -89,7 +89,7 @@ import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, s
   copiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
   restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
   unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords, FRAME_WORDS, FRAME_KEYS, frameTip, COPY_TEXT, tileWords,
-  railEntryWords, railBarWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE } from "./words.js";
+  railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE } from "./words.js";
 import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, todoOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
   ACTION_STATES, strayBreak, RESTORE_WAIT_MS, answerFrame, answerMinFrame, answerRows, railOf, sheetCount, tileOf } from "./detailing.js";
@@ -149,6 +149,8 @@ export class Detail extends Reader {
     this.ddShut = null;
     this.leftScroll = ScrollHandle.new();
     this.msgScroll = ScrollHandle.new();
+    this.railScroll = ScrollHandle.new();   // the ask's rail (views.js askRail): brought to the shown ask once per target (railScrolledTo)
+    this.railScrolledTo = null;
     this.width = 900;              // from on_size_change; two columns from 760 px
     this.answer = null;            // the ask's answer TextareaState (made in start or retarget, never in render)
     this.answerFor = null;
@@ -1016,6 +1018,10 @@ export class Detail extends Reader {
     this.answer = null; this.answerFor = null; this.typed = null; this.note = null; this.confirm = null; this.conclude = null; this.closeAsk = null;
     this.pinDel = null; this.whole = false; this.dd = null; this.scrolledTo = null; this.fieldOn = null; this.linkHit = null; this.reopening = null;
     if (archived && this.arch?.sid !== this.target.session) this.archiveFor(this.target.session, cx, true);
+    // An ask's body opens at its top (the frame's review fix 1, 2026-12-08): the body keeps one scroll handle, so the
+    // offset the last ask was read at would otherwise hide the next one's summary and answer box. Its first part
+    // revealed is its top (the request is consumed after the next layout, the new ask's).
+    if (kind === "ask") { try { this.leftScroll.scroll_to_item(0); } catch { /* it stays where it was */ } }
     this.prepare(cx);
     if (this.inApp) this.writeOpen();
     cx.timer.after(0, () => { try { this.keys.focus(); } catch { /* clicks still work */ } });
@@ -1024,12 +1030,18 @@ export class Detail extends Reader {
 
   // The lane this record is drawn in, in the panel's order (listing.js laneOf), and where it stands there.
   // An archived record's: the archived rows as read (the store's ids left out, as the panel lists them).
-  // An ask's (2026-12-08): its rail (railModel), the only pager of the ask's frame.
+  // An ask's (2026-12-08): its rail (railModel), the only pager of the ask's frame. A question's: its lane's questions
+  // (the frame's review fix 4): in a fold that mixes them (closed, the archived rows, older than a day, deferred) the
+  // asks are stepped over, as an ask's rail leaves the questions out, so each kind walks its own and a step never
+  // crosses into the other kind's dialog with no way back.
   laneSpot(st, r) {
     if (!r) return neighbors([], null);
     if (r.kind === "ask") { const m = this.railModel(st, r); return { at: m.at, of: m.of, prev: m.prev, next: m.next }; }
     const archive = r.archived ? (this.arch?.list ?? []).filter((x) => !st.item(x.id)) : null;
-    return neighbors(laneOf(st, r.kind, r.x, { threshold: thresholdOf(this.cfg), archive }).ids, r.x.id);
+    const ids = laneOf(st, r.kind, r.x, { threshold: thresholdOf(this.cfg), archive }).ids;
+    if (r.kind !== "question") return neighbors(ids, r.x.id);
+    const recs = new Map((archive ?? []).map((x) => [x.id, x]));
+    return neighbors(ids.filter((id) => !isAgentAsk(st.item(id) ?? recs.get(id))), r.x.id);
   }
 
   // An ask's rail (detailing.js railOf): the asks of the lane it is drawn in, in the panel's order (listing.js
@@ -1828,23 +1840,29 @@ export class Detail extends Reader {
   // keep their dialog.
   askFrame(t, st, r, parts, busy_) {
     const rail = this.railView(st, r);
+    // The rail follows the shown ask (the frame's review fix 5): its entry revealed once per target, with the smallest
+    // scroll (an entry already in sight stays put), so a long rail opened far down shows where it stands.
+    const at = rail.entries.findIndex((e) => e.current);
+    if (at >= 0 && this.railScrolledTo !== r.x.id) { this.railScrolledTo = r.x.id; try { this.railScroll.scroll_to_item(at); } catch { /* it stays at its top */ } }
     const body = v_flex().id("dt-left").flex_1().min_h(0).w_full().overflow_y_scrollbar().track_scroll(this.leftScroll).px(24).py(LEFT_PY).gap(LEFT_GAP)
       .on_size_change((size, cx) => this.noteFit("col", null, size?.height, cx))
       .when(busy_, (el) => el.opacity(0.55))
       .children(parts);
+    // dt-ask takes the frame's height by h_full as well as items_stretch (fix 6), as the dialog's columns before it did.
     return h_flex().id("dt-frame").flex_1().min_h(0).w_full().items_stretch()
       .child(askRail(this, t, rail, this.primaryOf(st, r)))
-      .child(v_flex().id("dt-ask").flex_1().min_w(0).min_h(0)
+      .child(v_flex().id("dt-ask").flex_1().min_w(0).min_h(0).h_full()
         .child(this.askHead(t, st, r))
         .child(body)
         .child(this.askFoot(t, st, r, busy_, rail)));
   }
 
   // The rail as drawn (railModel, then each entry's words): its first line, and its tooltip and name, the ask whole
-  // with its handle, level and state (words.js railEntryWords); the bar's words (railBarWords).
+  // with its handle, level and state (words.js railEntryWords); the rail's name and the bar's words by what the rail
+  // holds, the turn's asks or a fold's (railNameWords, railBarWords: the frame's review fix 8).
   railView(st, r) {
     const m = this.railModel(st, r), ctx = rowCtx(this, st, this.target.session);
-    return { ...m, barTip: railBarWords(m.done, m.of), entries: m.entries.map((e) => {
+    return { ...m, name: railNameWords(m.lane), barTip: railBarWords(m.done, m.of, m.lane), entries: m.entries.map((e) => {
       const it = m.get(e.id);
       return { ...e, text: firstLine(it?.text) || H(it),
         tip: railEntryWords(squash(it?.text) || H(it), { handle: it?.handle, level: shownLevel(it), state: stateOf("ask", it, ctx).word, current: e.current }) };
@@ -2027,9 +2045,12 @@ export class Detail extends Reader {
     const guess = ask && isUnconfirmed(it) && !archived;
     if (guess) above.push(section(t, `dt-sec-unc-${it.id}`, "UNCONFIRMED",
       div().id(`dt-unc-${it.id}`).text_size(t.ts(12)).text_color(t.muted).child(unconfirmedWords(promoteLevel(it)))));
-    // An ask's text is the frame's title (2026-12-08, askHead); a question keeps its TEXT section.
-    if (it.text && !ask) above.push(section(t, `dt-sec-text-${it.id}`, "TEXT",
-      readable(t, `dt-text-${it.id}`, it.text, { mode, size: 13, onLink }), { extra: this.copyChip(t, `dt-cp-text-${it.id}`, it.text, "The text") }));
+    // An ask's text is the frame's title (2026-12-08, askHead); a question keeps its TEXT section. A title cut at two
+    // lines (titleCut, measured at the previous draw: the frame's review fix 3) brings TEXT back to the body, whole, as
+    // before the frame; its TextView takes another id than the title's (dt-text-<id> stays the title's).
+    const textId = ask ? `dt-textbody-${it.id}` : `dt-text-${it.id}`;
+    if (it.text && (!ask || this.titleCut(it.id))) above.push(section(t, `dt-sec-text-${it.id}`, "TEXT",
+      readable(t, textId, it.text, { mode, size: 13, onLink }), { extra: this.copyChip(t, `dt-cp-text-${it.id}`, it.text, "The text") }));
     const quoteSec = quote ? section(t, `dt-sec-quote-${it.id}`, it.kind === "bookmark" ? "BOOKMARKED PASSAGE" : "QUOTE",
       readable(t, `dt-quote-${it.id}`, quote, ask ? { mode, italic: true, dim: true, size: 12, onLink } : { mode, italic: true, muted: true, onLink }),
       { extra: this.copyChip(t, `dt-cp-quote-${it.id}`, quote, "The quote") }) : null;

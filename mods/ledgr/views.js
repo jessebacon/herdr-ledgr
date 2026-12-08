@@ -40,6 +40,10 @@ const BR_LONG = { nostart: "did not start (see its terminal's error toast)" };
 
 // A theme colour by its name (listing.js tones are theme() names), a colour as given, else dim.
 export const tone = (t, name) => t[name] ?? (typeof name === "string" && name.startsWith("#") ? name : t.dim);
+// A theme colour with an alpha appended (the frame's review fix 7): only to a colour written exactly as # and six hex
+// digits; any other form (#rrggbbaa, #rgb, a name) is used as it is, since appending to it would make a colour Herdr
+// cannot parse and the render would throw.
+export const withAlpha = (color, aa) => (typeof color === "string" && /^#[0-9a-fA-F]{6}$/.test(color) && /^[0-9a-fA-F]{2}$/.test(String(aa)) ? `${color}${aa}` : color);
 
 export function btn(t, id, label, onClick, o = {}) {
   const off = Boolean(o.disabled);
@@ -142,17 +146,18 @@ export function iconButton(t, id, name, onClick, o = {}) {
 // blocked colour on its tint; needed: accent; anything else dim) on raised, its glyph the kind (a dot for a kind
 // with no icon). tip: its tooltip and name (words.js tileWords).
 export function askTile(t, id, tile, tip) {
-  const fg = tone(t, tile.tone), bg = tile.tone === "blocked" ? `${t.blocked}22` : t.raised;
+  const fg = tone(t, tile.tone), bg = tile.tone === "blocked" ? withAlpha(t.blocked, "22") : t.raised;
   return div().id(id).size(28).flex_none().flex().items_center().justify_center().rounded(7).bg(bg).text_color(fg)
     .role("image").accessibility_label(tip).tooltip(tip)
     .child(tile.icon ? icon(tile.icon) : div().size(6).rounded(3).bg(fg));
 }
 
 // The rail (Asks-UX.md 3): its width the board's (detailing.js FRAME.rail); a bar that fills, in the done colour, by
-// the share of the turn's asks that have an answer (its name and tooltip rail.barTip); an entry per ask, a button
+// the share of the rail's asks that are done (its name and tooltip rail.barTip); an entry per ask, a button
 // whose click shows that ask in place (host.railTo) and whose tooltip and name say it whole (e.tip), its mark a tick
 // when done, else a ring, the shown one raised and medium, its mark a disc when open; at the bottom the one primary
-// button (primary: {id, label, icon, keycap, name, tip, disabled, onClick}, or null). rail: detail.js railView.
+// button (primary: {id, label, icon, keycap, name, tip, disabled, onClick}, or null). rail: detail.js railView (its
+// name, rail.name, says what it holds). The list keeps host.railScroll (detail.js brings it to the shown ask).
 export function askRail(host, t, rail, primary) {
   const pct = Math.round(Math.max(0, Math.min(1, Number(rail.share) || 0)) * 100);
   const bar = div().id("dt-rail-bar").flex_none().w_full().h(4).rounded(2).bg(t.raised).overflow_hidden()
@@ -176,11 +181,11 @@ export function askRail(host, t, rail, primary) {
     .when(Boolean(p.icon), (el) => el.child(icon(p.icon)))
     .child(div().flex_none().child(p.label))
     .when(Boolean(p.keycap), (el) => el.child(div().flex_none().h(t.ts(16)).px(4).flex().items_center().rounded(4).border_1()
-      .border_color(`${t.solid_foreground}59`).text_size(t.ts(10.5)).font_medium().child(p.keycap))) : null;
-  return v_flex().id("dt-rail").flex_none().w(FRAME.rail).min_h(0).bg(t.chrome).border_r(1).border_color(t.border).pt(16).px(10).pb(12)
-    .role("navigation").accessibility_label(FRAME_WORDS.rail)
+      .border_color(withAlpha(t.solid_foreground, "59")).text_size(t.ts(10.5)).font_medium().child(p.keycap))) : null;
+  return v_flex().id("dt-rail").flex_none().w(FRAME.rail).min_h(0).h_full().bg(t.chrome).border_r(1).border_color(t.border).pt(16).px(10).pb(12)
+    .role("navigation").accessibility_label(String(rail.name ?? FRAME_WORDS.rail))
     .child(bar)
-    .child(v_flex().id("dt-rail-list").flex_1().min_h(0).mt(12).gap(2).overflow_y_scrollbar().children(entries))
+    .child(v_flex().id("dt-rail-list").flex_1().min_h(0).mt(12).gap(2).overflow_y_scrollbar().when(Boolean(host.railScroll), (el) => el.track_scroll(host.railScroll)).children(entries))
     .when(Boolean(button), (el) => el.child(div().flex_none().w_full().pt(10).child(button)));
 }
 

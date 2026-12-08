@@ -93,8 +93,8 @@ import { THRESHOLD_WORDS, itemWords as H, paneWords as P, sessionWords, stageLab
 import { loadAdapters, adapterOf, asksMode } from "./adapters.js";
 import { thenRequest, thenStale } from "./pinning.js";
 import { Reader, ARCHIVE_RETRY_MS, COLD_ARM_MS } from "./reader.js";
-import { rowModel, entryKey, moveCursor, keepPlace, ROW, archivedCount, touchedOf, candidatesOf, promoteLevel, isUnconfirmed, placeOf } from "./listing.js";
-import { detailSpec, settingsSpec } from "./detailing.js";
+import { rowModel, entryKey, moveCursor, keepPlace, ROW, archivedCount, touchedOf, candidatesOf, promoteLevel, isUnconfirmed, placeOf, laneOf } from "./listing.js";
+import { detailSpec, settingsSpec, railOf } from "./detailing.js";
 
 const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
 // The panel's one indent: a child question's row (under the ask it is about) hangs here, the status
@@ -954,14 +954,28 @@ export class Panel extends Reader {
     const st = this.viewStore();
     this.closeDetail();
     const sel = kind === "pin" && this.pinSel.has(id) ? this.selPins(st).map((p) => p.id) : [];
-    // item and scale: an ask's dialog is sized in px from the ask itself (detailing.js askSize, 2026-12-08); an archived
-    // record is not in the store, so it opens at the default size.
+    // item, rail and scale: an ask's dialog is sized in px for the tallest ask on the rail it will show (detailing.js
+    // railSize, 2026-12-08; railFor below); an archived record from the archived rows as read here.
+    const ask = kind === "ask" ? this.railFor(st, id, sid, o.archived ?? null) : { item: null, rail: [] };
     this.detailId = openOverlay(detailSpec({ session: sid, kind, id, open: o.open ?? null, sel, opener: this.panelId, demo: this.demo, archived: o.archived ?? null,
-      item: kind === "ask" ? st.item(id) ?? null : null, scale: textScaleOf(this.cfg) }));
+      item: ask.item, rail: ask.rail, scale: textScaleOf(this.cfg) }));
     this.cursor = entryKey(kind, id);
     this.reveal(this.cursor);
     this.flash = "";
     cx?.notify();
+  }
+
+  // The ask a dialog opens on and the records of the rail it will show, by the dialog's own rule (detail.js
+  // railModel: listing.js laneOf, then detailing.js railOf; an archived record's lane the archived rows as read here,
+  // the store's ids left out): {item, rail}. An ask found nowhere: none (the dialog opens at the guess).
+  railFor(st, id, sid, archived) {
+    const arch = archived ? (this.archRows.get(sid)?.list ?? []).filter((r) => !st.item(r.id)) : null;
+    const recs = new Map((arch ?? []).map((r) => [r.id, r]));
+    const item = st.item(id) ?? recs.get(id) ?? null;
+    if (!item) return { item: null, rail: [] };
+    const get = (k) => st.item(k) ?? recs.get(k) ?? null;
+    const m = railOf(laneOf(st, "ask", item, { threshold: thresholdOf(this.cfg), archive: arch }), get, id);
+    return { item, rail: m.entries.map((e) => get(e.id)).filter(Boolean) };
   }
 
   // Closes the dialog this copy opened and the one shared("ledgr.detail") says is open (closing a gone
