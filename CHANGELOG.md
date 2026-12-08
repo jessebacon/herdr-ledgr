@@ -10,7 +10,8 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
   "install when complete"), with the maintainer's answers file: 53 files written to `mods/ledgr` (the two body files
   and the seventeen icons among them), 3 engine files copied to the overlay host, `herdr-app check` of the three mods
   and the installer's own run of the offline suite passing, the installed mod identical to the repository, the doctor
-  healthy before and after. The writer's host restarted by itself at the install. He was notified.
+  healthy before and after. The writer's host restarted by itself at the install. No push notification went out: he was back at the terminal,
+  and the reply told him.
 - What this install carries beyond the dialog and the list: the option's consequence and the checklist's lines in
   `declare_asks` (a running session's MCP server takes them after `/mcp` or a resume), the instruction's checklist
   wording (at a session's next start), a confirm's Yes and No.
