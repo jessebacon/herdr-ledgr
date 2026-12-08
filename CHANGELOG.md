@@ -4,7 +4,30 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The ask's body: the explanation, the quote line and the answer field (2026-12-08)
+### The turn's paste block and one line for the quiet folds (2026-12-08)
+
+- 238e1ad (merged as 75be403; `chartr/B-01/P-0013`, `docs/design/Detail.md` 12, `BUILD-NOTES-detail.md` 27). Under a
+  turn's cards and lines, where the sheet line and its sentence stood: a thin bar (N of M answered, the ticked asks of
+  the turn) and one button, the dialog rail's own, "Paste N" or "Copy N" with the paste icon and its keycap, off at 0
+  with a tooltip that says why (`listing.js` `sheetModel`, `panel.js` `pasteBlock`, `views.js` `shareBar` and
+  `primaryButton`). `ROW.sheetHowMinW` and its checks are gone: no words stand beside the button to be squeezed.
+- At the bottom of ASKED OF YOU one quiet line names what is behind it with its counts ("1 unconfirmed · 1 deferred ·
+  4 closed · 3 archived") and, opened, shows today's folds, each its own line with its rows and actions; it replaces
+  the footer's three folds and the `unconfirmed (N)` line's place (`quietLines`, `quietOf`). The folds are cursor
+  entries now. A cold session opens it by itself, as its older items showed before.
+- The threshold menu is off the panel; the settings dialog's Threshold row is the place. `menu:threshold` opens
+  Settings; the script command `threshold:<level>` still writes it.
+- Not asked for and kept: cmd-Enter in the list pastes the cursor's turn's answers (or the newest turn's with an
+  answer) when the list holds the keyboard, since the button shows that keycap; the capture box's and the dialog's are
+  untouched. Not tried live: whether the key reaches the panel.
+- Still to bring in line, outside that piece's files: comments in `main.js`, `settings.js`, `reader.js` and
+  `writer.js`, and the threshold menu's mentions in `README.md`, `RECIPE.md` and `Detail.md` 1.10.
+- The builder's runs: list 954 checks (841), seams 240, the corpus 53 of 53, `herdr-app check` of the mod and of two
+  scratch copies in the demo (the quiet line closed and open, the paste block at some and at none). The lead's, on the
+  tree merged with the ask's body: list 954, detail 2,430, settings 965, no keystrokes 1,220, `herdr-app check`
+  passing. Not seen drawn.
+
+### 7177a29: the ask's body: the explanation, the quote line and the answer field
 
 - 5bc71fb (merged as 4fd6179; `chartr/B-01/P-0006`, `docs/design/Detail.md` 10, `BUILD-NOTES-detail.md` 25): inside the
   frame an ask's body carries no section label. From the top: the ask's text whole, only when the title is cut; an
