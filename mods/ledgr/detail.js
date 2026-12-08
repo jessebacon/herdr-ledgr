@@ -91,10 +91,10 @@ import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, s
   copiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
   restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
   unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords, FRAME_WORDS, FRAME_KEYS, frameTip, COPY_TEXT, tileWords,
-  railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE, BODY_WORDS } from "./words.js";
+  railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE, BODY_WORDS, pickNoRoom } from "./words.js";
 import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
-  ACTION_STATES, strayBreak, RESTORE_WAIT_MS, railOf, sheetCount, tileOf, bodyOf, fieldRows } from "./detailing.js";
+  ACTION_STATES, strayBreak, RESTORE_WAIT_MS, railOf, sheetCount, tileOf, bodyOf, fieldRows, draftParts, draftJoin } from "./detailing.js";
 import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, answerBox, confirmBox,
   branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail, quoteLine } from "./views.js";
 import { choiceBody } from "./body-choice.js";
@@ -159,6 +159,10 @@ export class Detail extends Reader {
     this.width = 900;              // from on_size_change; two columns from 760 px (questions, pins, branches)
     this.answer = null;            // the ask's answer TextareaState (made in start or retarget, never in render)
     this.answerFor = null;
+    // The head of the draft the answer field's text follows (2026-12-08, chartr P-0007; Detail.md 13): what the ask's
+    // body owns of it (a choice's picked card), "" for none. The draft is always draftJoin(it, fieldHead, the field's
+    // text); set with the field (makeAnswer), by a pick (setHead) and by a whole draft written (setDraft).
+    this.fieldHead = "";
     // The ask's whole reply, opened under its quote line (2026-12-08, Detail.md 10.3): closed on open and on every
     // move to another record (retarget).
     this.replyOpen = false;
@@ -339,18 +343,31 @@ export class Detail extends Reader {
   // or the textarea's own submit when it carries ⌘ (secondary). pasteSheet takes the first of the two, so
   // one keypress is one paste. `typed` keeps the draft before the latest change and when it came, for
   // unbreak (a line break ⌘Enter itself may have put in).
+  // The field shows the draft less the head its body owns (2026-12-08, chartr P-0007; Detail.md 13: a choice's picked
+  // card is the draft's first line; detailing.js draftParts), and a change writes the whole draft back
+  // (draftJoin(it, fieldHead, the field's text)): the cut, the stray line break, the paths taken in and the draft
+  // posted all work on the whole draft as before. A change from a field that is no longer the dialog's (one a move
+  // left behind) writes nothing, so no draft is joined to another field's head.
   makeAnswer(it) {
-    const id = it.id, rows = fieldRows(it);
-    const inp = TextareaState.new({ placeholder: BODY_WORDS.field, value: it.draft ?? "", rows: rows.min });
+    const id = it.id, rows = fieldRows(it), parts = draftParts(it, it.draft ?? "");
+    const inp = TextareaState.new({ placeholder: BODY_WORDS.field, value: parts.rest, rows: rows.min });
     try { inp.set_auto_grow(rows.min, rows.max); } catch { /* it keeps its least rows, and scrolls */ }
     inp.on("change", (_e, cx) => {
-      let v = inp.value();
-      if (v.length > LIMITS.answer) { const c = cutDraft(v, LIMITS.answer); v = c.text; inp.set_value(v); this.flash = c.dropped ? ANSWER_CUT_IMAGE : ANSWER_CUT; cx.notify(); }
+      if (this.answer !== inp) return;
+      const cur = this.viewStore().item(id) ?? it;
+      let field = inp.value(), v = draftJoin(cur, this.fieldHead, field);
+      if (v.length > LIMITS.answer) {
+        const c = cutDraft(v, LIMITS.answer), sp = this.splitDraft(cur, c.text);
+        this.fieldHead = sp.head; field = sp.rest; v = draftJoin(cur, sp.head, field); inp.set_value(field);
+        this.flash = c.dropped ? ANSWER_CUT_IMAGE : ANSWER_CUT; cx.notify();
+      }
       const before = String(this.viewStore().item(id)?.draft ?? "");
       if (v === before) return;                       // nothing new (a set_value of ours echoing back)
+      // The field's text before this change (the draft less the same head).
+      const was = this.splitDraft(cur, before).rest;
       // ⌘Enter's line break arriving after its paste (the command came first): the text goes back.
-      if (Date.now() - this.sheetAt < STRAY_MS && strayBreak(before, v)) { inp.set_value(before); return; }
-      this.typed = { id, before, at: Date.now() };
+      if (Date.now() - this.sheetAt < STRAY_MS && strayBreak(was, field)) { inp.set_value(was); return; }
+      this.typed = { id, before, rest: was, at: Date.now() };
       this.typeDraft(id, v, cx);
       this.pathsIn(id, before, v, cx);
     });
@@ -360,20 +377,40 @@ export class Detail extends Reader {
     this.track(inp);
     this.answer = inp;
     this.answerFor = id;
+    this.fieldHead = parts.head;
     this.typed = null;
+  }
+
+  // A whole draft split for the answer field (Detail.md 13): the head the field follows now kept when the draft still
+  // begins with it, else the draft's own (draftParts); a field with no head keeps none, so text typed into it that
+  // happens to read as a head (a line that is exactly a choice) stays in the field where it was typed rather than
+  // jumping into a card. Either way draftJoin of the two is the draft.
+  splitDraft(it, text) {
+    const t = String(text ?? "");
+    if (!this.fieldHead) return { head: "", rest: t };
+    return draftParts(it, t);
+  }
+
+  // The head of an ask's draft as the dialog shows it (a body's picked part: body-choice.js reads it for its cards):
+  // the field's when the field is this ask's, else the draft's own (draftParts).
+  answerHead(it) {
+    if (!it) return "";
+    return this.answerFor === it.id && this.answer ? this.fieldHead : draftParts(it, it.draft ?? "").head;
   }
 
   // A line break ⌘Enter itself put into the answer box (gpui's multi-line Enter may insert one at the caret
   // before the paste fires; unverified live, so defensive): when the box's latest change, under STRAY_MS
   // ago, did nothing but insert one "\n" (detailing.js strayBreak), the text before it goes back into the
-  // box and the draft, so the sheet is not split. An Enter typed on purpose earlier is kept.
+  // box and the draft, so the sheet is not split. An Enter typed on purpose earlier is kept. The box's text is the
+  // draft less its head (Detail.md 13): the break is looked for there, and the draft put back joins the head of now.
   unbreak(id, cx) {
     const k = this.typed;
     if (!k || k.id !== id || this.answerFor !== id || !this.answer || Date.now() - k.at > STRAY_MS) return false;
-    if (!strayBreak(k.before, this.answer.value())) return false;
+    const was = k.rest ?? k.before, it = this.viewStore().item(id);
+    if (!strayBreak(was, this.answer.value())) return false;
     this.typed = null;
-    this.typeDraft(id, k.before, cx);
-    this.answer.set_value(k.before);
+    this.typeDraft(id, it ? draftJoin(it, this.fieldHead, was) : k.before, cx);
+    this.answer.set_value(was);
     return true;
   }
 
@@ -843,7 +880,7 @@ export class Detail extends Reader {
     } else if (c === "detail:whole") this.toggleWhole(r);
     else if (c.startsWith("detail:pick:")) {
       const o = r.kind === "ask" ? choicesOf(x).options[Number(c.slice("detail:pick:".length))] : undefined;
-      if (o === undefined) this.flash = "No such option here."; else this.setDraft(x, o, cx);
+      if (o === undefined) this.flash = "No such option here."; else this.pickOption(x, o, cx);
     } else if (c.startsWith("detail:answer:")) {
       if (r.kind === "ask" && answerable(x)) this.setDraft(x, c.slice("detail:answer:".length), cx); else this.flash = isUnconfirmed(x) ? unconfirmedNoAnswerWords(x) : "No open ask here.";
     } else if (c === "branch-split" || c === "branch-agent") {
@@ -868,7 +905,7 @@ export class Detail extends Reader {
     else if (/^(pick|copy-answer|go|whole|menu|ask-here):/.test(c)) {
       const [kind, h, arg] = c.split(":");
       if (!this.isMine(st, r, h)) return;
-      if (kind === "pick" && r.kind === "ask") { const o = choicesOf(x).options[Number(arg)]; if (o === undefined) this.flash = `${h} has no option ${arg}.`; else this.setDraft(x, o, cx); }
+      if (kind === "pick" && r.kind === "ask") { const o = choicesOf(x).options[Number(arg)]; if (o === undefined) this.flash = `${h} has no option ${arg}.`; else this.pickOption(x, o, cx); }
       else if (kind === "copy-answer" && r.kind === "ask" && isUnconfirmed(x)) this.flash = unconfirmedNoAnswerWords(x);
       else if (kind === "copy-answer" && r.kind === "ask" && s) this.copyAnswer(x, s, cx);
       else if (kind === "go" && r.kind === "pin") { if (s) this.goToPin(x, s, cx); }
@@ -959,7 +996,7 @@ export class Detail extends Reader {
     const was = this.resolve(this.viewStore());
     if (was?.kind === "pin") this.saveNote(was.x, cx);
     this.target = { kind, id, session: session ?? this.target?.session ?? null, archived: archived ?? null };
-    this.answer = null; this.answerFor = null; this.typed = null; this.note = null; this.confirm = null; this.conclude = null; this.closeAsk = null;
+    this.answer = null; this.answerFor = null; this.fieldHead = ""; this.typed = null; this.note = null; this.confirm = null; this.conclude = null; this.closeAsk = null;
     this.pinDel = null; this.whole = false; this.replyOpen = false; this.dd = null; this.scrolledTo = null; this.fieldOn = null; this.linkHit = null; this.reopening = null;
     if (archived && this.arch?.sid !== this.target.session) this.archiveFor(this.target.session, cx, true);
     // An ask's body opens at its top (the frame's review fix 1, 2026-12-08): the body keeps one scroll handle, so the
@@ -1066,12 +1103,51 @@ export class Detail extends Reader {
     this.postAndClose("act", { session_id: it.anchor?.sessionId, item: it.id, action, arg: arg ?? null }, { item: it.id, action, arg }, cx);
   }
 
-  // An answer typed, picked or given by a command. A candidate takes none (the store refuses its draft): said.
+  // A whole draft, typed, picked or given by a command, or an image's line added or taken out (attachWritten, pathsIn,
+  // removeAttach). A candidate takes none (the store refuses its draft): said. The field shows the draft less the
+  // head the field follows, kept when the draft still begins with it (splitDraft; Detail.md 13).
   setDraft(it, text, cx) {
     if (isUnconfirmed(it)) { this.flash = unconfirmedNoAnswerWords(it); cx.notify(); return; }
     this.typeDraft(it.id, text, cx);
-    if (this.answerFor === it.id) this.answer?.set_value(text);
+    if (this.answerFor === it.id && this.answer) {
+      const sp = this.splitDraft(it, text);
+      this.fieldHead = sp.head;
+      this.answer.set_value(sp.rest);
+    }
     cx.notify();
+  }
+
+  // A choice's card clicked (2026-12-08, chartr P-0007; body-choice.js, Detail.md 13): it becomes the head of the
+  // answer's draft, what the field holds kept after it; a click on the card already picked takes it back (the field's
+  // text alone is the draft then). A candidate, a closed ask and an archived record take no pick (their cards take no
+  // click; this says why should one come).
+  pickChoice(it, label, cx) {
+    if (!it) return false;
+    if (isUnconfirmed(it)) { this.flash = unconfirmedNoAnswerWords(it); cx.notify(); return false; }
+    if (it.archiveFile) { this.flash = ARCHIVED_READONLY; cx.notify(); return false; }
+    if (!answerable(it)) { this.flash = `${H(it)} is closed: Reopen it to answer it.`; cx.notify(); return false; }
+    return this.setHead(it, this.answerHead(it) === label ? "" : label, cx);
+  }
+
+  // A command's pick (detail:pick:<n>, the panel's pick:<h>:<n>): a choice's card picked, not toggled, so a second
+  // command leaves it picked; any other body's option is the whole draft, as before the cards (a checklist's chips).
+  pickOption(it, label, cx) {
+    if (bodyOf(it) !== "choice") { this.setDraft(it, label, cx); return; }
+    if (isUnconfirmed(it)) { this.flash = unconfirmedNoAnswerWords(it); cx.notify(); return; }
+    this.setHead(it, label, cx);
+  }
+
+  // The draft with a new head and the field's text kept (draftJoin): the field's own text when the field is this ask's,
+  // else the rest of its draft. A draft that would pass LIMITS.answer is not written and the status line says so, so a
+  // pick never cuts what was typed. true when it was written.
+  setHead(it, head, cx) {
+    const mine = this.answerFor === it.id && this.answer;
+    const rest = mine ? this.answer.value() : draftParts(it, it.draft ?? "").rest, text = draftJoin(it, head, rest);
+    if (text.length > LIMITS.answer) { this.flash = pickNoRoom(head, thousands(LIMITS.answer)); cx.notify(); return false; }
+    if (mine) this.fieldHead = head;
+    this.typeDraft(it.id, text, cx);
+    cx.notify();
+    return true;
   }
 
   // Reopen, the one action on an archived record (retention, 2026-11-19): one `restore` spool event,
