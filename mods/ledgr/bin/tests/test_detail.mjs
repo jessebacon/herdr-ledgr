@@ -78,6 +78,11 @@
 //     open (read from the archive once, shown archived), an archived line that says open (no answer box), a
 //     read that never answers (bounded, said, read again), a herdr: session's folder (safeName), the panel's
 //     own store-wins filter before any re-read, each items file read once;
+//   the first look's fixes (2026-12-08, chartr P-0015, Detail.md 15): the ask's header draws a line under it with room
+//     above it and the body scrolls apart below it (FRAME.head counts it); caretAfter, pure, over an image appended,
+//     one in a path's place, a pick, an unpick, the cut, the stray break, an insertion after the caret and an emoji
+//     (UTF-16); in the dialog, every text it sets in the answer field or a row keeps the caret (withCaret, the only
+//     place such a text is set);
 //   cold sessions (retention Phase 2, 2026-11-19): the demo's cold session (its stub, its counts, its file);
 //     parseCold and the words; pinsTarget takes a stub; Reader over real files in the scratch ledgr-data/cold/
 //     (read once, bounded, merged into the copy's own store with s.cold kept, merged again from the cache after
@@ -203,7 +208,8 @@ export function el(kind, extra = {}) {
     if (k === "h") return (v) => { t._hpx = v; return p; };
     if (k === "w") return (v) => { t._wpx = v; return p; };
     if (k.startsWith("on_")) return (f) => { t._h[k] = f; return p; };
-    return () => p;
+    // Every other call recorded with its arguments (2026-12-08, chartr P-0015: the header's line and padding).
+    return (...a) => { if (!t._calls) Object.defineProperty(t, "_calls", { value: [], enumerable: false }); t._calls.push([k, ...a]); return p; };
   } });
   return p;
 }
@@ -218,9 +224,12 @@ export const image = (src) => el("image", { _src: src });
 nm("gpui-base", `${UI_SRC}
 export const v_flex = () => el("v_flex");
 export const h_flex = () => el("h_flex");
-const state = (o = {}) => { const s = { _value: String(o.value ?? ""), _on: {}, _focused: 0 };
-  return Object.assign(s, { value: () => s._value, set_value: (v) => { s._value = String(v); }, on: (e, f) => { s._on[e] = f; return true; },
-    focus: () => { s._focused++; }, release: () => true, set_auto_grow: (a, b) => { s._grow = [a, b]; }, set_rows: (r) => { s._rows = r; }, set_soft_wrap() {}, set_selected_range() {}, replace(v) { s._value = String(v); } }); };
+// The selection (2026-12-08, chartr P-0015): set_value puts the caret at the start, as Herdr's does; selected_range and
+// set_selected_range read and set it (UTF-16 offsets); _log keeps every set_value and set_selected_range in order.
+const state = (o = {}) => { const s = { _value: String(o.value ?? ""), _on: {}, _focused: 0, _sel: { start: 0, end: 0 }, _log: [] };
+  return Object.assign(s, { value: () => s._value, set_value: (v) => { s._value = String(v); s._sel = { start: 0, end: 0 }; s._log.push(["value", s._value]); }, on: (e, f) => { s._on[e] = f; return true; },
+    focus: () => { s._focused++; }, release: () => true, set_auto_grow: (a, b) => { s._grow = [a, b]; }, set_rows: (r) => { s._rows = r; }, set_soft_wrap() {},
+    selected_range: () => ({ ...s._sel }), set_selected_range(r) { s._sel = { start: r.start, end: r.end }; s._log.push(["sel", { ...s._sel }]); }, replace(v) { s._value = String(v); } }); };
 export const InputState = { new: (o) => state(o) };
 export const TextareaState = { new: (o) => Object.assign(state(o), { _textarea: true, _opts: o ?? {} }) };
 export const EditorState = { new: (o) => state(o) };
@@ -563,7 +572,10 @@ try {
     // A checklist's rows (2026-12-08, chartr P-0008, Detail.md 14): each the taller of its field and its line's text, in an
     // outlined box, a line between two rows; the segments under the title.
     A.deepEqual([F.segs, F.rowBox, F.rowSep, F.rowPad, F.rowField, F.rowLine, F.rowChars], [12, 2, 1, 20, 30, 21, 36], "the rows' numbers");
-    A.equal(hl({ checklist: ["a", "b"] }), 34 + 24 + 12 + 24 + (21 * 11 + 32 + (2 + 1 + 2 * (20 + 30)) + 36) + 12 * 3 + 56,
+    // The header's room (2026-12-08, chartr P-0015): 34 before it took a line under it (1 px) and 12 px above that line
+    // where it had 2; the drawn header is held to the same numbers in the frame's checks.
+    A.equal(F.head, 34 + (12 - 2) + 1, "FRAME.head counts the header's line and the room above it");
+    A.equal(hl({ checklist: ["a", "b"] }), 45 + 24 + 12 + 24 + (21 * 11 + 32 + (2 + 1 + 2 * (20 + 30)) + 36) + 12 * 3 + 56,
       "two short lines: the header and its segments, the explanation, the quote line, the box of two rows (padding and field each), the field at one row, the gaps, the footer");
     A.equal(hl({ checklist: ["a", "b", "c"] }) - hl({ checklist: ["a", "b"] }), F.rowSep + F.rowPad + F.rowField, "a third short line: one row, its padding and its field, and a line above it");
     A.equal(hl({ checklist: ["a", "x".repeat(30)] }), hl({ checklist: ["a", "b"] }), "a line of one text line (30 characters, 36 to a line) beside its 30 px field: no taller");
@@ -891,7 +903,67 @@ try {
     } }
 
   // ── the dialog (detail.js) ─────────────────────────────────────────────
-  const { Detail } = await import(`${dir}/detail.js`);
+  const { Detail, caretAfter, lineSpan } = await import(`${dir}/detail.js`);
+
+  // ── the caret when the dialog sets a field's text (2026-12-08, chartr P-0015; Detail.md 15): caretAfter, pure, in UTF-16
+  // offsets; the caret stays where it was in the text, moved only by what was inserted or removed before it, and never
+  // inside an attachment line the write put in ──
+  { const AT1 = await import(`${dir}/attach.js`), P = `${AT1.attachDir()}/20261208-121212-c0ffee.png`, L = AT1.attachLine(P);
+    const at = (n) => ({ start: n, end: n }), C = (was, now, n, put = null) => caretAfter(was, now, at(n), put);
+    // An attachment appended at the end (attach.js withAttach), the caret at the end: right after its line's line break.
+    { const was = "Thursday night.", now = AT1.withAttach(was, P), put = lineSpan(now, L);
+      A.deepEqual(put, { start: was.length + 1, end: now.length }, "lineSpan: the attachment line and the line break after it");
+      A.deepEqual(C(was, now, was.length, put), at(now.length), "an image appended, the caret at the end: right after its line's line break");
+      A.deepEqual(C(was, now, 4, put), at(4), "...the caret in the words: stays (nothing inserted before it)");
+      A.deepEqual(C("", AT1.withAttach("", P), 0, lineSpan(AT1.withAttach("", P), L)), at(L.length + 1), "...an empty field: after the line's break");
+      A.deepEqual(C("words  \n", AT1.withAttach("words  \n", P), 8), at(AT1.withAttach("words  \n", P).length), "...trailing spaces trimmed before the line: still after its break"); }
+    // One put in a path's place in the middle (withAttachAt), the caret just after the pasted path: after the line's break.
+    { const path_ = "/Users/x/Shots/mid shot.png", was = `intro\n${path_}\nmore`, f = { raw: path_, text: path_, at: 1, src: path_, ext: "png" };
+      const now = AT1.withAttachAt(was, f, P), put = lineSpan(now, L);
+      A.equal(now, `intro\n${L}\nmore`, "withAttachAt: the path's line replaced");
+      A.deepEqual(C(was, now, `intro\n${path_}`.length), at(`intro\n${L}`.length), "without put: the end of the line (where the path ended)");
+      A.deepEqual(C(was, now, `intro\n${path_}`.length, put), at(`intro\n${L}\n`.length), "in a path's place in the middle: right after the attachment line's line break");
+      A.deepEqual(C(was, now, `intro\n`.length, put), at(`intro\n`.length), "...a caret at the start of the path's line: stays before the line");
+      A.deepEqual(C(was, now, 2, put), at(2), "...one before it: stays");
+      A.deepEqual(C(was, now, was.length, put), at(now.length), "...one after it: moved by what changed before it");
+      const mid = `see ${path_} here`, f2 = { ...f, raw: mid, at: 0 }, now2 = AT1.withAttachAt(mid, f2, P);
+      A.deepEqual(C(mid, now2, `see ${path_}`.length, lineSpan(now2, L)), at(`see\n${L}\n`.length), "a path between words: right after the line's break, before the words after it"); }
+    // A pick with text typed, an unpick: the field's text does not change, so neither does the caret.
+    A.deepEqual(C("after the backup", "after the backup", 6), at(6), "a pick (the field's text kept): the caret where it was");
+    A.deepEqual(caretAfter("after the backup", "after the backup", { start: 2, end: 9 }), { start: 2, end: 9 }, "...a selection too");
+    // The cut at the limit (cutDraft): a caret past the cut goes to its end; one before it stays.
+    { const long = "y".repeat(4100), cut = "y".repeat(4000);
+      A.deepEqual(C(long, cut, 4100), at(4000), "the cut, the caret at the end: the cut's end");
+      A.deepEqual(C(long, cut, 4050), at(4000), "...inside the cut text: its end");
+      A.deepEqual(C(long, cut, 10), at(10), "...before it: stays");
+      const withLine = `${"x".repeat(3990)}\n${L}`, cut2 = AT1.cutDraft(withLine, 4000).text;
+      A.deepEqual(C(withLine, cut2, withLine.length), at(cut2.length), "...a cut that took an image's line whole: the end of what is left"); }
+    // The stray line break taken back after ⌘Enter: the caret back where it was before the break.
+    A.deepEqual(C("abc\n", "abc", 4), at(3), "the stray break at the end taken back: the caret at the end");
+    A.deepEqual(C("ab\nc", "abc", 3), at(2), "...one in the middle: where the break was");
+    A.deepEqual(C("ab\nc", "abc", 4), at(3), "...the caret after the text: moved back by one");
+    // An insertion after the caret does not move it; one before moves it by its length; one at it passes it.
+    A.deepEqual(C("abcd", "abXYcd", 1), at(1), "an insertion after the caret: it does not move");
+    A.deepEqual(C("abcd", "XYabcd", 1), at(3), "an insertion before the caret: moved by its length");
+    A.deepEqual(C("abcd", "abXYcd", 2), at(4), "an insertion at the caret: passed, as typing it would be");
+    A.deepEqual(C("ab cd", "ab", 4), at(2), "a removal around the caret: where the removal began");
+    // A checklist row rewritten from the head (syncRows) or set back when refused.
+    A.deepEqual(C("250", "250 °C", 1), at(1), "a row rewritten, the caret inside: stays");
+    A.deepEqual(C("zzzQzzz", "zzzzzz", 4), at(3), "a row set back (a typed character refused): the caret back before it");
+    // UTF-16: an emoji before the caret counts two.
+    { const was = "😀 see this", now = AT1.withAttach(was, P);
+      A.equal(was.length, 11, "the emoji is two UTF-16 code units");
+      A.deepEqual(C(was, now, 11, lineSpan(now, L)), at(now.length), "an emoji before the caret, an image appended: after the line's break, in UTF-16 offsets");
+      A.deepEqual(C("😀a\nb", "😀ab", 5), at(4), "an emoji before a stray break taken back: one less, in UTF-16");
+      A.deepEqual(C("😀ab", "X😀ab", 4), at(5), "an insertion before an emoji and the caret: moved by its length");
+      A.deepEqual(C("x😀y", "x😁y", 4), at(4), "an emoji replaced by another (they share a high surrogate): the caret after them stays");
+      const c = C("x😀y", "x😁y", 2).start; A.ok(c === 1 || c === 3, `...a change never leaves the caret inside a surrogate pair (${c})`); }
+    // Out of range and odd inputs: clamped, never thrown.
+    A.deepEqual(C("abc", "ab", 99), at(2), "a caret past the text: the end"); A.deepEqual(C("abc", "abc", -5), at(0), "...before it: the start");
+    A.deepEqual(caretAfter("abc", "abcd", {}), at(4), "no range given: the end of the text");
+    A.deepEqual(caretAfter("abc", "abc", { start: 3, end: 1 }), { start: 3, end: 3 }, "a range given backwards: never end before start");
+    A.equal(lineSpan("abc", L), null, "lineSpan: none when the line is not there");
+    A.deepEqual(lineSpan(`a\n${L}`, L), { start: 2, end: 2 + L.length }, "...a line at the very end, with no break after it"); }
   const ids = { A15: by("A15").id, A7: by("A7").id, A9: by("A9").id, A5: by("A5").id, A13: by("A13").id, A14: by("A14").id, Q3: by("Q3").id, Q2: by("Q2").id, Q5: by("Q5").id,
     Q6: by("Q6").id, Q7: by("Q7").id, Q8: by("Q8").id, Q9: by("Q9").id, Q4: by("Q4").id, P1: demo.pinByHandle(SID, "P1").id, P2: P2.id, P3: P3.id, LOST: lost[0].id,
     B3: "br_demo_q3_7c1e", B2: "br_demo_q2_a41b", BR: "br_demo_refused" };
@@ -1374,7 +1446,62 @@ try {
     A.deepEqual(ticks(), [false, true]);
     // The field remade on the same ask (a retarget) from an empty draft: nothing picked.
     d.setDraft(it(), "", cx); d.retarget("ask", id, SID, cx);
-    A.deepEqual(state(), ["", "", ""], "retargeted on an empty draft: nothing picked"); }
+    A.deepEqual(state(), ["", "", ""], "retargeted on an empty draft: nothing picked");
+    // The caret (2026-12-08, chartr P-0015; Detail.md 15): every text the dialog sets in the field keeps the caret where it
+    // was in the text (withCaret, caretAfter); the stub's set_value puts it at the start, as Herdr's does.
+    { const AT2 = await import(`${dir}/attach.js`), P1 = `${AT2.attachDir()}/20261208-131313-f00d01.png`, L1 = AT2.attachLine(P1);
+      const caret = () => d.answer.selected_range(), at = (n) => ({ start: n, end: n });
+      const typeAt = (v, n) => { d.answer.set_value(v); d.answer.set_selected_range(at(n)); d.answer._on.change({}, cx); };
+      const sets = () => d.answer._log.filter(([k]) => k === "value").length;
+      const lastTwo = () => d.answer._log.slice(-2).map(([k]) => k);
+      d.setDraft(it(), "", cx); typeAt("see the chart", 13);
+      // A pick and an unpick with text typed: no text set in the field, the caret untouched.
+      const n0 = sets(); pick(1);
+      A.deepEqual([it().draft, sets(), caret()], [`${THURSDAY}\nsee the chart`, n0, at(13)], "a pick with text typed: the field's text not set, the caret where it was");
+      pick(1); A.deepEqual([it().draft, sets(), caret()], ["see the chart", n0, at(13)], "an unpick: the same");
+      // An image appended at the end (attachWritten, the seam of every route), the caret at the end: after its line's break.
+      pick(1); d.answer.set_selected_range(at(13)); d.attachWritten(id, P1, cx);
+      A.deepEqual([d.answer.value(), caret()], [`see the chart\n${L1}\n`, at(`see the chart\n${L1}\n`.length)], "an image attached: the caret right after its line's line break, not at the start");
+      A.deepEqual(lastTwo(), ["value", "sel"], "...the text set, then the caret");
+      d.removeAttach(id, P1, cx); A.deepEqual([d.answer.value(), caret()], ["see the chart", at(13)], "Remove, the caret after the line: back to the end of the words");
+      d.answer.set_selected_range(at(4)); d.attachWritten(id, P1, cx); A.deepEqual(caret(), at(4), "an image appended with the caret in the words: the caret stays there");
+      d.removeAttach(id, P1, cx);
+      // One put in a path's place in the middle (attachWritten's replace, as attachPathLine calls it): after its line's break.
+      { const p_ = "/Users/x/Shots/mid shot.png", v = `see the chart\n${p_}\nand the table`, f = { raw: p_, text: p_, at: 1, src: p_, ext: "png" };
+        typeAt(v, `see the chart\n${p_}`.length); d.attachWritten(id, P1, cx, { replace: f });
+        A.deepEqual([d.answer.value(), caret()], [`see the chart\n${L1}\nand the table`, at(`see the chart\n${L1}\n`.length)], "an image in a pasted path's place, mid-text: the caret right after its line's line break");
+        A.equal(d.answerHead(it()), THURSDAY, "...the card kept"); d.removeAttach(id, P1, cx); }
+      // An emoji before the caret: UTF-16 offsets.
+      typeAt("😀 see", 6); d.attachWritten(id, P1, cx);
+      A.deepEqual(caret(), at(`😀 see\n${L1}\n`.length), "an emoji before the caret: after the line's break, counted in UTF-16"); d.removeAttach(id, P1, cx);
+      // ⌘Enter's stray line break taken back (unbreak, and the one arriving after the paste): the caret before the break.
+      typeAt("abc", 3); d.sheetAt = 0; typeAt("abc\n", 4); d.fieldOn = d.answer; cx.clip = null; d.command("btw", cx);
+      A.deepEqual([d.answer.value(), caret()], ["abc", at(3)], "unbreak: the break taken back, the caret at the end of the words");
+      A.deepEqual(lastTwo(), ["value", "sel"], "...the text set, then the caret");
+      typeAt("ab\nc", 3); A.deepEqual([d.answer.value(), caret()], ["abc", at(2)], "a break arriving just after the paste: set back, the caret where the break was");
+      d.sheetAt = 0;
+      // The cut at LIMITS.answer, typed at the end: the caret at the cut's end, never the start.
+      d.setDraft(it(), "", cx); typeAt("y".repeat(4100), 4100);
+      A.deepEqual([d.answer.value().length, caret()], [4000, at(4000)], "the cut: the caret at the end of what is left");
+      d.setDraft(it(), "", cx); pick(1); typeAt("y".repeat(4100), 4100);
+      A.deepEqual([d.answer.value().length, caret()], [4000 - THURSDAY.length - 1, at(4000 - THURSDAY.length - 1)], "...with a card picked: the same, in the field's own text");
+      // A whole draft written (detail:answer) with the caret in the words: it stays.
+      d.setDraft(it(), "", cx); pick(1); typeAt("tell ops first", 4); d.command("detail:answer:Thursday night\ntell ops first, then QA", cx);
+      A.deepEqual([d.answer.value(), caret()], ["tell ops first, then QA", at(4)], "detail:answer: the caret where it was in the words");
+      d.setDraft(it(), "", cx); }
+    // The helper is the only place the dialog sets a field the person types in: every set_value of detail.js is
+    // withCaret's own, a call through it, or the Conclude editor's (its own text, not a field's under the person's hands).
+    { const src = fs.readFileSync(path.join(MOD, "detail.js"), "utf8"), def = /^function withCaret\(state, put = null\) \{$[\s\S]*?^\}$/m.exec(src);
+      A.ok(def && def[0].includes("state.set_value(now);") && def[0].includes("state.set_selected_range(caretAfter(was, now, range, put))")
+        && def[0].indexOf("state.selected_range()") < def[0].indexOf("state.set_value(now);"), "withCaret reads the caret, sets the text, then the caret (caretAfter)");
+      const rest = src.replace(def?.[0] ?? "", "").split("\n").filter((l) => l.includes(".set_value("));
+      const others = rest.filter((l) => !/withCaret\([^]*?\)\.set_value\(/.test(l));
+      A.deepEqual(others.map((l) => l.match(/[\w.]+\.set_value\(/)?.[0]), ["k.input.set_value(", "k.input.set_value("], "every other set_value in detail.js is the Conclude editor's");
+      A.ok(!rest.some((l) => /(?:\binp|\bf|this\.answer|\.fields\[\w+\])\.set_value\(/.test(l)), "...no answer field or row set but through withCaret");
+      for (const [where, call] of [["the cut", "withCaret(inp).set_value(field)"], ["the stray break", "withCaret(inp).set_value(was)"], ["a row refused", "withCaret(inp).set_value(checklistValues("],
+        ["syncRows", "withCaret(f).set_value(v)"], ["unbreak", "withCaret(this.answer).set_value(was)"], ["setDraft", "withCaret(this.answer, o.line ? lineSpan(sp.rest, o.line) : null).set_value(sp.rest)"]])
+        A.ok(src.includes(call), `${where}: through withCaret`);
+      A.match(src, /this\.setDraft\(it, next, cx, \{ line: attachLine\(path\) \}\);/, "attachWritten names its line, so the caret never lands inside it"); } }
   // Close and reopen (live): the whole draft posted and handed to the panel; reopened, the field holds the rest and the
   // card its line.
   { const live = JSON.parse(storeText);
@@ -1424,6 +1551,8 @@ try {
     A.match(fs.readFileSync(path.join(MOD, "detail.js"), "utf8"), /const inp = InputState\.new\(\{ value: values\[i\] \?\? "" \}\);/, "...made with its value and no placeholder");
     A.ok(holds(UI().ids.get(`dt-title-col-${id}`), `dt-title-${id}`) && holds(UI().ids.get(`dt-title-col-${id}`), `dt-check-bar-${id}`), "under the title, in one column: the segments");
     A.deepEqual(ids_(UI().ids.get("dt-head")), [`dt-tile-${id}`, `dt-title-col-${id}`, "dt-esc"], "...the header otherwise as before");
+    A.ok(holds(UI().ids.get("dt-head"), `dt-check-bar-${id}`) && (UI().ids.get("dt-head")._calls ?? []).some(([k, v]) => k === "border_b" && v === 1),
+      "the segments stay above the header's line, with the title (P-0015)");
     A.deepEqual(ids_(UI().ids.get("dt-left")).slice(0, 3), [`dt-quote-row-${id}`, `dt-checklist-${id}`, `dt-answer-${id}`], "the body: the quote line, the rows, the answer field");
     A.deepEqual([state(), look()], [["", "", "", ["", "", "", ""]], { segs: [false, false, false, false], outlined: [true, false, false, false], ticks: [false, false, false, false], bar: "0 of 4 answered" }],
       "none answered: an empty draft, no segment filled, the first field outlined");
@@ -1459,6 +1588,18 @@ try {
     A.deepEqual(await tab(rows()[0], "backtab"), [0, 0, 0, 0, 0], "Shift-Tab in the first row: the dialog itself");
     { const k = d.keys._f; await tab(d.answer, "tab"); A.equal(d.keys._f, k + 1, "Tab in the answer field: the dialog itself"); }
     d.fieldOn = null;
+    // The caret in a row (2026-12-08, chartr P-0015; Detail.md 15): a row rewritten from the head (a whole draft written:
+    // syncRows) or set back (refused at the limit) keeps its caret where it was in its text, through withCaret.
+    { const at = (n) => ({ start: n, end: n }), typeRowAt = (i, v, n) => { rows()[i].set_value(v); rows()[i].set_selected_range(at(n)); rows()[i]._on.change({}, cx); };
+      d.setDraft(it(), "", cx); typeRowAt(0, "250", 1);
+      d.command("detail:answer:1. 250 °C\n2. 60", cx);
+      A.deepEqual([rows()[0].value(), rows()[0].selected_range(), rows()[0]._log.slice(-2).map(([k]) => k)], ["250 °C", at(1), ["value", "sel"]],
+        "a row rewritten by a whole draft: its text set, then its caret where it was (1), not at the start");
+      A.deepEqual([rows()[1].value(), rows()[1].selected_range()], ["60", at(2)], "...an empty row filled (an insertion at its caret): the caret after it, as at the end of the answer field");
+      d.setDraft(it(), "", cx); type("y".repeat(3990)); typeRowAt(0, "zzzzzz", 6); A.equal(it().draft, `1. zzzzzz\n${"y".repeat(3990)}`, "six fit");
+      typeRowAt(0, "zzzQzzz", 4);
+      A.deepEqual([rows()[0].value(), rows()[0].selected_range(), d.flash], ["zzzzzz", at(3), W.checkNoRoom("4,000")], "a row refused at the limit: set back, its caret before the refused character");
+      d.setDraft(it(), "", cx); }
     // The limit: a row that would take the draft past LIMITS.answer is refused, said, and goes back.
     d.setDraft(it(), "", cx); type("y".repeat(3990)); d.flash = "";
     typeRow(0, "z".repeat(20));
@@ -1768,6 +1909,14 @@ try {
     // Pasted at the end of a line of words: the words keep their line.
     { const sm = put("mid line.png", png(77)); d.setDraft(it(), "Look: ", cx); type(`Look: ${sm}`); await drain(cx);
       const l = lines(); A.equal(l.length, 1); A.equal(it().draft, `Look:\n${LEAD}${l[0].path}\n`, "a path pasted after words on a line: taken, the words kept"); }
+    // Pasted mid-text, the caret right after the path (2026-12-08, chartr P-0015): once the copy is in, the caret stands
+    // right after the attachment line's line break, before the words that followed, never at the start of the field.
+    { const sp = put("caret shot.png", png(78)); d.setDraft(it(), "Before.\nAfter.", cx);
+      const v = `Before.\n${sp}\nAfter.`; d.answer.set_value(v); d.answer.set_selected_range({ start: `Before.\n${sp}`.length, end: `Before.\n${sp}`.length });
+      d.answer._on.change({}, cx); await drain(cx);
+      const l = lines(); A.equal(l.length, 1, "a path pasted mid-text: taken in");
+      A.deepEqual([d.answer.value(), d.answer.selected_range()], [`Before.\n${LEAD}${l[0].path}\nAfter.`, { start: `Before.\n${LEAD}${l[0].path}\n`.length, end: `Before.\n${LEAD}${l[0].path}\n`.length }],
+        "...the caret right after its line's line break"); }
     // Typed one character at a time: stays text.
     d.setDraft(it(), "", cx); const n1 = inAtt().length;
     let acc = ""; for (const ch of shot) { acc += ch; type(acc); } await drain(cx);
@@ -1949,6 +2098,17 @@ try {
     A.deepEqual(ids_(UI().ids.get("dt-ask")), ["dt-head", "dt-left", "dt-foot"], "the ask: its header, its body, its footer");
     // The header: the tile, the title, close; no word of its own.
     A.deepEqual(ids_(UI().ids.get("dt-head")), [`dt-tile-${id}`, `dt-title-${id}`, "dt-esc"], "the header: tile, title, close");
+    // A line under the header (2026-12-08, chartr P-0015; Detail.md 15): 1 px in the theme's border colour, 12 px of room
+    // above it (2 before), the body's own 12 px below it; the body a separate scrolling element under the header, never
+    // inside it, so its text scrolls under the line and never under the title.
+    { const head = UI().ids.get("dt-head"), body = UI().ids.get("dt-left"), calls = (n) => (n._calls ?? []).map(([k, ...a]) => `${k}(${a.join(",")})`);
+      A.ok(calls(head).includes("border_b(1)") && head._border === COLOR("border"), "the header draws its bottom line: 1 px, the border colour");
+      A.ok(calls(head).includes("pt(20)") && calls(head).includes("pb(12)") && !calls(head).includes("pb(2)"), "...12 px of room above the line");
+      A.equal(D.FRAME.head - 34, (12 - 2) + 1, "...and askSize counts that room and the line (FRAME.head)");
+      A.ok(calls(head).includes("flex_none()") && !calls(head).some((c) => /^overflow_/.test(c)), "...the header itself does not scroll or shrink");
+      A.ok(calls(body).includes("overflow_y_scrollbar()") && body._track === d.leftScroll && calls(body).includes("py(12)"), "the body scrolls on its own, 12 px of room under the line");
+      const order = ids_(UI().ids.get("dt-ask"));
+      A.ok(!holds(head, "dt-left") && order.indexOf("dt-left") === order.indexOf("dt-head") + 1, "...the element after the header, not inside it"); }
     const tile = UI().ids.get(`dt-tile-${id}`), tip = W.tileWords({ level: "blocking", kind: "decide", handle: "A15", turn: 17, origin: it.origin });
     A.ok(tip.startsWith("Blocking, a decision. Ask 15, turn 17, ") && tip.endsWith(W.originWords(it.origin)), `the tile's tooltip: level, kind, handle, turn, origin (${tip})`);
     A.deepEqual([tile._tip, tile._label, tile._role], [tip, tip, "image"], "...its tooltip and its accessible name");
@@ -3561,7 +3721,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill), the first look's fixes (the header's line and its room, the caret kept where it was through withCaret: caretAfter's cases, an image appended and in a path's place, a pick, the cut, the stray break, a row, UTF-16)${DTS ?"; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);
