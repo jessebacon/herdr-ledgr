@@ -188,7 +188,8 @@ session behind that change, seven of the ten asks the extractor made came from s
 
 - `asks` is the union of the turn's declarations. Each entry is an ask exactly as its event sent it,
   every field included (`text`, `kind`, `level`, `options`, `recommended`, `blocking`, `quote`,
-  `repeat_of`, `repeat_of_handle`, `hash`, `origin`, `quote_verified`, `summary`, and on a repeat
+  `repeat_of`, `repeat_of_handle`, `hash`, `origin`, `quote_verified`, `summary`, `leads_to` when an option
+  has a consequence, and on a repeat
   `repeat_status` and `repeat_match`), plus `handle` (null until the writer's handle is read), `call`
   (the call that last wrote it) and `settled`. A `declare_asks` merges its accepted asks in
   (`merge_entries`): the entry whose `handle` is the ask's `repeat_of_handle`, else the one with the
@@ -253,6 +254,17 @@ call, not a turn.
   resolve_asks." `N` counts every call of the turn; a closed or withdrawn ask and an item the setting kept out do
   not count. Also a nudge: nothing is refused and ledgr merges nothing itself. The summary's limit stays 1,000
   characters, so a long checklist is terse or split.
+- `options` (`docs/design/Asks.md` 16): an option is its label (a string), or `{label, leads_to}`, `leads_to` one
+  line on what choosing it leads to, so the summary need not carry "if you approve …, if you hold …". After the
+  tool `options` stays the list of labels, and `leads_to` travels beside it on the event's ask and the turn file's
+  entry: as long as `options`, `""` where an option has none, the key left out when no option has one (so a
+  declaration of labels alone is exactly what it was). A consequence is squashed to one line and cut at 120
+  characters (`ledgr_asks.MAX_LEADS_TO`; a note says so), never refused for length (the schema has no
+  `maxLength`). A malformed option is dropped with a note, never the item or the call: "item N: option M is
+  neither a string nor an object, dropped", "item N: option M has no label, dropped" (a label missing, blank or
+  not a string, or a blank string), "item N: option M's leads_to is not a string, left out" (the option kept),
+  M its place as sent. `recommended` still names a label. `ledgr_asks.options_of`, `validate(…, leads=True,
+  notes=…)`; a block and the extractor read labels alone, as before.
 - Every item goes through `ledgr_asks.validate`. Items rejected with a reason (`rejected: [{item,
   reason}]`): not an object, empty text, an unknown level, the same text as an earlier item of the call,
   and anything past 20. The rest is recorded. An empty `items` records and spools nothing (`ok: true`);
@@ -543,7 +555,7 @@ says beyond the rows has a field:
 |---|---|
 | `warnings` | present on every result, empty or not: `[{code, text}]`, codes `writer_stalled`, `writer_behind`, `handles_pending`, `cold_unreadable`, `synthetic_session`, `not_checked`; `text` holds the whole sentences, the instruction to tell the user among them |
 | `do_next` | `declare_asks`' closing instruction, one of the four fixed sentences above; on a refused call, "Call declare_asks again with a summary on every item." |
-| `notes` | "quotes are checked against your reply when the turn ends, so keep them verbatim", a cut text or summary, an unknown kind, a recommendation not among the options, a `Q` handle |
+| `notes` | "quotes are checked against your reply when the turn ends, so keep them verbatim", a cut text or summary, an unknown kind, a malformed option dropped or an option's `leads_to` cut or left out (Asks.md 16), a recommendation not among the options, a `Q` handle |
 | `explain` | why a call was refused |
 | `effect`, `closed`, `suggestion`, `repeat_result` | what each row's bracketed tail says |
 | `below_setting`, `setting` | on every `declare_asks` result (2026-12-07): the items the user's setting kept out, and `{threshold, below}` |
@@ -580,6 +592,11 @@ beside a block's; `docs/design/Asks.md` 3.3):
 5. **`summary`** (2026-11-23). Every tool ask carries one. `on_asks` keeps it on a new item (cleaned
    again by `store.js` `cleanSummary`), a later event for the same item replaces it with a non-empty one
    and keeps it when the event has none, and `snapshot()` leaves it out.
+5a. **`leads_to`** (Asks.md 16). An ask's `leads_to` becomes the item's `leadsTo` (`store.js` `optionsOf`: each
+   label paired with its consequence before the labels' own filter, one line, cut at `LIMITS.leadsTo`, 120, the
+   key left out when none has one). It follows `options`: an event with `options` replaces both (labels alone
+   take an item's consequences away), one without keeps both, a model event sets neither, and `snapshot()`
+   leaves it out, as the summary.
 6. **What the server reads back.** `snapshot()` writes each item's verdict (`state`, `counted`, `level`
    when it has one) and `threshold` at the top, and `asks[sid] = {next, closed}` per session that has
    issued an `A` handle (a cold session `next` only).
@@ -600,7 +617,9 @@ tool returned one, and no block. At Stop, `ledgr_extract.extract()`:
   call) with `known` = every handle of `session_asks`, quotes checked against the whole turn's assistant
   text (`last_assistant_message` is only the text after the last tool call, and the agent may have
   written the quoted sentence before calling `declare_asks`). A quote that does not verify is dropped,
-  as it is for a block.
+  as it is for a block. An entry's `leads_to` goes back beside its labels (each label rebuilt as `{label,
+  leads_to}` and read by the same validator, Asks.md 16), so the re-emit carries the consequences exactly when the
+  declaration did; without that the writer, which replaces both with `options`, would drop them at every Stop.
 - The result carries `settle` (the entries it re-emitted); the adapter (`claude_extract.py`) takes the
   key out, spools the `asks` event with the resolved `message_uuid`, then `settle_declared` marks those
   entries `settled: true` under the same lock. A second Stop of the turn (after a `!` reply, which starts

@@ -1,0 +1,178 @@
+{
+ "v": 1,
+ "name": "option-leads-to-revised",
+ "about": "Asks.md 16: a revise replaces both. An open ask with plain labels is revised (repeat_of) with options as {label, leads_to}, among them one that is neither a string nor an object and one with no label: those two are dropped with a note each, never a refusal, and the ask takes the new labels and their consequences. A later revise with plain labels only replaces both again: the consequences are gone.",
+ "green_from": 14,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 4
+  },
+  "items": [
+   {
+    "handle": "A3",
+    "text": "Choose the photo style for the recipe cards",
+    "turn": 3,
+    "kind": "decide",
+    "level": "blocking",
+    "options": [
+     "bright",
+     "moody"
+    ],
+    "summary": "Pick bright or moody photos for the recipe cards."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Give the recipe cards one photo style."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A3",
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Choose the photo style for the recipe cards",
+     "options": [
+      {
+       "label": "Bright",
+       "leads_to": "No reshoot: the 40 darker photos get a brightness pass this week."
+      },
+      {
+       "label": "Moody",
+       "leads_to": "The 12 bright hero photos are reshot, which takes a week."
+      },
+      7,
+      {
+       "leads_to": "A consequence with no option to go with it."
+      }
+     ],
+     "recommended": "Bright",
+     "summary": "Pick the photo style every recipe card uses. I matched the cards' layout to both and stopped before editing any photo."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "revised",
+      "repeat_of": "A3",
+      "state": "open",
+      "counted": true
+     }
+    ],
+    "rejected": [],
+    "notes": [
+     "item 1: option 3 is neither a string nor an object, dropped",
+     "item 1: option 4 has no label, dropped"
+    ],
+    "pointer": "ledgr: 1 item for you, 1 blocking"
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The cards' layout works with both styles; the photo style is open.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A3",
+      "state": "open",
+      "options": [
+       "Bright",
+       "Moody"
+      ],
+      "recommended": "Bright",
+      "leads_to": [
+       "No reshoot: the 40 darker photos get a brightness pass this week.",
+       "The 12 bright hero photos are reshot, which takes a week."
+      ],
+      "turn": 5
+     }
+    ]
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Keep the photo choice short."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A3",
+     "level": "blocking",
+     "kind": "decide",
+     "text": "Choose the photo style for the recipe cards",
+     "options": [
+      "Bright",
+      "Moody"
+     ],
+     "recommended": "Bright",
+     "summary": "Pick bright or moody photos for every recipe card."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "revised"
+     }
+    ],
+    "notes": []
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Nothing else changed; the photo style is still open.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "text": "Choose the photo style for the recipe cards",
+    "summary": "Pick bright or moody photos for every recipe card.",
+    "options": [
+     "Bright",
+     "Moody"
+    ],
+    "recommended": "Bright",
+    "leads_to": null,
+    "turn": 6,
+    "created_turn": 3
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ]
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}
