@@ -59,8 +59,10 @@ data), a function of it alone (Asks.md 5.6, R8): what the text says beyond the r
 text}: writer_stalled, writer_behind, handles_pending, cold_unreadable, synthetic_session, not_checked), `notes`,
 `do_next` (declare_asks' closing instruction, one of four fixed sentences) and `explain`. declare_asks gives each
 item its `effect` (new, same_turn, revised, confirmed, reopened, raised_again with `closed`) and `repeat_result`
-for a repeat_of that names no recorded ask; open_asks lists the open rows (counted first, at most MAX_LIST) with
-their state, the unconfirmed ones and the ones closed in the last 7 days, with `totals`.
+for a repeat_of that names no recorded ask, and an item whose text opens with an id or ends with a colon, or whose
+summary opens with a label or an id, `text_hints` and one note each, never a refusal (Asks.md 14); open_asks lists
+the open rows (counted first, at most MAX_LIST) with their state, the unconfirmed ones and the ones closed in the
+last 7 days, with `totals`.
 Below the threshold (docs/design/Asks.md 13): with config.json extract.belowThreshold "drop", an item of a
 declare_asks call whose level is below the verdict's threshold and that would make a new ask (effect new or
 raised_again) or confirm an unconfirmed one is not spooled and not written to the turn file; it appears in `items`
@@ -194,10 +196,13 @@ ITEM_SCHEMA = {
                   "description": "blocking: you stopped or cannot finish without it. needed: you went on, "
                                  "but the work is unfinished until the user acts."},
         "kind": {"type": "string", "enum": sorted(A.KINDS)},
-        "text": {"type": "string", "description": "One line: what the user must do or decide."},
+        "text": {"type": "string", "description": "One line: what the user must do or decide, in plain words. Name the "
+                                                  "thing by what it is; an id of your own goes after the name, in "
+                                                  "brackets. The first 50 characters must carry the request."},
         # No maxLength: a client that checks the schema would refuse a long summary, which ledgr cuts instead.
         "summary": {"type": "string",
-                    "description": "Required. The item standing on its own, so the user can act on it without "
+                    "description": "Begin with the request itself. Required. The item standing on its own, so the "
+                                   "user can act on it without "
                                    "rereading your reply: exactly what you need from them and in what form, what "
                                    "you have already done or ruled out, what you will do with each possible "
                                    "answer, the answer you recommend and why, and anything that cannot be undone. "
@@ -738,6 +743,61 @@ DO_NEXT_BELOW = ("The user's setting keeps only {threshold} asks in ledgr: say e
 RECENT_CLOSED_MS = 7 * 86400_000        # open_asks lists the closed asks of the last 7 days
 MAX_CLOSED = 15                         # ...at most this many
 MAX_LIST = 40                           # open_asks' open rows at most (counted ones are never left out)
+
+# Plain words (docs/design/Asks.md 14, 2026-12-07): the panel's list shows an ask's text as one line cut to its width,
+# so a text that opens with the agent's own id ("Confirm that WP-0102 can ship: …") shows the user an id and a
+# colon. declare_asks never refuses such an item: it records it and nudges, `text_hints` on the item and one note per
+# hint. Id-like: capital letters, a hyphen and digits (WP-0102, MS-7, ABC-123; not utf-8, sha-256, x-1); # and digits;
+# PR or MR and digits; a hex string of 7 to 40 characters with a digit and a letter a to f (a commit). Not: a ledgr
+# handle (A7, Q3), a version (2.1.296), a file name, an ordinary number.
+ID_LIKE = (re.compile(r"[A-Z]+-\d+"), re.compile(r"#\d+"), re.compile(r"(?:PR|MR)[#-]?\d+"),
+           re.compile(r"(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}"))
+LEAD_WORDS = 5                           # an id among the first five words leads the line
+WORD_EDGE = "\"'`“”‘’.,;:!?*_<>"         # stripped from a word's ends before it is judged (brackets apart)
+# A summary that begins with a label: **Label:** or **Label**: (bold), or a markdown heading.
+LABEL_LEAD = re.compile(r"\*\*[^*\n]+?(?::\*\*|\*\*[ \t]*:)|#{1,6}[ \t]")
+HINT_WORDS = {
+    "leads_with_id": "the text opens with an id ({token}). The list shows only the start of this line and the user may "
+                     "not know the id: say the thing in plain words first and put the id after it in brackets",
+    "ends_with_colon": "the text ends with a colon, so its point is elsewhere. Put the request in the line itself",
+    "summary_leads_with_label": "the summary opens with a label or an id. Begin it with the request itself",
+}
+
+
+def lead_id(s):
+    """The first id-like token among the first LEAD_WORDS words of `s`, or None. A word inside brackets that open
+    after the first word is an id put after a name ("Approve the sign-in change (WP-0102)") and is not judged; a
+    bracket that opens the line ("[WP-0102] Approve …") still leads with the id."""
+    depth, lead_open = 0, False
+    for i, w in enumerate((s or "").split()[:LEAD_WORDS]):
+        opens = w[:1] in "(["
+        if depth == 0 and opens:
+            lead_open = i == 0
+        if not (depth > 0 or opens) or lead_open:
+            core = re.sub(r"['’]s$", "", w.strip(WORD_EDGE + "()[]{}")).strip(WORD_EDGE)
+            if any(p.fullmatch(core) for p in ID_LIKE):
+                return core
+        depth = max(0, depth + w.count("(") + w.count("[") - w.count(")") - w.count("]"))
+    return None
+
+
+def text_hints(text, summary):
+    """[(code, id token or None)] for a declared item (Asks.md 14), in the order leads_with_id, ends_with_colon,
+    summary_leads_with_label; [] when the text and the summary read plainly."""
+    out, tok, s = [], lead_id(text), (summary or "").lstrip()
+    if tok:
+        out.append(("leads_with_id", tok))
+    if (text or "").rstrip().endswith(":"):
+        out.append(("ends_with_colon", None))
+    if s and (LABEL_LEAD.match(s) or lead_id(s)):
+        out.append(("summary_leads_with_label", None))
+    return out
+
+
+def hint_note(n, code, token, handle):
+    """One hint's note (rendered "Note: … ." as every note is): its fixed sentences, and the way to revise it when the
+    item has its handle; with the handle still pending that last sentence is left out."""
+    return f"item {n}: " + HINT_WORDS[code].format(token=token) + (f". Revise with repeat_of set to {handle}" if handle else "")
 
 
 def how_words(how, turn=None):
@@ -1443,7 +1503,7 @@ class Server:
         unc, unc_more = unconfirmed_of(sid, sa["rows"], UNCONFIRMED_SHORT)
         by_h = rows_by_handle(sa["rows"])
         hmap = {id(a): h for a, h in zip(asks, handles)}
-        rows = []
+        rows, hinted = [], {}
         for n, a in accepted:
             x = extra[id(a)]
             if id(a) in held:
@@ -1467,7 +1527,15 @@ class Server:
                 row["closed"] = x["closed"]
             if "repeat_result" in x:
                 row["repeat_result"] = x["repeat_result"]
+            # Asks.md 14: recorded as declared, and nudged when the text or the summary does not lead with the request.
+            hints = text_hints(C.squash(items[n - 1]["text"]), a.get("summary"))
+            if hints:
+                row["text_hints"] = [code for code, _ in hints]
+                notes += [hint_note(n, code, tok, h) for code, tok in hints]
+                hinted[n] = row["text_hints"]
             rows.append(row)
+        if hinted:
+            log(f"declare {sid} turn={turn}: text_hints {hinted} (recorded as declared)")
         stalled = applied == "stalled"
         # Retention Phase 2: a cold session whose file cannot be read. The event is kept (held by the writer,
         # or still in the spool) and applied once the session is read again, reset or forgotten: ok, no retry.

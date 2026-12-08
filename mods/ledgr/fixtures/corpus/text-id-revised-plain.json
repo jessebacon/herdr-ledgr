@@ -1,0 +1,124 @@
+{
+ "v": 1,
+ "name": "text-id-revised-plain",
+ "about": "Asks.md 14: the nudge followed. A declaration whose text opens with a package id gets the hint and its note; the agent declares the same request again in the same turn, repeat_of set to the handle the note names, in plain words with the id in brackets after the name and a summary that begins with the request: same_turn under the same handle, no text_hints, no note, and the store holds one ask with the plain text.",
+ "green_from": 12,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Finish the recipe search work package and tell me when it can merge."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "confirm",
+     "text": "Confirm that RS-0102 can ship: it does more than was agreed and now rebuilds the recipe search index",
+     "summary": "Say yes to merge the recipe search change, or no and I split the index rebuild into its own package first."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "new",
+      "text_hints": [
+       "leads_with_id"
+      ]
+     }
+    ],
+    "notes": [
+     "item 1: the text opens with an id (RS-0102). The list shows only the start of this line and the user may not know the id: say the thing in plain words first and put the id after it in brackets. Revise with repeat_of set to A3"
+    ]
+   }
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A3",
+     "level": "blocking",
+     "kind": "confirm",
+     "text": "Approve merging the recipe search change (RS-0102), which does more than was agreed and rebuilds the index",
+     "summary": "Approve or hold the merge of the recipe search change (RS-0102, version 2). It does more than was agreed: it now also rebuilds the search index on every deploy. Say yes and I merge it; say no and I split the index rebuild into its own package first."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "same_turn",
+      "repeat_of": "A3",
+      "state": "open",
+      "counted": true
+     }
+    ],
+    "notes": [],
+    "turn_declared": [
+     {
+      "handle": "A3",
+      "level": "blocking"
+     }
+    ],
+    "pointer": "ledgr: 1 item for you, 1 blocking"
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The recipe search package is done and its tests pass. It does more than was agreed: it now rebuilds the search index on every deploy, so the merge waits on your word.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "text": "Approve merging the recipe search change (RS-0102), which does more than was agreed and rebuilds the index",
+    "summary": "Approve or hold the merge of the recipe search change (RS-0102, version 2). It does more than was agreed: it now also rebuilds the search index on every deploy. Say yes and I merge it; say no and I split the index rebuild into its own package first.",
+    "turn": 5,
+    "created_turn": 5
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}

@@ -824,6 +824,7 @@ outside `run-all.sh` until commit 7, with the count below.
 | 11 | Not planned: asks below the threshold, a setting (75e9bba, Section 13, after the documents; its cases have `green_from` 9 and it raises `at.json` to 9) | `ledgr_config.py`, `ledgr_extract.py`, `ledgr_mcp.py`, `claude_hook.py`, `asks-instruction-blocking-only.txt` and `-off.txt` (new), 6 corpus cases, `test_corpus.mjs` (`below_threshold`); the settings row, built beside it by a second builder: `settings.js`, `config.js`, `words.js` | `test_mcp.py`, `test-hooks.sh`, `test_settings.mjs` | 0 of 38 | — |
 | 12 | Not planned: the second outside review's findings (6e47fcb, over 2e7e032 and 75e9bba; its cases have `green_from` 10 and it raises `at.json` to 10) | `store.js` (`notedTurn`, `promptNotes`, `keysWas`, the question rule), `claude_hook.py`, `ledgr_map.py`, `ledgr_spool.py`, `ledgr_extract.py`, `ledgr_mcp.py`, 3 corpus cases, `test_corpus.mjs` (a `config` step) | `test_store.mjs`, `test-hooks.sh`, `test_mcp.py` | 0 of 41 | — |
 | 13 | Not planned: the third check's one finding (fbd7a13: an un-named candidate waits one turn, then lapses, `waitedTurn`; its cases have `green_from` 11 and it raises `at.json` to 11) | `store.js`, 4 corpus cases, `test_corpus.mjs` (the `prompt` step's `notes` and `noted`) | `test_store.mjs` | 0 of 45 | — |
+| 14 | Not planned: plain words (Section 14, after 4154f4b: the rule in both instruction files and the schema's `text` and `summary` descriptions, the extractor's prompt unchanged; `declare_asks`' `text_hints`; its cases have `green_from` 12 and it raises `at.json` to 12) | `asks-instruction-ledgr.txt`, `-both.txt`, `ledgr_mcp.py`, 2 corpus cases | `test_mcp.py`, `test-hooks.sh` | 0 of 47 | — |
 
 - Only 2 and 3 share no file and can be built side by side; `at.json` is then raised once, by whoever
   integrates. Commit 8 touches nothing under `mods/` but two READMEs and can be drafted beside 7.
@@ -1109,3 +1110,126 @@ the store's threshold kept, as a writer that has not re-read the file), and two 
 `node tests/test_corpus.mjs --at 10`: `corpus: 41 cases at 10: 41 passing, 0 failing as expected` (the 38, these two, and
 one case of the store's part of the review). On 75e9bba's code with the new runner, `--at 9`: `corpus: 40 cases at 9:
 38 passing, 2 failing as expected`.
+
+## 14. Plain words: what an ask's text must be
+
+Date: 2026-12-07, after 4154f4b (Section 11, row 14). Seen live by the owner that day: an agent declared an ask whose
+one-line text began with its own work-package id and a version, then a colon, and only then its reason (in the
+shape of "Confirm that WP-0102 can ship: …"; the example is invented, not his ask). The panel's list shows an ask's text as one line cut to its width, so he saw an id and a colon:
+"this statement is _meaningless_ to me". Its summary opened with a bold label and five ids before it said what it
+wanted. Nothing in ledgr's texts told an agent to name a thing in plain words, to keep its own ids out of the lead, or
+to put the request first. His word: "proceed with the change".
+
+### 14.1 The rule's words
+
+| Where | Words |
+|---|---|
+| `asks-instruction-ledgr.txt`, `asks-instruction-both.txt`: one paragraph right after the one that begins "Each item must stand on its own" | "Write the text and the summary in the user's words, not your own labels. Name each thing by what it is or does; an id of your own (a package, ticket, pull request or commit) goes after the name, in brackets, never in its place. The list shows only the start of the text, so its first fifty characters must carry the request. Begin the summary with the request itself." |
+| `ledgr_mcp.py` `ITEM_SCHEMA` `text`, whole | "One line: what the user must do or decide, in plain words. Name the thing by what it is; an id of your own goes after the name, in brackets. The first 50 characters must carry the request." |
+| `ITEM_SCHEMA` `summary`, at its start | "Begin with the request itself." (then "Required. The item standing on its own, …" as before) |
+
+Unchanged: the extractor's prompt (`extract-system.txt`, 8.1), the server's `INSTRUCTIONS` and every tool description
+(the result's JSON carries the nudge, 14.2), the block's example line, `asks-note-unconfirmed.txt`, the blocking-only
+and off texts. The extractor's prompt is unchanged because a clause was tried in its `text` bullet (", in plain words
+(an id may follow in brackets, never stand in for the name)"): one live run fell from 12 to 10 of 13, and "id" there
+already means a recorded handle (in that run the model wrote "(A5 already recorded)" after a text), so the clause was
+taken out rather than tuned.
+
+### 14.2 The hints (`declare_asks` only)
+
+Never a refusal: an item is recorded exactly as before (the same event, handles, effects, `ok` and `isError`). Each
+accepted item that is recorded (not one the setting kept out, `effect: "below_setting"`, 13.3) gets its hints:
+`text_hints` on its row in `items`, a list of codes, the key present only when not empty, and one note per hint in the
+result's `notes`, so in the rendered text as `Note: … .` (5.6). The hints are in the result alone: not in the spooled
+event, the turn file or the store. `ledgr_mcp.py` `text_hints`, `lead_id`, `ID_LIKE`, `HINT_WORDS`, `hint_note`; one
+`mcp.log` line, `text_hints {N: [...]} (recorded as declared)`.
+
+| Code, in this order | When | The note (N the item's number, H its handle) |
+|---|---|---|
+| `leads_with_id` | An id-like word among the text's first five words | "item N: the text opens with an id (<the word>). The list shows only the start of this line and the user may not know the id: say the thing in plain words first and put the id after it in brackets. Revise with repeat_of set to H." |
+| `ends_with_colon` | The text, whitespace squashed, ends with a colon | "item N: the text ends with a colon, so its point is elsewhere. Put the request in the line itself. Revise with repeat_of set to H." |
+| `summary_leads_with_label` | The summary, leading whitespace gone, begins with a bold label (`**Label:**` or `**Label**:`) or a heading (one to six `#` and a space), or has an id-like word among its first five words | "item N: the summary opens with a label or an id. Begin it with the request itself. Revise with repeat_of set to H." |
+
+- A word is a run of non-whitespace. Before it is judged, quotes, backticks, `. , ; : ! ? * _ < >` and brackets go
+  from its ends, and a possessive `'s`.
+- Id-like, the whole word: capital letters, a hyphen and digits (`WP-0102`, `MS-7`, `ABC-123`); `#` and digits; `PR`
+  or `MR` and digits (`PR812`, `MR#7`); 7 to 40 characters of `0-9a-f` with at least one digit and one letter a to f
+  (a commit, `4154f4b`). Not id-like: lower-case letters, a hyphen and digits (`utf-8`, `sha-256`, `x-1`), a ledgr
+  handle (`A7`, `Q3`), a version (`2.1.296`), a file name, an ordinary number, a word of hex letters alone
+  (`deadbeef`).
+- A word inside brackets that opened after the first word is an id put after a name and is not judged: "Approve the
+  sign-in change (WP-0102)" gives no hint. A bracket that opens the line still leads: "[WP-0102] Approve the sign-in
+  change" gives `leads_with_id`.
+- The last sentence, "Revise with repeat_of set to H.", only when the handle is known; with it still pending (the
+  writer behind or stalled) the note ends after its second sentence. In the JSON a note has no final period, as every
+  note (the text adds it).
+
+From `test_mcp.py` (its fake writer applying the event; keys trimmed):
+
+```json
+{"ok": true, "turn": 2,
+ "items": [{"item": 1, "handle": "A1", "level": "blocking", "kind": "confirm", "text": "Confirm that RC-0102 can ship: it does more than was agreed and touches the search index", "state": "open", "counted": true, "suggestion": false, "effect": "new", "text_hints": ["leads_with_id", "summary_leads_with_label"]},
+           {"item": 2, "handle": "A2", "level": "needed", "kind": "review", "text": "Review the new recipe card layout on phones:", "state": "open", "counted": true, "suggestion": false, "effect": "new", "text_hints": ["ends_with_colon"]}, "…"],
+ "handles": ["A1", "A2", "A3", "A4", "A5"],
+ "notes": ["item 1: the text opens with an id (RC-0102). The list shows only the start of this line and the user may not know the id: say the thing in plain words first and put the id after it in brackets. Revise with repeat_of set to A1",
+           "item 1: the summary opens with a label or an id. Begin it with the request itself. Revise with repeat_of set to A1",
+           "item 2: the text ends with a colon, so its point is elsewhere. Put the request in the line itself. Revise with repeat_of set to A2",
+           "item 3: the summary opens with a label or an id. Begin it with the request itself. Revise with repeat_of set to A3"],
+ "pointer": "ledgr: 5 items for you, 1 blocking", "writer": "applied", "warnings": []}
+```
+
+### 14.3 What is not done
+
+- No refusal, no rewrite: ledgr records the agent's words as given. The panel's row is unchanged (one line cut to its
+  width), and so are the store, the writer, `snapshot.json`, `open_asks` and `resolve_asks`.
+- No hint for a `ledgr-asks` block's items or the extractor's candidates: only a tool result reaches the agent in the
+  turn. The extractor's prompt is unchanged (14.1).
+- The two instruction texts and the schema's `text` and `summary` descriptions say the rule, as 14.1 lists; nothing
+  else was lengthened.
+- Lower-case ids are not caught: letters-hyphen-digits needs capital letters, so `utf-8` and `sha-256` give no hint,
+  and neither does an id of that kind written in lower case (`wp-0102`).
+
+### 14.4 Word counts (`wc -w`)
+
+| Text | Before | After |
+|---|---|---|
+| `asks-instruction-ledgr.txt` | 687 | 757 |
+| `asks-instruction-both.txt` | 625 | 695 |
+| `extract-system.txt` | 1,312 | 1,312 (unchanged) |
+| `ITEM_SCHEMA` `text` description | 9 | 38 |
+| `ITEM_SCHEMA` `summary` description | 65 | 70 |
+| The server's `INSTRUCTIONS` | 443 | 443 (and the four tool descriptions unchanged) |
+
+No check bounds the instruction's size: the installer's handoff question reads it from the two files
+(`setup/ledgr_setup.py` `instruction_words`, now "a ~695 to 757-word instruction"), and `test_instruction_words`
+computes its expectation from them too.
+
+### 14.5 Tests and the corpus
+
+- `test_mcp.py`, 299 to 313 checks: `plain_words_section` (the library: each id form and the token said, an id in
+  brackets that opens the line; no hint for a plain text, an id in brackets after the name, a ledgr handle, a
+  version, a file name, an ordinary number, a colon inside the line, lower-case `utf-8`, `sha-256` and `x-1`; `ends_with_colon`; the summary's labels and
+  leading ids, and none for a summary that begins with the request; the server with the fake writer: five items
+  recorded, `text_hints` on the three hinted, absent on the two plain, the four notes word for word and in the text;
+  the request revised in plain words with `repeat_of`, no hint and no note; a pending handle's note without its last
+  sentence; an item kept out by the setting with no hint) and the schema (the `text` description word for word; the
+  `summary` description now begins "Begin with the request itself. Required.", where the earlier check pinned
+  "Required." first). Every result's text is still `render(name, structuredContent)` (the hygiene check).
+- `test-hooks.sh`, 301 to 302: both wordings carry the paragraph word for word, right after the summary's paragraph.
+- The corpus, two cases (the recipe site's search package):
+
+| Case | Green from | Expected |
+|---|---|---|
+| `text-opens-with-id` | 12 | A blocking confirm whose text opens with `RS-0102 2.3` and whose summary opens with a bold label of ids: recorded and counted as declared (A3, the text as given), `text_hints` `leads_with_id` and `summary_leads_with_label`, the two notes naming A3 |
+| `text-id-revised-plain` | 12 | The same declaration (one hint, one note), then the request declared again in the same turn with `repeat_of` A3, in plain words with the id in brackets after the name: `same_turn` under A3, no hint, `notes` empty; one ask in the store, with the plain text and summary |
+
+`node tests/test_corpus.mjs --at 12`: `corpus: 47 cases at 12: 47 passing, 0 failing as expected`. The two on
+4154f4b's code, `--at 11`: `corpus: 47 cases at 11: 45 passing, 2 failing as expected`, each at its first declare,
+`text_hints` missing.
+
+The live layer, run once with the extractor's clause of 14.1 in place (`--live --corpus`, real Haiku calls, about
+$0.005): 10 of 13, where it stood at 12 of 13 with `procedure-cleanup-step` the miss. Missed: `procedure-cleanup-step`
+and `live-step-split` (one procedure returned as two asks, `count_max` 1) and `reopened-and-rewritten` (two asks where
+none is expected); in `third-party-step` the model returned a text ending "(A5 already recorded)", which the drop of
+4.2 caught as marked. One unsampled run (the provider sets no temperature) cannot attribute the two new misses; the
+clause was taken out (14.1) and the live layer not run again, so the prompt is 4154f4b's, as last run at 12 of 13.

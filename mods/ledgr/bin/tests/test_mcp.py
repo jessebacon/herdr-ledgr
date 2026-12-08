@@ -214,7 +214,7 @@ def _server_module():
 MCP = _server_module()
 rendered, render_bad = [0], []
 declared, setting_bad = [0], []
-resolve_example, declare_example, below_example = [None], [None], [None]
+resolve_example, declare_example, below_example, declare_hint_example = [None], [None], [None], [None]
 
 
 def strip_entries(entries):
@@ -1402,6 +1402,143 @@ def below_setting_section():
             wjson(p, v)
 
 
+def plain_words_section():
+    """Asks.md 14: an ask's text in plain words. declare_asks never refuses an item for its wording: it records it and
+    nudges, `text_hints` on the item (present only when not empty) and one note per hint, with the way to revise it
+    when the handle is known. leads_with_id: an id-like token among the text's first five words, unless it stands in
+    brackets after a name; ends_with_colon; summary_leads_with_label: a bold or heading label, or an id among the
+    summary's first five words. An item the user's setting kept out (below_setting) gets none."""
+    print("== plain words (Asks.md 14)")
+    snap_path, cfg_path = os.path.join(DATA, "snapshot.json"), os.path.join(DATA, "config.json")
+    saved, saved_cfg = rjson(snap_path), rjson(cfg_path)
+    S5 = "66666666-7777-8888-9999-aaaaaaaaaaaa"
+    TH = MCP.text_hints
+    codes = lambda t, s=None: [c for c, _ in TH(t, s)]
+
+    # The library: what is id-like, and where.
+    lead = {t: TH(t, None) for t in ("Confirm that WP-0102 can ship: it does more than was agreed",
+                                     "Close MS-7 before the release", "Merge ABC-123 today", "Review #412 before Friday",
+                                     "Review PR812 before Friday", "Revert 4154f4b on main", "[WP-0102] Approve the sign-in change",
+                                     "Approve WP-0102's scope change", "Approve `WP-0102` now")}
+    check("leads_with_id: letters-hyphen-digits, # and digits, PR and digits, a commit's hex, an id in brackets that opens "
+          "the line, a possessive or backticked id; the token said",
+          [v[0] if v else None for v in lead.values()] == [
+              ("leads_with_id", "WP-0102"), ("leads_with_id", "MS-7"), ("leads_with_id", "ABC-123"), ("leads_with_id", "#412"),
+              ("leads_with_id", "PR812"), ("leads_with_id", "4154f4b"), ("leads_with_id", "WP-0102"),
+              ("leads_with_id", "WP-0102"), ("leads_with_id", "WP-0102")], lead)
+    plain = {t: codes(t) for t in ("Choose the payment provider for premium recipe subscriptions",
+                                   "Approve the sign-in change (WP-0102)", "Approve the sign-in change (WP-0102, MS-7)",
+                                   "Answer A7 and Q3 before the recipe import", "Upgrade the site to 2.1.296 before Friday",
+                                   "Edit ledgr_mcp.py to add the recipe hint", "Choose 12 or 24 recipes per page",
+                                   "Check the 1234567 rows the export wrote", "Revert the deadbeef change on main",
+                                   "Approve the recipe search change now (WP-0102)", "Pick the font: serif or sans",
+                                   "Switch the export to utf-8 now", "Sign the uploads with sha-256 today",
+                                   "Move x-1 to the recipe footer")}
+    check("no hint: a plain text, an id in brackets after the name, a ledgr handle, a version, a file name, an ordinary "
+          "number, a word of hex letters alone, a colon inside the line, lower-case letters-hyphen-digits (utf-8, "
+          "sha-256, x-1)", all(v == [] for v in plain.values()), plain)
+    check("ends_with_colon: a text that ends with a colon, and only then",
+          codes("Pick one of these:") == ["ends_with_colon"] and codes("Pick one of these: ") == ["ends_with_colon"]
+          and codes("Pick one of these") == [], [codes("Pick one of these:"), codes("Pick one of these")])
+    summ = {s: codes("Choose the payment provider", s) for s in (
+        "**Decision needed:** pick one of the two providers", "**Decision needed**: pick one of the two providers",
+        "# Payment provider\nPick one of the two providers", "WP-0102, MS-7 and #412: pick one of the two providers",
+        "  ## Provider\nPick one")}
+    check("summary_leads_with_label: **Label:**, **Label**:, a heading, an id among its first five words",
+          all(v == ["summary_leads_with_label"] for v in summ.values()), summ)
+    calm = {s: codes("Choose the payment provider", s) for s in (
+        "Pick one of the two providers; I stopped before the checkout page (WP-0102).", "**Pick one** of the two providers.",
+        "Pick one: **north** or **south**.", "", None)}
+    check("no summary hint: the request first (an id in brackets later, bold words that are not a label), none at all",
+          all(v == [] for v in calm.values()), calm)
+
+    # The server, with a writer: every item recorded, the hints and notes on the hinted ones only.
+    take_events()
+    wjson(snap_path, {"v": 1, "items": []})
+    wjson(cfg_path, {"extract": {"threshold": "needed"}, "asks": {"handoff": "ledgr"}})
+    fw = FakeWriter()
+    fw.start()
+    c = Client(wait_ms=3000)
+    c.init()
+    set_map("t99", S5, 2)
+    r = c.call("declare_asks", {"items": [
+        {"level": "blocking", "kind": "confirm", "text": "Confirm that RC-0102 can ship: it does more than was agreed and touches the search index",
+         "summary": "**RC-0102 2.3, RC-0103, M-7:** the search index change does more than was agreed. Say yes to merge it."},
+        {"level": "needed", "kind": "review", "text": "Review the new recipe card layout on phones:",
+         "summary": "Open any recipe on a phone and say whether the card reads right."},
+        {"level": "needed", "kind": "decide", "text": "Choose the default serving size for new recipes",
+         "summary": "## Serving size\nPick 2 or 4; new recipes start with it."},
+        {"level": "needed", "kind": "confirm", "text": "Approve the recipe search index change (RC-0102)",
+         "summary": "Approve or hold the merge of the recipe search index change (RC-0102); it does more than was agreed."},
+        {"level": "needed", "kind": "provide", "text": "Send the 2.1.296 release notes A7 refers to",
+         "summary": "Paste the release notes of the 2.1.296 build here; I add them to the changelog."}]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    rows = sc.get("items") or []
+    snap_texts = sorted(it.get("text") for it in rjson(snap_path, {}).get("items", []))
+    check("declare_asks with hinted items: every item recorded (ok, not an error, five handles, five items in the snapshot), "
+          "no refusal, no rejection",
+          sc.get("ok") is True and not r.get("isError") and sc.get("handles") == ["A1", "A2", "A3", "A4", "A5"]
+          and sc.get("rejected") == [] and len(snap_texts) == 5 and all(x.get("effect") == "new" for x in rows), [sc, snap_texts])
+    check("...text_hints on the hinted items, in order; the key absent on a plain item (an id in brackets after the name, a "
+          "handle and a version)",
+          [x.get("text_hints") for x in rows] == [["leads_with_id", "summary_leads_with_label"], ["ends_with_colon"],
+                                                  ["summary_leads_with_label"], None, None]
+          and "text_hints" not in rows[3] and "text_hints" not in rows[4], rows)
+    want = ["item 1: the text opens with an id (RC-0102). The list shows only the start of this line and the user may not know "
+            "the id: say the thing in plain words first and put the id after it in brackets. Revise with repeat_of set to A1",
+            "item 1: the summary opens with a label or an id. Begin it with the request itself. Revise with repeat_of set to A1",
+            "item 2: the text ends with a colon, so its point is elsewhere. Put the request in the line itself. Revise with "
+            "repeat_of set to A2",
+            "item 3: the summary opens with a label or an id. Begin it with the request itself. Revise with repeat_of set to A3"]
+    check("...one note per hint, its fixed sentences and the handle to revise", sc.get("notes") == want, sc.get("notes"))
+    check("...the rendered text says each note in full (Note: … .), the pointer last",
+          all(f"Note: {n}." in tx for n in want) and tx.splitlines()[-1] == "ledgr: 5 items for you, 1 blocking", tx)
+    declare_hint_example[0] = sc
+    # The nudge followed: the same request, revised in plain words with the id in brackets after the name.
+    r = c.call("declare_asks", {"items": [
+        {"repeat_of": "A1", "level": "blocking", "kind": "confirm",
+         "text": "Approve merging the recipe search index change (RC-0102), which does more than was agreed",
+         "summary": "Approve or hold the merge of the recipe search index change (RC-0102, version 2): it does more than "
+                    "was agreed and now also rebuilds the index."}]})
+    sc = r.get("structuredContent") or {}
+    # (The fake writer makes a new item for a repeat_of whose text differs; the store revises A1: the corpus's
+    # text-id-revised-plain holds that.)
+    check("revised in plain words, the id in brackets after the name: repeat_of A1 (same_turn), no text_hints, no note",
+          [(x.get("repeat_of"), x.get("effect")) for x in sc.get("items", [])] == [("A1", "same_turn")]
+          and "text_hints" not in (sc.get("items") or [{}])[0] and sc.get("notes") == [], sc)
+    fw.stop = True
+    fw.join(2)
+    take_events()
+    # No writer: the handle is pending, so the note leaves out the way to revise it.
+    set_map("t99", S5, 3)
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "review", "text": "Review #412 before the recipe import",
+                                           "summary": "Read the import change and say whether it may run tonight."}]})
+    sc = r.get("structuredContent") or {}
+    check("a pending handle: the hint and its note, without the last sentence",
+          (sc.get("handles") or ["x"])[0] is None and (sc.get("items") or [{}])[0].get("text_hints") == ["leads_with_id"]
+          and sc.get("notes") == ["item 1: the text opens with an id (#412). The list shows only the start of this line and "
+                                  "the user may not know the id: say the thing in plain words first and put the id after it "
+                                  "in brackets"], sc)
+    take_events()
+    # Kept out by the user's setting: no hint, no note.
+    wjson(cfg_path, {"extract": {"threshold": "blocking", "belowThreshold": "drop"}})
+    set_map("t99", S5, 4)
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "review", "text": "Review RC-0046 before the recipe import:",
+                                           "summary": "**RC-0046:** read it."}]})
+    sc = r.get("structuredContent") or {}
+    check("an item held back by the setting (below_setting): no text_hints, no note",
+          [x.get("effect") for x in sc.get("items", [])] == ["below_setting"] and "text_hints" not in sc["items"][0]
+          and sc.get("notes") == [] and take_events() == [], sc)
+    check("plain-words server exits 0", c.close() == 0)
+    take_events()
+    for p, v in ((snap_path, saved), (cfg_path, saved_cfg)):
+        if v is None:
+            if os.path.exists(p):
+                os.unlink(p)
+        else:
+            wjson(p, v)
+
+
 def main():
     os.makedirs(os.path.join(DATA, "terminals"), exist_ok=True)
 
@@ -1466,9 +1603,15 @@ def main():
           set(item["required"]) == {"level", "kind", "text", "summary"} and item["properties"]["level"]["enum"] == ["blocking", "needed"]
           and d.get("_meta", {}).get("anthropic/alwaysLoad") is True, d)
     sp = item["properties"].get("summary") or {}
+    check("declare_asks (Asks.md 14): text's description asks for plain words, the id after the name in brackets, the "
+          "request in the first 50 characters",
+          item["properties"]["text"]["description"] == "One line: what the user must do or decide, in plain words. Name "
+          "the thing by what it is; an id of your own goes after the name, in brackets. The first 50 characters must "
+          "carry the request.", item["properties"]["text"])
     check("declare_asks: summary is a string with no maxLength (ledgr cuts a long one, a client must not refuse it), "
-          "its description says what it holds",
-          sp.get("type") == "string" and "maxLength" not in sp and sp.get("description", "").startswith("Required.")
+          "its description begins with the request first (Asks.md 14), then says what it holds",
+          sp.get("type") == "string" and "maxLength" not in sp
+          and sp.get("description", "").startswith("Begin with the request itself. Required.")
           and "without rereading your reply: exactly what you need from them and in what form, what you have already done "
               "or ruled out, what you will do with each possible answer, the answer you recommend and why, and anything "
               "that cannot be undone." in sp.get("description", "")
@@ -2141,6 +2284,7 @@ def main():
     unconfirmed_section()
     results_section()
     below_setting_section()
+    plain_words_section()
 
     print("== the writer not applying events (2026-11-19)")
     # The writer held a fresh claim and applied nothing for hours, and declare_asks still said the items
@@ -2492,7 +2636,8 @@ def main():
     if os.environ.get("LEDGR_TEST_EXAMPLES"):
         with open(os.environ["LEDGR_TEST_EXAMPLES"], "w") as f:
             json.dump({"resolve_asks": resolve_example[0], "declare_asks": declare_example[0],
-                       "declare_asks_below_setting": below_example[0]}, f, indent=1)
+                       "declare_asks_below_setting": below_example[0], "declare_asks_text_hints": declare_hint_example[0]},
+                      f, indent=1)
     pyc = [os.path.join(dp, n) for dp, dn, fn in os.walk(BIN) for n in dn + fn if n == "__pycache__" or n.endswith(".pyc")]
     check("no bytecode in the mod folder (the server ran without -B)", not pyc, pyc)
     lg = open(os.path.join(DATA, "log", "mcp.log")).read() if os.path.exists(os.path.join(DATA, "log", "mcp.log")) else ""
