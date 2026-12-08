@@ -1746,3 +1746,137 @@ What to look at; every click is the pointer's, no key is typed into a terminal:
 5. The card. Click the left card: an accent outline, the disc at its top right hanging 9 px out, a tick in the accent's ink,
    and nothing else moving. The right card, the first child of a scroll area: is the disc's overhang cut off? Click again:
    the outline back to the border's colour, the disc gone.
+
+## 23. The ask's frame (2026-12-08, chartr P-0005; branch `p-0005-dialog-frame`)
+
+Every ask (live, a candidate, lapsed, archived) is drawn in one frame: the rail, the ask's header, today's sections less
+TEXT, and a footer of icons (`docs/design/Asks-UX.md` 3; the spec as built: `docs/design/Detail.md` 9). Questions, pins
+and branches keep their dialog. Built against the brief `chartr/B-01/P-0005/brief.md`; nothing of it is seen drawn yet.
+
+### 23.1 Where it lives
+
+- `detailing.js` (pure, still importing nothing: `opener.js` and `attach.js` load it and `test_links.mjs` and
+  `test_clip.mjs` copy it alone, so it cannot import `listing.js`): `bodyOf` (the next pieces' seam), `FRAME` and
+  `askSize` (the size), `railOf` and `railDone` (the rail), `sheetCount` (the primary's number), `tileOf` and
+  `KIND_ICONS` (the tile), and `detailSpec`'s px for an ask (`p.item`, `p.scale`, kept out of the props). It reads an
+  item's fields itself the way `store.js` (`isAgentAsk`, `isClosed`) and `listing.js` (`choicesOf`, `checklistOf`) do;
+  `test_detail.mjs` holds `bodyOf` equal to `listing.js`'s readings on eleven cases.
+- `views.js`: `FRAME_ICON`, `icon` (an `icons/` file through `svg()`, px sizes, the colour given or inherited),
+  `iconButton` (a `div` with `role("button")`, `accessibility_label` and `tooltip`, as `sheet-tabs` draws its icons),
+  `askTile`, `askRail`; `menuButton` takes `o.icon` (its trigger that icon alone, `label` its accessible name).
+- `detail.js`: `askFrame`, `railModel` (`railOf` over `laneOf`, and a `get` that finds an archived record too),
+  `railView` (each entry's words), `primaryOf`, `askHead`, `noteTitle` / `titleCut`, `askFoot`, `askIcons`, `moreMenu`;
+  `railTo` (a click on an entry) and `moveTo` (the move `step` made before, now shared by the two); `deferItems` and
+  `anchorItems` (today's Defer menu and today's Go to anchor / Resume session / Transcript gone, moved out of
+  `itemActions` so the frame and a question's footer use one copy); `withStatus` (the status line, both footers);
+  `isFramed` / `twoCol` (an ask is never two columns: `frameFor`, `fitAnswer`, `noteWidth` ask it). `laneSpot` gives an
+  ask's rail. `itemParts` draws no TEXT for an ask. `render` branches to `askFrame` for an ask and does not scroll its
+  body to the passage.
+- `words.js`: `FRAME_WORDS`, `FRAME_KEYS`, `frameTip`, `COPY_TEXT`, `KIND_WORDS`, `tileWords`, `railEntryWords`,
+  `railBarWords`, `primaryPasteWords`, `PRIMARY_KEYCAP`, `NOTHING_TO_PASTE`.
+- `icons/`: the sixteen shapes of Asks-UX.md 3's table (including those later pieces use: `chevron-down`, `quote`,
+  `note`, `attach`, `star`), each `<svg xmlns=… width="16" height="16" viewBox="0 0 16 16" fill="none"
+  stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">` around the table's markup
+  (22.2), and one more, `more` (three dots, its path at stroke 2.25 so the dots read), for More.
+
+### 23.2 UI methods ledgr did not use before
+
+A method an installed Herdr lacks throws at render and takes the dialog down. Each is declared in Herdr 0.1.21's
+`~/.config/herdr-app/gpui-kit.d.ts` (line, as read 2026-12-08), and `herdr-app check` built each (below):
+
+| Method | Typings line | Used for |
+|---|---|---|
+| `accessibility_label` | 1023 `accessibility_label<Self extends Element>(this: Self, description: string): Self;` | every icon's, entry's, the bar's, the tile's and the primary's name |
+| `role` | 1034 `role<Self extends Element>(this: Self, name: Role): Self;` | `"button"` (icons, entries, the primary), `"image"` (the tile), `"progress_indicator"` (the bar), `"navigation"` (the rail) |
+| `line_height` | 1410 `line_height<Self extends Element>(this: Self, value: DefiniteLength): Self;` | the title's line, `` `${t.ts(24)}px` `` |
+| `border_r` | 1378 `border_r<Self extends Element>(this: Self, value: AbsoluteLength): Self;` | the rail's line |
+| `right` | 1454 `right<Self extends Element>(this: Self, value: Length): Self;` | the title's "…" |
+| `bottom` | 1386 `bottom<Self extends Element>(this: Self, value: Length): Self;` | the title's "…" |
+
+`tooltip` (989) was used before. `w` now takes a percentage (`LengthString`, 22123: `` `${number}%` ``) for the bar's fill.
+
+### 23.3 Decisions (the brief left them open, or the code made them)
+
+- The rail of an ask outside ASKED OF YOU. The brief names the turn's group; a candidate, a closed, deferred, old or
+  archived ask is in no turn group. Its rail is the asks of the fold it is listed in, whatever their turn (what ⌘↓
+  walked before, less the fold's questions, which open their own dialog). Alternatives: its turn's group plus itself
+  (an order to invent), or a rail of it alone (⌘↓ through the candidates, the common triage, would stop working).
+- Done on the rail (`railDone`): closed, answered, or an answer typed or picked; a candidate never. Within ASKED OF YOU
+  there are no closed asks, so it is "has an answer"; in a fold of closed asks every entry is ticked.
+- The primary's number is the sheet's (`sheetCount`, `copyAnswers`' rule with the shown ask as its own), not the bar's
+  count: an ask whose answer already landed is done on the rail but not pasted again.
+- The primary per state: Reopen (archived, the restore), Promote (a candidate), Reopen (closed), else Paste N. A
+  deferred ask keeps Paste N (it is answerable and ⌘Enter carries it); its Reopen goes under More.
+- More, a fifth icon the brief does not list. Go to anchor, Resume session and Transcript gone (under ⋯ before), a
+  suggestion's Promote and a deferred ask's Reopen (buttons before) and TEXT's Copy had no place in the brief's footer,
+  and the brief requires every action to stay reachable. Its menu keeps the words off the surface, as ⋯ did. Its id is
+  ⋯'s (`ddt-more-<id>`), Not needed and Ask about this left it for icons (`dt-dismiss-<id>`, `dt-ask-<id>`).
+- Icons an ask has no use for are not drawn (a closed ask has no Done), as today's buttons were not; the chevrons are
+  drawn off at the rail's ends, as the board draws the first ask's previous.
+- The tile's colour is the level only while the ask waits on the person; a suggestion, a candidate, a closed or archived
+  ask is dim (a closed blocking ask in red would say something that is no longer true). A kind with no glyph in the
+  table (`do`, `review`) gets a 6 px dot.
+- The handle in the tooltips is said in words ("Ask 25"), as `words.js` says every handle a person reads; the board
+  wrote "A25".
+- The tooltip of each icon is its word, with its key in brackets where it has one ("Previous ask (⌘↑)"); today's longer
+  tips for Done and Not needed ("Done: you did or decided it") are gone from the ask's footer (a question's keeps them).
+- The title is the ask's text as TEXT drew it (a markdown TextView, selectable, links opening, its id `dt-text-<id>`),
+  not plain text, so selecting, its links and the checks on them carry over; cut at two lines by height, with the
+  measured "…" of 22.4, the box's tooltip the text whole when it is cut.
+- The body is one column at any width and opens at its top: the answer region, not the passage (2.3's scroll is kept
+  for questions, pins and branches). `fitAnswer`'s two-column fitting is now reached by no ask; it is kept, untouched,
+  for the next pieces to remove with the answer box.
+- The header's session, pane, state word and demo pill are on no surface of the frame (the brief allows the primary's
+  words alone); the demo's acts still say "(demo) …" in the status line.
+- The size: 860 px wide; the height estimated by `askSize` from this round's sections, 430 to 720 px. The panel
+  (`openDetail`, outside this piece) passes no item, so every ask opens 860 × 600 until it does: one line there,
+  `detailSpec({ …, item: st.item(id) ?? null, scale: textScaleOf(this.cfg) })`, and `test_list.mjs`'s check of that call.
+
+### 23.4 Tests
+
+`bash tests/test-detail.sh`: list 747, detail 2167 (was 1901), settings 958, links 476, clip 38, 0 failures;
+`python3 -I -B tests/test_no_keystrokes.py`: 1200, unchanged; `herdr-app check` of the mod from the worktree passes,
+and so does a scratch copy (outside the repo and Herdr's home) whose main view is the dialog on the demo's A15, A13,
+A14, A9, A4 and the archived A16: so `herdr-app check` built the frame with each method above (it builds, it does not
+lay out or paint). The stub of `test_detail.mjs` now gives each theme name its own colour (it gave one grey to all) and
+records `accessibility_label`, `role`, `text_color` and `bg`.
+
+New checks: `bodyOf` held to `listing.js`; `askSize` (width, floor, ceiling, taller for each part, scale, the guess);
+`detailSpec` in px for an ask, shares for the rest, nothing new in the props; `railOf` (order, the turn's group, a
+fold's asks, the current, done and open, the share, no wrap, the shown ask always on it); `railDone`; `sheetCount`;
+`tileOf`; the words; the icons' files; the frame drawn (its parts, the tile's colour, glyph and words, the title's cut,
+close, the rail's entries, bar and primary, the surface's words, every footer icon's name, tooltip and glyph, the
+primary off at 0 and its click); every action of today's ask dialog, where it is now.
+
+Checks changed or removed, each because the frame moves what it pinned:
+- every demo case: an ask is never two columns (`dt-msg`), and has a rail;
+- the passage scrolled into view: now checked on the first record of today's dialog with a marked passage (a pin), the
+  index read from the column; A15 asserts nothing scrolled;
+- the footer's key hints for ⌘Enter: gone, replaced by the primary's keycap and tooltip;
+- an ask's column: TEXT is out of every expected order (A15, A6, a closed A15, A9, the candidate A13); the message
+  follows the parts in the same column;
+- the answer box fitted to a two-column dialog (the free height 280 px and 12 rows, the 4 px hysteresis on the
+  instance, the taller dialog's 480, the short column, text scale 1.6's free height and short column, the step's frame
+  kept and each ask's own fit, the measures kept by id and redrawn from them): removed, since no ask is drawn in two
+  columns; the pure `answerFrame` and `answerMinFrame` checks stay (one added for the free height), and the instance
+  now holds the least (190 at 1, 292 at 1.6) whatever is measured, before and after a step;
+- one column made wider: it stays one column, nothing fitted; the passage is under the parts, not scrolled to;
+- next and previous for an ask: the rail (turn 17's 9) instead of the lane (10, with turn 12's A3); the counter read
+  from the rail (`railModel`) instead of the header's "2 of 10"; "drafted" and "answer ready" from the rail entry's
+  tooltip instead of the header;
+- the candidate: its header's "?", kind and state word → the tile's tooltip and glyph and its rail entry; Promote in the
+  rail; Done, Not needed and Ask about this as icons (Not needed and Ask about this were under ⋯); its lane of one and
+  of two read from the rail; after Promote, the entry's "open" and the primary pasting;
+- the lapsed ask: its header → the tile and the rail entry; Reopen in the rail;
+- the archived ask: its header's "archived" → the rail entry; Reopen the rail's primary; More holds Copy the text
+  alone (before: no ⋯ and one action); its lane (Question 1, Ask 17, Ask 16) → the rail of the two asks, ⌘↑ stopping at
+  Ask 17 (the question is not on it), the open record following Ask 17;
+- the cold session's dialog: "2 of 2" from the rail instead of the header.
+
+### 23.5 Not verified
+
+Nothing is seen drawn: the frame's look, the rail's scroll with many asks, the title's cut (whether the TextView takes
+the box's `line_height`), the tile's tint, the tooltips over a dialog, VoiceOver's reading, the Defer and More menus
+opening upward from an icon, whether 860 px fits, and how near `askSize`'s estimate comes to what Herdr lays out.
+`tests/run-all.sh` was not run (the lead runs it after the merge), nor `test_list.mjs`'s check of the panel's call
+beyond `test-detail.sh`'s run of it.

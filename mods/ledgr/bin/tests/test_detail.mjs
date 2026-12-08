@@ -1385,7 +1385,7 @@ try {
   // Review fixes (2026-11-11). 1: a step leaves the keyboard on the dialog's own handle, not in the next ask's
   // answer box (whose own ⌘↓ / ⌘↑ move its caret and run before the dialog's), so a second ⌘↓ steps again;
   // Tab enters the box. 3: ⌘↓ / ⌘↑ are the dialog's only while it holds the keyboard (a capture box on top
-  // has it then); detail:next / detail:prev and the header's controls always.
+  // has it then); detail:next / detail:prev and the header's controls always (an ask's: the footer's, since 2026-12-08).
   reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
   { const { d, cx } = await open(ids.A15);
     d.keys.is_focused = () => true; d.fieldOn = null;
@@ -1401,7 +1401,7 @@ try {
     d.command("detail-next", cx); d.command("detail-prev", cx);
     A.equal(d.target.id, at, "3: detail-next / detail-prev ignored while the dialog does not hold the keyboard (a capture box on top)");
     d.command("detail:next", cx); A.equal(d.target.id, by("A8").id, "3: ...detail:next (a script) still steps");
-    draw(d, cx); click("dt-prev", cx); A.equal(d.target.id, at, "3: ...and the header's ← prev");
+    draw(d, cx); click("dt-prev", cx); A.equal(d.target.id, at, "3: ...and the footer's previous (the header's ← prev before the frame)");
     d.fieldOn = d.answer; d.command("detail-next", cx); A.equal(d.target.id, by("A8").id, "3: a field of the dialog holding the keyboard: ⌘↓ steps"); }
   // 8: a pin note typed and not saved is saved by the move (as an ask's draft is); one left as it was posts nothing.
   { const { d, cx } = await open(ids.P1);
