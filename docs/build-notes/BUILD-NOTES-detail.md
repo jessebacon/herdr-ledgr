@@ -1507,3 +1507,242 @@ that is not an object replaced, the saved line, a click writing that key and not
 ### 21.7 The demo's way out (2026-12-07, feaeb72)
 
 The `ledgr.demo` command is a toggle and nothing on screen said so: the owner could not get his panel back. The header's demo pill now reads "demo · leave" (`words.js` `DEMO_LEAVE_PILL`, tooltip `DEMO_LEAVE_TIP`) and a click runs `panel.js` `leaveDemo`, the code the command's second run uses; entering says once in the status line that nothing is saved and how to leave (`DEMO_ENTER`). The preview build's forced demo cannot be left and keeps the plain pill and its old line (`DEMO_PILL`, `DEMO_ENTER_FORCED`). `test_detail.mjs` 1,822 to 1,856. Not seen drawn.
+
+## 22. Probe P2 (2026-12-08, round 1: read, nothing opened)
+
+What Herdr lets the proposed dialog and sidebar (`docs/design/Asks-UX.md` 3 and 5, items 4 and 5) draw and size,
+asked before anything is built on a guess. Round 1 had no window of time in the owner's Herdr window, so it opened no
+overlay, ran no `herdr-app do`, and put nothing into Herdr's home. Its sources: Herdr 0.1.21's typings
+(`~/.config/herdr-app/herdr.d.ts`; `gpui-kit.d.ts`, generated for gpui-shell 0.7.1), its manual for mod authors
+(`AGENTS.md` there) and the source of Herdr's own mods under `~/.config/herdr-app/mods/` (cited below as `mods/<mod>/…`).
+And a scratch mod kept outside Herdr's home, given to `herdr-app check` with `--print-spec`. A check builds the mod's element
+description in a hidden window and does not lay out or paint it (`herdr-app check --help`; `AGENTS.md` 58-62), so a passing
+check shows that a call exists and takes its arguments, never that it draws; `on_size_change` never fires in one. Each answer
+is marked `read` (the typings, the manual or a shipped mod, with file and line) or `not tried`; nothing here is `seen`. The
+second round runs the experiment at the end of this section, in a window of time the owner names.
+
+### 22.1 Size
+
+**A dialog takes pixels as well as shares; nothing resizes an open one; whether one with no height follows its content is
+`not tried`.**
+
+- `read`: `OverlaySpec.width` and `height` are "px, or up to 1: a share of the window" (`herdr.d.ts` 470-472). Herdr's own
+  mods open dialogs in pixels: `worktree` at 460 × 280 and 560 × 480 (`mods/new-menu/main.js` 106-107), `machine-add` at
+  width 560 alone (`mods/spaces/main.js` 395, and its `mod.json` overlay `{kind: "dialog", width: 560}`).
+- `read`: there is no call or command that changes an open overlay: `openOverlay` returns an id and `closeOverlay` takes it
+  (`herdr.d.ts` 477-482); `herdr-app commands` lists `mod.open` and `overlay.close` and no resize. `key`, which replaces an
+  open overlay in its place, is documented for a `kind: "window"` only (`herdr.d.ts` 464-466). So a new size means a close and
+  a second open: a new copy of the mod, whose state lives only in props or `shared`, the old copy's tasks cancelled as Probe P1
+  found.
+- `read`: content sizing is documented only for a window: "as big as its content unless width/height" (`herdr.d.ts` 457,
+  `AGENTS.md` 1442). For a dialog it is inferred, not stated: `machine-add` gives no height, its root `v_flex` has none
+  (`.w_full().min_h(0)`) and its two lists are capped at `max_h(280)` with `overflow_y_scroll()`
+  (`mods/machine-add/main.js` 296-329), a shape that only makes sense if the dialog follows its content.
+- `read`: measuring: `on_size_change` works on any `div`, `h_flex` or `v_flex` with a stable id, after layout and on every
+  change (`gpui-kit.d.ts` 746-748; `AGENTS.md` 1282-1285), and ledgr's dialog already measures inner groups this way
+  (`detail.js` `noteFit`, `fitAnswer`; seen live 2026-11-23, section 20.2). It reports after the first layout, so a dialog is
+  open at some size before it knows its content's. Its sizes are window pixels, the written px times `settings().zoom`
+  (`AGENTS.md` 1336-1337); overlay pixels are inferred to be written px, since Herdr 98 divides by the zoom before it passes
+  them (`mods/win98/kit.js` 346-348, 366-367).
+- Precedents for a height chosen before opening, from content: `sheet-tabs` opens its list of hidden tabs at
+  `height: Math.min(310, hidden.length * 31 + 10)` (`mods/sheet-tabs/main.js` 328-329), and Herdr 98 sizes a menu from its
+  rows (`mods/win98/kit.js` 326-344, 356-369).
+
+The smallest practical way, by what round 2 finds:
+1. If a dialog with no height follows its content while open: `openOverlay({mod: "ledgr", kind: "dialog", width: 860, props})`
+   with no height, the root `v_flex().min_h(FLOOR).max_h(CEIL)`, and the ask's body in a
+   `v_flex().min_h(0).flex_shrink(1).overflow_y_scroll()`, `machine-add`'s shape. The ceiling is a pixel number: a script
+   cannot read the window's size (`window()` gives none, `herdr.d.ts` 338-346).
+2. If it takes its content's height only at open, or never: compute a height in the opener from what the ask holds (its
+   parts' known heights, an estimate for wrapped text that errs tall), clamp it between the floor and the ceiling, and pass
+   it in pixels, as `sheet-tabs` does; the body scrolls when the estimate is short. ⌘↓ / ⌘↑ retarget in place, so the size
+   stays the first ask's until the dialog is opened again.
+3. The nearest thing if neither serves: `frame: "none"` (`herdr.d.ts` 462: no border, corners, shadow or background) at a
+   share of the window's height, the mod drawing its own card at its measured height, centred, a click beside the card
+   closing it. Not tried: whether the dim covers the whole window and how the empty part takes a click.
+
+### 22.2 Icons
+
+**`svg("mods/ledgr/icons/<name>.svg")` draws a mod's own stroked file in the element's text colour, at any size; `read`.**
+
+- `svg(path)` resolves the path against the application root, not the file that asks, and "inherits the surrounding text
+  color unless it sets its own" (`gpui-kit.d.ts` 20321-20329); in Herdr the root is `~/.config/herdr-app`, and
+  `svg("mods/<name>/icon.svg")` is "tinted with the text color" (`AGENTS.md` 1157-1160).
+- Herdr's own Linear mod ships the proposal's very form: `mods/linear/icons/*.svg` at `viewBox="0 0 16 16"`,
+  `fill="none"`, `stroke="currentColor"`, `stroke-width="1.6"`, round caps and joins (`mods/linear/icons/check.svg`), drawn
+  by ``svg(`${ICONS}/${name}.svg`).flex_none().w(size).h(size).text_color(color)`` with `ICONS = "mods/linear/icons"` and
+  `size = 16` (`mods/linear/look.js` 10, 87-90). The icons ledgr draws today, `views.js` `ICON`, are Herdr's
+  `mods/workspace-chrome/*.svg`, stroked the same way on a 24-unit box.
+- The call: `svg("mods/ledgr/icons/close.svg").flex_none().size(16).text_color(t.muted)`, the colour set or inherited. The
+  size is pixels, not `t.ts(n)`: icons keep their size under the text scale (section 13). `herdr-app check` accepts a `svg()`
+  of a mod's own `icons/` path (the description keeps the path as given).
+- The installer copies every file under `mods/ledgr/` but `gpui-kit.d.ts`, `jsconfig.json`, `__pycache__` and `.DS_Store`
+  (`setup/ledgr_setup.py` 72, 1283-1289), so an `icons/` folder installs with no change there.
+- `not tried`: the proposal's set drawn at 16 px with `stroke-width="1.5"`: sharpness, and whether a 1.5 stroke reads
+  beside Linear's 1.6.
+
+### 22.3 Icon-only buttons
+
+**Yes: `.tooltip(text)` and `.accessibility_label(text)`, on a `Button` or a plain `div`, `h_flex` or `v_flex`; `read`.**
+
+- `tooltip(text)` is "the label a hover shows over this element, once the pointer has rested on it for half a second", a
+  string only, drawn in Herdr's own look, placed by Herdr (no side or offset to choose), "wired on a plain `div`, `h_flex` or
+  `v_flex`, and on a `Button` — which is the case it exists for, an icon-only control with no text of its own"
+  (`gpui-kit.d.ts` 967-989). The accessible name is `accessibility_label(text)`: "An icon-only control has no text of its own
+  and announces nothing without it" (1019-1023). A `Button` announces a button role of its own; a plain `div` takes
+  `.role("button")` (1024-1034).
+- Herdr's sheet tab bar does exactly this: `div().id(id).size(28)…accessibility_label(label).tooltip(label)…child(icon)`
+  (`mods/sheet-tabs/main.js` 262-264), the tab's close icon (297-299), and a `Button.new("restore-sidebar")` with both
+  (356-359).
+- `herdr-app check` accepts both forms, and warns of a tooltip on a `Toggle`: "`tooltip` is not wired on a Toggle: it needs an
+  element the shell owns the hover listeners of, which today is a plain `div`, `h_flex` or `v_flex` and a `Button`. Wrap it
+  and write `tooltip` on the wrapper." The same holds for any other component.
+- `not tried`: the tooltip drawn over a dialog, and what VoiceOver reads for each.
+
+### 22.4 Two-line text
+
+**No line clamp: one line with an ellipsis, or a cut at two lines without one; `read`.**
+
+- The style methods that take an argument are listed whole (`gpui-kit.d.ts` 1363-1484) and hold no `line_clamp`; the
+  no-argument ones are "generated from GPUI's reflection table. A name here is a name the runtime dispatches" (1486-1488).
+  `herdr-app check` refuses `.line_clamp(2)`: "unknown element method `line_clamp`; it is neither a style method nor one of
+  child, children, when, …". No mod of Herdr's draws a two-line clamp.
+- One line: `.truncate()`, which stops the wrap and ends in "…" (`gpui-kit.d.ts` 19733-19737; `sheet-tabs`, `spaces` and
+  `toast` cut names this way), or `.text_ellipsis()` (19136-19141), with `_middle` and `_start` forms.
+- The nearest thing to two lines and an ellipsis: a wrapping text with a line height in pixels, capped at two of them,
+  `div().relative().line_height("18px").max_h(36).overflow_hidden()` (1409-1414), around an inner `div` whose
+  `on_size_change` gives the text's whole height; when that passes two lines, a "…" drawn at the bottom right over the row's
+  background (`absolute().right(0).bottom(0)`). The "…" then covers the end of the second line rather than following its last
+  word. Under the text scale the line height is a `t.ts(n)` size, and the cap twice it.
+- `not tried`: what `.text_ellipsis()` does on text that wraps (one line, two, or the whole text), and how the cut and the
+  drawn "…" look.
+
+### 22.5 A card as a toggle
+
+**Both drawable; `read`.**
+
+- The outline: `.rounded(8).border_1().border_color(t.accent)` (`gpui-kit.d.ts` 1369-1374, 1456, 1518). Keep the 1 px border
+  in both states and change only its colour, so a pick moves nothing, as `machine-add`'s field does
+  (`.rounded(8).border_1().border_color(focused ? t.accent : t.input)`, `mods/machine-add/main.js` 341-343).
+- The disc: a child `div().absolute().top(-9).right(-9).size(18).rounded_full().bg(t.accent)` of a `.relative()` card
+  (1494, 18119; `top` and `right` take a negative length). Herdr's Terminals bar draws this very shape: a 26 px tile, radius
+  7, a 1 px border, and an 11 px disc at `absolute().top(-4).right(-4)…rounded_full()` (`mods/terminals-bar/main.js` 32-52).
+  The tick on it in `t.accent_foreground` (`herdr.d.ts` 370-375), not the board's literal `#1a1b26`.
+- The toggle: `Toggle.new(id).pressed(v).on_change((v, cx) => …)`, which announces a button role with its pressed state and
+  has no look of its own (`gpui-kit.d.ts` 1003-1004, 21033-21041), or `Button.new(id).selected(v)` (992-993). A tooltip needs a wrapper on a
+  `Toggle` (22.3). `herdr-app check` accepts the card with its disc.
+- `not tried`: whether a disc that hangs 9 px out is clipped when its card is the first child of a scroll area (the dialog's
+  body scrolls); if it is, the disc goes inside the corner (`top(6).right(6)`).
+
+### 22.6 Round 2: the experiment
+
+In a window of time the owner names, with his Herdr window in front (an inactive window does not repaint, so a shot of it
+proves nothing). Put five files in `~/.config/herdr-app/mods/zz-ledgr-probe/` (`mod.json`, `main.js`, and
+`icons/close.svg`, `done.svg`, `defer.svg` with the proposal's markup from `Asks-UX.md` 3 inside
+`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">`).
+This `main.js` passed `herdr-app check` in round 1, in both of its branches.
+
+`mod.json`: `{ "place": "none", "title": "zz-ledgr-probe", "overlay": { "kind": "dialog", "width": 480 } }`
+
+```js
+// zz-ledgr-probe: Probe P2's second round (BUILD-NOTES-detail.md 22). Throwaway; removed when the round ends.
+// It draws its own measurements, so a shot answers each question; it writes nothing and runs nothing.
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex, Button, Toggle } from "gpui-base";
+import { theme, props, settings, openOverlay, closeOverlay } from "herdr";
+
+const ICONS = "mods/zz-ledgr-probe/icons";
+const icon = (name, color, size = 16) => svg(`${ICONS}/${name}.svg`).flex_none().w(size).h(size).text_color(color);
+const LONG = "Approve the new search index for the 2.4 release, which grew past what the review covered last week, and ship it with the notes as drafted";
+const FLOOR = 160, CEIL = 520, LINE = 18;
+
+export default class Probe extends View {
+  init() { this.rows = 2; this.root = null; this.content = null; this.natural = null; this.picked = false; }
+
+  note(key, size, cx) {
+    const w = Math.round(size?.width ?? 0), h = Math.round(size?.height ?? 0);
+    if (this[key]?.w === w && this[key]?.h === h) return;
+    this[key] = { w, h };
+    cx.notify();
+  }
+
+  render() {
+    const t = theme(), c = props()?.case ?? "content", z = Number(settings()?.zoom) || 1;
+    const btn = (id, label, fn) => div().id(id).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t.border)
+      .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => fn(cx)).child(label);
+    const open = (kase, o) => openOverlay({ mod: "zz-ledgr-probe", props: { case: kase }, ...o });
+    const card = (id) => Toggle.new(id).pressed(this.picked).on_change((v, cx) => { this.picked = v; cx.notify(); })
+      .relative().w(180).p(14).rounded(8).bg(this.picked ? t.selected : t.raised).border_1().border_color(this.picked ? t.accent : t.border)
+      .accessibility_label("Approve")
+      .child(div().text_size(15).font_semibold().child("Approve"))
+      .child(div().text_size(13).text_color(t.muted).child("Merges it."))
+      .when(this.picked, (el) => el.child(div().absolute().top(-9).right(-9).size(18).rounded_full().bg(t.accent)
+        .flex().items_center().justify_center().child(icon("done", t.accent_foreground, 12))));
+    const over = (this.natural?.h ?? 0) > 2 * LINE * z + 1;
+    const body = v_flex().id("content").gap(12).on_size_change((s, cx) => this.note("content", s, cx))
+      .child(div().text_size(12).text_color(t.dim).child(`case ${c} · zoom ${z} · root ${JSON.stringify(this.root)} · content ${JSON.stringify(this.content)} · text ${JSON.stringify(this.natural)}`))
+      .child(h_flex().gap(8)
+        .child(btn("grow", "+ row", (cx) => { this.rows += 1; cx.notify(); }))
+        .child(btn("shrink", "− row", (cx) => { this.rows = Math.max(0, this.rows - 1); cx.notify(); }))
+        .child(btn("fixed", "480 × 300", () => open("fixed", { kind: "dialog", width: 480, height: 300 })))
+        .child(btn("bare", "frame none", () => open("bare", { kind: "dialog", frame: "none", width: 480, height: 0.9 }))))
+      // Q1: rows that grow the content; past the ceiling they scroll.
+      .child(v_flex().id("rows").min_h(0).flex_shrink(1).max_h(200).overflow_y_scroll().gap(4)
+        .children(Array.from({ length: this.rows }, (_, i) => div().h(40).flex_none().px(10).flex().items_center().rounded(6).bg(t.raised).child(`row ${i + 1}`))))
+      // Q2: the mod's own icons at 16 px in three colours, Linear's tick beside them, one on a tile.
+      .child(h_flex().gap(12).items_center()
+        .child(icon("close", t.muted)).child(icon("done", t.accent)).child(icon("defer", t.foreground))
+        .child(svg("mods/linear/icons/check.svg").flex_none().w(16).h(16).text_color(t.accent))
+        .child(div().size(28).flex().items_center().justify_center().rounded(7).bg(t.raised).child(icon("done", t.blocked))))
+      // Q3: icon-only controls; hover each for a second.
+      .child(h_flex().gap(8)
+        .child(Button.new("q3-button").size(30).flex().items_center().justify_center().rounded(6).border_1().border_color(t.border)
+          .text_color(t.muted).hover((s) => s.bg(t.hover)).accessibility_label("Defer").tooltip("Defer").on_click(() => {}).child(icon("defer", t.muted)))
+        .child(div().id("q3-div").size(30).flex().items_center().justify_center().rounded(6).border_1().border_color(t.border)
+          .role("button").accessibility_label("Not needed").tooltip("Not needed").on_click(() => {}).child(icon("close", t.muted))))
+      // Q4: (a) cut at two lines by height, with a measured "…"; (b) text_ellipsis on wrapping text; (c) truncate.
+      .child(div().relative().w(260).text_size(13).line_height(`${LINE}px`).max_h(2 * LINE).overflow_hidden()
+        .child(div().id("natural").on_size_change((s, cx) => this.note("natural", s, cx)).child(LONG))
+        .when(over, (el) => el.child(div().absolute().right(0).bottom(0).h(LINE).pl(12).bg(t.popover).child("…"))))
+      .child(div().w(260).text_size(13).line_height(`${LINE}px`).text_ellipsis().child(LONG))
+      .child(div().w(260).text_size(13).truncate().child(LONG))
+      // Q5: a card as a toggle, free and as the first child of a scroll area (does the disc's overhang clip?).
+      .child(h_flex().gap(16).pt(12)
+        .child(card("q5-free"))
+        .child(v_flex().id("q5-scroll").h(110).overflow_y_scroll().child(card("q5-in-scroll")).child(div().h(120).flex_none())));
+    const root = v_flex().id("root").w_full().min_h(FLOOR).max_h(CEIL).p(16).bg(t.popover).text_color(t.foreground).text_size(13)
+      .on_size_change((s, cx) => this.note("root", s, cx));
+    if (c !== "bare") return root.child(body);
+    // frame none at 0.9 of the window: our own card at its content's height, the rest a click that closes.
+    return v_flex().id("backdrop").size_full().items_center().justify_center()
+      .on_click(() => closeOverlay(props().overlay))
+      .child(root.rounded(10).border_1().border_color(t.border).on_click((_e, cx) => cx.stop_propagation()).child(body));
+  }
+}
+```
+
+Commands, in order (the shots into a scratch folder, never the repository):
+
+```sh
+herdr-app check ~/.config/herdr-app/mods/zz-ledgr-probe
+herdr-app do mod.open --name zz-ledgr-probe           # the dialog of mod.json: width 480, no height
+herdr-app shot <scratch>/p2-open.png                  # again after each click below
+herdr-app do overlay.close                            # closes the top dialog; again for the one under it
+rm -r ~/.config/herdr-app/mods/zz-ledgr-probe && herdr-app status   # the mod gone, no error from it
+```
+
+What to look at; every click is the pointer's, no key is typed into a terminal:
+1. Size. On open: does the frame hug the content (its bottom just under the cards) or take some default height? The dim
+   line gives the root's and the content's sizes in window pixels and the zoom. Click "+ row" until the root reads 520 times
+   the zoom, then "− row" back: does the open dialog grow and shrink with it, or keep its first height? "480 × 300": a
+   second dialog over the first, at 300 px (times the zoom?). "frame none": does the dim cover the window, is the card
+   centred at its content's height with nothing drawn around it, does a click beside the card close it and a click on it not?
+2. Icons. The three icons at 16 px as strokes, not filled shapes, each in its colour (muted, accent, foreground), as crisp as
+   Linear's tick beside them; the one on the tile in the blocked colour.
+3. Icon-only buttons. Rest the pointer on each square for a second and shoot: "Defer" and "Not needed" as Herdr's tooltip.
+   Then VoiceOver (⌘F5) on each: it should say "Defer, button" and "Not needed, button".
+4. Two lines. (a) two lines, then "…" at the right end of the second; (b) what `text_ellipsis()` does with wrapping text;
+   (c) one line ending in "…".
+5. The card. Click the left card: an accent outline, the disc at its top right hanging 9 px out, a tick in the accent's ink,
+   and nothing else moving. The right card, the first child of a scroll area: is the disc's overhang cut off? Click again:
+   the outline back to the border's colour, the disc gone.
