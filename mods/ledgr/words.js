@@ -249,6 +249,18 @@ export const CARD_WORDS = Object.freeze({ recommended: "Recommended by the agent
 export const cardName = (label, { leads = "", recommended = false, picked = false } = {}) =>
   [`${label}${leads ? `: ${leads}` : ""}`, recommended ? CARD_WORDS.recommended : "", picked ? "Picked" : ""].filter(Boolean).join(". ");
 export const pickNoRoom = (label, max) => `“${label}” not picked: your answer would pass ${max} characters. Shorten what you typed first.`;
+// A checklist's rows (2026-12-08, chartr P-0008; Asks-UX.md 3, "The body for a checklist"; Detail.md 14): on the
+// surface only the checklist's lines and what is typed in their fields. CHECK_WORDS: a row's mark's name and tooltip,
+// the tick (filled) or the ring (empty). checkRowName: a row's accessible name, its line, then whether it is
+// answered. checkNoRoom: the status line when what a row's field holds would take the whole answer past its limit
+// (the field goes back to what the answer holds). The segments under the title say how many lines are answered as
+// the list's do (checklistBarWords).
+export const CHECK_WORDS = Object.freeze({ filled: "Answered", empty: "Not answered yet" });
+export const checkRowName = (line, filled) => {
+  const t = String(line ?? "").trim(), w = filled ? CHECK_WORDS.filled : CHECK_WORDS.empty;
+  return t ? `${t}${/[.?!…:]$/.test(t) ? "" : "."} ${w}` : w;
+};
+export const checkNoRoom = (max) => `Not added: your answer would pass ${max} characters. Shorten what you typed first.`;
 // The answer field's icon's tooltip: what the old hint under the box said, less the image's (the attach control's).
 export const fieldTip = (turn, paste = true) => `${BODY_WORDS.field}: what you type, or the option you pick, is your answer. ⌘Enter ${paste ? "pastes" : "copies"} the answers for turn ${turn ?? "?"} (Enter starts a new line); answers reach the agent only that way, and Done only records it here.`;
 // The attach control's tooltip (the clipboard's image, as Paste image did; the other ways an image arrives).

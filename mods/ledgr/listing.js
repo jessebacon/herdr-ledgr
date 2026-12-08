@@ -43,6 +43,24 @@ export const summaryOf = (it) => (isAgentAsk(it) && typeof it.summary === "strin
 export const checklistOf = (it) => (isAgentAsk(it) && Array.isArray(it.checklist)
   ? it.checklist.filter((l) => typeof l === "string" && l.trim()).map((l) => l.trim()) : []);
 export const todoOf = (it) => [summaryOf(it), checklistOf(it).map((l, i) => `${i + 1}. ${l}`).join("\n")].filter(Boolean).join("\n\n");
+// How many lines of an ask's checklist its draft answers (2026-12-08, chartr P-0008; Detail.md 14): the head of the
+// draft as the dialog reads it (detailing.js draftParts' checklist splitter, then checklistCount): from the draft's
+// first line, lines `<n>. <answer>` with n rising, at most the checklist's count, the answer starting and ending with a
+// character that is not whitespace; a head followed by a lone line break counts none. A copy of detailing.js
+// checklistCount (this module may not import detailing.js, nor it this one), held equal to it by test_detail.mjs.
+const CHECK_LINE = /^([1-9]\d*)\. (\S(?:.*\S)?)$/;
+export function checklistAnswered(it) {
+  const of = checklistOf(it).length;
+  if (!of) return 0;
+  const lines = String(it.draft ?? "").split("\n");
+  let k = 0, last = 0;
+  for (; k < lines.length; k++) {
+    const m = CHECK_LINE.exec(lines[k]), n = m ? Number(m[1]) : 0;
+    if (!m || n <= last || n > of) break;
+    last = n;
+  }
+  return k && k === lines.length - 1 && lines[k] === "" ? 0 : k;
+}
 
 // An ask's choices (2026-12-08, docs/design/Asks-UX.md 5.3), the one reading of them: the dialog's option chips
 // draw them and its pick commands index them, and the dialog's cards and the sidebar's chips are to read the
@@ -239,7 +257,7 @@ export function askLook(it, threshold) {
 // same words. tick: {tip} on a card or a line that has an answer (its sheet landed: answered) or a draft that is
 // not blank (the turn's sheet carries it), as detailing.js railDone ticks the dialog's rail; else null. bar:
 // {of, filled, tip} on a card or a line whose ask has a checklist (checklistOf): one segment a line, `filled`
-// those the draft answers (0: the reading of a checklist's draft is the dialog's next piece); else null. The
+// how many lines the draft answers (checklistAnswered: the dialog's reading of its head); else null. The
 // pill, handle and state word stay in the model: the dialog's sub-rows (views.js subRow) and the other rows
 // draw them.
 export function rowModel(kind, x, ctx = {}) {
@@ -288,13 +306,13 @@ export function rowModel(kind, x, ctx = {}) {
   const head = look ? askRowWords({ level: shownLevel(it), kind: it.kind, handle: it.handle, state: state.word }) : null;
   const tip = [head, tipOf(it.text, it.anchor?.quote, null, summaryOf(it)), drafted ? `Your answer, not sent yet: ${cut(squash(it.draft), 120)}` : null].filter(Boolean).join("\n");
   const answered = look && ticked(it);
-  const lines = look ? checklistOf(it).length : 0;
+  const lines = look ? checklistOf(it).length : 0, answeredLines = lines ? checklistAnswered(it) : 0;
   return { key: entryKey(k, it.id), kind: k, id: it.id, sessionId: it.anchor?.sessionId ?? null, handle: handleWords(it.handle), pill,
     text, state, glyph: [...glyphOf(it, sug), null],
     quick: { done: !closed, promote: ask && !closed && (sug || guess) },
     drafted, tip, look,
     tick: answered ? { tip: it.status === "answered" ? TICK_SENT : TICK_DRAFTED } : null,
-    bar: lines ? { of: lines, filled: 0, tip: checklistBarWords(0, lines) } : null,
+    bar: lines ? { of: lines, filled: answeredLines, tip: checklistBarWords(answeredLines, lines) } : null,
     name: look ? askRowName(cut(squash(it.text), 300) || text, head) : null };
 }
 
