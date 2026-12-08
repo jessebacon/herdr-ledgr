@@ -79,6 +79,9 @@ export const LIMITS = {
   // An agent ask's summary (2026-11-23): what the user must do, precisely; markdown, line breaks kept. Cut
   // here, never refused (store.js cleanSummary; bin/lib/ledgr_asks.py MAX_SUMMARY, the same number).
   summary: 1000,
+  // An option's consequence (docs/design/Asks.md 16): one line on what choosing it leads to. Cut here, never refused
+  // (store.js optionsOf; bin/lib/ledgr_asks.py MAX_LEADS_TO, the same number).
+  leadsTo: 120,
   // Pins (docs/design/Pins.md 7.1)
   pin: 4000,             // a pin's passage: the box's candidate, store.js on_pin (longer: cut, `clipped`)
   pinNote: 200,          // a pin's one-line note

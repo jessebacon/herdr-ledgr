@@ -828,6 +828,7 @@ outside `run-all.sh` until commit 7, with the count below.
 | 13 | Not planned: the third check's one finding (fbd7a13: an un-named candidate waits one turn, then lapses, `waitedTurn`; its cases have `green_from` 11 and it raises `at.json` to 11) | `store.js`, 4 corpus cases, `test_corpus.mjs` (the `prompt` step's `notes` and `noted`) | `test_store.mjs` | 0 of 45 | — |
 | 14 | Not planned: plain words (Section 14, after 4154f4b: the rule in both instruction files and the schema's `text` and `summary` descriptions, the extractor's prompt unchanged; `declare_asks`' `text_hints`; its cases have `green_from` 12 and it raises `at.json` to 12) | `asks-instruction-ledgr.txt`, `-both.txt`, `ledgr_mcp.py`, 2 corpus cases | `test_mcp.py`, `test-hooks.sh` | 0 of 47 | — |
 | 15 | Not planned: one ask per decision (Section 15, after 81fb33d: the rule in both instruction files and one sentence in the `declare_asks` description; `declare_asks`' `turn_hints`; its cases have `green_from` 13 and it raises `at.json` to 13) | `asks-instruction-ledgr.txt`, `-both.txt`, `ledgr_mcp.py`, 2 corpus cases | `test_mcp.py`, `test-hooks.sh` | 0 of 49 | — |
+| 16 | Not planned: an option can say what it leads to (Section 16, chartr B-01 P-0001: `{label, leads_to}` on `declare_asks`, `leads_to` beside the labels on the event, `leadsTo` on the item; its cases have `green_from` 14 and it raises `at.json` to 14) | `ledgr_asks.py`, `ledgr_mcp.py`, `ledgr_extract.py` (`tool_asks`, `snapshot_copy`), `store.js`, `config.js`, 2 corpus cases, `test_corpus.mjs` (a ledger row's `options`, `recommended`, `leads_to`) | `test_mcp.py`, `test_store.mjs` | 0 of 51 | — |
 
 - Only 2 and 3 share no file and can be built side by side; `at.json` is then raised once, by whoever
   integrates. Commit 8 touches nothing under `mods/` but two READMEs and can be drafted beside 7.
@@ -1326,3 +1327,163 @@ the sentence in place. The installer's handoff question reads the instruction's 
 `node tests/test_corpus.mjs --at 13`: `corpus: 49 cases at 13: 49 passing, 0 failing as expected`. The two on 81fb33d's
 code, `--at 12`: `corpus: 49 cases at 12: 47 passing, 2 failing as expected`, each at its first declare, `turn_hints`
 missing. No live run: the extractor's prompt is unchanged.
+
+## 16. An option can say what it leads to
+
+Date: 2026-12-08, chartr B-01 P-0001 (Section 11, row 16). The proposal in `docs/design/Asks-UX.md` (5, item 1)
+draws a decision's options as cards whose second line says what choosing each leads to. An option was a label and
+nothing more, so that line had no source, and the agent's summary carried it instead ("if you approve …, if you
+hold …"). Now a declared option can carry its consequence. Nothing draws it yet: the dialog's cards are a later
+package of the same body of work.
+
+### 16.1 The shape
+
+| Where | Shape |
+|---|---|
+| `declare_asks` input | An entry of `options` is a string (its label), as before, or `{"label": "…", "leads_to": "…"}`. `recommended` names a label. |
+| The event's ask, the turn file's entry, the Stop's re-emit | `options` is the list of labels (strings), and `leads_to` sits beside it: as long as `options`, `""` where an option has none, the key left out when no option has one. |
+| The store's item | `options` and `recommended` as before, and `leadsTo` right after `recommended`, the same list; the key left out when none. |
+| `snapshot.json`, `ledgr_extract.snapshot_copy`, `open_asks` | No consequences, as no summary. `open_asks` lists the labels, as before. |
+
+The schema (`ledgr_mcp.py` `ITEM_SCHEMA`): `options` is `{"type": "array", "maxItems": 8, "items": {"anyOf":
+[{"type": "string"}, {"type": "object", "properties": {"label", "leads_to"}, "required": ["label"],
+"additionalProperties": false}]}}`, and `leads_to` has no `maxLength`, for the summary's reason: a client that checks
+the schema must not refuse a long one that ledgr cuts. The rule is in the field's description, whole: "Only when there
+is a choice. Each option is its label, or {label, leads_to} with one line on what choosing it leads to, so the summary
+need not say it." (it was "Only when there is a choice."). `recommended`'s description is now "The label of the option
+you recommend, if any." (it was "The option you recommend, if any.").
+
+Unchanged: the server's `INSTRUCTIONS` (443 words), the `declare_asks` description (1,378 characters), the two
+instruction files, the block's grammar and example, and the extractor's prompt and output schema (its options are
+strings). The `declare_asks` input schema grows from 1,703 to 2,110 characters of JSON.
+
+From `test_mcp.py` (the event's ask, no writer; keys trimmed), for a declaration whose options were
+`[{"label": "Sunday morning", "leads_to": "Readers plan the week's shopping before Monday."}, {"label": "Friday
+evening", "leads_to": "Weekend cooks get it first."}, "Hold the email", 12, {"leads_to": "no label"}, {"label":
+"Monday", "leads_to": <119 x's and a 17-character tail>}]`:
+
+```json
+{"text": "Choose the day the weekly meal plan email goes out", "kind": "decide", "level": "blocking",
+ "options": ["Sunday morning", "Friday evening", "Hold the email", "Monday"], "recommended": "Sunday morning",
+ "blocking": true, "quote": null, "origin": "tool", "summary": "Pick the send day of the weekly meal plan email.",
+ "leads_to": ["Readers plan the week's shopping before Monday.", "Weekend cooks get it first.", "", "xxx…x (119)"],
+ "quote_verified": null}
+```
+
+and the result's `notes`: `["item 1: option 4 is neither a string nor an object, dropped", "item 1: option 5 has no
+label, dropped", "item 1: option 6's leads_to cut at 120 characters"]`.
+
+### 16.2 Limits, and a malformed option
+
+- One line each: a consequence is squashed (every run of whitespace one space, the ends trimmed) and cut at 120
+  characters, counted as code points on both sides, the cut's trailing space trimmed (`ledgr_asks.py`
+  `MAX_LEADS_TO`, `config.js` `LIMITS.leadsTo`). It is never refused for length. A label is squashed and not cut, as
+  before. At most 8 options are kept (the first 8 that are not dropped), as before.
+- Never a refusal: a malformed option is dropped, the item and the call stand, and the result says so in one note
+  each (M is the option's place as sent):
+
+| When | The note |
+|---|---|
+| The entry is neither a string nor an object (a number, null, a list) | "item N: option M is neither a string nor an object, dropped" |
+| A blank string, or an object whose `label` is missing, blank or not a string | "item N: option M has no label, dropped" |
+| `leads_to` is cut | "item N: option M's leads_to cut at 120 characters" |
+| `leads_to` is there and not a string (the option is kept, with none) | "item N: option M's leads_to is not a string, left out" |
+
+- An item whose every option is malformed is recorded with no options. A blank string label was dropped silently
+  before; it now gets the "has no label" note too (the event is as before).
+- With labels alone the event and the store item are what they were. Tested: `validate(…, leads=True)` gives
+  exactly `validate(…)` (the old reading, kept as the path without `leads`) for them, with no `leads_to` key; the
+  event's ask has exactly the keys it had; the store item has no `leadsTo` key, and labels whose consequences are
+  all empty leave the item byte for byte as labels alone do; every earlier corpus case passes unchanged. Read from
+  the code, not compared against 382b180's output: `optionsOf` keeps the labels' old filter (strings, the first 8),
+  so the item's other fields are the old ones.
+- `ledgr_asks.py` `options_of(raw, leads)` reads options for every producer: without `leads` (a block, the extractor)
+  strings alone, objects dropped silently, as before; with `leads` (`declare_asks` and the Stop's re-emit of its
+  entries) the two forms and the notes above (`validate(…, leads=True, notes=[…])`).
+
+### 16.3 It follows `options`
+
+In the store (`store.js` `optionsOf`, and `take` in `on_asks`):
+
+- A declared event (a `declare_asks` call, its Stop re-emit, a block) whose ask has an `options` list replaces the
+  item's options, recommendation and consequences together: the event's consequences, or none when its options have
+  none (the key goes). An empty `options` list replaces all three with none.
+- An event whose ask has no `options` key keeps all three.
+- Each label is paired with its consequence before the labels' own filter (strings, the first 8), so the labels are
+  the same with or without `leads_to`, and an option that is not a string takes its consequence with it.
+- Where the declaration lands: a new item, a confirmed candidate, the same item (the same turn and text), and an
+  open or deferred ask it revises take the event's. An answered ask asked again reopens as it was, its options and
+  consequences unchanged. A closed ask raised again is a new item with the event's.
+- A model event sets none: a guess's candidate has no `leadsTo`, and a guess changes no recorded ask (R1).
+- A parked question never has one (`on_capture`, as the summary).
+- `snapshot()` leaves it out, and so does `ledgr_extract.snapshot_copy` (a cold file's items, read as `snapshot()`
+  writes them). The archive, cold files, a thaw, a merge and a restore carry the item whole.
+
+At the Stop (`ledgr_extract.tool_asks`): each label of a turn file's entry goes back as `{label, leads_to}` and is
+read with `leads` on, so the re-emit carries `leads_to` exactly when the declaration did. Without this the store's
+rule would take an ask's consequences away at every turn's end, since the re-emit carries the labels. A turn file's
+entry with no `options` list takes its labels from `snapshot.json`, which has no consequences, and would re-emit
+labels alone; every server since `options` existed writes the list, so no entry lacks it, and that path is not
+changed.
+
+### 16.4 What an older build does with it (read from 382b180's code, not run)
+
+- `store.js` `on_asks` builds an item's fields by name (text, kind, level, options, recommended, blocking, summary)
+  and never reads `leads_to`: under an older writer a newer server's event records labels alone.
+- An item a newer build gave `leadsTo` keeps it under an older build: nothing there deletes a key it does not know,
+  and its `Object.assign` of the declaration's fields leaves it. So after a rollback, a declaration that changes the
+  item's options leaves the old consequences beside the new labels, possibly as many of them. The newer build puts
+  it right at the next declaration of that ask with options. A reader that draws consequences (the later package)
+  should use `leadsTo` only when its length is the length of `options`; even that does not prove they belong
+  together.
+- An older `snapshot()` deletes the draft, the pins and the summary only, so it writes `leadsTo` into
+  `snapshot.json`, and an older `snapshot_copy` keeps it too; nothing that reads the snapshot reads that key.
+- An older server's schema says options are strings, and its `validate` keeps strings alone: an object option
+  reaching it is dropped without a word, and a `recommended` naming its label is dropped with the note "recommended
+  is not one of its options, dropped". An older `tool_asks` copies `options` and `recommended` alone.
+- Nothing else in 382b180 reads `leads_to` or `leadsTo` (a search of the mod finds neither word). `store.json` stays
+  `v: 1`: an item carries one key more, which every build reads and keeps.
+
+### 16.5 What is not done
+
+- Nothing is drawn: the panel and the dialog show the labels as before.
+- The block grammar and the extractor read labels alone; a block's JSON object options are dropped as before.
+- `open_asks` lists an ask's labels, not their consequences (the snapshot carries none).
+- No new words in the instruction files or the server's `INSTRUCTIONS`, and no nudge for a summary that still
+  carries "if you approve …": the options field's description carries the rule.
+
+### 16.6 Tests and the corpus
+
+- `test_mcp.py`, 322 to 342 checks: `leads_to_section` (`MAX_LEADS_TO`; `options_of` with `leads`: labels squashed,
+  `""` where an option has none, a consequence squashed to one line, labels alone giving `None`, each malformed form
+  dropped and said by its place, a consequence over 120 cut and said, one exactly 120 kept, the first 8 kept;
+  without `leads`, strings alone; `validate` for a block with object options (no `leads_to`) and for the tool;
+  labels alone, `validate` with `leads` on equal to it with `leads` off; the schema and both descriptions word for
+  word; the server: object options recorded with three notes, the event's labels and consequences, a labels-only
+  item in the same call with exactly today's keys, the turn file equal to the event, the Stop's `tool_asks` carrying
+  `leads_to` through and an older server's entry settling with labels alone, `snapshot_copy` leaving `leadsTo` out;
+  every option malformed: recorded with no options and a note each).
+- `test_store.mjs` (`bash tests/test-store.sh`), 2,326 to 2,375 checks, "an option's consequence": `optionsOf`
+  (no list, labels alone, all empty, paired before the filter, one line, not a string, not a list, the cut in code
+  points, the first 8); on a new item beside the options; labels with every consequence empty byte for byte as
+  labels alone; the Stop's re-emit with them and without options; a revise, the same turn's second call with labels
+  alone, an item gaining them, an empty list; a guess (none on its candidate, the recorded ask byte for byte); a
+  confirmed candidate; an answered ask reopened as it was; a closed one raised again; the snapshot, a round trip
+  through `store.json`, a parked question.
+- `test_corpus.mjs`: a ledger row now also derives `options`, `recommended` (the item's labels, `[]` and `null`
+  when none) and `leads_to` (its `leadsTo`, `null` when none), read from the raw item the same at every commit.
+- The corpus, two cases (the recipe site's meal plan email and photo style):
+
+| Case | Green from | Expected |
+|---|---|---|
+| `option-leads-to` | 14 | A blocking decision with two options as `{label, leads_to}` and one plain label, `recommended` a label: recorded as declared (A3) with no note; the ledger, before and after the Stop, holds the three labels, the recommendation and the consequences, `""` for the plain one |
+| `option-leads-to-revised` | 14 | An open ask with plain labels (A3) revised with `repeat_of` and options as objects, one neither a string nor an object and one with no label: `revised`, the two notes, the new labels and consequences after the Stop; a later revise with plain labels: `revised`, no note, and the consequences gone |
+
+`node tests/test_corpus.mjs --at 14`: `corpus: 51 cases at 14: 51 passing, 0 failing as expected`. On 382b180's code
+with this runner and the two cases, `--at 13`: `corpus: 51 cases at 13: 49 passing, 2 failing as expected`, each at
+its first declare: the old server drops the object options without a word, so its `notes` say only that the
+recommendation is not among the options, and the ledger's options lose the objects. No live run: the extractor's
+prompt is unchanged.
+
+`test_no_keystrokes.py` stays at 1,200 checks; `herdr-app check "$PWD/mods/ledgr"` passes, with the same scheduler
+warning it prints on 382b180.
