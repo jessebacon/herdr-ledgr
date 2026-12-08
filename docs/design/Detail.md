@@ -1482,3 +1482,139 @@ ghost of a row leaving) is as 1.5 has it.
   the lane head until then.
 - What the tick's done colour looks like in the owner's theme: the brief and the board say green; the theme the check
   ran with gave `done` a blue (`#76a8ff`), and the dialog's rail ticks in the same colour.
+
+## 12. The turn's paste block and one line for the quiet folds (2026-12-08, chartr P-0013)
+
+Section 11 left the turn's sheet line and the footer's folds as they were; this is the rest of the board the owner
+leaned to (`docs/design/Asks-UX.md` 4, "Sidebar variant: what blocks you first", and its parts "The paste block" and
+"The quiet line"), with the turn groups and today's folds kept. A turn's asks end with a thin bar and one button and
+no sentence beside it; everything quiet is one closed line at the bottom of ASKED OF YOU; the threshold menu leaves
+the panel for the settings dialog. Where a row is drawn stays `listing.js` `placeOf`'s alone: nothing moves between
+places and no count changes. It settles the bullet of 11.8 that left the paste line and the quiet line to the next
+piece and kept the threshold menu on the lane head until then. Built: `BUILD-NOTES-detail.md` 27.
+
+```
+ASKED OF YOU ▾                                        9 open
+turn 17 · 9 asks                                           ▾
+┌────────────────────────────────────────────────────────┐
+│ ◆  Run the load test after tonight's deploy            │
+└────────────────────────────────────────────────────────┘
+ ●  Pick the connection pool mode for production         ✓
+ ◐  OK to drop the orders_legacy view?                   ✓
+ ●  Shall I restart the legacy gateway now?
+ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬────────────────────────────────────────────
+ ┌──────────────────────────────────────────────────────┐
+ │                ⎘  Paste 1   ⌘↵                       │
+ └──────────────────────────────────────────────────────┘
+ › below threshold (2)
+────────────────────────────────────────────────────────────
+ 1 unconfirmed · 1 deferred · 4 closed · 3 archived       ›
+```
+
+### 12.1 The paste block
+
+Under a turn's cards and lines (after their child questions, before its "below threshold (N)" line), drawn when the
+sheet line was (a row not closed, or an answer typed on an ask below the threshold): `listing.js` `sheetModel`,
+`panel.js` `pasteBlock`. 4 px under the last row (the list's gap and the block's own), padding 6 at the sides, 8
+between its two parts:
+
+- **The bar** (`views.js` `shareBar`, the dialog rail's bar as a part of its own: 4 px, radius 2, the track raised,
+  the fill in the done colour): the share of the turn's asks drawn as cards and lines that are answered, by the
+  tick's rule (11.4: its sheet landed, or an answer typed or picked that is not blank), so the bar always agrees with
+  the ticks above it. Its accessible name and tooltip "N of M answered" (`words.js` `sheetBarWords`). No bar when the
+  turn has no card or line (only answers below the threshold).
+- **The button** (`views.js` `primaryButton`, the dialog rail's primary button as a part of its own, line for line):
+  30 px, full width, the solid colour, the `paste` icon, "Paste N" ("Copy N" with `ui.pasteIntoPrompt` off;
+  `words.js` `primaryPasteWords`), the keycap ⌘↵. N is what the sheet carries (Reader `copyAnswers`: the turn's open
+  asks, those below the threshold too, with an answer). Its accessible name is the whole action, "Paste 2 answers"
+  (`stageLabels(paste).sheet(n)`); its tooltip what a click does and how, "Paste 2 answers into pane t21 (⌘Enter):
+  pasted into the prompt, never sent" (off: "Copy 2 answers for pane t21 (⌘Enter): clipboard + focus the pane;
+  nothing is typed"; `sheetButtonTip`). With nothing to paste it is drawn at half opacity, takes no click, and its
+  tooltip says why: "No answer waiting to paste: open an ask to type one or pick an option" (`SHEET_NOTHING`).
+
+No words stand beside the button, so the fault `ROW.sheetHowMinW` was added for (the words squeezed into a column a few
+characters wide on a narrow panel, edf07f3) cannot recur; the constant is gone. The block is one entry of the cursor,
+`sheet:<turn>` as the line was: Enter, a click on the button, or ⌘Enter (12.2) pastes. Under the cursor, the selected
+background.
+
+| State | Bar (name and tooltip) | Button |
+|---|---|---|
+| none answered | empty, "0 of 4 answered" | "Paste 0", off; its tooltip `SHEET_NOTHING` |
+| some answered | "2 of 4 answered" (a draft and one sent) | "Paste 1", on |
+| all answered | full, "4 of 4 answered" | "Paste 4", on |
+| all answered and sent (the sheet landed) | full | "Paste 0", off |
+| paste into the prompt off | as above | "Copy N"; its tooltip "… for pane t21 (⌘Enter): clipboard + focus the pane; nothing is typed" |
+
+### 12.2 ⌘Enter on the list
+
+The keycap is true in the list too: `keys.json`'s ⌘Enter (`mod:ledgr` `btw`, the capture box's /btw and the dialog's
+"paste the turn's answers") reaches the panel's `pasteKey`, which acts only while the list itself holds the keyboard
+(its focus handle, as the dialog's `holdsKeys`), so the capture box's and the dialog's ⌘Enter stay theirs. It pastes
+the turn the cursor stands in (`cursorTurn`: a turn group's head, its paste block, its below-threshold or error line,
+or the row of an ask placeOf draws in ASKED OF YOU), else the newest turn with an answer to paste, through Reader
+`copyAnswers` as the button does. `btw` left `PANEL_IGNORES`.
+
+### 12.3 The quiet line
+
+At the bottom of ASKED OF YOU, after its turn groups and its empty line, drawn whether the lane is open or folded (as
+the footer was): one line, 32 px, a 1 px line above it, its words dim at 11.5 and a 16 px chevron at its right
+(`panel.js` `quietLines`). Its words name what is behind it with its counts, in the order of its folds: "1 unconfirmed ·
+1 older than a day · 1 deferred · 4 closed · 3 archived"; a part with none is not said (`listing.js` `quietOf`, by
+placeOf; the archived count as the archived line counts it, the store's or the rows read: `archivedNow`; `words.js`
+`quietLineWords`). Nothing behind it: no line. Its accessible name is its words, its tooltip what it holds
+(`QUIET_TIP`). It stands in place of the footer and of the "unconfirmed (N)" line's place in the lane.
+
+Closed by default. Its click, Enter on it (cursor key `quiet`) or the command `quiet` opens it; open, the folds the
+panel had, each a line of its own (24 px, a chevron at its left, its words and count, its tooltip `QUIET_FOLD_TIPS`),
+closed or open as the person left it, with today's rows and actions:
+
+- "unconfirmed (N)": the candidates' line (`unconfirmedFold`, unchanged: per session, closed by default, cursor key
+  `unc`, the command `unconfirmed`), its rows with Promote and Done.
+- "older than a day (N)", "deferred (N)", "closed (N)": the footer's folds (`this.folds`, every session; OLDER THAN A
+  DAY opens on its own for a cold session or one back within a day: `foldOpen`, `olderShut`), now cursor keys
+  `fold:older`, `fold:deferred`, `fold:closed` (the footer's were click only); CLOSED ends with its "archived (N) ·
+  show" line and rows as before (`arch:items`).
+
+A part with nothing is not drawn, but CLOSED is while the archive holds the session's rows. The quiet line's own state
+is the person's, every session, as the footer's folds were (`this.quiet`), save for a session whose OLDER THAN A DAY
+opens on its own: its quiet line opens on its own too, so its older items show as the session menu's count promised,
+unless the person shut it for that session (`quietShut`; `quietShown`, `toggleQuiet`). A new candidate lights the
+"unconfirmed (N)" line once as before; while the quiet line is closed it lights the quiet line instead.
+
+### 12.4 The threshold leaves the panel
+
+The ASKED OF YOU head draws no threshold menu; the settings dialog's Threshold row (`settings.js`) is where a person
+sets `extract.threshold`, and the panel follows `config.json` as before (the counts, the chip and `snapshot.json` are
+untouched). The below-threshold line's tooltip says "set in Settings". The panel's own menu code (`menuButton`, its
+`dd` state and focus handle) had no other user and is gone.
+
+### 12.5 Commands and cursor keys
+
+| Command or key | Before | After |
+|---|---|---|
+| `menu:threshold` | opened the lane head's threshold menu | opens the settings dialog (`openSettings`) |
+| `menu:off` | closed the panel's open menu | does nothing: the panel has no menu |
+| `threshold:<blocking\|needed\|optional>` | the menu's choice: writes `extract.threshold` | unchanged, for scripts (`setThreshold`, Reader `saveConfig`) |
+| `unconfirmed` | the "unconfirmed (N)" line opened or closed | the same; opening it opens the quiet line too |
+| `archived` | CLOSED open, the archived rows shown or hidden | the same, and the quiet line opened |
+| `quiet` | new | the quiet line opened or closed, as its click |
+| `btw` (⌘Enter) | ignored by the panel | the turn's answers pasted while the list holds the keyboard (12.2) |
+| cursor `sheet:<turn>` | the sheet line: Enter pastes | the paste block: Enter pastes |
+| cursor `unc`, `arch:items`, the folds' rows | in the lane (`unc`) or under CLOSED | the same keys, behind the quiet line once it is open |
+| cursor `quiet`, `fold:older`, `fold:deferred`, `fold:closed` | new (the footer's folds were click only) | Enter toggles each |
+
+### 12.6 Not settled
+
+- Not seen drawn: everything above. `herdr-app check` built the panel in a scratch copy with the demo forced on, the
+  quiet line closed and the paste block at some answered, then open (every fold open) with none answered; that shows
+  each call exists, not how it lays out or paints.
+- Whether ⌘Enter reaches the panel at all while its list holds the keyboard: the `mod:ledgr` section is read here as
+  active for any of the mod's views that holds the keyboard (the dialog's is), not tried on the panel.
+- The board pinned the quiet line at the panel's bottom (`margin-top: auto`); the brief puts it at the bottom of ASKED
+  OF YOU, so it sits in the list after the lane, where its folds open under it and the cursor reaches it, and it
+  scrolls with the list rather than staying in view as the footer did.
+- A session with nothing quiet but archive rows in a legacy month file only (`session.archived` 0, never read): the
+  footer's "closed (0)" could be clicked to read the archive and find them; with no quiet line drawn no click does.
+  The legacy files predate retention's items files and are not known to exist on any install.
+- The bar counts the turn's cards and lines; answers typed on asks below the threshold are pasted (and counted by the
+  button) but are not on the bar, so the button can say more than the bar.

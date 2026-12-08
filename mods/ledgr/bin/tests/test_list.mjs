@@ -6,6 +6,10 @@
 // that names none). The asks in a turn's group (2026-12-08, chartr P-0011): askLook (a card for an open ask that
 // blocks, one line for the rest), the tick, a checklist's segments, the words in the tooltip and the accessible
 // name, the rows that stay as they were; panel.js askRow as text, and the card's cut (noteCut, rowCut) evaluated.
+// The turn's paste block and the quiet line (2026-12-08, chartr P-0013): sheetModel at none, some and all answered
+// with paste into the prompt on and off, the bar agreeing with the ticks; quietOf with each part empty and not; their
+// words; panel.js pasteBlock, pasteKey, cursorTurn, quietLines and quietShown as text or evaluated; views.js
+// shareBar and primaryButton line for line as askRail's; the threshold menu gone from the panel.
 // Candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): an `unconfirmed` ask and a lapsed one (glyph, state word,
 // pill, quick actions at every threshold), candidatesOf and the `unconfirmed` lane, the panel's fold as text.
 // Cold sessions (retention Phase 2, 2026-11-19): parseCold (a cold file checked as the writer's thaw checks
@@ -381,7 +385,7 @@ try {
     A.deepEqual(C(ask("A5", { kind: "confirm" })).options, ["Yes", "No"], "...and YES_NO untouched"); }
 
   // ── the row at 280 px (Detail.md 6.1): the state word capped and truncated, the text kept ───────
-  A.deepEqual(LS.ROW, { stateMaxW: 104, textMinW: 48, stateChars: 20, sheetHowMinW: 150, cardLines: 2, cardLineH: 18 });
+  A.deepEqual(LS.ROW, { stateMaxW: 104, textMinW: 48, stateChars: 20, cardLines: 2, cardLineH: 18 }, "ROW (sheetHowMinW went with the words beside the paste button, chartr P-0013)");
   const words = new Set();
   const addW = (kind, x, c = ctx) => words.add(S(kind, x, c).word);
   for (const status of ["open", "answered", "resolved", "dismissed", "deferred", "unconfirmed"]) {
@@ -431,13 +435,98 @@ try {
     A.equal(k.rowCut("never"), false, "never measured: not cut");
     for (let i = 0; i < 250; i++) k.noteCut(`x${i}`, "box", 1, cx);
     A.equal(k.cutFit.size, 200, "the newest 200 cards' measures are kept"); A.ok(k.cutFit.has("x249") && !k.cutFit.has("a")); }
-  // The turn's sheet line (2026-12-08): on a narrow panel the words beside the button were squeezed into four lines.
-  const psheet = src("panel.js");
-  const sheetRow = (psheet.match(/h_flex\(\)\.id\(`sheet-\$\{turn\}`\)[^\n]*/) ?? [""])[0];
-  const sheetHow = (psheet.match(/^[^\n]*L\.how : "type an answer or pick an option first"[^\n]*$/m) ?? [""])[0];
-  A.ok(/\.flex_wrap\(\)/.test(sheetRow), "panel.js sheet line: the row wraps");
-  A.ok(/\.flex_1\(\)\.min_w\(t\.ts\(ROW\.sheetHowMinW\)\)/.test(sheetHow) && !/min_w\(0\)/.test(sheetHow), "panel.js sheet line: the words keep ROW.sheetHowMinW, scaled with the text, or go under the button");
-  A.ok(LS.ROW.sheetHowMinW >= 120 && LS.ROW.sheetHowMinW <= 200, `ROW.sheetHowMinW (${LS.ROW.sheetHowMinW}) holds a line of four or five words and still fits beside a short button`);
+  // ── the turn's paste block (2026-12-08, chartr P-0013; Detail.md 12): the bar and the one button, no words beside it ──
+  // listing.js sheetModel at none, some and all answered, paste into the prompt on and off; the bar agrees with the
+  // rows' ticks; then panel.js pasteBlock, pasteKey and views.js shareBar / primaryButton as text.
+  { const WD = await import(`${dir}/words.js`), SM = LS.sheetModel;
+    const open = (h, o = {}) => ask(h, { anchor: { sessionId: SID, turn: 12, settled: true }, ...o });
+    const a = open("A21"), b = open("A22", { level: "blocking" }), dr = open("A23", { draft: "Reassign them to the editor" }), sent = open("A24", { status: "answered", draft: "Yes", answer: "Yes" });
+    const some = SM({ rows: [b, dr, a, sent], terminal: "t3" });
+    A.deepEqual([some.show, some.n, some.done, some.of], [true, 1, 2, 4], "some answered: shown; one answer to paste (the draft), two ticked (the draft and the one sent) of four");
+    A.equal(some.share, 0.5); A.deepEqual(some.bar, { tip: "2 of 4 answered" }, "the bar's name and tooltip: N of M answered");
+    A.deepEqual(some.button, { label: "Paste 1", name: "Paste 1 answer", keycap: "⌘↵", disabled: false, tip: "Paste 1 answer into pane t3 (⌘Enter): pasted into the prompt, never sent" },
+      "the button: the dialog rail's words (Paste N, the keycap), its name the whole action, its tooltip what it does");
+    const ticks = [b, dr, a, sent].filter((it) => M("ask", it, { ...ctx, threshold: "needed" }).tick).length;
+    A.equal(ticks, some.done, "the bar counts exactly the rows the list ticks");
+    const none = SM({ rows: [b, a], terminal: "t3" });
+    A.deepEqual([none.show, none.n, none.done, none.of, none.share], [true, 0, 0, 2, 0], "none answered: shown, nothing to paste, an empty bar");
+    A.deepEqual(none.bar, { tip: "0 of 2 answered" });
+    A.deepEqual(none.button, { label: "Paste 0", name: "Paste 0 answers", keycap: "⌘↵", disabled: true, tip: WD.SHEET_NOTHING }, "...the button off, its tooltip why");
+    A.equal(WD.SHEET_NOTHING, "No answer waiting to paste: open an ask to type one or pick an option");
+    const all = SM({ rows: [dr, open("A25", { draft: "Hash it" })], terminal: "t3" });
+    A.deepEqual([all.n, all.done, all.of, all.share, all.bar.tip, all.button.label, all.button.disabled], [2, 2, 2, 1, "2 of 2 answered", "Paste 2", false], "all answered: a full bar, Paste 2");
+    const sentAll = SM({ rows: [sent, open("A26", { status: "answered", draft: "No", answer: "No" })], terminal: "t3" });
+    A.deepEqual([sentAll.show, sentAll.n, sentAll.done, sentAll.of, sentAll.button.disabled, sentAll.button.tip], [true, 0, 2, 2, true, WD.SHEET_NOTHING],
+      "all answered and sent: a full bar, nothing left to paste (the sheet landed), the button off");
+    const off = SM({ rows: [b, dr, a, sent], terminal: "t3", paste: false });
+    A.deepEqual(off.button, { label: "Copy 1", name: "Copy 1 answer", keycap: "⌘↵", disabled: false, tip: "Copy 1 answer for pane t3 (⌘Enter): clipboard + focus the pane; nothing is typed" },
+      "paste into the prompt off: Copy N, clipboard and focus");
+    A.deepEqual(SM({ rows: [b, a], paste: false }).button, { label: "Copy 0", name: "Copy 0 answers", keycap: "⌘↵", disabled: true, tip: WD.SHEET_NOTHING }, "...none answered, off");
+    A.deepEqual(SM({ rows: [dr, open("A25", { draft: "x" })], paste: false }).button.label, "Copy 2", "...all answered, off");
+    A.equal(SM({ rows: [dr] }).button.tip, "Paste 1 answer (⌘Enter): pasted into the prompt, never sent", "no pane known: the tooltip names none");
+    // Below the threshold: its answers ride the sheet (Reader copyAnswers' rule), its rows are not on the bar.
+    const sug = open("A27", { level: "optional", draft: "Keep it", updatedAt: Date.now() });
+    const mixed = SM({ rows: [a], below: [sug, open("A28", { level: "optional" })] });
+    A.deepEqual([mixed.n, mixed.done, mixed.of, mixed.bar.tip], [1, 0, 1, "0 of 1 answered"], "a suggestion's answer is pasted, the bar is the cards' and lines'");
+    const onlyBelow = SM({ rows: [], below: [sug] });
+    A.deepEqual([onlyBelow.show, onlyBelow.n, onlyBelow.bar, onlyBelow.share], [true, 1, null, 0], "no card or line, an answer below the threshold: shown, no bar");
+    A.equal(SM({ rows: [], below: [open("A28", { level: "optional" })] }).show, false, "nothing drawn and nothing to paste: no block");
+    A.equal(SM({ rows: [{ ...b, status: "resolved", __ghost: true }] }).show, false, "a row drawn only for its fade counts for nothing");
+    A.deepEqual(SM({ rows: [open("A29", { draft: "   " })] }).n, 0, "a blank draft is no answer");
+    const rj = SM({ rows: [open("A30", { status: "rejoin_pending", draft: "via the branch" })] });
+    A.deepEqual([rj.n, rj.done], [0, 1], "rejoining with a draft: ticked as the row is, not pasted (not open)");
+    A.deepEqual(SM(), { show: false, n: 0, done: 0, of: 0, share: 0, bar: null, button: { label: "Paste 0", name: "Paste 0 answers", keycap: "⌘↵", disabled: true, tip: WD.SHEET_NOTHING } }, "nothing given");
+    A.equal(WD.sheetBarWords(3, 7), "3 of 7 answered"); A.equal(WD.sheetButtonTip(2, "t9", true), "Paste 2 answers into pane t9 (⌘Enter): pasted into the prompt, never sent");
+    // As text: the block draws the model, nothing beside the button; the views.js parts are askRail's own.
+    const ps = src("panel.js"), vs = src("views.js");
+    const meth = (sig) => (ps.match(new RegExp(`^  ${sig} \\{[\\s\\S]*?^  \\}$`, "m")) ?? [""])[0];
+    const pb = meth("pasteBlock\\(out, t, s, turn, sm\\)"), bd = meth("body\\(t, st, s\\)");
+    A.ok(/const sm = sheetModel\(\{ rows: g, below: sug, paste: this\.pasteOn\(\), terminal: s\.terminal \}\);\s*if \(sm\.show\) this\.pasteBlock\(out, t, s, turn, sm\);/.test(bd),
+      "body: each turn's paste block from sheetModel, under its cards and lines (g) with its suggestions' answers (sug)");
+    A.ok(bd.indexOf("this.pasteBlock(") < bd.indexOf("this.suggestions(out, t, st, s, turn, sug)"), "...before the turn's below-threshold line");
+    A.ok(/v_flex\(\)\.id\(`sheet-\$\{turn\}`\)/.test(pb) && /`sheet:\$\{turn\}`, paste\);/.test(pb), "pasteBlock: one block, the cursor's entry sheet:<turn> (Enter pastes)");
+    A.ok(/\.when\(Boolean\(sm\.bar\), \(el\) => el\.child\(shareBar\(t, `sheet-bar-\$\{turn\}`, sm\.share, sm\.bar\?\.tip\)\)\)/.test(pb), "...the bar (views.js shareBar) when the turn has a card or a line");
+    A.ok(/primaryButton\(t, \{ \.\.\.sm\.button, id: `copy-\$\{turn\}`, icon: "paste", onClick: \(_e, cx\) => paste\(cx\) \}\)/.test(pb), "...the dialog rail's button (views.js primaryButton) with the paste icon");
+    A.ok(/if \(sm\.n > 0\) this\.copyAnswers\(s, turn, cx\);/.test(pb), "...which stages the turn's sheet through Reader copyAnswers, only with something to paste");
+    A.ok(!/L\.how|sheetHowMinW|flex_wrap|text_size/.test(pb), "...and no words of its own beside the button (the fault ROW.sheetHowMinW was for cannot recur)");
+    A.ok(!/sheetHowMinW/.test(ps) && !("sheetHowMinW" in LS.ROW), "ROW.sheetHowMinW is gone (nothing in panel.js reads it)");
+    const pk = meth("pasteKey\\(cx\\)");
+    A.ok(/try \{ mine = this\.keys\.is_focused\(\); \}/.test(pk) && /if \(!mine\) return;/.test(pk) && pk.indexOf("if (!mine) return;") < pk.indexOf("this.copyAnswers("),
+      "pasteKey: ⌘Enter pastes only while the list itself holds the keyboard");
+    A.ok(/this\.cursorTurn\(st\) \?\?/.test(pk) && /this\.copyAnswers\(s, turn, cx\);/.test(pk), "...the cursor's turn, else the newest with an answer, through copyAnswers");
+    A.ok(/else if \(c === "btw"\) this\.pasteKey\(cx\);/.test(ps) && !/PANEL_IGNORES = new Set\(\[[^\]]*"btw"/.test(ps), "the command btw (⌘Enter) is the panel's pasteKey now, no longer ignored");
+    { // cursorTurn, evaluated from the source with listing.js placeOf.
+      const ct = meth("cursorTurn\\(st\\)");
+      const K = new Function("placeOf", "isAgentAsk", `return class { ${ct} };`)(LS.placeOf, (it) => it?.direction === "agent_to_human");
+      const k = new K(), byId = { [a.id]: a, [sug.id]: sug, rq_q: q("Q9", { anchor: { sessionId: SID, turn: 12, settled: true } }), rq_old: open("A31", { level: "optional", updatedAt: Date.now() - 2 * DAY }) };
+      const st0 = { threshold: "needed", item: (id) => byId[id] ?? null };
+      for (const [cur, want] of [["group:12", 12], ["sheet:7", 7], ["sug:3", 3], ["err:4", 4], [`item:${a.id}`, 12], [`item:${sug.id}`, 12], ["item:rq_q", null], ["item:rq_old", null], ["quiet", null], ["unc", null], [null, null], ["item:gone", null]]) {
+        k.cursor = cur; A.equal(k.cursorTurn(st0), want, `cursorTurn ${cur}: ${want}`);
+      } }
+    // views.js: shareBar and primaryButton draw what askRail draws, line for line (askRail itself untouched).
+    const vm = (sig) => (vs.match(new RegExp(`^export function ${sig} \\{[\\s\\S]*?^\\}$`, "m")) ?? [""])[0];
+    const rail = vm("askRail\\(host, t, rail, primary\\)"), sb = vm("shareBar\\(t, id, share, tip\\)"), pbn = vm("primaryButton\\(t, p\\)");
+    A.ok(rail && sb && pbn, "views.js askRail, shareBar, primaryButton");
+    A.ok(sb.includes(".flex_none().w_full().h(4).rounded(2).bg(t.raised).overflow_hidden()") && rail.includes(".flex_none().w_full().h(4).rounded(2).bg(t.raised).overflow_hidden()")
+      && sb.includes('.role("progress_indicator").accessibility_label(') && sb.includes(".h(4).rounded(2).bg(t.done).w(`${pct}%`)") && rail.includes(".h(4).rounded(2).bg(t.done).w(`${pct}%`)"),
+      "shareBar: the rail's bar (4 px, the raised track, the done fill, a progress indicator named by its words)");
+    for (const line of [".flex_none().w_full().h(t.ts(30)).px(10).gap(6).items_center().justify_center().rounded(6)", ".bg(t.solid).text_color(t.solid_foreground).text_size(t.ts(13)).font_semibold()",
+      '.role("button").accessibility_label(String(p.name ?? p.label)).when(Boolean(p.tip), (el) => el.tooltip(p.tip))', ".when(off, (el) => el.opacity(0.5))",
+      ".when(!off, (el) => el.cursor_pointer().hover((x) => x.opacity(0.88)).on_click((e, cx) => { cx.stop_propagation(); p.onClick(e, cx); }))",
+      ".when(Boolean(p.icon), (el) => el.child(icon(p.icon)))", ".child(div().flex_none().child(p.label))",
+      ".when(Boolean(p.keycap), (el) => el.child(div().flex_none().h(t.ts(16)).px(4).flex().items_center().rounded(4).border_1()", '.border_color(withAlpha(t.solid_foreground, "59")).text_size(t.ts(10.5)).font_medium().child(p.keycap))']) {
+      A.ok(rail.includes(line) && pbn.includes(line), `primaryButton draws as askRail's button: ${line.slice(0, 60)}…`);
+    }
+    // The threshold menu left the panel (chartr P-0013): the settings dialog's Threshold row is the one place. The lane
+    // head draws no menu; menu:threshold opens Settings; menu:off has nothing to close; threshold:<level> stays a
+    // script's way to write it; the below-threshold line's tooltip points at Settings.
+    A.ok(!/thresholdMenu|menuButton|this\.dd\b|ddFocus|ddShut|Popup/.test(ps), "panel.js: no threshold menu, no menu of its own, no Popup");
+    A.ok(/"ASKED OF YOU", asks\.filter\(\(it\) => st\.counts\(it\)\)\.length, asksOpen, togAsks,\n\s*pend !== null \? `extracting turn \$\{pend\}` : null, s\.state === "working" \? "agent working" : null, null,/.test(bd),
+      "the ASKED OF YOU head: no control before its count");
+    A.ok(/else if \(c === "menu:threshold"\) this\.openSettings\(this\.demo, cx\);/.test(ps), "menu:threshold opens the settings dialog");
+    A.ok(/else if \(c === "menu:off"\) \{ \/\* no menu in the panel \*\/ \}/.test(ps), "menu:off: nothing to close");
+    A.ok(/else if \(c\.startsWith\("threshold:"\)\) \{ const lv = c\.slice\("threshold:"\.length\); if \(LEVELS\.includes\(lv\)\) this\.setThreshold\(lv, cx\);/.test(ps), "threshold:<level> still writes config.json (scripts)");
+    A.ok(/set in Settings\): kept, not counted on the chip/.test(ps) && !/set on the ASKED OF YOU head/.test(ps), "the below-threshold line's tooltip: set in Settings"); }
 
   // ── entryKey ─────────────────────────────────────────────────────────────
   A.equal(LS.entryKey("ask", "rq_1"), "item:rq_1"); A.equal(LS.entryKey("question", "rq_1"), "item:rq_1"); A.equal(LS.entryKey("item", "rq_1"), "item:rq_1");
@@ -595,29 +684,90 @@ try {
     A.equal(WD.dismissedByWords("lapse"), "not confirmed"); A.equal(WD.dismissedByWords("clear"), "cleared"); A.equal(WD.dismissedByWords(undefined), null);
     A.equal(WD.unconfirmedLineWords(3), "unconfirmed (3)");
     A.equal(WD.UNCONFIRMED_TIP, "Read by the extractor in the agent's prose, not declared: not counted. Promote makes one an open ask; the rest close as not confirmed when the next turn ends.");
-    // The panel, as text: the fold at the bottom of ASKED OF YOU (after the turn groups and the empty line), its
-    // key, its tooltip, its per-session state closed by default, its command; classOf's "unc" and the light.
+    // The panel, as text: the fold behind the quiet line at the bottom of ASKED OF YOU (chartr P-0013: after the turn
+    // groups and the empty line, the first fold behind the quiet line), its key, its tooltip, its per-session state
+    // closed by default, its command; classOf's "unc" and the light.
     const ps = src("panel.js");
     const methodOf = (sig) => (ps.match(new RegExp(`^  ${sig} \\{[\\s\\S]*?^  \\}$`, "m")) ?? [""])[0];
     const bd = methodOf("body\\(t, st, s\\)"), uf = methodOf("unconfirmedFold\\(out, t, st, s, list\\)"), co = methodOf("classOf\\(st, it, now\\)"), ob = methodOf("observe\\(st, shown, fallback, cx\\)");
-    A.ok(bd.indexOf("const unc = candidatesOf(items);") > bd.indexOf('"Nothing asked of you in this session."') && bd.indexOf("if (unc.length) this.unconfirmedFold(out, t, st, s, unc);") > 0
-      && bd.indexOf("this.unconfirmedFold(") < bd.indexOf('["older", "OLDER THAN A DAY"'), "body: the fold after the turn groups, inside ASKED OF YOU, before the footer folds; only when there are candidates");
-    // Asks.md 7.1 (commit 7): every place is placeOf's; body, classOf and the footer hold no age rule of their own.
+    const ql = methodOf("quietLines\\(out, t, st, s, items, at\\)");
+    A.ok(bd.indexOf("this.quietLines(out, t, st, s, items, at);") > bd.indexOf('"Nothing asked of you in this session."') && bd.indexOf("this.quietLines(") > bd.lastIndexOf("if (asksOpen) {")
+      && /\n    \}\n[^\n]*\n[^\n]*\n    this\.quietLines\(out, t, st, s, items, at\);\n    return out;/.test(bd), "body: the quiet line after the turn groups and the empty line, outside the asks lane's fold (drawn whether it is open or not, as the footer was), last");
+    A.ok(!/candidatesOf\(|this\.unconfirmedFold\(|"OLDER THAN A DAY"|this\.archivedLines\(/.test(bd), "body: no fold of its own any more (all behind the quiet line)");
+    A.ok(ql.indexOf("if (!open) return;") > 0 && ql.indexOf("const unc = candidatesOf(items);") > ql.indexOf("if (!open) return;") && ql.indexOf("if (unc.length) this.unconfirmedFold(out, t, st, s, unc);") > 0
+      && ql.indexOf("this.unconfirmedFold(") < ql.indexOf('["older", placed("older")]'), "quietLines: open, the candidates' line first (only when there are candidates), then the footer's folds");
+    // Asks.md 7.1 (commit 7): every place is placeOf's; body, classOf and the quiet line hold no age rule of their own.
     A.ok(/const at = \{ threshold: st\.threshold, now \}, placed = \(p\) => \(it\) => placeOf\(it, at\) === p;/.test(bd)
       && /const asks = items\.filter\(placed\("asks"\)\);/.test(bd) && /const mine = items\.filter\(placed\("mine"\)\);/.test(bd),
       "body: the asks lane and YOUR QUESTIONS are placeOf's asks and mine (no candidate, no old suggestion)");
-    A.ok(/\["older", "OLDER THAN A DAY", placed\("older"\)\],\s*\["deferred", "DEFERRED", placed\("deferred"\)\],\s*\["closed", "CLOSED", placed\("closed"\)\],/.test(bd), "body: the folds pick by placeOf, title and key unchanged");
+    A.ok(/placed = \(p\) => \(it\) => placeOf\(it, at\) === p;/.test(ql) && /const q = quietOf\(items, \{ \.\.\.at, archived: arch\.n \}\);/.test(ql)
+      && /\["older", placed\("older"\)\],\s*\["deferred", placed\("deferred"\)\],\s*\["closed", placed\("closed"\)\],/.test(ql), "quietLines: its counts (listing.js quietOf) and its folds pick by placeOf, keys unchanged");
+    A.ok(/this\.put\(out, h_flex\(\)\.id\("quiet-line"\)/.test(ql) && /, "quiet", \(\) => tog\(\)\);/.test(ql) && /\.role\("button"\)\.accessibility_label\(q\.words\)\.tooltip\(QUIET_TIP\)/.test(ql)
+      && /\.border_t\(1\)\.border_color\(t\.border\)/.test(ql) && /svg\(ICON\(open \? "chevron-down" : "chevron-right"\)\)\.size\(16\)/.test(ql) && /if \(!q\.any\) return;/.test(ql),
+      "quietLines: one line (a 1 px line above, its words, a chevron at its right), the cursor key quiet (Enter toggles it), its name its words; none with nothing behind it");
+    A.ok(/this\.put\(out, h_flex\(\)\.id\(`fold-\$\{key\}`\)/.test(ql) && /`fold:\$\{key\}`, \(\) => togF\(\)\);/.test(ql) && /quietFoldWords\(key, list\.length\)/.test(ql) && /\.tooltip\(QUIET_FOLD_TIPS\[key\]\)/.test(ql)
+      && /if \(!list\.length && !\(key === "closed" && arch\.n\)\) continue;/.test(ql) && /const fold = this\.foldOpen\(key, st, s\), togF = \(\) => this\.toggleFold\(key, st, s\);/.test(ql),
+      "...open, a fold line per part that holds something (CLOSED while the archive holds rows), each an entry fold:<key>, as the person left it (foldOpen, toggleFold)");
+    A.ok(/if \(key === "closed"\) this\.archivedLines\(out, t, st, s\);/.test(ql) && /for \(const it of list\) this\.rowEntry\(out, t, st, s, "item", it\);/.test(ql), "...each with today's rows, CLOSED with its archived line");
+    A.ok(/const open = this\.quietShown\(st, s\), f = open \? null : this\.fxOf\(`unc:\$\{sid\}`\);/.test(ql) && /this\.glow\("quiet-glow"/.test(ql), "...closed, it takes the candidates' light (unc:<session>)");
     A.ok(/this\.put\(out, h_flex\(\)\.id\("unc-line"\)/.test(uf) && /\.tooltip\(UNCONFIRMED_TIP\)/.test(uf) && /, "unc", \(\) => tog\(\)\);/.test(uf), "unconfirmedFold: one line, its tooltip, the cursor key unc (Enter toggles it)");
     A.ok(/const sid = s\.sessionId, open = this\.uncOpen\.has\(sid\);/.test(uf) && /if \(open\) for \(const it of list\) this\.rowEntry\(out, t, st, s, "item", it\);/.test(uf), "...per session, its rows only when open");
     A.ok(/this\.fxOf\(`unc:\$\{sid\}`\)/.test(uf) && /unconfirmedLineWords\(list\.length\)/.test(uf), "...lit by unc:<session>, saying unconfirmed (N)");
     A.ok(/^    this\.uncOpen = new Set\(\);/m.test(ps), "closed by default: an empty set");
-    A.ok(/else if \(c === "unconfirmed"\) \{/.test(ps), "the panel command `unconfirmed`");
+    A.ok(/else if \(c === "unconfirmed"\) \{/.test(ps) && /else \{ this\.uncOpen\.add\(sid\); this\.openQuiet\(st, st\.d\.sessions\[sid\]\); \}/.test(ps), "the panel command `unconfirmed`; opening the line opens the quiet line it sits behind");
+    A.ok(/else \{ this\.folds\.closed = true; this\.openQuiet\(st, st\.d\.sessions\[sid\]\);/.test(ps), "the command `archived`: CLOSED open, and the quiet line");
+    A.ok(/else if \(c === "quiet"\) \{/.test(ps) && /else this\.toggleQuiet\(st, st\.d\.sessions\[sid\]\);/.test(ps), "the command `quiet`: the quiet line, as its click");
+    A.ok(/^    this\.quiet = false;$/m.test(ps) && /^    this\.quietShut = new Set\(\);/m.test(ps), "the quiet line closed by default (every session), none shut");
+    A.ok(!/footer\(t, st, s\)|this\.footer\(/.test(ps), "no footer: the quiet line stands in its place");
+    const place = (it) => LS.placeOf(it, { threshold: "needed", now: NOW });
     A.ok(/const place = placeOf\(it, \{ threshold: st\.threshold, now \}\);/.test(co) && /if \(place === "unconfirmed"\) return "unc";/.test(co) && /if \(place === "older"\) return "stale";/.test(co)
       && co.indexOf('return "unc"') < co.indexOf('return "stale"'), "classOf: unc and stale from placeOf");
     A.ok(/else if \(n\.c === "unc" && !p\) \{\s*\/\/[^\n]*\n[^\n]*\n\s*this\.fx\.set\(`unc:\$\{n\.sid\}`, \{ kind: "sug"/.test(ob), "observe: a new candidate lights its line once, as a suggestion's");
-    const fo = methodOf("footer\\(t, st, s\\)");
-    A.ok(/for \(const it of items\) \{ const p = placeOf\(it, at\); if \(p in counts\) counts\[p\]\+\+; \}/.test(fo), "the footer's counts are placeOf's (no candidate, no counted ask in older)");
-    for (const [name, text] of [["body", bd], ["classOf", co], ["footer", fo]]) A.ok(!/now - \(?[\w.?]*updatedAt|> DAY\b|86400/.test(text), `panel.js ${name}: no age rule of its own`);
+    const qo = (src("listing.js").match(/^export function quietOf\([\s\S]*?^\}$/m) ?? [""])[0];
+    A.ok(/const p = placeOf\(it, \{ threshold, now \}\); if \(p in counts && p !== "archived"\) counts\[p\]\+\+;/.test(qo), "the quiet line's counts are placeOf's (no counted ask in older)");
+    for (const [name, text] of [["body", bd], ["classOf", co], ["quietLines", ql], ["listing.js quietOf", qo]]) A.ok(!/now - \(?[\w.?]*updatedAt|> DAY\b|86400/.test(text), `${name}: no age rule of its own`);
+    { // quietOf at each part empty and not empty (listing.js), and the words.
+      const Q = (its, o = {}) => LS.quietOf(its, { threshold: "needed", now: NOW, ...o });
+      const old = NOW - 2 * DAY;
+      const parts = [cand("A40"), ask("A41", { level: "optional", updatedAt: old }), q("Q40", { updatedAt: old }), ask("A42", { status: "deferred", updatedAt: NOW }),
+        ask("A43", { status: "resolved", updatedAt: NOW }), lapsed("A44"), ask("A45", { updatedAt: old }), ask("A46", { level: "optional", updatedAt: NOW })];
+      A.deepEqual(parts.map(place), ["unconfirmed", "older", "older", "deferred", "closed", "closed", "asks", "asks"], "the fixture's places");
+      const full = Q(parts, { archived: 5 });
+      A.deepEqual(full.counts, { unconfirmed: 1, older: 2, deferred: 1, closed: 2, archived: 5 }, "every part: the candidate, OLDER THAN A DAY (an old suggestion, an old question), deferred, closed (a lapsed one too), archived; not a counted ask however old, nor a fresh suggestion");
+      A.equal(full.any, true); A.equal(full.words, "1 unconfirmed · 2 older than a day · 1 deferred · 2 closed · 5 archived", "the line's words: each part with its count, in the folds' order");
+      for (const [key, its, o, words] of [
+        ["unconfirmed", [cand("A40")], {}, "1 unconfirmed"], ["older", [ask("A41", { level: "optional", updatedAt: old })], {}, "1 older than a day"],
+        ["deferred", [ask("A42", { status: "deferred", updatedAt: NOW })], {}, "1 deferred"], ["closed", [ask("A43", { status: "resolved", updatedAt: NOW }), lapsed("A44")], {}, "2 closed"],
+        ["archived", [], { archived: 4 }, "4 archived"]]) {
+        const r = Q(its, o);
+        A.equal(r.words, words, `${key} alone: "${words}"`); A.equal(r.any, true);
+        A.deepEqual(Object.entries(r.counts).filter(([k, n]) => k !== key && n).length, 0, `...the other parts empty (${key})`);
+      }
+      const empty = Q([ask("A45", { updatedAt: old }), ask("A46", { level: "optional", updatedAt: NOW }), q("Q41", { updatedAt: NOW })]);
+      A.deepEqual([empty.any, empty.words], [false, ""], "nothing quiet (a counted ask, a fresh suggestion, a fresh question): no line");
+      A.deepEqual(Q([ask("A47", { level: "needed", updatedAt: old })], { threshold: "blocking" }).counts.older, 1, "a needed ask two days old below a blocking threshold: OLDER THAN A DAY");
+      A.equal(Q(null).any, false); A.equal(Q([], { archived: -3 }).counts.archived, 0, "a count that is no count: 0");
+      A.equal(WD.quietLineWords({}), ""); A.equal(WD.quietLineWords({ closed: 3, unconfirmed: 1 }), "1 unconfirmed · 3 closed", "the board's example");
+      A.equal(WD.quietLineWords({ closed: "x", older: 2.7, deferred: -1 }), "2 older than a day", "...counts read as whole numbers, nothing for a bad one");
+      A.deepEqual([WD.quietFoldWords("older", 2), WD.quietFoldWords("deferred", 1), WD.quietFoldWords("closed", 0), WD.quietFoldWords("unconfirmed", 3)],
+        ["older than a day (2)", "deferred (1)", "closed (0)", "unconfirmed (3)"], "a fold line's words; unconfirmed reads as unconfirmedLineWords");
+      A.equal(WD.quietFoldWords("unconfirmed", 3), WD.unconfirmedLineWords(3));
+      A.ok(Object.keys(WD.QUIET_FOLD_TIPS).join() === "older,deferred,closed" && Object.values(WD.QUIET_FOLD_TIPS).every((s) => s.length > 20), "each fold line's tooltip");
+      A.ok(WD.QUIET_TIP.length > 40, "the quiet line's tooltip"); }
+    { // quietShown, toggleQuiet, openQuiet, evaluated from the source with olderAuto as a stub: the person's choice for
+      // every session; a session whose OLDER THAN A DAY opens on its own (cold, or back within a day) has its quiet
+      // line open on its own too, unless shut for that session.
+      const src3 = ["quietShown\\(st, s\\)", "toggleQuiet\\(st, s\\)", "openQuiet\\(st, s\\)"].map(methodOf);
+      A.ok(src3.every(Boolean), "panel.js quietShown, toggleQuiet, openQuiet");
+      const K = new Function(`return class { constructor() { this.quiet = false; this.quietShut = new Set(); this.auto = new Set(); }\n  olderAuto(st, s) { return this.auto.has(s.sessionId); }\n${src3.join("\n")}\n};`)();
+      const k = new K(), sa = { sessionId: "warm" }, sb = { sessionId: "cold" };
+      A.equal(k.quietShown(null, sa), false, "closed by default");
+      k.toggleQuiet(null, sa); A.equal(k.quietShown(null, sa), true, "a click opens it"); A.equal(k.quietShown(null, { sessionId: "other" }), true, "...for every session (as the footer's folds)");
+      k.toggleQuiet(null, sa); A.equal(k.quietShown(null, sa), false, "...and closes it");
+      k.auto.add("cold"); A.equal(k.quietShown(null, sb), true, "a cold session's: open on its own");
+      k.toggleQuiet(null, sb); A.equal(k.quietShown(null, sb), false, "...a click shuts it for that session"); A.equal(k.quiet, false, "...the person's own choice untouched");
+      k.openQuiet(null, sb); A.equal(k.quietShown(null, sb), true, "openQuiet (unconfirmed, archived) opens it again");
+      k.openQuiet(null, sa); A.equal(k.quietShown(null, sa), true, "...and a warm session's"); A.equal(k.quiet, true); }
     A.ok(!/^const DAY\b/m.test(ps), "panel.js keeps no DAY constant (olderAuto's day after a thaw is its own, unchanged)");
     const lo = (src("listing.js").match(/^export function laneOf\([\s\S]*?^\}$/m) ?? [""])[0];
     A.ok(lo.includes("placeOf(x, at)") && !/it\.updatedAt \?\? 0\) > DAY|stale/.test(lo), "listing.js laneOf: placeOf, no age rule of its own");
@@ -892,7 +1042,7 @@ try {
     } else sheetNote = "; the layout-blocks.json width check skipped (not in the repo)";
   }
 
-  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, choicesOf, the asks in a turn's group (card, line, tick, segments, words; askRow as text, the card's cut evaluated), the row's widths at 280 px, entryKey, moveCursor, keepPlace, placeOf (the lanes' one age rule, Asks.md 7.1); laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
+  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, choicesOf, the asks in a turn's group (card, line, tick, segments, words; askRow as text, the card's cut evaluated), the row's widths at 280 px, the turn's paste block (sheetModel at none, some and all answered, paste on and off; pasteBlock, pasteKey and cursorTurn; shareBar and primaryButton as askRail's), the threshold menu gone, entryKey, moveCursor, keepPlace, placeOf (the lanes' one age rule, Asks.md 7.1); laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the quiet line (quietOf at each part empty and not, its words, quietLines as text, quietShown evaluated); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
 } finally {
   if (own) fs.rmSync(dir, { recursive: true, force: true });
 }

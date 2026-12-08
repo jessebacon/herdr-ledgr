@@ -2049,3 +2049,130 @@ Nothing is seen drawn: the card's outline at 40 %, the cut at two lines (whether
 "…" falls), the tick's colour in the owner's theme (the check's theme gave `done` a blue), the segments' track against
 a hovered row, Done appearing without moving anything, the tooltips and VoiceOver's reading, and how a card sits
 beside the turn's sheet line, which is the next piece's.
+
+## 27. The turn's paste block and one line for the quiet folds (2026-12-08, chartr P-0013; branch `p-0013-paste-line`)
+
+A turn's asks end with a thin bar and the dialog rail's own Paste button, nothing beside it; everything quiet (the
+candidates, OLDER THAN A DAY, DEFERRED, CLOSED and its archive) is behind one closed line at the bottom of ASKED OF
+YOU, in place of the footer; the threshold menu left the panel for the settings dialog. The spec as built:
+`docs/design/Detail.md` 12. Built against the brief `chartr/B-01/P-0013/brief.md`; nothing of it is seen drawn.
+
+### 27.1 Where it lives
+
+- `listing.js`: `sheetModel({rows, below, paste, terminal})` (the block's bar and button), `quietOf(items, {threshold,
+  now, archived})` (the quiet line's counts and words, by placeOf), and `ticked`, the tick's rule, which `rowModel`
+  now reads too, so the bar and the ticks cannot drift apart. `ROW.sheetHowMinW` is gone.
+- `words.js`, after the list's own words (`checklistBarWords`): `sheetBarWords`, `sheetButtonTip`, `SHEET_NOTHING`,
+  `QUIET_PARTS`, `quietLineWords`, `quietFoldWords`, `QUIET_TIP`, `QUIET_FOLD_TIPS`. `sheetButtonTip` reads
+  `stageLabels` and `FRAME_KEYS.paste` at call time; the button's label and keycap are the dialog's own
+  (`primaryPasteWords`, `PRIMARY_KEYCAP`), read through `sheetModel`.
+- `views.js`, after `askRail`, which is unchanged: `shareBar(t, id, share, tip)` and `primaryButton(t, p)`, askRail's
+  bar and primary button as parts of their own, the same code (test_list.mjs holds them line for line).
+- `panel.js`: `pasteBlock`, `pasteKey`, `cursorTurn`, `quietLines`, `quietShown`, `toggleQuiet`, `openQuiet`,
+  `archivedNow` (the archived count and rows as known, read nothing; `archivedLines` reads it too); `this.quiet` and
+  `this.quietShut`; the commands `quiet` and `btw`; `unconfirmed` and `archived` open the quiet line; `menu:threshold`
+  opens Settings; `footer`, `thresholdMenu`, `menuButton`, `this.dd`, `ddShut`, `ddFocus` and the `Popup` import are
+  gone.
+- `detail.js`, `detailing.js` and `askRail` are untouched (another builder's this round).
+
+### 27.2 UI methods
+
+None new to the mod. Every method `pasteBlock`, `quietLines`, `shareBar` and `primaryButton` call was already called
+in it on main (`askRail` calls each of the block's, `w` with a percent string included; `border_t`, `mt`, `relative`,
+`role` and `accessibility_label` are the footer's, the sug line's and `askRow`'s). The panel's drawing in
+`test_detail.mjs` refuses a method gpui-kit.d.ts does not name, and `herdr-app check` built each (27.4).
+
+### 27.3 Decisions (the brief left them open, or the code made them)
+
+- Where the quiet line sits. The board pins it at the panel's bottom; the brief says "at the bottom of ASKED OF YOU".
+  It is the last line of the list, after the lane, drawn whether the lane is open or folded (as the footer was, so
+  closed items stay reachable with the lane folded): its folds then open under it, and it is an entry of the cursor,
+  which a line outside the list could not be. The cost: it scrolls with the list, where the footer stayed in view.
+- What opens. "Opened, it shows the folds the panel has today": each fold stays a fold, a line of its own closed or
+  open as the person left it (`this.folds`, `uncOpen`, `archShown` unchanged), rather than every part's rows at once,
+  which could be hundreds of candidates and closed items. So seeing CLOSED takes the quiet line once and its fold once;
+  the folds' states persist across sessions as the footer's did. The footer's three folds become cursor entries
+  (`fold:<key>`), which they were not.
+- Which parts are drawn. Only those that hold something (the board's words say only those); CLOSED also while the
+  archive holds the session's rows, since its archived line lives under it. With nothing behind it, no quiet line.
+- The archive in the words: "3 archived" is said, since those rows are behind the line too; the count is the archived
+  line's (the store's `session.archived`, or the rows read).
+- Its state: the person's, every session (`this.quiet`), as the footer's folds were. A session whose OLDER THAN A DAY
+  opens on its own (cold, or back within a day: `olderAuto`) has its quiet line open on its own too, unless shut for
+  that session (`quietShut`), or the rule that a cold session's older items show at once would be hidden behind it.
+- The commands: `unconfirmed` and `archived` also open the quiet line, so what they open shows; `quiet` is new, for
+  scripted looks. Closing the candidates' line leaves the quiet line as it is.
+- The candidates' light: while the quiet line is closed a new candidate lights the quiet line (`quiet-glow`), since
+  the "unconfirmed (N)" line it lit is not drawn then.
+- The bar's asks: the turn's cards and lines, ticked by the tick's rule (answered, or a draft that is not blank). So
+  an ask whose sheet landed counts as answered on the bar while the button no longer pastes it, and the bar never
+  disagrees with the ticks above it. The brief's "the turn's open asks" was read as the asks drawn there: counting
+  only status open would empty the bar the moment a sheet lands. Answers typed on asks below the threshold ride the
+  sheet (the button counts them) but are not on the bar. No bar when the turn has no card or line.
+- The keycap. The brief gives the button the rail's keycap; in the list ⌘Enter did nothing (`btw` was in
+  `PANEL_IGNORES`), so a keycap would have been false. `pasteKey` makes it true, guarded by the list's own focus handle
+  so the capture box's and the dialog's ⌘Enter stay theirs. It pastes the cursor's turn, else the newest with an
+  answer. A departure in that the brief did not ask for a key; it is the smallest change that keeps the keycap honest.
+- The words of the button: the dialog's own ("Paste N", ⌘↵, `primaryPasteWords`, `PRIMARY_KEYCAP`), its name the
+  whole action ("Paste 2 answers"), its tooltip what the old line's words said ("pasted into the prompt, never sent"),
+  so nothing that was on the surface is lost; off, "No answer waiting to paste: open an ask to type one or pick an
+  option", since in the list nothing is typed (the dialog says "Type an answer or pick an option first").
+- The threshold. `menu:threshold` opens Settings (the brief). `threshold:<level>` is kept as a script's way to write
+  `extract.threshold` (the build notes record it in use), through the same compare-and-swap writer as the settings
+  dialog; the brief's "one place" read as the one place a person sets it. `menu:off` closed the panel's menu and now
+  does nothing. The panel's menu code had no other user and went with it.
+- `ROW.sheetHowMinW` removed with its three checks: nothing else read it.
+- Placement inside the block: the bar and the button keep the rows' 6 px inset (as the card's note in 26.3 keeps the
+  panel's inset over the board's 12).
+
+### 27.4 Tests
+
+`node tests/test_list.mjs` 954 (was 841 at db392f9); `bash tests/test-detail.sh`: list 954, detail 2319, settings 959,
+links 476, clip script 38; `bash tests/test-seams.sh` 240, unchanged (section i: every counted ask drawn as
+`row-<id>`, the lane's count, the chip and `open_asks` agree, at needed and blocking); `node tests/test_corpus.mjs`: 53
+cases at 15, 53 passing; `python3 -I -B tests/test_no_keystrokes.py` 1200, unchanged; `herdr-app check` of the mod from
+the worktree passes, and so do two scratch copies (outside the repository and Herdr's home) with `FORCE_DEMO` on: one
+as shipped (the quiet line closed, turn 17's block at some answered: "2 of 9 answered", "Paste 1", on), one with the
+quiet line, its folds, the candidates' line and the archived rows open and A5's draft and A7's sent answer taken out
+of the fixture (none answered: "0 of 9 answered", "Paste 0", off, half opacity, no click); each `--print-spec` holds
+the block's bar, button and keycap and the quiet line's words and folds as 12 describes.
+
+New checks in `test_list.mjs`: `sheetModel` at some, none, all, and all answered and sent, with paste into the prompt
+on and off, no pane, a suggestion's answer, only answers below the threshold, a ghost row, a blank draft, rejoining,
+nothing given; the bar against the rows' ticks; the words; `pasteBlock`, `pasteKey` and the `btw` command as text;
+`cursorTurn` evaluated from the source; `shareBar` and `primaryButton` line for line as askRail's; the threshold menu
+gone (no menu code, the head's extra null, `menu:threshold` opens Settings, `menu:off` nothing, `threshold:` kept, the
+tooltip); `quietOf` with every part and each alone, nothing, a needed ask below a blocking threshold, bad counts; the
+words; `quietLines` as text; `quietShown`, `toggleQuiet` and `openQuiet` evaluated from the source. New checks in
+`test_detail.mjs` (the panel drawn through its recording stub): the quiet line closed by default with no candidates'
+line, opened by a click, by Enter and by `archived`, its words, name and tooltip, a line per part in order and each an
+entry, CLOSED opened by Enter with its archived line, deferred by a click, closed again, each part emptied in turn
+and then no line at all, the light on the quiet line while it is closed; turn 17's block at some, none and all
+answered and with paste off (its words, the bar's name and tooltip against the ticks, the button's name, tooltip and
+click, the full bar), a click and ⌘Enter pasting (only with the list's keyboard, the cursor's turn, else the newest),
+no menu drawn, `menu:threshold` opening Settings.
+
+Checks changed, each because the change moves what it pinned:
+- `test_list.mjs`: `ROW` without `sheetHowMinW`; the three sheet-line checks (the row wraps, the words keep
+  `sheetHowMinW`, its range) replaced by the paste block's; the candidates' fold "after the turn groups, inside ASKED OF
+  YOU, before the footer folds" now behind the quiet line, after the turn groups; "the folds pick by placeOf, title and
+  key unchanged" now in `quietLines` (no titles); "the footer's counts are placeOf's" now `quietOf`'s; the age-rule
+  check runs over `quietLines` and `quietOf` in place of `footer`; the `unconfirmed` command check also holds that it
+  opens the quiet line.
+- `test_detail.mjs`: the candidates' demo block opens the quiet line first (the candidates' line is behind it now),
+  and draws before Enter on `unc`, since the line's entry exists only once the quiet line has been drawn open; the A3
+  block's "older than a day (0)" in the footer is now no OLDER THAN A DAY line behind the open quiet line; the archive
+  blocks' `mkPanel` and demo panel open the quiet line with CLOSED; the cold session's "OLDER THAN A DAY (2)" (a
+  section title the footer's open fold drew) and "older than a day (2) ▾" (the footer's text) are now the fold line's
+  "older than a day (2)" with its rows drawn and the quiet line open on its own.
+
+### 27.5 Not verified
+
+Nothing is seen drawn: the block's spacing under a card or a line, the bar's 4 px against the raised track in the
+owner's theme, the button's keycap on the solid colour, the quiet line's 1 px line and chevron, how the open folds
+read under it, and VoiceOver's reading of any of it. Not tried: whether ⌘Enter reaches the panel while its list holds
+the keyboard (the `mod:ledgr` section is assumed active for the panel as for the dialog). Stale words outside this
+piece's files, left for the lead: `main.js`'s command list (`menu:threshold`, `menu:off`, `threshold:`),
+`settings.js`'s and `reader.js`'s headers ("the panel's threshold menu"), `writer.js` 728 ("the threshold menu"),
+README.md (55, 120: "Paste N answers in the list" and "Paste on its row", 158: "also on the lane head's menu"),
+RECIPE.md (66-67: the menu's words), and Detail.md 1.10's table (`menu:threshold`, `menu:off` as "panel, unchanged").
