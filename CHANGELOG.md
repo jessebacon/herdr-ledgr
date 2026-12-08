@@ -4,7 +4,31 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The list for orienting: a card for what blocks you, one line for the rest (2026-12-08)
+### The ask's body: the explanation, the quote line and the answer field (2026-12-08)
+
+- 5bc71fb (merged as 4fd6179; `chartr/B-01/P-0006`, `docs/design/Detail.md` 10, `BUILD-NOTES-detail.md` 25): inside the
+  frame an ask's body carries no section label. From the top: the ask's text whole, only when the title is cut; an
+  archived record's or a candidate's words; the explanation (the summary, whole); the quote in one line, cut with an
+  ellipsis, which opens the whole reply under it with the passage marked and, there, around and whole, Go to anchor or
+  Resume, and the three Copy chips; the body `bodyOf` names; the answer field; the result lines and the questions'
+  rows. Gone with the labels: the foot line (its facts are in the tile's tooltip; the hash is on no surface) and the
+  hint under the box (its words are tooltips).
+- The answer field is today's box with its wiring untouched (the draft, the cut, cmd-Enter, the three image routes):
+  one raised frame with the placeholder "Add to your answer", the attach control and Paste answer as icons inside it,
+  one row high (three for a free ask) growing to eight (`set_auto_grow`, `detailing.js` `fieldRows`). The two-column
+  fitting (`noteFit`, `fitAnswer`, `answerFrame` and the rest) is removed, and `askSize` is estimated again for the
+  shorter body: most asks open at the 430 px floor.
+- New files `body-choice.js` and `body-checklist.js`, one function each, drawn through `bodyOf`: for now the old option
+  chips, and the checklist's lines numbered and whole. The cards and the rows with fields replace them.
+- The merge met the list's piece in `Detail.md` and `BUILD-NOTES-detail.md` only (both had appended a section); both
+  are kept, 10 and 11, 25 and 26.
+- The builder's runs: detail 2,353 checks (2,242), no keystrokes 1,220 (1,200: two more files under the per-file
+  rules), `herdr-app check` of the mod and of twelve scratch copies of the dialog on a free ask, one with options, one
+  with a checklist, a candidate, an archived one and a yes or no, the reply closed and open. The lead's run on the
+  merged tree, with the list's rows in it: hooks 303, store 2,417, writer 1,226, no keystrokes 1,220, nav 364, list
+  841, detail 2,353, settings 965, seams 240, MCP 363, the corpus 53 of 53 at 15. Not seen drawn.
+
+### 4a1ecfe: the list for orienting: a card for what blocks you, one line for the rest
 
 - db392f9 (`chartr/B-01/P-0011`, `docs/design/Detail.md` 11, `BUILD-NOTES-detail.md` 26), built to the board the owner
   leaned to. An open ask in ASKED OF YOU says what is asked and nothing else. One that blocks is a card (raised, a thin
