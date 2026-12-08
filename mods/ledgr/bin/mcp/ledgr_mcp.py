@@ -63,7 +63,9 @@ for a repeat_of that names no recorded ask, and an item whose text opens with an
 summary opens with a label or an id, `text_hints` and one note each, never a refusal (Asks.md 14); a turn with more
 than MANY_ASKS open declared asks, `turn_hints: ["many_asks"]` and one note (Asks.md 15); an option may be
 {label, leads_to} (Asks.md 16): the event's ask keeps the labels as `options` and carries `leads_to` beside them,
-and a malformed option is dropped with a note, never the item; open_asks lists
+and a malformed option is dropped with a note, never the item; an item may carry `checklist`, its lines (Asks.md
+17): 2 to 8, one line each, a single line dropped with a note, an empty list taking the item's away, the row's
+`checklist` the number of lines; open_asks lists
 the open rows (counted first, at most MAX_LIST) with their state, the unconfirmed ones and the ones closed in the
 last 7 days, with `totals`.
 Below the threshold (docs/design/Asks.md 13): with config.json extract.belowThreshold "drop", an item of a
@@ -223,6 +225,13 @@ ITEM_SCHEMA = {
                     "description": "Only when there is a choice. Each option is its label, or {label, leads_to} with "
                                    "one line on what choosing it leads to, so the summary need not say it."},
         "recommended": {"type": "string", "description": "The label of the option you recommend, if any."},
+        # Asks.md 17: no minItems, maxItems or maxLength: ledgr drops a single line and cuts a long list or line, with
+        # a note, so a client that checks the schema must not refuse one.
+        "checklist": {"type": "array", "items": {"type": "string"},
+                      "description": "Only when the ask holds several related needs: one short line per need, in "
+                                     f"order, unnumbered ({A.MIN_CHECKLIST} to {A.MAX_CHECKLIST}, each cut at "
+                                     f"{A.MAX_CHECKLIST_LINE} characters). The summary says what they are for and "
+                                     "need not repeat them. An empty list removes the item's checklist."},
         "repeat_of": {"type": "string", "description": "The handle (A7) of a recorded ask this item revises (an open "
                                                        "one), confirms (an unconfirmed one) or raises again (a closed "
                                                        "one)."},
@@ -251,7 +260,7 @@ TOOLS = [
             "not take it or declare it, a line of prose at most), never work you could do yourself, never a "
             "request to look up, verify or summarise what you can, and never a wait on your own subagents, "
             "tools, builds or tests, even when you write \"I need\". One ask per decision or hand-over: put related "
-            "needs into one item, with a numbered checklist in its summary. text: one line. summary: required on every "
+            "needs into one item, one line each in its checklist. text: one line. summary: required on every "
             "item, so it "
             "stands on its own (a call missing one records nothing). quote: the sentence of your "
             "reply it comes from, verbatim. options: only for a choice. Call it when the reply's work is done; "
@@ -783,7 +792,7 @@ HINT_WORDS = {
 # nothing itself.
 MANY_ASKS = 3
 MANY_ASKS_NOTE = ("This turn holds {n} open asks. Where several belong to one decision, one job or one release, make them "
-                  "one ask with a numbered checklist in its summary: revise one with repeat_of and withdraw the others "
+                  "one ask with one line each in its checklist: revise one with repeat_of and withdraw the others "
                   "with resolve_asks")
 
 
@@ -908,6 +917,10 @@ def effect_tail(r, threshold):
         tail = ""
     if r.get("suggestion"):
         tail += f" [below the {threshold} threshold: kept as a suggestion, not counted]"
+    # Asks.md 17: the lines the declaration's checklist holds (none: an empty list, which takes an item's away).
+    n = r.get("checklist")
+    if isinstance(n, int) and not isinstance(n, bool):
+        tail += f" [checklist: {n} lines]" if n else " [checklist: none]"
     return tail
 
 
@@ -1381,7 +1394,8 @@ class Server:
                 continue
             rej, opt_notes = [], []
             # Asks.md 16: an option may be {label, leads_to}; one that is malformed is dropped with a note, never the item.
-            v = A.validate([it], prose, "tool", known, rejected=rej, leads=True, notes=opt_notes)
+            # Asks.md 17: so is a checklist's line, and a checklist of one line.
+            v = A.validate([it], prose, "tool", known, rejected=rej, leads=True, notes=opt_notes, checklist=True)
             if not v:
                 why = re.sub(r"^ask \d+: ", "", rej[0]) if rej else "invalid"
                 if "level" in why:
@@ -1552,6 +1566,9 @@ class Server:
                 row["closed"] = x["closed"]
             if "repeat_result" in x:
                 row["repeat_result"] = x["repeat_result"]
+            # Asks.md 17: the declaration's checklist, as its number of lines (0: it took the item's away).
+            if isinstance(a.get("checklist"), list):
+                row["checklist"] = len(a["checklist"])
             # Asks.md 14: recorded as declared, and nudged when the text or the summary does not lead with the request.
             hints = text_hints(C.squash(items[n - 1]["text"]), a.get("summary"))
             if hints:

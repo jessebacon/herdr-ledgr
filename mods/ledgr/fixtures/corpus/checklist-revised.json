@@ -1,0 +1,235 @@
+{
+ "v": 1,
+ "name": "checklist-revised",
+ "about": "Asks.md 17: a checklist follows the agent's declarations. An ask declared with three lines keeps them through the Stop. The next turn revises it (repeat_of) with a new summary and no checklist: the lines stay. A second call of that turn brings four lines: they replace the three, and the Stop carries them through. A later revise with an empty list, the person having settled all but one line, takes the checklist away.",
+ "green_from": 15,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Get the spring menu ready to launch."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send what the spring menu launch still needs from you",
+     "summary": "Answer each line; the launch waits on all of them.",
+     "checklist": [
+      "The payment provider's live key",
+      "The address the launch emails reply to",
+      "The launch date"
+     ]
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "new",
+      "checklist": 3
+     }
+    ],
+    "notes": [],
+    "pointer": "ledgr: 1 item for you"
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The spring menu is built on staging; the launch waits on you.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A3",
+      "state": "open",
+      "checklist": [
+       "The payment provider's live key",
+       "The address the launch emails reply to",
+       "The launch date"
+      ],
+      "turn": 5
+     }
+    ]
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "The banner needs a yes from me too, add it."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A3",
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send what the spring menu launch still needs from you",
+     "summary": "Answer each line; the launch waits on all of them, the banner included."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "revised"
+     }
+    ],
+    "notes": []
+   }
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A3",
+      "summary": "Answer each line; the launch waits on all of them, the banner included.",
+      "checklist": [
+       "The payment provider's live key",
+       "The address the launch emails reply to",
+       "The launch date"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A3",
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send what the spring menu launch still needs from you",
+     "summary": "Answer each line; the launch waits on all of them, the banner included.",
+     "checklist": [
+      "The payment provider's live key",
+      "The address the launch emails reply to",
+      "The launch date",
+      "A yes on the banner on the staging home page, or the words you want"
+     ]
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "same_turn",
+      "checklist": 4
+     }
+    ],
+    "notes": []
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The banner is on the list for you now.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A3",
+      "state": "open",
+      "checklist": [
+       "The payment provider's live key",
+       "The address the launch emails reply to",
+       "The launch date",
+       "A yes on the banner on the staging home page, or the words you want"
+      ],
+      "turn": 6
+     }
+    ]
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "The address, the date and the banner are settled; only the key is left."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A3",
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send the payment provider's live key for the spring menu launch",
+     "summary": "Paste the live key from the payment provider's dashboard (Keys, the one named live). Checkout stays on the test key until then.",
+     "checklist": []
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "revised",
+      "checklist": 0
+     }
+    ],
+    "notes": []
+   }
+  },
+  {
+   "do": "reply",
+   "text": "Only the live key is left for the launch.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Send the payment provider's live key for the spring menu launch",
+    "summary": "Paste the live key from the payment provider's dashboard (Keys, the one named live). Checkout stays on the test key until then.",
+    "checklist": null,
+    "turn": 7,
+    "created_turn": 5
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ]
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

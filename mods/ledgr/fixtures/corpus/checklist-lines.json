@@ -1,0 +1,164 @@
+{
+ "v": 1,
+ "name": "checklist-lines",
+ "about": "Asks.md 17: four related needs toward one launch declared as one ask whose lines go in checklist, one of them spread over two lines: recorded as declared (A3), the row saying four lines, the lines squashed and kept in order, the summary saying what they are for without repeating them. A second item of the same call carries a checklist of one line: that line is the ask itself, so it is dropped with a note, never a refusal, and the item is recorded with none. The ledger holds the four lines before the Stop and after it.",
+ "green_from": 15,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Get the spring menu ready to launch and tell me what you need from me."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send what the spring menu launch still needs from you",
+     "summary": "Answer each line; the launch waits on all of them. Until then checkout stays on the test key and the launch emails reply to the old shop address.",
+     "checklist": [
+      "The payment provider's live key (its dashboard, Keys, the one named live)",
+      "The address the launch emails\n  should reply to",
+      "The launch date: the menu is ready from next Monday",
+      "A yes on the banner on the staging home page, or the words you want"
+     ]
+    },
+    {
+     "level": "needed",
+     "kind": "decide",
+     "text": "Choose the recipe the spring menu's launch email opens with",
+     "summary": "Pick the recipe the launch email opens with. I recommend the pea soup: it is the menu's cheapest dish.",
+     "options": [
+      "Pea soup",
+      "Asparagus tart"
+     ],
+     "recommended": "Pea soup",
+     "checklist": [
+      "Pick one recipe"
+     ]
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3",
+     "A4"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "new",
+      "state": "open",
+      "counted": true,
+      "checklist": 4
+     },
+     {
+      "handle": "A4",
+      "effect": "new",
+      "state": "open",
+      "counted": true
+     }
+    ],
+    "rejected": [],
+    "notes": [
+     "item 2: checklist dropped: a single line is the ask itself"
+    ],
+    "pointer": "ledgr: 2 items for you"
+   }
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A3",
+      "state": "open",
+      "checklist": [
+       "The payment provider's live key (its dashboard, Keys, the one named live)",
+       "The address the launch emails should reply to",
+       "The launch date: the menu is ready from next Monday",
+       "A yes on the banner on the staging home page, or the words you want"
+      ]
+     },
+     {
+      "handle": "A4",
+      "state": "open",
+      "checklist": null
+     }
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The spring menu is built on staging: the recipes, the banner and the launch emails. The launch waits on a few things from you, all in ledgr.\n\nledgr: 2 items for you",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Send what the spring menu launch still needs from you",
+    "summary": "Answer each line; the launch waits on all of them. Until then checkout stays on the test key and the launch emails reply to the old shop address.",
+    "checklist": [
+     "The payment provider's live key (its dashboard, Keys, the one named live)",
+     "The address the launch emails should reply to",
+     "The launch date: the menu is ready from next Monday",
+     "A yes on the banner on the staging home page, or the words you want"
+    ],
+    "turn": 5,
+    "created_turn": 5
+   },
+   {
+    "handle": "A4",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "options": [
+     "Pea soup",
+     "Asparagus tart"
+    ],
+    "recommended": "Pea soup",
+    "checklist": null,
+    "turn": 5,
+    "created_turn": 5
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3",
+    "A4"
+   ],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A3",
+    "A4"
+   ],
+   "unconfirmed": [],
+   "count": 2,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 2,
+   "b": 0
+  }
+ }
+}

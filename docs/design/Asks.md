@@ -829,6 +829,7 @@ outside `run-all.sh` until commit 7, with the count below.
 | 14 | Not planned: plain words (Section 14, after 4154f4b: the rule in both instruction files and the schema's `text` and `summary` descriptions, the extractor's prompt unchanged; `declare_asks`' `text_hints`; its cases have `green_from` 12 and it raises `at.json` to 12) | `asks-instruction-ledgr.txt`, `-both.txt`, `ledgr_mcp.py`, 2 corpus cases | `test_mcp.py`, `test-hooks.sh` | 0 of 47 | — |
 | 15 | Not planned: one ask per decision (Section 15, after 81fb33d: the rule in both instruction files and one sentence in the `declare_asks` description; `declare_asks`' `turn_hints`; its cases have `green_from` 13 and it raises `at.json` to 13) | `asks-instruction-ledgr.txt`, `-both.txt`, `ledgr_mcp.py`, 2 corpus cases | `test_mcp.py`, `test-hooks.sh` | 0 of 49 | — |
 | 16 | Not planned: an option can say what it leads to (Section 16, chartr B-01 P-0001: `{label, leads_to}` on `declare_asks`, `leads_to` beside the labels on the event, `leadsTo` on the item; its cases have `green_from` 14 and it raises `at.json` to 14) | `ledgr_asks.py`, `ledgr_mcp.py`, `ledgr_extract.py` (`tool_asks`, `snapshot_copy`), `store.js`, `config.js`, 2 corpus cases, `test_corpus.mjs` (a ledger row's `options`, `recommended`, `leads_to`) | `test_mcp.py`, `test_store.mjs` | 0 of 51 | — |
+| 17 | Not planned: a checklist as separate lines (Section 17, chartr B-01 P-0002: `checklist` on `declare_asks`, the event and the item; the checklist paragraph of both instruction files, the `declare_asks` description's sentence and `MANY_ASKS_NOTE` say where the lines go; its cases have `green_from` 15 and it raises `at.json` to 15) | `ledgr_asks.py`, `ledgr_mcp.py`, `ledgr_extract.py` (`tool_asks`, `snapshot_copy`), `store.js`, `config.js`, `asks-instruction-ledgr.txt`, `-both.txt`, 2 new corpus cases and the 2 of Section 15 (the note's words), `test_corpus.mjs` (a ledger row's `checklist`) | `test_mcp.py`, `test_store.mjs`, `test-hooks.sh` | 0 of 53 | — |
 
 - Only 2 and 3 share no file and can be built side by side; `at.json` is then raised once, by whoever
   integrates. Commit 8 touches nothing under `mods/` but two READMEs and can be drafted beside 7.
@@ -1487,3 +1488,205 @@ prompt is unchanged.
 
 `test_no_keystrokes.py` stays at 1,200 checks; `herdr-app check "$PWD/mods/ledgr"` passes, with the same scheduler
 warning it prints on 382b180.
+
+## 17. A checklist as separate lines
+
+Date: 2026-12-08, chartr B-01 P-0002 (Section 11, row 17). Section 15 made several related needs one ask with
+"a short numbered checklist" in its summary. The proposal in `docs/design/Asks-UX.md` (5, item 2) draws a
+checklist ask as a row and a field per line, and a numbered list inside free markdown can only be parsed, which is a
+guess. Now a declared ask can carry its lines as a list of their own. Nothing draws them yet: the dialog is a later
+package of the same body of work.
+
+### 17.1 The shape
+
+| Where | Shape |
+|---|---|
+| `declare_asks` input | `checklist`, an optional list of strings on an item: one short line per need, in order, unnumbered. |
+| The event's ask, the turn file's entry, the Stop's re-emit | `checklist`, the lines as kept (17.2); `[]` when the declaration sent an empty list; the key left out when it sent none, or one the rules dropped. |
+| The store's item | `checklist`, the lines; the key left out when none. |
+| `snapshot.json`, `ledgr_extract.snapshot_copy`, `open_asks` | No checklist, as no summary. |
+| The result's row for the item | `checklist`, the number of lines the declaration carried (`0` for an empty list), only when it carried the key; rendered " [checklist: N lines]" or " [checklist: none]" after the row. |
+
+`summary` stays required and still stands on its own: it says what the lines are for and what the agent does with
+the answers; it need not repeat the lines.
+
+The schema (`ledgr_mcp.py` `ITEM_SCHEMA`): `checklist` is `{"type": "array", "items": {"type": "string"}}`, not
+required, with no `minItems`, `maxItems` or `maxLength`, for the summary's reason: a client that checks the schema
+must not refuse what ledgr drops or cuts with a note. Its description, whole: "Only when the ask holds several
+related needs: one short line per need, in order, unnumbered (2 to 8, each cut at 160 characters). The summary says
+what they are for and need not repeat them. An empty list removes the item's checklist."
+
+From `test_mcp.py` (the event's asks, no writer; keys trimmed), for a call whose first item's checklist held four
+lines, the first with spaces and a line break around it, and whose second item's held one line:
+
+```json
+{"text": "Send what the spring menu launch still needs", "kind": "provide", "level": "needed", "options": [],
+ "recommended": null, "blocking": false, "quote": null, "origin": "tool",
+ "summary": "Answer each line; the launch waits on all four.",
+ "checklist": ["The payment provider's live key", "The address launch emails reply to",
+               "The launch date (ready from next Monday)", "A yes on the staging banner, or your words"],
+ "quote_verified": null}
+{"text": "Choose the spring menu's launch date", "kind": "decide", "level": "needed", "options": [],
+ "recommended": null, "blocking": false, "quote": null, "origin": "tool", "summary": "Pick the day it goes live.",
+ "quote_verified": null}
+```
+
+and the result's `notes`: `["item 2: checklist dropped: a single line is the ask itself"]`, the rows' `checklist` 4
+and none.
+
+### 17.2 Limits, and a malformed checklist
+
+- Each line is squashed (every run of whitespace one space, the ends trimmed) and cut at 160 characters, counted as
+  code points on both sides, the cut's trailing space trimmed (`ledgr_asks.py` `MAX_CHECKLIST_LINE`, `config.js`
+  `LIMITS.checklistLine`). At least 2 and at most 8 lines are kept (`MIN_CHECKLIST`, `MAX_CHECKLIST`,
+  `LIMITS.checklist`): the first 8 that are not dropped.
+- Never a refusal: the item and the call stand, and the result says what was dropped or cut in one note each (M is
+  the line's place as sent):
+
+| When | The note |
+|---|---|
+| A line is not a string | "item N: checklist line M is not a string, dropped" |
+| A line is blank | "item N: checklist line M is blank, dropped" |
+| A line is cut | "item N: checklist line M cut at 160 characters" |
+| More than 8 lines are left | "item N: checklist cut to its first 8 lines" |
+| One line is left: it is the ask itself | "item N: checklist dropped: a single line is the ask itself" (the item recorded with none) |
+| No line is left of a list that had entries | "item N: checklist dropped: no line has text" (the item recorded with none) |
+| `checklist` is not a list (a string, an object) | "item N: checklist is not a list, left out" |
+
+- An empty list, as sent, is kept as `[]`, with no note: it takes the item's checklist away (17.4). `null` is no
+  checklist.
+- `ledgr_asks.py` `checklist_of(raw)` reads it, for `declare_asks` and the Stop's re-emit of its entries alone
+  (`validate(…, checklist=True)`). Without the keyword, a block and the extractor, the key is never read: a block
+  keeps a numbered list in its summary (the instruction says so), and the extractor's prompt and schema are
+  unchanged.
+- Tested: an item without a checklist gives exactly what it gave before (`validate` with `checklist` on equals it
+  with it off, no key), and the event's ask has exactly the keys it had.
+
+### 17.3 The answer
+
+The answer to a checklist ask is one answer, as today: one string whose lines are `1. <answer>`, `2. <answer>`, …
+for the lines answered, in the checklist's numbering (a line not answered is left out), then any other words. For a
+four-line checklist whose lines 1, 2 and 4 are answered:
+
+```
+1. In the shared vault, named live
+2. hello@recipes.example
+4. Yes
+The date: I will tell you tomorrow.
+```
+
+Nothing changes on its way: it is the ask's one draft (`act` `draft`, cut at `LIMITS.answer`, 4,000); the answer
+sheet writes its first line after `A3: ` and indents the others two spaces (`confluence.js` `answerLines`); the
+landing parser joins the indented lines back with line breaks (`ledgr_landing.py`), so `answers["A3"]` is the string
+above; the agent reads it in the sheet and knows the lines from its own declaration. `test_store.mjs` holds the
+draft and the sheet's lines; `test_mcp.py` holds the landing of such a sheet. A line numbered past the checklist, or
+a line typed with no number, is not refused: the answer is text.
+
+### 17.4 It follows the agent's declarations
+
+In the store (`store.js` `checklistOf`, and `take` in `on_asks`):
+
+- A declared event (a `declare_asks` call, its Stop re-emit, a block) whose ask has a `checklist` of at least 2
+  lines replaces the item's (the store cleans the lines again: it trusts no producer).
+- One whose ask has an empty list takes it away (the key goes).
+- One whose ask has no `checklist` key, a value that is not a list, or a list with fewer than 2 lines with text (a
+  single line, which the server drops before it gets here), keeps it. So a `declare_asks` revise that leaves `checklist` out keeps the lines, unlike `options`,
+  which the tool always sends.
+- Where the declaration lands: a new item, a confirmed candidate, the same item (the same turn and text), and an
+  open or deferred ask it revises take the event's. An answered ask asked again reopens as it was, its checklist
+  unchanged. A closed ask raised again is a new item with the event's.
+- A model event sets none: a guess's candidate has no checklist, and a guess changes no recorded ask (R1).
+- A parked question never has one (`on_capture`, as the summary).
+- `snapshot()` leaves it out, and so does `ledgr_extract.snapshot_copy`. The archive, cold files, a thaw, a merge and
+  a restore carry the item whole.
+
+At the Stop (`ledgr_extract.tool_asks`): an entry's `checklist` goes back as it is and is read again with
+`checklist=True`, so the re-emit carries the key exactly when the declaration did, `[]` included. An entry without
+one (no checklist declared, or an older server's) re-emits none, and the writer keeps the item's own. In a turn of
+two calls, the turn file's entry is the last call's (`merge_entries` replaces it whole), so the Stop re-emits what
+that call carried, and the item keeps what an earlier call of the turn gave it when the last call carried none.
+
+### 17.5 What an older build does with it (read from fee22c6's code, not run)
+
+- `store.js` `on_asks` builds an item's fields by name and never reads `checklist`: under an older writer a newer
+  server's event records no checklist.
+- An item a newer build gave `checklist` keeps it under an older build: nothing there deletes a key it does not know,
+  and its `Object.assign` of the declaration's fields leaves it. After a rollback, a declaration that would have
+  replaced or removed the lines leaves the old ones; the newer build puts it right at the next declaration of that
+  ask that carries a checklist.
+- An older `snapshot()` deletes the draft, the pins, the summary and `leadsTo` only, so it writes `checklist` into
+  `snapshot.json`, and an older `snapshot_copy` keeps it too; nothing that reads the snapshot reads that key.
+- An older server's schema has no `checklist` (and says `additionalProperties: false`), so an agent shown it sends
+  none; one sent anyway is never read (the server checks no schema, and its `validate` reads known keys alone). An
+  older `tool_asks` copies the fields it names (text, level, kind, quote, summary, repeat_of, the options, the
+  recommendation and their consequences) and no checklist.
+- No reading copy reads `checklist`, this build's included (17.6): the panel and the dialog show the summary.
+- `store.json` stays `v: 1`: an item carries one key more, which every build reads and keeps.
+
+### 17.6 What is not done
+
+- Nothing is drawn: the panel and the dialog show the text and the summary as before. Since the summary need not
+  repeat the lines, an agent that follows the new instruction may declare lines the person cannot see until the
+  dialog's package draws them; the lead decides whether the two are installed together.
+- No new field holds a half-filled checklist's answers: the answer is the ask's one draft (17.3).
+- The block grammar and the extractor are unchanged; a block keeps a numbered list in its summary.
+- No hint for a summary that still carries a numbered list beside a `checklist`, or for a numbered list in a summary
+  with no `checklist`.
+- `open_asks` lists no checklist (the snapshot carries none).
+- `RECIPE.md` (:165) and `docs/build-notes/BUILD-NOTES-hooks.md` (:1058) still describe Section 15's "numbered
+  checklist in the summary"; they are outside this package.
+
+### 17.7 The words
+
+| Where | Before | After |
+|---|---|---|
+| `asks-instruction-ledgr.txt`, `asks-instruction-both.txt`, the checklist paragraph (15.1) | "… its text says what they are for, and its summary lists them as a short numbered checklist the user can answer line by line. …" | "… its text says what they are for, and its checklist holds them, one short line each (in a block: a numbered list in the summary). …" |
+| The `declare_asks` description (15.1) | "One ask per decision or hand-over: put related needs into one item, with a numbered checklist in its summary." | "One ask per decision or hand-over: put related needs into one item, one line each in its checklist." |
+| `MANY_ASKS_NOTE` (15.2) | "… make them one ask with a numbered checklist in its summary: revise one …" | "… make them one ask with one line each in its checklist: revise one …" |
+
+| Text | Before | After |
+|---|---|---|
+| `asks-instruction-ledgr.txt` (`wc -w`) | 828 | 829 |
+| `asks-instruction-both.txt` (`wc -w`) | 766 | 767 |
+| The `declare_asks` description (characters) | 1,378 | 1,368 |
+| The `declare_asks` input schema (characters of JSON) | 2,110 | 2,425 |
+| The server's `INSTRUCTIONS` (words) | 443 | 443 |
+
+### 17.8 Tests and the corpus
+
+- `test_mcp.py`, 342 to 363 checks: `checklist_section` (the three limits; `checklist_of`: none, an empty list, not
+  a list, lines squashed, a line not a string or blank dropped and said, a single line dropped and said, no line
+  left, the cut at 160 in code points, exactly 160 kept, the first 8; `validate` without `checklist` for a block and
+  the extractor, with it for the tool, an item without one equal either way; the schema word for word; the server:
+  four items, one with four lines, one with a single line, one with none, one with an empty list, recorded with the
+  one note (and the turn's `many_asks` note), the rows' `checklist` and the rendered tails, the event's asks, the
+  turn file equal to the event, `tool_asks` carrying it through and `[]` too, an older entry settling with none,
+  `snapshot_copy` leaving it out; a checklist's answer landing whole through `ledgr_landing`). Two earlier checks
+  now hold the new words: the `many_asks` note (`NOTE4`) and the `declare_asks` description's sentence (and that
+  "numbered checklist" is gone from it).
+- `test-hooks.sh`, 303 checks as before: the check of the checklist paragraph now holds the new words, word for word,
+  between the plain-words paragraph and the next one.
+- `test_store.mjs` (`bash tests/test-store.sh`), 2,375 to 2,417 checks, "a checklist as separate lines":
+  `checklistOf` (no key, not a list, an empty list, lines squashed and filtered, a single line, no line left, the
+  cut in code points, the first 8); on a new item; a single line byte for byte as none; the Stop's re-emit with it
+  and without; a revise with lines, a revise without, an item gaining one, an empty list; a guess (none on its
+  candidate, the recorded ask byte for byte); a confirmed candidate; a checklist's answer as the draft and as the
+  sheet's lines; an answered ask reopened as it was; a closed one raised again; the snapshot, a round trip through
+  `store.json`, a parked question.
+- `test_corpus.mjs`: a ledger row now also derives `checklist` (the item's, `null` when none).
+- The corpus, two new cases (the recipe site's spring menu launch), and the two of Section 15 changed in one string,
+  the `many_asks` note's new words (green from 13 as before):
+
+| Case | Green from | Expected |
+|---|---|---|
+| `checklist-lines` | 15 | Four related needs declared as one ask (A3) with a four-line checklist, one line spread over two: `new`, the row's `checklist` 4, the lines squashed in the ledger before and after the Stop; a second item with a one-line checklist (A4): recorded with none, the one note |
+| `checklist-revised` | 15 | A3 with three lines through a Stop; the next turn's revise without a checklist (`revised`, the new summary, the lines kept), then a second call with four (`same_turn`, row 4), the four after the Stop; a later revise with an empty list (`revised`, row 0): no checklist after the Stop |
+
+`node tests/test_corpus.mjs`: `corpus: 53 cases at 15: 53 passing, 0 failing as expected`. On main's mod code (fee22c6;
+4643ae2 changes nothing under `mods/`) with this runner and the two new cases, `--at 14`: `corpus: 53 cases at 14:
+51 passing, 2 failing as expected`, each at its first declare (the row has no `checklist`) and at every ledger check
+(the item has none). The two changed Section 15 cases fail there on the note's words alone (`declare_asks.notes[0]`),
+which is what changed. No live run: the extractor's prompt is unchanged.
+
+`test_no_keystrokes.py` stays at 1,200 checks; `herdr-app check "$PWD/mods/ledgr"` passes, with the same scheduler
+warning.

@@ -3395,4 +3395,110 @@ const asksMapSizes = asksSizes.length ? `; the snapshot's asks map: ${asksSizes.
 }
 const leadsChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks - asksChecks - reviewChecks;
 
-console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}, itemVerdict, ${reviewChecks} the review's: the migration's plan, the person's acts, a declaration's origin and key, a candidate asked about, ${leadsChecks} an option's consequence), 0 failure(s)`);
+// ── A checklist as separate lines (Asks.md 17): `checklist` on a declared ask, its ordered lines. A declaration that ──
+// brings one replaces it, an empty list takes it away, one that brings none keeps it; a model event sets none;
+// snapshot.json leaves it out. The answer stays one string, `1. <answer>` per line answered.
+{
+  const { checklistOf } = await import(`${dir}/store.js`);
+  // 1. checklistOf: what the event says, as the store reads it (it trusts no producer)
+  A.equal(CFG.LIMITS.checklist, 8); A.equal(CFG.LIMITS.checklistLine, 160);
+  A.deepEqual(checklistOf({}), { hasList: false, checklist: null }, "no checklist key: none brought, the item keeps its own");
+  A.deepEqual(checklistOf({ checklist: "a\nb" }), { hasList: false, checklist: null }, "not a list: none brought");
+  A.deepEqual(checklistOf({ checklist: [] }), { hasList: true, checklist: null }, "an empty list: the item's goes");
+  A.deepEqual(checklistOf({ checklist: [" The live\nkey ", 4, "", "The\tsupport address"] }), { hasList: true, checklist: ["The live key", "The support address"] },
+    "lines squashed to one line each, in order; a line that is not a string or is blank dropped");
+  A.deepEqual(checklistOf({ checklist: ["Only this"] }), { hasList: false, checklist: null }, "a single line is the ask itself: none brought");
+  A.deepEqual(checklistOf({ checklist: ["", "  "] }), { hasList: false, checklist: null }, "no line with text: none brought");
+  A.deepEqual(checklistOf({ checklist: [`${"x".repeat(159)} tail`, "b"] }).checklist, ["x".repeat(159), "b"], "cut at 160, the trailing space trimmed");
+  A.deepEqual(checklistOf({ checklist: ["😀".repeat(161), "b"] }).checklist, ["😀".repeat(160), "b"], "...counted in code points, as Python counts");
+  const nineL = Array.from({ length: 9 }, (_, i) => `line ${i + 1}`);
+  A.deepEqual(checklistOf({ checklist: nineL }).checklist, nineL.slice(0, 8), "the first 8 lines");
+
+  // 2. on_asks: a new item carries it; without one, the item is exactly what it was
+  const cs = Store.fromText(null);
+  const CS = "7d7d7d7d-0000-4000-8000-000000000001", CT = "t72";
+  let cn = 0;
+  const cev = (type, p) => ({ v: 1, id: `ct${++cn}`, type, at: (at += 1000), terminal: CT, session_id: CS, ...p });
+  cs.apply(cev("session_start", { agent: "claude-code", source: "startup", cwd: "/r", session_name: "lines", turn: 0 }));
+  cs.apply(cev("prompt", { turn: 1, prompt_id: "c1", local: false, prompt_head: "go", refs: [] }));
+  const cAsk = (text, extra = {}) => ({ text, kind: "provide", level: "needed", options: [], recommended: null, blocking: false, quote: null,
+    repeat_of: null, repeat_of_handle: null, hash: passageHash(text), origin: "tool", quote_verified: null, summary: "Answer each line.", ...extra });
+  const ctool = (turn, asks, call = 1) => cs.apply(cev("asks", { turn, prompt_id: `c${turn}`, source: "tool", provider: "mcp", replaces_turn: false, tool_call: call, asks }));
+  const csettle = (turn, asks) => cs.apply(cev("asks", { turn, prompt_id: `c${turn}`, message_uuid: `u-c${turn}`, source: "tool", provider: "mcp", replaces_turn: false, quotes: "verified", asks }));
+  const cv = (h) => cs.byHandle(CS, h);
+  const LAUNCH = "Send what the spring menu launch still needs", CREDITS = "Send the photo credits for the spring recipes";
+  const lines4 = ["The payment provider's live key", "The address launch emails reply to", "The launch date", "A yes on the staging banner"];
+  ctool(1, [cAsk(LAUNCH, { checklist: lines4 }), cAsk(CREDITS)]);
+  A.deepEqual(cv("A1").checklist, lines4, "a declaration's checklist on the new item");
+  A.equal(Object.hasOwn(cv("A2"), "checklist"), false, "none declared: no checklist key");
+  const twinC = Store.fromText(null);
+  for (const e of [cev("session_start", { agent: "claude-code", source: "startup", cwd: "/r", session_name: "lines", turn: 0 }),
+    cev("prompt", { turn: 1, prompt_id: "c1", local: false, prompt_head: "go", refs: [] })]) twinC.apply(e);
+  const sameC = (asks) => ({ v: 1, id: "ct-twin", type: "asks", at, terminal: CT, session_id: CS, turn: 1, prompt_id: "c1", source: "tool", provider: "mcp", replaces_turn: false, tool_call: 1, asks });
+  const c1 = Store.fromText(twinC.toText()), c2 = Store.fromText(twinC.toText());
+  c1.apply(sameC([cAsk(CREDITS)]));
+  c2.apply(sameC([cAsk(CREDITS, { checklist: ["Only one line"] })]));
+  const noIdsC = (s) => JSON.stringify([s.itemsOf(CS).map(({ id, ...rest }) => rest), s.d.sessions[CS]]);   // an item's id is random
+  A.equal(noIdsC(c1), noIdsC(c2), "a single line (none brought): the item and its session byte for byte as with no checklist");
+  A.equal(c1.toText().includes("checklist"), false, "...no checklist in store.json");
+
+  // 3. the Stop's re-emit: with the same lines, as declared; with no checklist key, kept
+  csettle(1, [cAsk(LAUNCH, { checklist: lines4, quote_verified: true }), cAsk(CREDITS, { quote_verified: true })]);
+  A.deepEqual(cv("A1").checklist, lines4, "the Stop's re-emit carrying it: unchanged"); A.equal(cv("A1").anchor.uuid, "u-c1");
+  csettle(1, [cAsk(LAUNCH)]);
+  A.deepEqual(cv("A1").checklist, lines4, "an event without a checklist keeps it");
+
+  // 4. a later declaration that brings one replaces it; one without keeps it; an empty list takes it away
+  cs.apply(cev("prompt", { turn: 2, prompt_id: "c2", local: false, prompt_head: "on", refs: [] }));
+  const lines2 = ["The payment provider's live key", "The launch date"];
+  ctool(2, [cAsk(LAUNCH, { repeat_of_handle: "A1", checklist: lines2 })]);
+  A.deepEqual(cv("A1").checklist, lines2, "a revise (repeat_of) with lines: replaced");
+  ctool(2, [cAsk(LAUNCH, { repeat_of_handle: "A1", summary: "The launch waits on two things." })], 2);
+  A.deepEqual(cv("A1").checklist, lines2, "a revise without one: kept"); A.equal(cv("A1").summary, "The launch waits on two things.");
+  ctool(2, [cAsk(CREDITS, { checklist: ["Who shot the soups", "Who shot the salads"] })], 3);
+  A.deepEqual(cv("A2").checklist, ["Who shot the soups", "Who shot the salads"], "an item without one gains it");
+  ctool(2, [cAsk(CREDITS, { checklist: [] })], 4);
+  A.equal(Object.hasOwn(cv("A2"), "checklist"), false, "an empty list takes it away");
+
+  // 5. a model event sets none: a guess's new candidate has none, and a guess naming a recorded ask changes nothing
+  cs.apply(cev("prompt", { turn: 3, prompt_id: "c3", local: false, prompt_head: "more", refs: [] }));
+  ctool(3, [cAsk(CREDITS, { checklist: ["Who shot the soups", "Who shot the salads"] })]);
+  const gc = guessOn(cev("asks", { turn: 3, prompt_id: "c3", source: "model", asks: [cAsk(CREDITS, { checklist: ["x", "y"] }),
+    cAsk("Send the spring menu's allergen list", { checklist: ["Nuts", "Gluten"] })] }), cs);
+  A.deepEqual(gc.changed, ["A3"], "a guess: the recorded A2 byte for byte, one candidate made");
+  A.equal(gc.c.byHandle(CS, "A3").status, "unconfirmed"); A.equal(Object.hasOwn(gc.c.byHandle(CS, "A3"), "checklist"), false, "...with no checklist");
+  // A candidate confirmed by a declaration takes the declaration's.
+  cs.apply(cev("asks", { turn: 3, prompt_id: "c3", source: "model", asks: [cAsk("Send the spring menu's allergen list", { checklist: ["x", "y"] })] }));
+  A.equal(cv("A3").status, "unconfirmed"); A.equal(Object.hasOwn(cv("A3"), "checklist"), false);
+  cs.apply(cev("prompt", { turn: 4, prompt_id: "c4", local: false, prompt_head: "allergens", refs: [] }));
+  ctool(4, [cAsk("Send the spring menu's allergen list", { repeat_of_handle: "A3", checklist: ["Which dishes hold nuts", "Which hold gluten"] })]);
+  A.equal(cv("A3").status, "open"); A.deepEqual(cv("A3").checklist, ["Which dishes hold nuts", "Which hold gluten"], "a candidate confirmed: the declaration's checklist");
+
+  // 6. an answered ask asked again reopens as it was (its checklist too); a closed one raised again is a new item with
+  // the event's. The answer is one string: `1. <answer>` per line answered, then any other words.
+  const ans = "1. Who shot the soups: Mara\n2. Who shot the salads: Ilse\nThanks for asking.";
+  cs.apply(cev("act", { item: cv("A2").id, action: "draft", arg: ans }));
+  A.equal(cv("A2").draft, ans, "a checklist's answer is the ask's one draft, as typed");
+  A.deepEqual(CF.answerLines("A2", ans), ["A2: 1. Who shot the soups: Mara", "  2. Who shot the salads: Ilse", "  Thanks for asking."],
+    "...and goes into the answer sheet as any answer of several lines (its next lines indented)");
+  cs.apply(cev("prompt", { turn: 5, prompt_id: "c5", local: false, prompt_head: "[A2] see the lines", refs: ["A2"] }));
+  A.equal(cv("A2").status, "answered");
+  ctool(5, [cAsk(CREDITS, { checklist: ["Who shot the breads", "Who shot the cakes"] })]);
+  A.equal(cv("A2").status, "open"); A.deepEqual(cv("A2").checklist, ["Who shot the soups", "Who shot the salads"], "reopened as it was");
+  cs.apply(cev("act", { item: cv("A3").id, action: "resolve" }));
+  ctool(5, [cAsk("Send the spring menu's allergen list", { repeat_of_handle: "A3", checklist: ["Which dishes hold dairy", "Which hold eggs"] })], 2);
+  const againC = cs.itemsOf(CS).find((it) => it.repeatOf === cv("A3").id);
+  A.ok(againC && againC.status === "open" && againC.handle === "A4"); A.deepEqual(againC.checklist, ["Which dishes hold dairy", "Which hold eggs"], "raised again: the new item has the event's");
+  A.deepEqual(cv("A3").checklist, ["Which dishes hold nuts", "Which hold gluten"], "(the closed one keeps its own)");
+
+  // 7. snapshot.json leaves it out; store.json keeps it, across a round trip; a parked question never has one
+  const snapC = cs.snapshot(at);
+  A.ok(snapC.items.some((it) => it.handle === "A2" && it.sessionId === CS), "(A2 is in the snapshot)");
+  A.equal(snapC.items.some((it) => "checklist" in it), false, "snapshot.json carries no checklist");
+  A.deepEqual(Store.fromText(cs.toText()).byHandle(CS, "A2").checklist, ["Who shot the soups", "Who shot the salads"], "store.json keeps it");
+  cs.apply(cev("capture", { turn: 5, agent: "claude-code", request: { ...req("rq_lineq", "why two photographers?", null, {}, CS, 5), checklist: ["x", "y"] } }));
+  A.ok(cs.item("rq_lineq") && !("checklist" in cs.item("rq_lineq")), "a parked question has no checklist, whatever its Request carries");
+}
+const checklistChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks - asksChecks - reviewChecks - leadsChecks;
+
+console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}, itemVerdict, ${reviewChecks} the review's: the migration's plan, the person's acts, a declaration's origin and key, a candidate asked about, ${leadsChecks} an option's consequence, ${checklistChecks} a checklist as separate lines), 0 failure(s)`);
