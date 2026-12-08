@@ -70,6 +70,34 @@ export const TICK_DRAFTED = "Answered, not pasted yet";
 export const TICK_SENT = "Answered, sent to the agent";
 export const checklistBarWords = (n, of) => `${n} of ${of} answered`;
 
+// ── the turn's paste block and the quiet line (2026-12-08, chartr P-0013; Detail.md 12) ──────────────
+// The paste block under a turn's asks says nothing beside its button: its bar's name and tooltip say how many of
+// the turn's asks drawn there are answered (sheetBarWords, as the rail's bar says it), and the button is the dialog
+// rail's own (primaryPasteWords, PRIMARY_KEYCAP; its name stageLabels(paste).sheet(n)), its tooltip what a click
+// does and how (sheetButtonTip), or, with nothing to paste, why (SHEET_NOTHING).
+export const sheetBarWords = (n, of) => `${n} of ${of} answered`;
+export const sheetButtonTip = (n, terminal = null, paste = true) => {
+  const L = stageLabels(paste);
+  return `${L.sheet(n, terminal)} (${FRAME_KEYS.paste}): ${L.how}`;
+};
+export const SHEET_NOTHING = "No answer waiting to paste: open an ask to type one or pick an option";
+// The quiet line at the bottom of ASKED OF YOU: what is behind it, each part with its count, in the order its folds
+// are drawn ("1 unconfirmed · 3 closed"; a part with none is not said). Opened, a fold line per part that has some
+// (quietFoldWords: "closed (3)"), each with its tooltip.
+export const QUIET_PARTS = Object.freeze(["unconfirmed", "older", "deferred", "closed", "archived"]);
+const QUIET_SAID = Object.freeze({ unconfirmed: "unconfirmed", older: "older than a day", deferred: "deferred", closed: "closed", archived: "archived" });
+export function quietLineWords(counts = {}) {
+  return QUIET_PARTS.map((k) => [k, Math.max(0, Math.floor(Number(counts?.[k]) || 0))]).filter(([, n]) => n > 0)
+    .map(([k, n]) => `${n} ${QUIET_SAID[k]}`).join(" · ");
+}
+export const quietFoldWords = (key, n) => `${QUIET_SAID[key] ?? key} (${Math.max(0, Math.floor(Number(n) || 0))})`;
+export const QUIET_TIP = "Out of the way: the extractor's unconfirmed guesses, suggestions and parked questions untouched for over a day, deferred and closed items, and the archive. A click shows or hides them.";
+export const QUIET_FOLD_TIPS = Object.freeze({
+  older: "Suggestions below the threshold and parked questions untouched for over a day",
+  deferred: "Put off until later: each comes back on its own",
+  closed: "Done, answered, not needed, cleared, closed by the agent or a branch, or not confirmed; each one's dialog can reopen it",
+});
+
 // ── candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3) ──────────────────
 // What ledgr's extractor read in the agent's prose and the agent did not declare: an `unconfirmed` item,
 // never counted. The fold at the bottom of ASKED OF YOU, its tooltip; the dialog's first section (level: the

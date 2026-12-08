@@ -2037,13 +2037,17 @@ try {
     await d.release();
     A.equal(actsOut().filter((e) => e.action === "draft").length, 0, `${hid}: no draft posted on close`);
   }
-  // The panel (demo): the fold at the bottom of ASKED OF YOU, closed by default; its rows, Promote, Done; the
-  // command and Enter on the line; a new candidate lights it once; a candidate in no other lane or count.
+  // The panel (demo): the fold behind the quiet line at the bottom of ASKED OF YOU (chartr P-0013), closed by default;
+  // its rows, Promote, Done; the command and Enter on the line; a new candidate lights it once; a candidate in no
+  // other lane or count.
   { const PNm = await import(`${dir}/panel.js`);
     const mkDemo = async () => { reset(); H().props = { view: "panel", demo: true }; const cx = mkcx(), pn = new PNm.Panel({}, cx); await drain(cx); return { pn, cx }; };
     const DS = FX.DEMO_SESSION, A13 = ids.A13, A14 = ids.A14;
     const laneCount = () => Number((texts(UI().ids.get("lane-asks")).find((x) => /^\d+ open$/.test(x)) ?? "").split(" ")[0]);
     { const { pn, cx } = await mkDemo(); draw(pn, cx);
+      // Behind the quiet line (chartr P-0013): closed by default, the candidates' line is not drawn until it opens.
+      A.ok(UI().ids.has("quiet-line") && !UI().ids.has("unc-line"), "the quiet line closed: no unconfirmed line yet");
+      click("quiet-line", cx); draw(pn, cx);
       A.equal(texts(UI().ids.get("unc-line")).join(""), "unconfirmed (1)", "the demo: unconfirmed (1)");
       A.ok(!UI().ids.has(`row-${A13}`), "closed by default: its row not drawn");
       const keys = pn.entries.map((e) => e.key), at = keys.indexOf("unc");
@@ -2067,8 +2071,9 @@ try {
       A.ok(!UI().ids.has("unc-line"), "no candidate left: no line"); A.ok(UI().ids.has(`row-${A13}`), "its row now in its turn group");
       A.equal(laneCount(), n0 + 1, "...and counted"); }
     { const { pn, cx } = await mkDemo(); draw(pn, cx);
-      pn.command("unconfirmed", cx); A.equal(pn.uncOpen.has(DS), true, "ledgr.unconfirmed opens it"); pn.command("unconfirmed", cx); A.equal(pn.uncOpen.has(DS), false, "...and closes it");
-      pn.focusList(); pn.cursor = "unc"; pn.listKey("enter", cx); A.equal(pn.uncOpen.has(DS), true, "Enter on the line toggles it"); draw(pn, cx);
+      pn.command("unconfirmed", cx); A.equal(pn.uncOpen.has(DS), true, "ledgr.unconfirmed opens it"); A.equal(pn.quiet, true, "...and the quiet line it sits behind (chartr P-0013)");
+      pn.command("unconfirmed", cx); A.equal(pn.uncOpen.has(DS), false, "...and closes it"); A.equal(pn.quiet, true, "...the quiet line left open");
+      pn.focusList(); draw(pn, cx); pn.cursor = "unc"; pn.listKey("enter", cx); A.equal(pn.uncOpen.has(DS), true, "Enter on the line toggles it"); draw(pn, cx);
       pn.cursor = `item:${A13}`; pn.listKey("enter", cx);
       const sp = H().overlays.at(-1)[1].props; A.deepEqual({ k: sp.kind, i: sp.id, s: sp.session }, { k: "ask", i: A13, s: DS }, "Enter on its row: its dialog");
       // A new candidate lights the line once; a new declared ask does not join it.
@@ -2078,19 +2083,101 @@ try {
       A.equal(texts(UI().ids.get("unc-line")).join(""), "unconfirmed (2)");
       pn.fx.clear(); pn.command("demo-ask:needed", cx); draw(pn, cx);
       A.equal(texts(UI().ids.get("unc-line")).join(""), "unconfirmed (2)", "demo-ask:needed is declared: an open ask, not a candidate");
-      A.ok(!pn.fx.has(`unc:${DS}`), "...and the line is not lit again"); }
+      A.ok(!pn.fx.has(`unc:${DS}`), "...and the line is not lit again");
+      // Closed, the quiet line takes the light itself (its candidates' line is not drawn).
+      pn.command("quiet", cx); draw(pn, cx); pn.fx.clear(); pn.command("demo-ask:unconfirmed", cx); draw(pn, cx);
+      A.ok(pn.fx.has(`unc:${DS}`) && UI().ids.has("quiet-glow") && !UI().ids.has("unc-line"), "the quiet line closed: a new candidate lights it"); }
+
+    // The turn's paste block, drawn (2026-12-08, chartr P-0013; Detail.md 12): the demo's turn 17 at some, none and all
+    // answered, paste into the prompt on and off; ⌘Enter on the list.
+    { const { pn, cx } = await mkDemo(); draw(pn, cx);
+      const ds = pn.demoStore, th = "needed", rows = ds.itemsOf(DS).filter((it) => it.anchor?.turn === 17 && LSm.placeOf(it, { threshold: th, now: Date.now() }) === "asks" && LSm.askLook(it, th));
+      const blk = () => UI().ids.get("sheet-17"), bar = () => UI().ids.get("sheet-bar-17"), btn = () => UI().ids.get("copy-17");
+      const ticked = () => rows.filter((it) => UI().ids.get(`tick-${it.id}`)?._role === "image").length;
+      A.ok(blk() && bar() && btn(), "turn 17: the paste block, its bar and its button");
+      A.deepEqual(texts(blk()), ["Paste 1", "⌘↵"], "some answered: no word on the block but the button's, Paste 1 and the keycap");
+      A.equal(bar()._role, "progress_indicator"); A.equal(bar()._label, `2 of ${rows.length} answered`, "the bar's name: A5 drafted, A7 sent"); A.equal(bar()._tip, bar()._label, "...its tooltip the same");
+      A.equal(ticked(), 2, "...as many as the rows' ticks");
+      A.equal(UI().ids.get("sheet-bar-17-fill")?._bg !== undefined, true, "the bar's fill");
+      A.equal(btn()._role, "button"); A.equal(btn()._label, "Paste 1 answer"); A.equal(btn()._tip, "Paste 1 answer into pane t21 (⌘Enter): pasted into the prompt, never sent");
+      A.ok(btn()._h.on_click, "...on: a click"); A.ok(pn.entries.some((e) => e.key === "sheet:17"), "...the block an entry of the cursor (Enter pastes)");
+      click("copy-17", cx); A.match(pn.flash, /^\(demo\) Answer for Ask 5 copied to the clipboard/, "a click: the turn's sheet (the demo copies it)");
+      // ⌘Enter (btw): only while the list holds the keyboard; the cursor's turn.
+      pn.flash = ""; pn.command("btw", cx); A.equal(pn.flash, "", "⌘Enter while the list does not hold the keyboard: nothing (the capture box's or the dialog's)");
+      pn.keys.is_focused = () => true; pn.cursor = "sheet:17"; pn.command("btw", cx); A.match(pn.flash, /^\(demo\) Answer for Ask 5 copied/, "⌘Enter on the list: the cursor's turn's sheet");
+      pn.cursor = "lane:pins"; pn.flash = ""; pn.command("btw", cx); A.match(pn.flash, /^\(demo\) Answer for Ask 5 copied/, "...the cursor elsewhere: the newest turn with an answer");
+      pn.keys.is_focused = () => false;
+      // None answered: the bar empty, the button off, its tooltip why.
+      const was = rows.map((it) => [it, it.status, it.draft]);
+      for (const it of rows) { it.draft = ""; if (it.status === "answered") it.status = "open"; }
+      pn.bump(); draw(pn, cx);
+      A.deepEqual(texts(blk()), ["Paste 0", "⌘↵"], "none answered: Paste 0"); A.equal(bar()._label, `0 of ${rows.length} answered`); A.equal(ticked(), 0);
+      A.equal(btn()._h.on_click, undefined, "...off: no click"); A.equal(btn()._tip, W.SHEET_NOTHING, "...its tooltip why"); A.equal(btn()._label, "Paste 0 answers");
+      // All answered.
+      for (const it of rows) it.draft = "Yes";
+      pn.bump(); draw(pn, cx);
+      A.deepEqual(texts(blk()), [`Paste ${rows.length}`, "⌘↵"], `all answered: Paste ${rows.length}`); A.equal(bar()._label, `${rows.length} of ${rows.length} answered`); A.equal(ticked(), rows.length);
+      A.equal(UI().ids.get("sheet-bar-17-fill")._wpx, "100%", "...a full bar");
+      // Paste into the prompt off: Copy N.
+      pn.cfg = { ...pn.cfg, ui: { ...(pn.cfg.ui ?? {}), pasteIntoPrompt: false } }; draw(pn, cx);
+      A.deepEqual(texts(blk()), [`Copy ${rows.length}`, "⌘↵"], "paste off: Copy N"); A.equal(btn()._label, `Copy ${rows.length} answers`);
+      A.equal(btn()._tip, `Copy ${rows.length} answers for pane t21 (⌘Enter): clipboard + focus the pane; nothing is typed`);
+      for (const it of rows) it.draft = "";
+      pn.bump(); draw(pn, cx);
+      A.deepEqual(texts(blk()), ["Copy 0", "⌘↵"], "paste off, none answered: Copy 0"); A.equal(btn()._h.on_click, undefined);
+      for (const [it, status, draft] of was) { it.status = status; it.draft = draft; }
+      // The threshold menu is not drawn (chartr P-0013: the settings dialog's Threshold row is the one place).
+      A.ok(![...UI().ids.keys()].some((k) => k.startsWith("ddt-") || k.startsWith("ddp-")), "no menu on the panel");
+      const nOv = H().overlays.length; pn.command("menu:threshold", cx);
+      A.equal(H().overlays.length, nOv + 1); A.equal(H().overlays.at(-1)[1].props.view, "settings", "menu:threshold opens the settings dialog"); }
+
+    // The quiet line, drawn: closed and open, each part empty and not (the demo; then parts emptied one by one).
+    { const { pn, cx } = await mkDemo(); draw(pn, cx);
+      const ds = pn.demoStore, at = () => ({ threshold: "needed", now: Date.now() });
+      const words = () => texts(UI().ids.get("quiet-line")).join("");
+      const q0 = LSm.quietOf(ds.itemsOf(DS), { ...at(), archived: ds.d.sessions[DS].archived });
+      A.equal(words(), q0.words, `closed: its words (${q0.words})`); A.ok(/^1 unconfirmed · /.test(words()) && / closed · 3 archived$/.test(words()), "...the candidate first, the archive last");
+      A.equal(UI().ids.get("quiet-line")._label, q0.words, "...its name"); A.equal(UI().ids.get("quiet-line")._tip, W.QUIET_TIP, "...its tooltip");
+      for (const id of ["unc-line", "fold-older", "fold-deferred", "fold-closed", "arch-items"]) A.ok(!UI().ids.has(id), `closed: no ${id}`);
+      const ks = pn.entries.map((e) => e.key);
+      A.equal(ks.at(-1), "quiet", "the quiet line: the list's last entry while closed");
+      pn.focusList(); pn.cursor = "quiet"; pn.listKey("enter", cx); draw(pn, cx);
+      A.equal(pn.quiet, true, "Enter on it opens it");
+      const parts = (["unc-line", "fold-older", "fold-deferred", "fold-closed"]).filter((id) => UI().ids.has(id));
+      A.deepEqual(parts, ["unc-line", ...(q0.counts.older ? ["fold-older"] : []), ...(q0.counts.deferred ? ["fold-deferred"] : []), "fold-closed"], "open: a line per part that holds something");
+      A.equal(texts(UI().ids.get("fold-closed")).join(""), `closed (${q0.counts.closed})`); A.equal(UI().ids.get("fold-closed")._tip, W.QUIET_FOLD_TIPS.closed);
+      const ks2 = pn.entries.map((e) => e.key), iq = ks2.indexOf("quiet");
+      A.deepEqual(ks2.slice(iq, iq + parts.length + 1), ["quiet", "unc", ...(q0.counts.older ? ["fold:older"] : []), ...(q0.counts.deferred ? ["fold:deferred"] : []), "fold:closed"], "...each an entry, in order");
+      A.ok(!UI().ids.has("arch-items"), "CLOSED shut: its rows and its archived line not drawn");
+      pn.cursor = "fold:closed"; pn.listKey("enter", cx); draw(pn, cx);
+      A.equal(pn.folds.closed, true, "Enter on closed opens it"); A.ok(UI().ids.has("arch-items"), "...its archived line under its rows");
+      A.ok(UI().ids.has(`row-${A14}`), "...its rows (the lapsed candidate)");
+      if (q0.counts.deferred) { click("fold-deferred", cx); draw(pn, cx); A.equal(pn.folds.deferred, true, "a click on deferred opens it"); A.ok(UI().ids.has(`row-${by("A4").id}`), "...its row"); }
+      click("quiet-line", cx); draw(pn, cx); A.equal(pn.quiet, false, "a click closes the quiet line");
+      for (const id of ["unc-line", "fold-closed", `row-${A14}`]) A.ok(!UI().ids.has(id), `closed again: no ${id}`);
+      pn.command("archived", cx); draw(pn, cx); A.equal(pn.quiet, true, "ledgr.archived opens it, CLOSED and its archived rows"); A.ok(UI().ids.has("arch-items"));
+      // Each part empty in turn: its line goes; nothing behind it at all: no quiet line.
+      ds.d.sessions[DS].archived = 0; pn.archRows.set(DS, { list: [], count: 0, loading: false, error: null });
+      for (const it of ds.itemsOf(DS)) if (LSm.placeOf(it, at()) === "unconfirmed") ds.setStatus(it, "dismissed");
+      pn.bump(); draw(pn, cx); A.ok(!UI().ids.has("unc-line") && !/unconfirmed/.test(words()), "no candidate: no unconfirmed line, not in the words");
+      for (const it of ds.itemsOf(DS)) if (LSm.placeOf(it, at()) === "deferred") { it.status = "open"; it.updatedAt = Date.now(); }
+      pn.bump(); draw(pn, cx); A.ok(!UI().ids.has("fold-deferred") && !/deferred/.test(words()), "nothing deferred: no deferred line");
+      A.ok(UI().ids.has("fold-closed") && /closed$/.test(words()), "closed items left: closed alone");
+      for (const it of ds.itemsOf(DS)) if (LSm.placeOf(it, at()) === "closed" || LSm.placeOf(it, at()) === "older") delete ds.d.items[it.id];
+      pn.bump(); draw(pn, cx); A.ok(!UI().ids.has("quiet-line") && !pn.entries.some((e) => e.key === "quiet"), "nothing behind it: no quiet line, no entry"); }
   }
 
   // A3 (two days old, counted: Asks.md 7.1 and 7.3, commit 7): drawn in its lane under turn 12, never under OLDER
   // THAN A DAY, whose fold the demo's open items no longer reach.
   { const PNm = await import(`${dir}/panel.js`); reset(); H().props = { view: "panel", demo: true };
-    const cx = mkcx(), pn = new PNm.Panel({}, cx); await drain(cx); pn.folds.older = true;
+    const cx = mkcx(), pn = new PNm.Panel({}, cx); await drain(cx); pn.folds.older = true; pn.quiet = true;
     const A3 = by("A3").id, at = { threshold: "needed", now: Date.now() };
     A.equal(LSm.placeOf(pn.demoStore.item(A3), at), "asks", "A3: placeOf asks");
     draw(pn, cx);
     const ks = pn.entries.map((e) => e.key);
     A.ok(ks.includes("group:12") && !UI().ids.has(`row-${A3}`), "A3's turn 12 group drawn, folded (not the newest, no blocker)");
-    A.ok(texts(UI().ids.get("fold-older")).join("").includes("older than a day (0)"), "OLDER THAN A DAY: nothing of the demo's (A3 was its one item)");
+    // Behind the quiet line (chartr P-0013) a part with nothing is not drawn: no OLDER THAN A DAY line, none in its words.
+    A.ok(UI().ids.has("quiet-line") && !UI().ids.has("fold-older") && !/older/.test(texts(UI().ids.get("quiet-line")).join("")), "OLDER THAN A DAY: nothing of the demo's (A3 was its one item)");
     pn.cursor = "group:12"; pn.focusList(); pn.listKey("enter", cx); draw(pn, cx);
     const ks2 = pn.entries.map((e) => e.key);
     A.ok(UI().ids.has(`row-${A3}`) && ks2.indexOf(`item:${A3}`) > ks2.indexOf("group:12"), "unfolded: A3's row under turn 12");
@@ -2247,7 +2334,8 @@ try {
 
   // The panel: CLOSED ends with "archived (3) · show"; shown, the rows (cursor, keys, Enter) open the dialog read-only.
   const { Panel } = await import(`${dir}/panel.js`);
-  const mkPanel = async () => { H().props = { view: "panel" }; const cx = mkcx(), pn = new Panel({}, cx); await until(cx, () => pn.liveText !== null); pn.held = SID; pn.folds.closed = true; return { pn, cx }; };
+  // CLOSED open, behind the quiet line open too (chartr P-0013).
+  const mkPanel = async () => { H().props = { view: "panel" }; const cx = mkcx(), pn = new Panel({}, cx); await until(cx, () => pn.liveText !== null); pn.held = SID; pn.folds.closed = true; pn.quiet = true; return { pn, cx }; };
   const lineText = () => texts(UI().ids.get("arch-items")).join("");
   writeArch();
   fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText);
@@ -2345,7 +2433,7 @@ try {
   // The demo: archived (3), its rows from fixtures.js, no file read.
   fs.rmSync(ARCH, { recursive: true, force: true });
   reset();
-  { H().props = { view: "panel", demo: true }; const cx = mkcx(), pn = new Panel({}, cx); await drain(cx); pn.folds.closed = true; const DS = FX.DEMO_SESSION;
+  { H().props = { view: "panel", demo: true }; const cx = mkcx(), pn = new Panel({}, cx); await drain(cx); pn.folds.closed = true; pn.quiet = true; const DS = FX.DEMO_SESSION;
     draw(pn, cx); A.equal(lineText(), "archived (3) · show", "the demo: archived (3)");
     click("arch-items", cx); draw(pn, cx); await until(cx, () => pn.archRows.get(DS)?.loading === false); draw(pn, cx);
     for (const id of [A16, A17, Q1]) A.ok(UI().ids.has(`row-${id}`), `the demo's archived ${id}`);
@@ -2763,12 +2851,13 @@ try {
     for (const id of [C1, C2, C3, CQ]) A.ok(UI().ids.has(`row-${id}`), `merged: its row ${id}`);
     // Asks.md 7.1 (commit 7): its counted asks (C1 blocking, C2 needed) in ASKED OF YOU under their turn, however old;
     // OLDER THAN A DAY holds its old suggestion (C3) and, as before, its old parked question (CQ).
-    A.ok(r.all.includes("OLDER THAN A DAY (2)"), "its old suggestion and old parked question under OLDER THAN A DAY, open on its own");
+    // Behind the quiet line, which opens on its own for a cold session as its OLDER THAN A DAY fold does (chartr P-0013).
+    A.ok(r.all.includes("older than a day (2)") && pn.quietShown(pn.viewStore(), pn.live.d.sessions[CSID]), "its old suggestion and old parked question under OLDER THAN A DAY, open on its own, the quiet line too");
     { const ks = pn.entries.map((e) => e.key), ix = (id) => ks.indexOf(`item:${id}`);
       A.ok(ks.indexOf("lane:asks") < ks.indexOf("group:6") && ks.indexOf("group:6") < ix(C1) && ix(C1) < ix(C2), "its counted rows in ASKED OF YOU, under turn 6, blocking first");
       A.ok(!ks.includes("sug:6") && ix(C2) < ix(C3) && ix(C3) < ix(CQ) && ks.indexOf("lane:mine") < ix(C1), "...the old suggestion and question after them, in the fold (not in turn 6, not in YOUR QUESTIONS)"); }
     A.ok(UI().ids.has("fold-closed") && texts(UI().ids.get("fold-closed")).join("").includes("closed (1)"), "the footer counts the merged items");
-    A.ok(texts(UI().ids.get("fold-older")).join("").includes("older than a day (2) ▾"), "...its OLDER THAN A DAY fold open");
+    A.ok(texts(UI().ids.get("fold-older")).join("") === "older than a day (2)" && UI().ids.has(`row-${C3}`), "...its OLDER THAN A DAY fold open");
     A.equal(pn.folds.older, false, "the person's own fold for every other session unchanged");
     click("fold-older", cx); r = draw(pn, cx); A.ok(!UI().ids.has(`row-${C3}`) && !UI().ids.has(`row-${CQ}`) && pn.olderShut.has(CSID), "a click shuts it for this session");
     A.ok(UI().ids.has(`row-${C1}`) && UI().ids.has(`row-${C2}`), "...its counted asks stay in their lane");

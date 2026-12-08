@@ -192,6 +192,30 @@ export function askRail(host, t, rail, primary) {
     .when(Boolean(button), (el) => el.child(div().flex_none().w_full().pt(10).child(button)));
 }
 
+// The rail's bar and its primary button as parts of their own (2026-12-08, chartr P-0013): the panel's paste block
+// under a turn's asks draws them as askRail draws its own, the same code, so the two read alike; askRail itself is
+// unchanged. shareBar: 4 px, the track raised, the fill in the done colour by `share` (0 to 1), `tip` its name and
+// tooltip (fill id `${id}-fill`). primaryButton: p as askRail's primary ({id, label, icon, keycap, name, tip,
+// disabled, onClick}): the solid button, full width, the icon, the words, the keycap; off, half opacity, no click.
+export function shareBar(t, id, share, tip) {
+  const pct = Math.round(Math.max(0, Math.min(1, Number(share) || 0)) * 100);
+  return div().id(id).flex_none().w_full().h(4).rounded(2).bg(t.raised).overflow_hidden()
+    .role("progress_indicator").accessibility_label(String(tip ?? "")).tooltip(String(tip ?? ""))
+    .child(div().id(`${id}-fill`).h(4).rounded(2).bg(t.done).w(`${pct}%`));
+}
+export function primaryButton(t, p) {
+  const off = Boolean(p.disabled);
+  return h_flex().id(p.id).flex_none().w_full().h(t.ts(30)).px(10).gap(6).items_center().justify_center().rounded(6)
+    .bg(t.solid).text_color(t.solid_foreground).text_size(t.ts(13)).font_semibold()
+    .role("button").accessibility_label(String(p.name ?? p.label)).when(Boolean(p.tip), (el) => el.tooltip(p.tip))
+    .when(off, (el) => el.opacity(0.5))
+    .when(!off, (el) => el.cursor_pointer().hover((x) => x.opacity(0.88)).on_click((e, cx) => { cx.stop_propagation(); p.onClick(e, cx); }))
+    .when(Boolean(p.icon), (el) => el.child(icon(p.icon)))
+    .child(div().flex_none().child(p.label))
+    .when(Boolean(p.keycap), (el) => el.child(div().flex_none().h(t.ts(16)).px(4).flex().items_center().rounded(4).border_1()
+      .border_color(withAlpha(t.solid_foreground, "59")).text_size(t.ts(10.5)).font_medium().child(p.keycap)));
+}
+
 // A link clicked in markdown that has no handler of the dialog's: a web link opens in the browser
 // (cx.open_url takes http and https only); anything else opens nothing.
 export function webOnly(url, cx) {
