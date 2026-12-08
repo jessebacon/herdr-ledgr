@@ -1553,7 +1553,7 @@ def many_asks_section():
     saved, saved_cfg = rjson(snap_path), rjson(cfg_path)
     S6 = "77777777-8888-9999-aaaa-bbbbbbbbbbbb"
     NOTE4 = ("This turn holds 4 open asks. Where several belong to one decision, one job or one release, make them one ask "
-             "with a numbered checklist in its summary: revise one with repeat_of and withdraw the others with resolve_asks")
+             "with one line each in its checklist: revise one with repeat_of and withdraw the others with resolve_asks")
     check("MANY_ASKS is 3, and the note's words", MCP.MANY_ASKS == 3 and MCP.MANY_ASKS_NOTE.format(n=4) == NOTE4)
 
     def need(text_, level="needed", kind="provide"):
@@ -1750,6 +1750,134 @@ def leads_to_section():
     take_events()
 
 
+def checklist_section():
+    """Asks.md 17: a checklist as separate lines. On declare_asks an item may carry `checklist`, its ordered lines: 2 to
+    MAX_CHECKLIST kept, each one line, squashed, cut at MAX_CHECKLIST_LINE; a single line is dropped with a note (it is
+    the ask itself), a malformed line too; an empty list is kept as [] (it takes the item's away). The event's ask and
+    the turn file carry it, the Stop's re-emit (tool_asks) carries it through, snapshot_copy leaves it out. The block
+    and the extractor never read it (checklist=False). The answer is one string, `1. <answer>` per line answered:
+    the answer sheet and the landing parser carry it as any answer of several lines."""
+    print("== a checklist as separate lines (Asks.md 17)")
+    import ledgr_extract as X
+    import ledgr_landing as L
+    CO = A.checklist_of
+    S8 = "99999999-aaaa-bbbb-cccc-dddddddddddd"
+    four = ["The payment provider's live key", "The address launch emails reply to",
+            "The launch date (ready from next Monday)", "A yes on the staging banner, or your words"]
+
+    # The library.
+    check("MIN_CHECKLIST 2, MAX_CHECKLIST 8, MAX_CHECKLIST_LINE 160",
+          (A.MIN_CHECKLIST, A.MAX_CHECKLIST, A.MAX_CHECKLIST_LINE) == (2, 8, 160))
+    check("checklist_of: none (missing or null) is none brought; an empty list is kept as []; a list that is not one is "
+          "left out, said",
+          CO(None) == (None, []) and CO([]) == ([], []) and CO("1. a\n2. b") == (None, ["checklist is not a list, left out"])
+          and CO({"a": 1}) == (None, ["checklist is not a list, left out"]))
+    check("...lines squashed to one line each, in order, no problem",
+          CO(["  The live\nkey ", "The\tsupport address"]) == (["The live key", "The support address"], []))
+    check("...a line that is not a string or is blank is dropped, said by its place as sent",
+          CO([3, "", "  \n ", "Live key", None, "Support address"]) == (["Live key", "Support address"], [
+              "checklist line 1 is not a string, dropped", "checklist line 2 is blank, dropped",
+              "checklist line 3 is blank, dropped", "checklist line 5 is not a string, dropped"]))
+    check("...a single line is the ask itself: dropped, said; no line with text: dropped, said",
+          CO(["Only this"]) == (None, ["checklist dropped: a single line is the ask itself"])
+          and CO(["", 4]) == (None, ["checklist line 1 is blank, dropped", "checklist line 2 is not a string, dropped",
+                                     "checklist dropped: no line has text"])
+          and CO(["Only this", " "]) == (None, ["checklist line 2 is blank, dropped",
+                                                "checklist dropped: a single line is the ask itself"]))
+    long_ = "x" * 159 + " tail of the line"
+    check("...a line over 160 characters is cut (the trailing space too), said; one of exactly 160 kept; counted in code "
+          "points",
+          CO([long_, "b"]) == (["x" * 159, "b"], ["checklist line 1 cut at 160 characters"])
+          and CO(["y" * 160, "b"]) == (["y" * 160, "b"], []) and CO(["😀" * 161, "b"]) == (["😀" * 160, "b"],
+                                                                                         ["checklist line 1 cut at 160 characters"]))
+    nine = [f"line {i}" for i in range(1, 10)]
+    check("...the first 8 lines kept, said", CO(nine) == (nine[:8], ["checklist cut to its first 8 lines"]))
+    it_ = {"text": "Send what the spring menu launch still needs", "level": "needed", "kind": "provide",
+           "summary": "Answer each line; the launch waits on all four.", "checklist": four}
+    check("validate without checklist (a block, the extractor): the key never read",
+          "checklist" not in A.validate([it_], "", "extract_block")[0] and "checklist" not in A.validate([it_], "", "extract_model")[0])
+    notes_ = []
+    v = A.validate([dict(it_, checklist=four + ["", "x" * 170])], "", "tool", leads=True, notes=notes_, checklist=True)
+    check("validate with checklist (the tool): the lines as `checklist`; checklist_of's problems go to notes",
+          v[0].get("checklist") == four + ["x" * 160]
+          and notes_ == ["checklist line 5 is blank, dropped", "checklist line 6 cut at 160 characters"], [v, notes_])
+    plain = {k: x for k, x in it_.items() if k != "checklist"}
+    check("an item without a checklist: validate with checklist on gives exactly what it gives with it off (no key)",
+          A.validate([plain], "", "tool", leads=True, checklist=True) == A.validate([plain], "", "tool", leads=True)
+          and "checklist" not in A.validate([plain], "", "tool", leads=True, checklist=True)[0])
+
+    # The schema: a list of strings, no counts or lengths a client could refuse on; the rule in its description.
+    c = Client()
+    c.init()
+    item = c.req("tools/list")["result"]["tools"][0]["inputSchema"]["properties"]["items"]["items"]
+    cl = item["properties"].get("checklist") or {}
+    check("declare_asks' checklist: an array of strings, not required, no minItems, maxItems or maxLength; the "
+          "description word for word",
+          cl.get("type") == "array" and cl.get("items") == {"type": "string"} and "checklist" not in item["required"]
+          and not {"minItems", "maxItems", "maxLength"} & set(cl)
+          and cl.get("description") == "Only when the ask holds several related needs: one short line per need, in "
+                                       "order, unnumbered (2 to 8, each cut at 160 characters). The summary says what "
+                                       "they are for and need not repeat them. An empty list removes the item's checklist.", cl)
+
+    # The server: the event, the turn file, the notes, the rows; never a refusal.
+    take_events()
+    set_map("t99", S8, 2, prompt_id="p2")
+    r = c.call("declare_asks", {"items": [
+        dict(it_, checklist=["  " + four[0] + "\n", *four[1:]]),
+        {"level": "needed", "kind": "decide", "text": "Choose the spring menu's launch date",
+         "summary": "Pick the day it goes live.", "checklist": ["Pick a day"]},
+        {"level": "needed", "kind": "review", "text": "Approve the spring menu's banner text",
+         "summary": "Say yes to the banner on staging, or send the words."},
+        {"level": "needed", "kind": "provide", "text": "Send the photo credits for the spring recipes",
+         "summary": "List who shot each recipe photo.", "checklist": []}]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    evs = take_events()
+    ea = (evs[0].get("asks") if len(evs) == 1 else None) or [{}, {}, {}, {}]
+    rows = {x.get("item"): x for x in sc.get("items") or []}
+    check("a checklist: recorded (ok, not an error, four items, nothing rejected), the single line said in notes (then "
+          "the turn's many_asks note: four open asks)",
+          sc.get("ok") is True and not r.get("isError") and sorted(rows) == [1, 2, 3, 4] and sc.get("rejected") == []
+          and sc.get("notes") == ["item 2: checklist dropped: a single line is the ask itself", MCP.MANY_ASKS_NOTE.format(n=4)]
+          and "Note: item 2: checklist dropped: a single line is the ask itself." in tx and tx == MCP.render("declare_asks", sc), sc)
+    check("...the rows: `checklist` the number of lines the declaration carried (0 for an empty list), none where it "
+          "carried none; the text says so",
+          rows[1].get("checklist") == 4 and "checklist" not in rows[2] and "checklist" not in rows[3]
+          and rows[4].get("checklist") == 0 and "[checklist: 4 lines]" in tx and "[checklist: none]" in tx
+          and tx.count("[checklist") == 2, [rows, tx])
+    check("...the event's ask: the lines, squashed; [] for the empty list; no key where none was kept",
+          ea[0].get("checklist") == four and ea[3].get("checklist") == [] and "checklist" not in ea[1]
+          and "checklist" not in ea[2], ea)
+    check("...an item without one: exactly today's ask",
+          set(ea[2]) == {"text", "kind", "level", "options", "recommended", "blocking", "quote", "repeat_of",
+                         "repeat_of_handle", "hash", "origin", "summary", "quote_verified"}, ea[2])
+    st = rjson(os.path.join(DATA, "mcp", S8, "2.json"), {})
+    check("the turn file keeps each ask as the event sent it, the checklist included", strip_entries(st.get("asks")) == ea, st.get("asks"))
+    out = X.tool_asks(st, S8, 2, "The spring menu is built.")
+    check("the Stop's re-emit (ledgr_extract.tool_asks) carries the checklist through ([] too), and none where the "
+          "declaration had none",
+          [a.get("checklist", "-") for a in out] == [four, "-", "-", []], out)
+    older = [{k: x for k, x in a.items() if k != "checklist"} for a in st["asks"][:1]]
+    out = X.tool_asks({"asks": older}, S8, 2, "")
+    check("...a declaration without one (an older server) settles with none", len(out) == 1 and "checklist" not in out[0], out)
+    now = int(time.time() * 1000)
+    copy_ = X.snapshot_copy({"id": "rq_y", "handle": "A1", "direction": "agent_to_human", "status": "open", "text": "t",
+                             "checklist": ["a", "b"], "summary": "s", "anchor": {"sessionId": S8}}, now)
+    check("snapshot_copy (a cold file's item, as snapshot() writes it) leaves the checklist out, as the summary",
+          copy_ is not None and "checklist" not in copy_ and "summary" not in copy_, copy_)
+    check("checklist server exits 0", c.close() == 0)
+    take_events()
+
+    # The answer: one string, `1. <answer>` per line answered, then any other words. The sheet (confluence.js
+    # answerLines indents its next lines) and the landing parser carry it as any answer of several lines.
+    sheet = ("ledgr answers " + S8 + "\nAnswers to your asks from turn 2:\nA3: 1. In the shared vault, named live\n"
+             "  2. hello@recipes.example\n  4. Yes\n  The date: I will tell you tomorrow.\nA4: Approved")
+    got = L.detect(sheet)
+    check("a checklist's answer lands whole, its lines as written (2 and 3 not answered, words after them)",
+          got and got["handles"] == ["A3", "A4"] and got["answers"]["A3"] == (
+              "1. In the shared vault, named live\n2. hello@recipes.example\n4. Yes\nThe date: I will tell you tomorrow.")
+          and got["answers"]["A4"] == "Approved", got)
+
+
 def main():
     os.makedirs(os.path.join(DATA, "terminals"), exist_ok=True)
 
@@ -1848,10 +1976,11 @@ def main():
           "resolve_asks withdraws one). Then end your reply with the pointer line this call returns, only when it returns "
           "one, and list nothing in prose." in d["description"] and "replaces the first" not in d["description"]
           and "Call it once" not in d["description"], d["description"])
-    check("declare_asks (Asks.md 15): one ask per decision or hand-over, the related needs in one item with a numbered "
-          "checklist; the description under 2,048 characters",
-          "even when you write \"I need\". One ask per decision or hand-over: put related needs into one item, with a "
-          "numbered checklist in its summary. text: one line." in d["description"] and len(d["description"]) < 2048,
+    check("declare_asks (Asks.md 15, 17): one ask per decision or hand-over, the related needs in one item, one line "
+          "each in its checklist; the description under 2,048 characters",
+          "even when you write \"I need\". One ask per decision or hand-over: put related needs into one item, one line "
+          "each in its checklist. text: one line." in d["description"] and "numbered checklist" not in d["description"]
+          and len(d["description"]) < 2048,
           [len(d["description"]), d["description"]])
     check("repeat_of's description (Asks.md 8.3): revises, confirms or raises again",
           item["properties"]["repeat_of"]["description"] == "The handle (A7) of a recorded ask this item revises (an open "
@@ -2503,6 +2632,7 @@ def main():
     plain_words_section()
     many_asks_section()
     leads_to_section()
+    checklist_section()
 
     print("== the writer not applying events (2026-11-19)")
     # The writer held a fresh claim and applied nothing for hours, and declare_asks still said the items

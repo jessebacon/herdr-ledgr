@@ -109,8 +109,8 @@ def snapshot_copy(it, now_ms):
     are open, answered, deferred, rejoin_pending and unconfirmed items, and dismissed ones (a lapsed
     candidate among them) within 7 days; the copy gets
     `sessionId` from its anchor, loses a quote over 200 characters (counted as JavaScript counts), and its
-    draft, pins, summary (2026-11-23: the snapshot stays small; nothing that reads it needs one) and its options'
-    consequences, leadsTo (Asks.md 16, as the summary)."""
+    draft, pins, summary (2026-11-23: the snapshot stays small; nothing that reads it needs one), its options'
+    consequences, leadsTo (Asks.md 16, as the summary), and its checklist (Asks.md 17, as the summary)."""
     st = it.get("status")
     when = it.get("resolvedAt") if it.get("resolvedAt") is not None else it.get("updatedAt")
     if st not in SNAPSHOT_STATES and not (st == "dismissed" and _num(when) >= now_ms - DISMISSED_DAYS * 86400_000):
@@ -126,6 +126,7 @@ def snapshot_copy(it, now_ms):
     c.pop("pins", None)
     c.pop("summary", None)
     c.pop("leadsTo", None)
+    c.pop("checklist", None)
     return c
 
 
@@ -556,7 +557,9 @@ def tool_asks(decl, sid, turn, text, snapshot_path=None):
     declaration alone, unchanged (the snapshot carries none); a declaration without one (an older server) leaves
     the key out, and the writer keeps the item's own. An option's consequence (`leads_to`, Asks.md 16) travels with
     the declaration's options: each label goes back as {label, leads_to} so the one validator reads it again, and
-    the re-emit carries `leads_to` exactly when the declaration did (the store replaces both with options)."""
+    the re-emit carries `leads_to` exactly when the declaration did (the store replaces both with options). A
+    checklist (Asks.md 17) comes from the declaration alone, as the summary: the re-emit carries the key exactly when
+    the declaration did (an empty list included), else leaves it out and the writer keeps the item's own."""
     sa = session_asks(sid, snapshot_path)
     mine = {}
     for it in sa["rows"]:
@@ -571,6 +574,8 @@ def tool_asks(decl, sid, turn, text, snapshot_path=None):
     for a in unsettled(decl):
         r = {k: a.get(k) for k in ("text", "level", "kind", "quote", "summary")}
         r["repeat_of"] = a.get("repeat_of_handle") or a.get("repeat_of")
+        if isinstance(a.get("checklist"), list):
+            r["checklist"] = a["checklist"]
         src = a if isinstance(a.get("options"), list) else mine.get(A.norm_key(a.get("text") or ""))
         keep_opts = isinstance(src, dict) and isinstance(src.get("options"), list)
         if keep_opts:
@@ -579,7 +584,7 @@ def tool_asks(decl, sid, turn, text, snapshot_path=None):
             if isinstance(cons, list) and len(cons) == len(r["options"]):
                 r["options"] = [{"label": o, "leads_to": c} if isinstance(o, str) and isinstance(c, str) and c else o
                                 for o, c in zip(r["options"], cons)]
-        for v in A.validate([r], text, "tool", known, leads=True):
+        for v in A.validate([r], text, "tool", known, leads=True, checklist=True):
             v["quote_verified"] = True if v["quote"] else None
             if not keep_opts:
                 v.pop("options", None)

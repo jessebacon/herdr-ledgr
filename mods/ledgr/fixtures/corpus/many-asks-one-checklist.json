@@ -57,7 +57,7 @@
      "many_asks"
     ],
     "notes": [
-     "This turn holds 4 open asks. Where several belong to one decision, one job or one release, make them one ask with a numbered checklist in its summary: revise one with repeat_of and withdraw the others with resolve_asks"
+     "This turn holds 4 open asks. Where several belong to one decision, one job or one release, make them one ask with one line each in its checklist: revise one with repeat_of and withdraw the others with resolve_asks"
     ]
    }
   },

@@ -3,7 +3,7 @@ provider. Provider structured-output modes are never trusted: whatever a provide
 through validate() before it reaches the spool.
 
 Each valid ask: {text, kind, level, options, recommended, blocking, quote, repeat_of, repeat_of_handle, hash, origin,
-[summary], [leads_to]}
+[summary], [leads_to], [checklist]}
   summary = what the user must do, precisely, readable without the reply (2026-11-23): markdown, line
   breaks kept, cut at MAX_SUMMARY; left out when the ask has none (summary_of). Optional here: the MCP
   server's declare_asks requires it itself, a block item may leave it out, the extractor always writes one.
@@ -11,7 +11,11 @@ Each valid ask: {text, kind, level, options, recommended, blocking, quote, repea
   never a block or the extractor: docs/design/Asks.md 16) an option may also be {"label", "leads_to"}, and
   leads_to = what choosing each leads to, a list as long as `options`, "" where an option has none, one line
   each, cut at MAX_LEADS_TO; left out when no option has one (options_of).
-  level = how much the work depends on it: "blocking" (the agent stopped or cannot finish without it),
+  checklist = with validate(checklist=True) (the tool's declaration and the Stop's re-emit of it, never a block or
+  the extractor: docs/design/Asks.md 17) the ordered lines of an ask that holds several related needs: MIN_CHECKLIST
+  to MAX_CHECKLIST lines, each one line, squashed, cut at MAX_CHECKLIST_LINE; [] when the declaration sent an empty
+  list (the item's checklist goes); left out when it sent none, or one the rules drop (checklist_of).
+  level =how much the work depends on it: "blocking" (the agent stopped or cannot finish without it),
   "needed" (the person must act for the task to be truly done; the agent went on), "optional" (an
   offer or a suggestion). No level: "needed" ("blocking" when a legacy block says "blocking": true).
   Any other value rejects the ask. blocking = (level == "blocking"), kept for older readers.
@@ -34,6 +38,9 @@ MAX_QUOTE = 600
 MAX_OPTIONS = 8
 MAX_SUMMARY = 1000                   # store.js LIMITS.summary: cut there, never rejected for length
 MAX_LEADS_TO = 120                   # config.js LIMITS.leadsTo: one option's consequence, cut, never rejected
+MIN_CHECKLIST = 2                    # Asks.md 17: a checklist of one line is the ask itself (dropped, said)
+MAX_CHECKLIST = 8                    # config.js LIMITS.checklist: the first 8 lines kept (said)
+MAX_CHECKLIST_LINE = 160             # config.js LIMITS.checklistLine: one line, cut, never rejected
 HANDLE = re.compile(r"^A\d{1,6}$")
 # JavaScript's whitespace (\s, String.prototype.trim), which store.js cleanSummary cleans a summary with. Python's
 # own differs: it leaves U+FEFF (a summary of only U+FEFF passed declare_asks while the store kept none, review
@@ -128,7 +135,42 @@ def options_of(raw, leads=False):
     return labels, ([p[1] for p in pairs] if any(p[1] for p in pairs) else None), problems
 
 
-def validate(items, prose, origin, known=None, rejected=None, leads=False, notes=None):
+def checklist_of(raw):
+    """(lines, problems) of an ask's `checklist` (docs/design/Asks.md 17), the tool's alone. None or missing: (None,
+    []), none brought (the store keeps the item's own). Not a list: None, said. An empty list: ([], []), the item's
+    checklist goes. Else each entry that is a string with text is squashed to one line and cut at
+    MAX_CHECKLIST_LINE (said); one that is not a string, or is blank, is dropped (said; M its place as sent); the
+    first MAX_CHECKLIST lines are kept (said when there were more); fewer than MIN_CHECKLIST left: None, said (a
+    single line is the ask itself). Never a refusal."""
+    if raw is None:
+        return None, []
+    if not isinstance(raw, list):
+        return None, ["checklist is not a list, left out"]
+    if not raw:
+        return [], []
+    lines, problems = [], []
+    for m, s in enumerate(raw, 1):
+        if not isinstance(s, str):
+            problems.append(f"checklist line {m} is not a string, dropped")
+            continue
+        line = squash(s)
+        if not line:
+            problems.append(f"checklist line {m} is blank, dropped")
+            continue
+        if len(line) > MAX_CHECKLIST_LINE:
+            line = line[:MAX_CHECKLIST_LINE].rstrip()
+            problems.append(f"checklist line {m} cut at {MAX_CHECKLIST_LINE} characters")
+        lines.append(line)
+    if len(lines) > MAX_CHECKLIST:
+        lines = lines[:MAX_CHECKLIST]
+        problems.append(f"checklist cut to its first {MAX_CHECKLIST} lines")
+    if len(lines) < MIN_CHECKLIST:
+        problems.append("checklist dropped: a single line is the ask itself" if lines else "checklist dropped: no line has text")
+        return None, problems
+    return lines, problems
+
+
+def validate(items, prose, origin, known=None, rejected=None, leads=False, notes=None, checklist=False):
     """Normalise raw ask objects. Drops items without a non-empty string `text`, and items whose
     `level` is not blocking, needed or optional (a reason per drop goes to `rejected`, a list, when
     given); a quote is kept only if it is a whitespace-normalised substring of `prose`. `known` maps
@@ -136,7 +178,9 @@ def validate(items, prose, origin, known=None, rejected=None, leads=False, notes
     trust an invented id). `summary` is kept as summary_of() gives it, and left out when there is
     none (a missing summary never drops an ask here). Options as options_of(…, leads) reads them:
     `leads_to` beside the labels only with `leads` and only when an option has one; what options_of
-    says of them goes to `notes`, a list, when given (one string per problem, every item's)."""
+    says of them goes to `notes`, a list, when given (one string per problem, every item's). With
+    `checklist` (the tool), `checklist` as checklist_of reads it, the key only when it gives a list (its
+    problems to `notes` too); without it the key is never read (a block, the extractor)."""
     known = known or {}
     norm_prose = squash(prose)
     out = []
@@ -150,8 +194,10 @@ def validate(items, prose, origin, known=None, rejected=None, leads=False, notes
             continue
         text = squash(it["text"])[:MAX_TEXT]
         opts, cons, problems = options_of(it.get("options"), leads)
+        lines, line_problems = checklist_of(it.get("checklist")) if checklist else (None, [])
         if notes is not None:
             notes.extend(problems)
+            notes.extend(line_problems)
         rec = it.get("recommended")
         rec = squash(rec) if isinstance(rec, str) else None
         q = it.get("quote") if isinstance(it.get("quote"), str) else None
@@ -178,6 +224,8 @@ def validate(items, prose, origin, known=None, rejected=None, leads=False, notes
             out[-1]["summary"] = summ
         if cons is not None:
             out[-1]["leads_to"] = cons
+        if lines is not None:
+            out[-1]["checklist"] = lines
     return out
 
 
