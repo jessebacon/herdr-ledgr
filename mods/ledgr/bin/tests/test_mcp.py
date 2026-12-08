@@ -1622,6 +1622,134 @@ def many_asks_section():
             wjson(p_, v)
 
 
+def leads_to_section():
+    """Asks.md 16: an option can say what it leads to. On declare_asks an option is its label or {label, leads_to};
+    after the tool `options` stays the labels and `leads_to` travels beside them (as long as the labels, "" where an
+    option has none, left out when none has one; one line, cut at MAX_LEADS_TO, never refused). A malformed option is
+    dropped with a note, never the item or the call. The block and the extractor read labels alone (leads=False), and
+    a declaration of labels alone is exactly what it was. The Stop's re-emit (tool_asks) carries leads_to through."""
+    print("== an option's consequence (Asks.md 16)")
+    import ledgr_extract as X
+    OF = A.options_of
+    S7 = "88888888-9999-aaaa-bbbb-cccccccccccc"
+    lead1, lead2 = "Readers plan the week's shopping before Monday.", "Weekend cooks get it first."
+
+    # The library.
+    check("MAX_LEADS_TO is 120", A.MAX_LEADS_TO == 120)
+    mixed = [{"label": " Sunday\nmorning ", "leads_to": lead1}, "Friday evening", {"label": "Hold it"},
+             {"label": "Monday", "leads_to": "  one\n line\tonly  "}]
+    check("options_of, leads: labels squashed, leads_to as long as the labels with \"\" where an option has none, a "
+          "consequence squashed to one line, no problem",
+          OF(mixed, True) == (["Sunday morning", "Friday evening", "Hold it", "Monday"], [lead1, "", "", "one line only"], []),
+          OF(mixed, True))
+    check("...labels alone (strings, or objects with no consequence): leads_to None, so nothing is added",
+          OF(["a", {"label": "b"}, {"label": "c", "leads_to": "  "}], True) == (["a", "b", "c"], None, []))
+    bad = [7, None, ["x"], {"leads_to": "orphan"}, {"label": "  "}, {"label": 3}, "", "   ", {"label": "ok", "leads_to": 5}, "fine"]
+    check("...malformed options dropped, each said by its place as sent: neither a string nor an object, no label (a "
+          "missing, blank or non-string label, a blank string); a leads_to that is not a string left out",
+          OF(bad, True) == (["ok", "fine"], None, [
+              "option 1 is neither a string nor an object, dropped", "option 2 is neither a string nor an object, dropped",
+              "option 3 is neither a string nor an object, dropped", "option 4 has no label, dropped",
+              "option 5 has no label, dropped", "option 6 has no label, dropped", "option 7 has no label, dropped",
+              "option 8 has no label, dropped", "option 9's leads_to is not a string, left out"]), OF(bad, True))
+    long_ = "x" * 119 + " tail of the line"
+    check("...a consequence over 120 characters is cut (the trailing space too), said, never refused",
+          OF([{"label": "a", "leads_to": long_}], True) == (["a"], ["x" * 119], ["option 1's leads_to cut at 120 characters"])
+          and OF([{"label": "a", "leads_to": "y" * 120}], True) == (["a"], ["y" * 120], []), OF([{"label": "a", "leads_to": long_}], True))
+    nine = [{"label": f"o{i}", "leads_to": f"l{i}"} for i in range(1, 10)]
+    check("...the first MAX_OPTIONS (8) kept options, with their consequences", OF(nine, True) == (
+        [f"o{i}" for i in range(1, 9)], [f"l{i}" for i in range(1, 9)], []))
+    check("options_of without leads (a block, the extractor): strings alone, objects dropped silently, as before",
+          OF(mixed, False) == (["Friday evening"], None, []) and OF(bad, False) == (["fine"], None, [])
+          and OF("not a list", True) == ([], None, []) and OF(None, False) == ([], None, []))
+    it_obj = {"text": "Choose the send day", "level": "blocking", "kind": "decide", "options": mixed, "recommended": "Friday evening"}
+    v_block = A.validate([it_obj], "", "extract_block")[0]
+    check("validate for a block or the extractor (leads off): no leads_to key, the labels only",
+          "leads_to" not in v_block and v_block["options"] == ["Friday evening"] and v_block["recommended"] == "Friday evening", v_block)
+    v_tool, notes_ = A.validate([it_obj], "", "tool", leads=True, notes=[]), []
+    A.validate([dict(it_obj, options=bad)], "", "tool", leads=True, notes=notes_)
+    check("validate for the tool (leads on): the labels as options, leads_to beside them, recommended names a label; "
+          "options_of's problems go to notes",
+          v_tool[0]["options"] == ["Sunday morning", "Friday evening", "Hold it", "Monday"]
+          and v_tool[0]["leads_to"] == [lead1, "", "", "one line only"] and v_tool[0]["recommended"] == "Friday evening"
+          and len(notes_) == 9, [v_tool, notes_])
+    plain_it = {"text": "Choose the send day", "level": "needed", "kind": "decide", "options": ["Sunday", " Friday ", "", 4],
+                "recommended": "Sunday", "summary": "Pick one.", "quote": "Pick the day."}
+    check("labels alone: validate with leads on gives exactly what it gives with leads off (today's ask, no leads_to key)",
+          A.validate([plain_it], "Pick the day.", "tool", leads=True) == A.validate([plain_it], "Pick the day.", "tool")
+          and "leads_to" not in A.validate([plain_it], "Pick the day.", "tool", leads=True)[0])
+
+    # The schema: an option is a string or {label, leads_to}; the rule in the field's description.
+    c = Client()
+    c.init()
+    item = c.req("tools/list")["result"]["tools"][0]["inputSchema"]["properties"]["items"]["items"]
+    op = item["properties"]["options"]
+    check("declare_asks' options: a string or {label (required), leads_to}, at most 8; the description says it",
+          op.get("maxItems") == 8 and op["items"]["anyOf"][0] == {"type": "string"}
+          and op["items"]["anyOf"][1]["required"] == ["label"]
+          and set(op["items"]["anyOf"][1]["properties"]) == {"label", "leads_to"}
+          and op["items"]["anyOf"][1]["additionalProperties"] is False and "maxLength" not in op["items"]["anyOf"][1]["properties"]["leads_to"]
+          and op["description"] == "Only when there is a choice. Each option is its label, or {label, leads_to} with one "
+                                   "line on what choosing it leads to, so the summary need not say it."
+          and item["properties"]["recommended"]["description"] == "The label of the option you recommend, if any.", op)
+
+    # The server: the event, the turn file, the notes; a malformed option is never a refusal.
+    take_events()
+    set_map("t99", S7, 2, prompt_id="p2")
+    r = c.call("declare_asks", {"items": [
+        {"level": "blocking", "kind": "decide", "text": "Choose the day the weekly meal plan email goes out",
+         "options": [{"label": "Sunday morning", "leads_to": lead1}, {"label": "Friday evening", "leads_to": lead2},
+                     "Hold the email", 12, {"leads_to": "no label"}, {"label": "Monday", "leads_to": long_}],
+         "recommended": "Sunday morning", "summary": "Pick the send day of the weekly meal plan email."},
+        {"level": "needed", "kind": "decide", "text": "Choose the email's header photo", "options": ["Soup", "Salad"],
+         "recommended": "Soup", "summary": "Pick the header photo."}]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    evs = take_events()
+    ea = (evs[0].get("asks") if len(evs) == 1 else None) or [{}, {}]
+    check("object options: recorded (ok, not an error, two items, nothing rejected), the malformed ones said in notes",
+          sc.get("ok") is True and not r.get("isError") and [x.get("item") for x in sc.get("items") or []] == [1, 2]
+          and sc.get("rejected") == []
+          and sc.get("notes") == ["item 1: option 4 is neither a string nor an object, dropped",
+                                  "item 1: option 5 has no label, dropped", "item 1: option 6's leads_to cut at 120 characters"]
+          and "Note: item 1: option 5 has no label, dropped." in tx, sc)
+    check("...the event's ask: options the labels, leads_to beside them (\"\" for the plain one, the long one cut), "
+          "recommended a label",
+          ea[0].get("options") == ["Sunday morning", "Friday evening", "Hold the email", "Monday"]
+          and ea[0].get("leads_to") == [lead1, lead2, "", "x" * 119] and ea[0].get("recommended") == "Sunday morning", ea[0])
+    check("...the labels-only item in the same call: exactly today's ask (no leads_to key)",
+          "leads_to" not in ea[1] and ea[1].get("options") == ["Soup", "Salad"] and ea[1].get("recommended") == "Soup"
+          and set(ea[1]) == {"text", "kind", "level", "options", "recommended", "blocking", "quote", "repeat_of",
+                             "repeat_of_handle", "hash", "origin", "summary", "quote_verified"}, ea[1])
+    st = rjson(os.path.join(DATA, "mcp", S7, "2.json"), {})
+    check("the turn file keeps each ask as the event sent it, leads_to included", strip_entries(st.get("asks")) == ea, st.get("asks"))
+    out = X.tool_asks(st, S7, 2, "The email is built.")
+    check("the Stop's re-emit (ledgr_extract.tool_asks) carries leads_to through, and none where the declaration had none",
+          [a.get("options") for a in out] == [["Sunday morning", "Friday evening", "Hold the email", "Monday"], ["Soup", "Salad"]]
+          and out[0].get("leads_to") == [lead1, lead2, "", "x" * 119] and "leads_to" not in out[1]
+          and [a.get("recommended") for a in out] == ["Sunday morning", "Soup"], out)
+    older = [{k: v for k, v in a.items() if k != "leads_to"} for a in st["asks"][:1]]
+    out = X.tool_asks({"asks": older}, S7, 2, "")
+    check("...a declaration without leads_to (an older server) settles with labels alone", len(out) == 1
+          and "leads_to" not in out[0] and out[0].get("options") == ["Sunday morning", "Friday evening", "Hold the email", "Monday"], out)
+    now = int(time.time() * 1000)
+    copy_ = X.snapshot_copy({"id": "rq_x", "handle": "A1", "direction": "agent_to_human", "status": "open", "text": "t",
+                             "options": ["a", "b"], "leadsTo": ["x", ""], "summary": "s", "anchor": {"sessionId": S7}}, now)
+    check("snapshot_copy (a cold file's item, as snapshot() writes it) leaves leadsTo out, as the summary",
+          "leadsTo" not in copy_ and "summary" not in copy_ and copy_.get("options") == ["a", "b"], copy_)
+    # Every option malformed: the ask is recorded with no options.
+    set_map("t99", S7, 3, prompt_id="p3")
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "decide", "text": "Choose the recipe of the week",
+                                           "options": [None, {"label": ""}], "summary": "Pick one recipe."}]})
+    sc = r.get("structuredContent") or {}
+    evs = take_events()
+    ea = (evs[0].get("asks") if len(evs) == 1 else None) or [{}]
+    check("every option malformed: the ask still recorded, with no options and no leads_to; a note each",
+          sc.get("ok") is True and not r.get("isError") and ea[0].get("options") == [] and "leads_to" not in ea[0]
+          and sc.get("notes") == ["item 1: option 1 is neither a string nor an object, dropped", "item 1: option 2 has no label, dropped"], [sc, ea])
+    check("leads-to server exits 0", c.close() == 0)
+    take_events()
+
+
 def main():
     os.makedirs(os.path.join(DATA, "terminals"), exist_ok=True)
 
@@ -2374,6 +2502,7 @@ def main():
     below_setting_section()
     plain_words_section()
     many_asks_section()
+    leads_to_section()
 
     print("== the writer not applying events (2026-11-19)")
     # The writer held a fresh claim and applied nothing for hours, and declare_asks still said the items

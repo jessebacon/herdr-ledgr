@@ -109,7 +109,8 @@ def snapshot_copy(it, now_ms):
     are open, answered, deferred, rejoin_pending and unconfirmed items, and dismissed ones (a lapsed
     candidate among them) within 7 days; the copy gets
     `sessionId` from its anchor, loses a quote over 200 characters (counted as JavaScript counts), and its
-    draft, pins and summary (2026-11-23: the snapshot stays small; nothing that reads it needs one)."""
+    draft, pins, summary (2026-11-23: the snapshot stays small; nothing that reads it needs one) and its options'
+    consequences, leadsTo (Asks.md 16, as the summary)."""
     st = it.get("status")
     when = it.get("resolvedAt") if it.get("resolvedAt") is not None else it.get("updatedAt")
     if st not in SNAPSHOT_STATES and not (st == "dismissed" and _num(when) >= now_ms - DISMISSED_DAYS * 86400_000):
@@ -124,6 +125,7 @@ def snapshot_copy(it, now_ms):
     c.pop("draft", None)
     c.pop("pins", None)
     c.pop("summary", None)
+    c.pop("leadsTo", None)
     return c
 
 
@@ -552,7 +554,9 @@ def tool_asks(decl, sid, turn, text, snapshot_path=None):
     from the declaration, else from the writer's item in snapshot.json (a cold session's from its file); when
     neither has them the key is left out, so the writer keeps the item's own. The summary comes from the
     declaration alone, unchanged (the snapshot carries none); a declaration without one (an older server) leaves
-    the key out, and the writer keeps the item's own."""
+    the key out, and the writer keeps the item's own. An option's consequence (`leads_to`, Asks.md 16) travels with
+    the declaration's options: each label goes back as {label, leads_to} so the one validator reads it again, and
+    the re-emit carries `leads_to` exactly when the declaration did (the store replaces both with options)."""
     sa = session_asks(sid, snapshot_path)
     mine = {}
     for it in sa["rows"]:
@@ -571,7 +575,11 @@ def tool_asks(decl, sid, turn, text, snapshot_path=None):
         keep_opts = isinstance(src, dict) and isinstance(src.get("options"), list)
         if keep_opts:
             r["options"], r["recommended"] = src.get("options"), src.get("recommended")
-        for v in A.validate([r], text, "tool", known):
+            cons = src.get("leads_to")
+            if isinstance(cons, list) and len(cons) == len(r["options"]):
+                r["options"] = [{"label": o, "leads_to": c} if isinstance(o, str) and isinstance(c, str) and c else o
+                                for o, c in zip(r["options"], cons)]
+        for v in A.validate([r], text, "tool", known, leads=True):
             v["quote_verified"] = True if v["quote"] else None
             if not keep_opts:
                 v.pop("options", None)

@@ -61,7 +61,9 @@ text}: writer_stalled, writer_behind, handles_pending, cold_unreadable, syntheti
 item its `effect` (new, same_turn, revised, confirmed, reopened, raised_again with `closed`) and `repeat_result`
 for a repeat_of that names no recorded ask, and an item whose text opens with an id or ends with a colon, or whose
 summary opens with a label or an id, `text_hints` and one note each, never a refusal (Asks.md 14); a turn with more
-than MANY_ASKS open declared asks, `turn_hints: ["many_asks"]` and one note (Asks.md 15); open_asks lists
+than MANY_ASKS open declared asks, `turn_hints: ["many_asks"]` and one note (Asks.md 15); an option may be
+{label, leads_to} (Asks.md 16): the event's ask keeps the labels as `options` and carries `leads_to` beside them,
+and a malformed option is dropped with a note, never the item; open_asks lists
 the open rows (counted first, at most MAX_LIST) with their state, the unconfirmed ones and the ones closed in the
 last 7 days, with `totals`.
 Below the threshold (docs/design/Asks.md 13): with config.json extract.belowThreshold "drop", an item of a
@@ -209,9 +211,18 @@ ITEM_SCHEMA = {
                                    "answer, the answer you recommend and why, and anything that cannot be undone. "
                                    f"Markdown; line breaks are kept; cut at {A.MAX_SUMMARY:,} characters."},
         "quote": {"type": "string", "description": "The sentence of your reply it comes from, verbatim."},
-        "options": {"type": "array", "items": {"type": "string"}, "maxItems": A.MAX_OPTIONS,
-                    "description": "Only when there is a choice."},
-        "recommended": {"type": "string", "description": "The option you recommend, if any."},
+        # Asks.md 16: an option is its label, or {label, leads_to}. No maxLength on leads_to: ledgr cuts a long one.
+        "options": {"type": "array", "maxItems": A.MAX_OPTIONS,
+                    "items": {"anyOf": [
+                        {"type": "string"},
+                        {"type": "object",
+                         "properties": {"label": {"type": "string", "description": "The option, as the user picks it."},
+                                        "leads_to": {"type": "string",
+                                                     "description": "One line: what choosing it leads to."}},
+                         "required": ["label"], "additionalProperties": False}]},
+                    "description": "Only when there is a choice. Each option is its label, or {label, leads_to} with "
+                                   "one line on what choosing it leads to, so the summary need not say it."},
+        "recommended": {"type": "string", "description": "The label of the option you recommend, if any."},
         "repeat_of": {"type": "string", "description": "The handle (A7) of a recorded ask this item revises (an open "
                                                        "one), confirms (an unconfirmed one) or raises again (a closed "
                                                        "one)."},
@@ -1368,8 +1379,9 @@ class Server:
             if not isinstance(it.get("text"), str) or not it["text"].strip():
                 rejected.append({"item": n, "reason": "text is required (one line: what the user must do or decide)"})
                 continue
-            rej = []
-            v = A.validate([it], prose, "tool", known, rejected=rej)
+            rej, opt_notes = [], []
+            # Asks.md 16: an option may be {label, leads_to}; one that is malformed is dropped with a note, never the item.
+            v = A.validate([it], prose, "tool", known, rejected=rej, leads=True, notes=opt_notes)
             if not v:
                 why = re.sub(r"^ask \d+: ", "", rej[0]) if rej else "invalid"
                 if "level" in why:
@@ -1389,6 +1401,7 @@ class Server:
                 notes.append(f"item {n}: summary cut at {A.MAX_SUMMARY:,} characters")
             if it.get("kind") is not None and it.get("kind") not in A.KINDS:
                 notes.append(f"item {n}: unknown kind {it.get('kind')!r}, recorded as do")
+            notes += [f"item {n}: {x}" for x in opt_notes]
             if isinstance(it.get("recommended"), str) and it["recommended"].strip() and a["recommended"] is None:
                 notes.append(f"item {n}: recommended is not one of its options, dropped")
             x = {}

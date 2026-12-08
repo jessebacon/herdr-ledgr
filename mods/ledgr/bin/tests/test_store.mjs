@@ -3287,4 +3287,112 @@ const asksChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks -
 const reviewChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks - asksChecks;
 const asksMapSizes = asksSizes.length ? `; the snapshot's asks map: ${asksSizes.join(", ")}` : "";
 
-console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}, itemVerdict, ${reviewChecks} the review's: the migration's plan, the person's acts, a declaration's origin and key, a candidate asked about), 0 failure(s)`);
+// ── An option's consequence (Asks.md 16): `leads_to` beside an event's labels, `leadsTo` beside the item's; it ──
+// follows `options` (an event with options replaces both, one without keeps both, a model event sets neither), and
+// snapshot.json leaves it out
+{
+  const { optionsOf } = await import(`${dir}/store.js`);
+  // 1. optionsOf: what the event says, as the store reads it (it trusts no producer)
+  A.equal(CFG.LIMITS.leadsTo, 120);
+  A.deepEqual(optionsOf({}), { hasOpts: false, options: [], leadsTo: null }, "no options list: the item keeps its own");
+  A.deepEqual(optionsOf({ options: ["a", "b"] }), { hasOpts: true, options: ["a", "b"], leadsTo: null }, "labels alone: no leadsTo");
+  A.equal(optionsOf({ options: ["a", "b"], leads_to: ["", ""] }).leadsTo, null, "every consequence empty: none");
+  A.deepEqual(optionsOf({ options: ["a", 7, "b", "c"], leads_to: ["x", "y", "z"] }), { hasOpts: true, options: ["a", "b", "c"], leadsTo: ["x", "z", ""] },
+    "paired before the labels' own filter: a non-string option takes its consequence with it, a missing one is empty");
+  A.deepEqual(optionsOf({ options: ["a"], leads_to: ["  one\n line\t "] }).leadsTo, ["one line"], "squashed to one line");
+  A.equal(optionsOf({ options: ["a"], leads_to: [5] }).leadsTo, null, "a consequence that is not a string: none");
+  A.equal(optionsOf({ options: ["a"], leads_to: "x" }).leadsTo, null, "leads_to not a list: none");
+  A.deepEqual(optionsOf({ options: ["a"], leads_to: [`${"x".repeat(119)} tail`] }).leadsTo, ["x".repeat(119)], "cut at 120, the trailing space trimmed");
+  A.deepEqual(optionsOf({ options: ["a"], leads_to: ["😀".repeat(121)] }).leadsTo, ["😀".repeat(120)], "...counted in code points, as Python counts");
+  const nine = Array.from({ length: 9 }, (_, i) => `o${i}`);
+  A.deepEqual(optionsOf({ options: nine, leads_to: nine.map((o) => `${o}!`) }).leadsTo, nine.slice(0, 8).map((o) => `${o}!`), "the first 8 options, with theirs");
+
+  // 2. on_asks: a new item; labels alone are exactly what they were
+  const ls = Store.fromText(null);
+  const LS = "6c6c6c6c-0000-4000-8000-000000000001", LT = "t71";
+  let ln = 0;
+  const lev = (type, p) => ({ v: 1, id: `lt${++ln}`, type, at: (at += 1000), terminal: LT, session_id: LS, ...p });
+  ls.apply(lev("session_start", { agent: "claude-code", source: "startup", cwd: "/r", session_name: "leads", turn: 0 }));
+  ls.apply(lev("prompt", { turn: 1, prompt_id: "l1", local: false, prompt_head: "go", refs: [] }));
+  const lAsk = (text, extra = {}) => ({ text, kind: "decide", level: "blocking", options: [], recommended: null, blocking: true, quote: null,
+    repeat_of: null, repeat_of_handle: null, hash: passageHash(text), origin: "tool", quote_verified: null, summary: "Pick one.", ...extra });
+  const tool = (turn, asks, call = 1) => ls.apply(lev("asks", { turn, prompt_id: `l${turn}`, source: "tool", provider: "mcp", replaces_turn: false, tool_call: call, asks }));
+  const settle = (turn, asks) => ls.apply(lev("asks", { turn, prompt_id: `l${turn}`, message_uuid: `u-l${turn}`, source: "tool", provider: "mcp", replaces_turn: false, quotes: "verified", asks }));
+  const lv = (h) => ls.byHandle(LS, h);
+  const DAY = "Choose the day the meal plan email goes out", PHOTO = "Choose the photo style for the recipe cards";
+  const dayOpts = { options: ["Sunday", "Friday", "Hold"], recommended: "Sunday", leads_to: ["Shopping is planned before Monday.", "Weekend cooks get it first.", ""] };
+  tool(1, [lAsk(DAY, dayOpts), lAsk(PHOTO, { options: ["Bright", "Moody"], recommended: "Bright" })]);
+  A.deepEqual(lv("A1").leadsTo, ["Shopping is planned before Monday.", "Weekend cooks get it first.", ""], "a declaration's consequences on the new item");
+  A.deepEqual(lv("A1").options, ["Sunday", "Friday", "Hold"]); A.equal(lv("A1").recommended, "Sunday", "(the labels as options, recommended a label)");
+  const k1 = Object.keys(lv("A1"));
+  A.equal(k1.indexOf("leadsTo"), k1.indexOf("recommended") + 1, "(beside the options)");
+  A.equal(Object.hasOwn(lv("A2"), "leadsTo"), false, "labels alone: no leadsTo key");
+  const twin = Store.fromText(null);
+  for (const e of [lev("session_start", { agent: "claude-code", source: "startup", cwd: "/r", session_name: "leads", turn: 0 }),
+    lev("prompt", { turn: 1, prompt_id: "l1", local: false, prompt_head: "go", refs: [] })]) twin.apply(e);
+  const sameEv = (asks) => ({ v: 1, id: "lt-twin", type: "asks", at, terminal: LT, session_id: LS, turn: 1, prompt_id: "l1", source: "tool", provider: "mcp", replaces_turn: false, tool_call: 1, asks });
+  const a1 = Store.fromText(twin.toText()), a2 = Store.fromText(twin.toText());
+  a1.apply(sameEv([lAsk(PHOTO, { options: ["Bright", 4, "Moody"], recommended: "Bright" })]));
+  a2.apply(sameEv([lAsk(PHOTO, { options: ["Bright", 4, "Moody"], recommended: "Bright", leads_to: ["", "", ""] })]));
+  const noIds = (s) => JSON.stringify([s.itemsOf(LS).map(({ id, ...rest }) => rest), s.d.sessions[LS]]);   // an item's id is random
+  A.equal(noIds(a1), noIds(a2), "labels with every consequence empty: the item and its session byte for byte as with labels alone");
+  A.deepEqual(a1.byHandle(LS, "A1").options, ["Bright", "Moody"], "...and the labels are the old filter's (strings, in order)");
+  A.equal(a1.toText().includes("leadsTo"), false, "...no leadsTo in store.json");
+
+  // 3. the Stop's re-emit: with the same options and consequences, as declared; with no options key, both kept
+  settle(1, [lAsk(DAY, { ...dayOpts, quote_verified: true }), lAsk(PHOTO, { options: ["Bright", "Moody"], recommended: "Bright", quote_verified: true })]);
+  A.deepEqual(lv("A1").leadsTo, dayOpts.leads_to, "the Stop's re-emit carrying them: unchanged"); A.equal(lv("A1").anchor.uuid, "u-l1");
+  A.equal(Object.hasOwn(lv("A2"), "leadsTo"), false);
+  const bare = lAsk(DAY); delete bare.options; delete bare.recommended;
+  settle(1, [bare]);
+  A.deepEqual(lv("A1").leadsTo, dayOpts.leads_to, "an event without options keeps both"); A.deepEqual(lv("A1").options, ["Sunday", "Friday", "Hold"]);
+
+  // 4. a later declaration with options replaces both: new consequences, or labels alone (none left)
+  ls.apply(lev("prompt", { turn: 2, prompt_id: "l2", local: false, prompt_head: "on", refs: [] }));
+  tool(2, [lAsk(DAY, { repeat_of_handle: "A1", options: ["Saturday", "Sunday"], recommended: "Saturday", leads_to: ["", "Shopping is planned before Monday."] })]);
+  A.deepEqual(lv("A1").options, ["Saturday", "Sunday"]); A.deepEqual(lv("A1").leadsTo, ["", "Shopping is planned before Monday."], "a revise (repeat_of): both replaced");
+  tool(2, [lAsk(DAY, { options: ["Saturday", "Sunday"], recommended: "Saturday" })], 2);
+  A.equal(Object.hasOwn(lv("A1"), "leadsTo"), false, "the same turn's second call with labels alone: the consequences go");
+  A.deepEqual(lv("A1").options, ["Saturday", "Sunday"]);
+  tool(2, [lAsk(PHOTO, { options: ["Bright", "Moody"], recommended: "Bright", leads_to: ["No reshoot.", "A week of reshoots."] })], 3);
+  A.deepEqual(lv("A2").leadsTo, ["No reshoot.", "A week of reshoots."], "an item without consequences gains them");
+  tool(2, [lAsk(PHOTO, { options: [] })], 4);
+  A.equal(Object.hasOwn(lv("A2"), "leadsTo"), false, "an empty options list replaces both: no options, no consequences"); A.deepEqual(lv("A2").options, []);
+
+  // 5. a model event sets none: a guess's new candidate has none, and a guess naming a recorded ask changes nothing
+  ls.apply(lev("prompt", { turn: 3, prompt_id: "l3", local: false, prompt_head: "more", refs: [] }));
+  tool(3, [lAsk(PHOTO, { options: ["Bright", "Moody"], recommended: "Bright", leads_to: ["No reshoot.", ""] })]);
+  const gl = guessOn(lev("asks", { turn: 3, prompt_id: "l3", source: "model", asks: [lAsk(PHOTO, { options: ["Bright"], leads_to: ["Something else."] }),
+    lAsk("Choose the soup of the week", { options: ["Leek", "Pea"], leads_to: ["A guess's consequence.", ""] })] }), ls);
+  A.deepEqual(gl.changed, ["A3"], "a guess: the recorded A2 byte for byte, one candidate made");
+  A.equal(gl.c.byHandle(LS, "A3").status, "unconfirmed"); A.equal(Object.hasOwn(gl.c.byHandle(LS, "A3"), "leadsTo"), false, "...with no consequences");
+  // A candidate confirmed by a declaration takes the declaration's.
+  ls.apply(lev("asks", { turn: 3, prompt_id: "l3", source: "model", asks: [lAsk("Choose the soup of the week", { options: ["Leek", "Pea"], leads_to: ["x", ""] })] }));
+  A.equal(lv("A3").status, "unconfirmed"); A.equal(Object.hasOwn(lv("A3"), "leadsTo"), false);
+  ls.apply(lev("prompt", { turn: 4, prompt_id: "l4", local: false, prompt_head: "soup", refs: [] }));
+  tool(4, [lAsk("Choose the soup of the week", { repeat_of_handle: "A3", options: ["Leek", "Pea"], recommended: "Leek", leads_to: ["Uses the spring leeks.", ""] })]);
+  A.equal(lv("A3").status, "open"); A.deepEqual(lv("A3").leadsTo, ["Uses the spring leeks.", ""], "a candidate confirmed: the declaration's consequences");
+
+  // 6. an answered ask asked again reopens as it was (its options and consequences too); a closed one raised again
+  // is a new item with the event's
+  ls.apply(lev("prompt", { turn: 5, prompt_id: "l5", local: false, prompt_head: "[A2] Bright", refs: ["A2"] }));
+  A.equal(lv("A2").status, "answered");
+  tool(5, [lAsk(PHOTO, { options: ["Bright", "Moody", "Mixed"], leads_to: ["", "", "Two styles side by side."] })]);
+  A.equal(lv("A2").status, "open"); A.deepEqual(lv("A2").options, ["Bright", "Moody"]); A.deepEqual(lv("A2").leadsTo, ["No reshoot.", ""], "reopened as it was");
+  ls.apply(lev("act", { item: lv("A3").id, action: "resolve" }));
+  tool(5, [lAsk("Choose the soup of the week", { repeat_of_handle: "A3", options: ["Pea"], leads_to: ["Uses the frozen peas."] })], 2);
+  const again = ls.itemsOf(LS).find((it) => it.repeatOf === lv("A3").id);
+  A.ok(again && again.status === "open" && again.handle === "A4"); A.deepEqual(again.leadsTo, ["Uses the frozen peas."], "raised again: the new item has the event's");
+  A.deepEqual(lv("A3").leadsTo, ["Uses the spring leeks.", ""], "(the closed one keeps its own)");
+
+  // 7. snapshot.json leaves it out; store.json keeps it, across a round trip; a parked question never has one
+  const snapL = ls.snapshot(at);
+  A.ok(snapL.items.some((it) => it.handle === "A2" && it.sessionId === LS), "(A2 is in the snapshot)");
+  A.equal(snapL.items.some((it) => "leadsTo" in it), false, "snapshot.json carries no leadsTo");
+  A.deepEqual(Store.fromText(ls.toText()).byHandle(LS, "A2").leadsTo, ["No reshoot.", ""], "store.json keeps it");
+  ls.apply(lev("capture", { turn: 5, agent: "claude-code", request: { ...req("rq_leadq", "why a week?", null, {}, LS, 5), leadsTo: ["x"] } }));
+  A.ok(ls.item("rq_leadq") && !("leadsTo" in ls.item("rq_leadq")), "a parked question has no leadsTo, whatever its Request carries");
+}
+const leadsChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks - asksChecks - reviewChecks;
+
+console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}, itemVerdict, ${reviewChecks} the review's: the migration's plan, the person's acts, a declaration's origin and key, a candidate asked about, ${leadsChecks} an option's consequence), 0 failure(s)`);
