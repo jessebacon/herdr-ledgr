@@ -190,15 +190,13 @@ A20, A24 and A26 having become the checklist ask A30 ("Before 2.4 ships: four th
 bare 26 px line, with no pills and no turn line, and the two section labels of revision 1 are gone: position and the card say it.
 
 - A25 is a card, 6 px under the line: raised, a 1 px outline in `blocking` at 40 % opacity, radius 8, padding 12, 12 px between its parts.
-  The diamond and the request (13 / 18, weight 600, two lines); the marker's tooltip adds "the agent stopped at turn 12". Under them two
-  buttons in equal columns, 8 px apart, 28 px high, radius 6: Approve, the board's one primary (a 12 px star before its label, in
-  `#1a1b26`), and Hold, outlined with a 1 px line.
+  The diamond and the request (13 / 18, weight 600, two lines); the marker's tooltip adds "the agent stopped at turn 12". Nothing else:
+  the two answer buttons it had (Approve, Hold) went on the owner's word (section 7), and a click on the card opens the dialog.
 - 12 px under the card, four one-line rows (padding 7 12, a 1 px line between): the disc, the request cut with an ellipsis (a single
   line, so this one is a plain ellipsis), and the tick column. A30 comes first and has a second line, 6 px under its request: four 16 × 4
   segments, radius 2, 4 px apart, all raised, tooltip "0 of 4 filled". Then A21, A27 (ticked) and A28. No row has a handle, a kind
-  word or chips: a click opens the dialog, so the card is the only answer given in place, and A27's answer shows as its tick alone.
-- The paste block with its bar at 20 % (1 of 5) and the same button outlined (1 px line, the keycap in the same line colour, "Paste 1"),
-  because the primary is Approve; the quiet line.
+  word or chips: a click opens the dialog. Nothing is answered in the list, and A27's answer shows as its tick alone.
+- The paste block with its bar at 20 % (1 of 5) and the board's one primary button, "Paste 1"; the quiet line.
 
 **What they cost.** Estimated from the markup; nothing was rendered, and text widths are guessed from character counts. The
 request-first board's seven rows take about 520 px where today's take 182 (206 with gaps) and revision 1's took about 650. With the
@@ -242,10 +240,16 @@ answered in place. A chip does what the `pick` command does today, post the opti
 
 ## 7. Open
 
-- The owner has not chosen what to build: the dialog (one body or both), the sidebar (the request-first board, the variant or
-  neither), or the order. The sidebar boards have had the "fewer words" pass (revision 2, 2026-12-08); the owner has not yet seen them
-  drawn or picked. He is asked which board (or neither), whether the threshold menu may move to Settings, and whether anything on
-  them cannot be read without being told: the diamond and the disc, the tick, the star, the two bars.
+- What the owner chose (2026-12-08). The order: "As recommended: dialog first", the sidebar after its boards had the "fewer
+  words" pass. The sidebar, once he had the revision 2 boards on his canvas: "What blocks you first is where I'm leaning
+  because lately, I've been instinctively using the sidebar list to 'orient' myself and then I always open the details pane
+  because the amount of context necessary for me to make a decision usually requires a larger amount of screen real estate".
+  So the list is for orienting and the dialog for deciding. The lead's reading of what follows: nothing is answered in the
+  list, so the variant's card loses its two answer buttons and a click on it opens the dialog, the piece that put answer
+  chips in a row is dropped, and the threshold menu moves to Settings. Asked, he answered "that sounds good for now", and
+  the variant board is redrawn so. He named no mark on the boards as unreadable. What the build keeps that the board
+  does not show: the turn groups (the answer sheet is one turn's, so the card and the rows sit inside their turn's group,
+  the newest open), and today's rows inside the quiet folds.
 - One state the lead chose and has not seen drawn: with an answer picked, the rail's current entry shows a tick while still raised.
   The yes or no board's markup contains it (A25, Approve picked, counted in the 3 of 7).
 - Seen on the boards, not decided:
