@@ -1944,3 +1944,108 @@ frame through there).
 Not verified: anything drawn. Whether `scroll_to_item(0)` leaves the body's 12 px top padding above the view (the
 typings say "the smallest scroll needed"); whether the rail's reveal lands where it should in a long rail; how the TEXT
 section's reappearance one draw after the title's measure looks; the sizes against what Herdr lays out.
+
+## 26. The list for orienting: a card for what blocks you, one line for the rest (2026-12-08, chartr P-0011; branch `p-0011-list-rows`)
+
+An ask in its turn's group is drawn as its request alone: a card of up to two lines when it blocks, one line
+otherwise, a tick when it is answered, a checklist's segments under it; its handle, pill and state word move into its
+tooltip and accessible name; no row pastes. The spec as built: `docs/design/Detail.md` 11. Built against the brief
+`chartr/B-01/P-0011/brief.md`; nothing of it is seen drawn.
+
+### 26.1 Where it lives
+
+- `listing.js`: `askLook(it, threshold)` ("card", "line" or null; where a row is drawn stays `placeOf`'s);
+  `rowModel` gains `look`, `tick` ({tip} or null), `bar` ({of, filled, tip} or null) and `name` on every model (null
+  on the rows that keep today's look), and for a card or a line a tooltip that opens with the words; `quick.paste`
+  is gone (no row pastes); `ROW` gains `cardLines` (2) and `cardLineH` (18).
+- `words.js`, beside the list's own words (after `dismissedByWords`): `askRowWords`, `askRowName`, `TICK_DRAFTED`,
+  `TICK_SENT`, `checklistBarWords`. `askRowWords` reads `KIND_WORDS` (the frame's) at call time, so the tile and the row
+  say a kind alike.
+- `panel.js`: `listRow` hands a model with a look to `askRow`; `askRow`; `noteCut` and `rowCut` with `this.cutFit`
+  (the card's two measures by item id, the newest 200 kept); the row's Paste button and its `L`/`ses` gone from
+  `listRow`; the header comments. It imports `icon` (as `frameIcon`), `iconButton` and `withAlpha` from `views.js` and
+  `FRAME_WORDS` from `words.js`.
+- `views.js` is unchanged. The dialog's two-line cut is not a helper but instance state (`detail.js` `titleFit`,
+  `noteTitle`, `titleCut`), so there was nothing to move; the panel keeps its own (`noteCut`, `rowCut`) the same way,
+  and `detail.js` (another builder's this round) is untouched.
+
+### 26.2 UI methods
+
+None new to the mod. Every method `askRow` calls was already called in it on main (checked against `panel.js`,
+`detail.js`, `views.js`, `host.js`, `capture.js` and `settings.js`), among them `on_size_change` (detail.js, host.js),
+`line_height`, `right`, `bottom` (detail.js), `role` with "button", "image" and "progress_indicator" and
+`accessibility_label` (views.js). `herdr-app check` built each (26.4).
+
+### 26.3 Decisions (the brief left them open, or the code made them)
+
+- Which rows. The brief names "an agent ask that is open and counted". A turn's group also holds an ask whose answer
+  landed (status answered, until the reply ends) and one rejoining. Kept in today's row, the group would flip to
+  handles and pills the moment the person pastes the sheet and flip back at the turn's end; so they are lines too
+  (`askLook`), ticked once answered. A blocking ask whose answer landed is a line, not a card: it no longer blocks.
+  An answered ask below the threshold stays in its fold, unchanged, as the brief's unchanged folds say.
+- The tick's two words. The brief gives "Answered, not pasted yet" for an answer or a draft. That is true of a draft
+  the sheet will carry; for an answer the sheet already took it is not, so that tick says "Answered, sent to the
+  agent". When to tick is the dialog rail's rule (`railDone`: answered, or a draft not blank), so the list and the
+  rail tick the same asks, including an ask reopened with its landed answer still as its draft (the sheet would carry
+  it again; today's row showed Paste for it).
+- The tick on a card too. The board's card had none; the brief's goal says the tick tells which are answered, and a
+  blocking ask can be drafted. A blocking checklist ask's card has the segments too.
+- The request's weight on the card: today's (regular), as the brief says, not the board's 600; its size today's
+  12.5, not the board's 13, so a card and a line read alike.
+- The segments' words: "0 of 3 answered" (as the rail's bar says "3 of 7 answered"), not the board's "0 of 4 filled".
+- `quick.paste` removed from the model rather than kept false: no row has the button, and a field nothing reads would
+  mislead. `words.js` `stageLabels(...).quick` ("Paste" / "Copy"), the button's label, is now read by nothing; it is
+  left in place because the dialog's builder may be changing `stageLabels` this round. The `copy-answer:<handle>`
+  command still pastes one answer (scripts).
+- Done on a card or a line is `iconButton` bare (24 px). A line's first line is `max(t.ts(26), 26)` px and a card's
+  column at least 24, so neither grows when Done shows on hover. Done sits before the tick's column, which stays at
+  the right edge so ticks line up.
+- The card's states: its outline takes the blocked colour whole when hovered or its dialog is open, and the accent on
+  the cursor, whose background is selected; the "…" is drawn on whichever background the card has (a hover changes
+  only the outline, so the "…" never sits on the wrong colour).
+- The accessible name of a card or a line (`role("button")`) is the request, then the tooltip's words; not asked for,
+  added because the marker's meaning is otherwise in a tooltip only.
+- The inset. The board aligned the card's diamond with the rows' markers (12 px both); a line keeps the panel's 6 px,
+  as every other row in every lane has it, and the card's padding is 10 (plus its 1 px outline).
+- The demo has no checklist ask; `fixtures.js` is outside this piece, so the demo shows no segments until a later
+  piece adds one (the check below added one in its scratch copy only).
+
+### 26.4 Tests
+
+`node tests/test_list.mjs` 841 (was 749); `bash tests/test-seams.sh` 240, unchanged (section i: every counted ask
+drawn as `row-<id>`, the lane's count, the chip and `open_asks` agree, at needed and blocking); `node
+tests/test_corpus.mjs`: 53 cases at 15, 53 passing; `python3 -I -B tests/test_no_keystrokes.py` 1200, unchanged;
+`herdr-app check` of the mod from the worktree passes, and so does a scratch copy (outside the repository and Herdr's
+home) with `FORCE_DEMO` on, a checklist added to the demo's A8, A15's card taken as cut (its measures seeded) and A5
+hovered: its `--print-spec` holds the cards of A6 and A15 (A15 with its "…"), A5's line with Done and its tick
+("Answered, not pasted yet"), A7's answered line with its tick ("Answered, sent to the agent") and A8's line with its
+three segments; a second run with A15 hovered built Done on the card. `test_detail.mjs` and `test_settings.mjs`, which also draw the panel, were not run (the brief named
+the four above).
+
+New checks in `test_list.mjs`: `askLook` and the model of a blocking ask with a short and a long request, a legacy
+`blocking: true`, a needed one, raised again, a promoted suggestion, a kind with no words and none, a drafted one (on a
+card too), a blank draft, a reopened one with its landed answer, an answered one (blocking too), rejoining, a checklist
+ask (on a card too, and drafted), a suggestion, a needed ask below a blocking threshold, an optional one at threshold
+optional, deferred, closed, lapsed, archived and a question (all unchanged), each tooltip's first line and the name;
+the words; `askRow` as text (no handle, pill or state word; its id; tooltip and name; the tick; Done; the cut; the
+segments), `rowEntry` one entry per row, no `qpaste` or `copyAnswer(` left in `listRow` or `askRow`; `noteCut` and
+`rowCut` evaluated from the source.
+
+Checks changed, each because the change moves what it pinned:
+- the model's fields: `look`, `tick`, `bar` and `name` added;
+- every `quick` deepEqual (an open ask, one with an answer, answered and deferred with a draft, closed, a suggestion,
+  questions, pins, branches, candidates, a lapsed and a reopened one, the archived rows): `{done, promote}`, the
+  `paste` key gone; "an answer ready: Paste" now "Done, no Paste on the row";
+- "Paste shows only where the word is answer ready": the state word stays "answer ready", now said in the tooltip;
+- the tooltip of an open ask (text then quote; the 300 and 120 cuts; the summary's line): its words first, so each
+  line index moves by one; the summary's old order kept by a new check on a suggestion;
+- drafted on an open row: "shown as Paste" is now the tick; "still no Paste on a suggestion" is now "no look, no tick";
+- the archived record made live again: its "quick actions back" (Paste) is now Done, a line and its tick;
+- `ROW`: `cardLines` and `cardLineH` added.
+
+### 26.5 Not verified
+
+Nothing is seen drawn: the card's outline at 40 %, the cut at two lines (whether the box takes `line_height`, where the
+"…" falls), the tick's colour in the owner's theme (the check's theme gave `done` a blue), the segments' track against
+a hovered row, Done appearing without moving anything, the tooltips and VoiceOver's reading, and how a card sits
+beside the turn's sheet line, which is the next piece's.

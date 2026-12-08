@@ -46,6 +46,30 @@ export function dismissedByWords(by) {
   return { clear: "cleared", lapse: "not confirmed" }[by] ?? null;
 }
 
+// ── the list's rows of the asks in a turn's group (2026-12-08, chartr P-0011; Detail.md 11) ──────────
+// Such a row shows the request alone (a card when it blocks, one line otherwise): its level, kind, handle and
+// state leave the surface for its tooltip, which opens with them in words (askRowWords: "Blocking, a decision.
+// Ask 15, open"; no level, for an ask whose only level is the extractor's guess: its kind first), and for its accessible name,
+// which puts the request first (askRowName). The tick says why it is there: an answer typed or picked that the
+// turn's sheet will carry (TICK_DRAFTED, the board's words), or one the sheet already took to the agent
+// (TICK_SENT). A checklist's segments say how many of its lines are answered (checklistBarWords, as the rail's
+// bar says its asks).
+export function askRowWords({ level = null, kind = null, handle = null, state = null } = {}) {
+  const up = (s) => (s ? `${s[0].toUpperCase()}${s.slice(1)}` : s);
+  const said = Object.prototype.hasOwnProperty.call(KIND_WORDS, String(kind)) ? KIND_WORDS[kind] : kind ? String(kind) : null;
+  const what = level ? [up(level), said].filter(Boolean).join(", ") : up(said);
+  const facts = [handle ? handleWords(handle) : null, state].filter(Boolean).join(", ");
+  return [what, facts].filter(Boolean).join(". ");
+}
+export function askRowName(text, head) {
+  const t = String(text ?? "").trim();
+  if (!t || !head) return t || head || "";
+  return `${t}${/[.?!…:]$/.test(t) ? "" : "."} ${head}`;
+}
+export const TICK_DRAFTED = "Answered, not pasted yet";
+export const TICK_SENT = "Answered, sent to the agent";
+export const checklistBarWords = (n, of) => `${n} of ${of} answered`;
+
 // ── candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3) ──────────────────
 // What ledgr's extractor read in the agent's prose and the agent did not declare: an `unconfirmed` item,
 // never counted. The fold at the bottom of ASKED OF YOU, its tooltip; the dialog's first section (level: the
