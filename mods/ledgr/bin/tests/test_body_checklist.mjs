@@ -1,15 +1,23 @@
-// ledgr's ask dialog, the body of a checklist (body-checklist.js; docs/design/Detail.md 10.5), under Node,
-// self-contained: it copies the mod's .js files into a scratch folder with stub `herdr`, `gpui-kit` and `gpui-base`
-// modules (an element method gpui-kit.d.ts does not declare throws, when the typings are found) and checks
-// checklistBody(host, t, it, o): the ask's lines (listing.js checklistOf: trimmed, the blank and the non-strings left
-// out) as a numbered list, each line whole, markdown, selectable, its links going to o.onLink; no section label; the
-// option chips after the lines when the ask also has choices; nothing for an ask with no line; the drawn one agreeing
-// with detailing.js bodyOf; every text size through the theme's scale. A file of its own so the rows and fields of
-// Asks-UX.md 3 can replace the stub beside the cards' work.   node tests/test_body_checklist.mjs
+// ledgr's ask dialog, the body of a checklist (body-checklist.js; docs/design/Detail.md 14, since 2026-12-08, chartr
+// P-0008: the rows and their fields), under Node, self-contained: it copies the mod's .js files into a scratch folder
+// with stub `herdr`, `gpui-kit` and `gpui-base` modules (an element method gpui-kit.d.ts does not declare throws, when
+// the typings are found) and checks checklistBody(host, t, it, o): one outlined box of rows, a row per line
+// (listing.js checklistOf: trimmed, the blank and the non-strings left out), each a mark (a tick in the done colour
+// when its line is answered, else a ring), the line whole (markdown, selectable, its links going to o.onLink), and a
+// field: an Input over the dialog's InputState when the rows take typing (host.checkFields), else the answer drawn in
+// a field that takes none; no placeholder; the next empty field outlined in accent; the answers read from the head
+// the dialog holds (host.answerHead) or from the draft; no number and no label on the surface; the option chips after
+// the rows when the ask also has choices; eight rows; nothing for an ask with no line. checklistSegments: one segment
+// a line under the title, filled as the rows are. The words' place in words.js; every text size through the theme's
+// scale; detail.js's wiring as text. And the one check across the seam to the agent: the draft a filled checklist
+// makes (detailing.js checklistHead and draftJoin) goes through confluence.js answersSheet / answerLines and
+// bin/lib/ledgr_landing.py detect_all (one python3 -I -B run) and comes back as the same lines.
+//   node tests/test_body_checklist.mjs
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -49,8 +57,13 @@ export function el(kind, extra = {}) {
     if (k === "id") return (v) => { t._id = v; R().ids.set(v, t); return p; };
     if (k === "hover") return (f) => { f(el("style")); return p; };
     if (k === "tooltip") return (v) => { t._tip = v; return p; };
+    if (k === "accessibility_label") return (v) => { t._label = v; return p; };
+    if (k === "role") return (v) => { t._role = v; return p; };
     if (k === "text_color") return (v) => { t._color = v; return p; };
     if (k === "border_color") return (v) => { t._border = v; return p; };
+    if (k === "bg") return (v) => { t._bg = v; return p; };
+    if (k === "w") return (v) => { t._wpx = v; return p; };
+    if (k === "h") return (v) => { t._hpx = v; return p; };
     if (k === "text_size") return (v) => { R().sizes.push(v); return p; };
     if (k === "truncate" || k === "max_h" || k === "overflow_hidden" || k === "line_clamp") return () => { t._cut = k; return p; };
     if (k.startsWith("on_")) return (f) => { t._h[k] = f; return p; };
@@ -71,65 +84,177 @@ const UI = () => globalThis.__ui;
 const fresh = () => { globalThis.__ui = { ids: new Map(), md: new Map(), sizes: [] }; };
 const texts = (node, out = []) => { if (node == null) return out; if (typeof node === "string") { out.push(node); return out; } if (node._md) out.push(node._md); for (const k of node._kids ?? []) texts(k, out); return out; };
 const kidIds = (n) => (n?._kids ?? []).map((k) => k?._id ?? null);
+const kinds = (n, out = []) => { if (n && typeof n === "object") { out.push(n._kind); for (const k of n._kids ?? []) kinds(k, out); } return out; };
+const svgs = (n, out = []) => { if (n && typeof n === "object") { if (n._kind === "svg") out.push(n._src); for (const k of n._kids ?? []) svgs(k, out); } return out; };
 const colorOf = (k) => "#" + ([...String(k)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) & 0xffffff).toString(16).padStart(6, "0");
 const cutAnywhere = (n) => Boolean(n) && typeof n === "object" && (Boolean(n._cut) || (n._kids ?? []).some(cutAnywhere));
 
 try {
   const B = await import(`${dir}/body-checklist.js`), D = await import(`${dir}/detailing.js`), W = await import(`${dir}/words.js`), LK = await import(`${dir}/links.js`);
+  const CF = await import(`${dir}/confluence.js`);
   const { withScale, scaleText } = await import(`${dir}/config.js`);
   const T = (scale = 1) => withScale(new Proxy({}, { get: (_t, k) => (typeof k === "string" ? colorOf(k) : undefined) }), scale);
-  const picks = [], host = { setDraft: (it, text) => { picks.push([it.id, text]); } };
+  const picks = [];
+  // A host as the dialog is one: the head it holds (answerHead), the rows' states when they take typing (checkFields).
+  const state = (v = "") => ({ _value: v, value() { return this._value; } });
+  const mkHost = (o = {}) => ({ setDraft: (it, text) => { picks.push([it.id, text]); },
+    ...(o.head !== undefined ? { answerHead: () => o.head } : {}), ...(o.fields ? { checkFields: () => o.fields } : {}) });
   const links = [], onLink = (url, cx) => { links.push([url, cx]); };
   const ask = (o = {}) => ({ id: "rq_c1", direction: "agent_to_human", status: "open", level: "needed", kind: "provide", text: "Before the bake: four things from the kitchen",
     anchor: { sessionId: "s1", turn: 4 }, ...o });
-  const draw = (it, scale = 1, o = { onLink }) => { fresh(); return B.checklistBody(host, T(scale), it, o); };
+  const draw = (it, scale = 1, o = { onLink }, host = mkHost()) => { fresh(); return B.checklistBody(host, T(scale), it, o); };
   const LINES = ["Oven model", "  The flour brand on the bag  ", "", 7, "The proofing time in docs/proofing.md"];
+  const row = (i, id = "rq_c1") => UI().ids.get(`dt-check-${id}-${i}`);
+  const field = (i, id = "rq_c1") => UI().ids.get(`dt-check-${id}-${i}-field`);
+  const mark = (i, id = "rq_c1") => UI().ids.get(`dt-check-${id}-${i}-mark`);
 
   A.equal(typeof B.checklistBody, "function", "body-checklist.js exports checklistBody"); A.equal(B.checklistBody.length, 3, "checklistBody(host, t, it, o)");
-  // The lines, numbered, whole; the blank line and the non-string left out (listing.js checklistOf).
+  A.equal(typeof B.checklistSegments, "function", "...and checklistSegments, for the title"); A.equal(B.CHECK_FIELD_W, 220, "a field 220 px wide (the board's)");
+
+  // The rows: one outlined box, a row per line that holds words, in order; each a mark, the line whole, a field.
   { const it = ask({ checklist: LINES }), out = draw(it);
     A.equal(D.bodyOf(it), "checklist", "detailing.js bodyOf: a checklist");
     A.equal(out.length, 1, "one element (no choices)"); A.equal(out[0]._id, "dt-checklist-rq_c1");
+    A.equal(out[0]._border, colorOf("border"), "the box outlined, the line's colour");
     A.deepEqual(kidIds(out[0]), ["dt-check-rq_c1-0", "dt-check-rq_c1-1", "dt-check-rq_c1-2"], "a row per line that holds words, in order");
-    A.deepEqual([0, 1, 2].map((i) => texts(UI().ids.get(`dt-check-rq_c1-${i}`))[0]), ["1.", "2.", "3."], "numbered from 1");
+    A.deepEqual(kidIds(row(0)), ["dt-check-rq_c1-0-mark", "dt-check-text-rq_c1-0-box", "dt-check-rq_c1-0-field"].map((x, i) => (i === 1 ? null : x)),
+      "a row: its mark, its line (in a box of its own), its field");
+    A.equal(holdsId(row(0), "dt-check-text-rq_c1-0-box"), true, "...the line's text inside the row");
     A.deepEqual([0, 1].map((i) => UI().md.get(`dt-check-text-rq_c1-${i}`)), ["Oven model", "The flour brand on the bag"], "each line whole, trimmed");
-    A.equal(UI().ids.get("dt-check-rq_c1-0")._kids[0]._color, colorOf("dim"), "its number dim");
-    A.equal(cutAnywhere(out[0]), false, "never cut or hidden: no truncate, max_h or overflow_hidden on the list (the summary need not repeat the lines)");
-    A.equal(texts(out[0]).filter((x) => !/^\d+\.$/.test(x)).length, 3, "no word but the numbers and the lines (no label)");
-    for (const label of ["WHAT TO DO", "CHECKLIST", "OPTIONS"]) A.ok(!texts(out[0]).includes(label), `no ${label}`);
-    // Markdown, selectable, a path in a line linked; a click goes to the dialog's handler.
-    const md = UI().md.get("dt-check-text-rq_c1-2"), tv = UI().ids.get("dt-check-text-rq_c1-2-box")._kids[0];
-    A.ok(md.includes(`](${LK.linkFor({ path: "docs/proofing.md" })})`), "a path in a line is a link (links.js linkify)");
+    A.ok(UI().md.get("dt-check-text-rq_c1-2").includes(`](${LK.linkFor({ path: "docs/proofing.md" })})`), "a path in a line is a link (links.js linkify)");
+    A.deepEqual([row(0)._border, row(1)._border, row(2)._border], [undefined, colorOf("border"), colorOf("border")], "a line above each row but the first");
+    A.deepEqual([0, 1, 2].map((i) => row(i)._role), ["list_item", "list_item", "list_item"], "each row a list item");
+    A.equal(out[0]._role, "list", "the box a list"); A.equal(out[0]._label, "0 of 3 answered", "...its name: how many are answered");
+    A.equal(cutAnywhere(UI().ids.get("dt-check-text-rq_c1-0-box")), false, "a line is never cut (the summary need not repeat the lines)");
+    A.ok(!texts(out[0]).some((w) => /^\d+\.$/.test(w)), "no number on the surface");
+    for (const label of ["WHAT TO DO", "CHECKLIST", "OPTIONS", "Answer", "1 of 3"]) A.ok(!texts(out[0]).includes(label), `no ${label}`);
+    // Markdown, selectable; a click goes to the dialog's handler.
+    const tv = UI().ids.get("dt-check-text-rq_c1-2-box")._kids[0];
     A.equal(tv._selectable, true, "selectable");
-    const cx = {}; tv._h.on_link_click("https://example.com/proof", cx); A.deepEqual(links.at(-1), ["https://example.com/proof", cx], "a link click: o.onLink"); }
+    const cx = {}; tv._h.on_link_click("https://example.com/proof", cx); A.deepEqual(links.at(-1), ["https://example.com/proof", cx], "a link click: o.onLink");
+    // No answer yet, no fields the dialog gave: every mark a ring, every field shows nothing and takes no typing.
+    A.deepEqual([0, 1, 2].map((i) => [mark(i)._label, mark(i)._tip, svgs(mark(i)).length]), Array(3).fill([W.CHECK_WORDS.empty, W.CHECK_WORDS.empty, 0]), "an empty line's mark: a ring, its name and tooltip");
+    A.equal(mark(0)._kids[0]._border, colorOf("dim"), "...the ring in dim");
+    A.ok(![0, 1, 2].some((i) => kinds(field(i)).includes("input")), "no host's fields: no input");
+    A.deepEqual([0, 1, 2].map((i) => [field(i)._wpx, field(i)._bg, field(i)._border]), Array(3).fill([220, colorOf("raised"), colorOf("border")]),
+      "each field 220 px, raised, the line's colour (nothing outlined while nothing takes typing)");
+    A.deepEqual([0, 1, 2].map((i) => row(i)._label), ["Oven model. Not answered yet", "The flour brand on the bag. Not answered yet",
+      "The proofing time in docs/proofing.md. Not answered yet"], "each row's name: its line, then whether it is answered"); }
   // Without o.onLink no path is made a link (a web link alone opens: views.js webOnly).
-  { draw(ask({ checklist: ["The proofing time in docs/proofing.md"] }), 1, {});
+  { draw(ask({ checklist: ["The proofing time in docs/proofing.md", "Oven"] }), 1, {});
     A.ok(!UI().md.get("dt-check-text-rq_c1-0").includes("ledgr.invalid"), "no handler: no path made a link"); }
-  // With choices too: the lines, then today's option chips (nothing the dialog offered is lost).
-  { const it = ask({ checklist: ["Oven model"], options: ["Send them now", "Later"], recommended: "Later" }), out = draw(it);
+
+  // The answers: read from the head the dialog holds, or from the draft; a tick in the done colour where answered.
+  const CL = ["Oven model", "The flour brand", "Proofing time", "Gas or electric"];
+  { const it = ask({ checklist: CL, draft: "1. Bakewell 60\n3. Two hours\nand the rest typed" });
+    draw(it);
+    A.deepEqual([0, 1, 2, 3].map((i) => texts(field(i)).join("")), ["Bakewell 60", "", "Two hours", ""], "no answerHead: the answers read from the stored draft's head");
+    A.deepEqual([0, 1, 2, 3].map((i) => svgs(mark(i))), [["mods/ledgr/icons/done.svg"], [], ["mods/ledgr/icons/done.svg"], []], "a tick where answered");
+    A.equal(mark(0)._kids[0]._color, colorOf("done"), "...in the done colour"); A.deepEqual([mark(0)._label, mark(0)._tip], [W.CHECK_WORDS.filled, W.CHECK_WORDS.filled]);
+    A.equal(field(0)._tip, "Bakewell 60", "a field that takes no typing: its tooltip the answer whole"); A.equal(field(1)._tip, undefined, "...none on an empty one");
+    A.equal(field(0)._kids[0]._color, colorOf("muted"), "...the answer muted"); A.equal(cutAnywhere(field(0)), true, "...cut to one line");
+    A.equal(row(0)._label, "Oven model. Answered");
+    A.equal(UI().ids.get("dt-checklist-rq_c1")._label, "2 of 4 answered");
+    draw(it, 1, { onLink }, mkHost({ head: "2. Rye 1150" }));
+    A.deepEqual([0, 1, 2, 3].map((i) => texts(field(i)).join("")), ["", "Rye 1150", "", ""], "with answerHead: the dialog's head, not the draft"); }
+
+  // Fields that take typing (the dialog's InputStates): an Input over each, no placeholder; the next empty one outlined.
+  { const it = ask({ checklist: CL }), fs4 = CL.map(() => state());
+    draw(it, 1, { onLink }, mkHost({ head: "1. Bakewell 60\n3. Two hours", fields: fs4 }));
+    const inputs = [0, 1, 2, 3].map((i) => field(i)._kids.find((k) => k?._kind === "input"));
+    A.ok(inputs.every(Boolean), "each field an Input");
+    A.deepEqual(inputs.map((x) => x._state), fs4, "...over the dialog's own state, in order (the body makes no state)");
+    A.deepEqual([0, 1, 2, 3].map((i) => field(i)._border), [colorOf("border"), colorOf("accent"), colorOf("border"), colorOf("border")], "the next empty field (the second) outlined in accent, the rest the line's colour");
+    A.ok(![0, 1, 2, 3].some((i) => field(i)._tip), "a field that takes typing has no tooltip");
+    draw(it, 1, { onLink }, mkHost({ head: "1. a\n2. b\n3. c\n4. d", fields: fs4 }));
+    A.ok([0, 1, 2, 3].every((i) => field(i)._border === colorOf("border")), "all answered: none outlined");
+    draw(it, 1, { onLink }, mkHost({ head: "", fields: fs4 }));
+    A.equal(field(0)._border, colorOf("accent"), "none answered: the first outlined");
+    draw(it, 1, { onLink }, mkHost({ head: "", fields: fs4.slice(0, 2) }));
+    A.ok(![0, 1, 2, 3].some((i) => kinds(field(i)).includes("input")), "fields for other lines (a checklist changed under them): drawn, not typed in");
+    A.ok(![0, 1, 2, 3].some((i) => field(i)._border === colorOf("accent")), "...and nothing outlined"); }
+  // Eight rows (LIMITS.checklist): each its own field, the fifth outlined when four are answered.
+  { const eight = Array.from({ length: 8 }, (_, i) => `Line ${i + 1} of the bake`), fs8 = eight.map(() => state());
+    const it = ask({ checklist: eight }), out = draw(it, 1, { onLink }, mkHost({ head: "1. a\n2. b\n3. c\n4. d", fields: fs8 }));
+    A.equal(kidIds(out[0]).length, 8, "eight rows");
+    A.deepEqual(Array.from({ length: 8 }, (_, i) => field(i)._border === colorOf("accent")), [false, false, false, false, true, false, false, false], "...the fifth outlined");
+    A.equal(out[0]._label, "4 of 8 answered"); }
+
+  // With choices too: the rows, then today's option chips (a pick there writes the whole draft, as before).
+  { const it = ask({ checklist: ["Oven model", "Flour"], options: ["Send them now", "Later"], recommended: "Later" }), out = draw(it);
     A.equal(D.bodyOf(it), "checklist", "a checklist before options");
-    A.deepEqual(out.map((x) => x._id), ["dt-checklist-rq_c1", "dt-opts-rq_c1"], "its lines, then its chips");
+    A.deepEqual(out.map((x) => x._id), ["dt-checklist-rq_c1", "dt-opts-rq_c1"], "its rows, then its chips");
     A.deepEqual(texts(out[1]), ["Send them now", "Later (rec.)"]);
-    UI().ids.get("dt-opt-rq_c1-0")._h.on_click({}, { stop_propagation() {} }); A.deepEqual(picks.at(-1), ["rq_c1", "Send them now"], "a chip still picks");
-    const cf = draw(ask({ kind: "confirm", checklist: ["Oven model"] }));
-    A.deepEqual(texts(cf[1]), [...W.YES_NO], "a confirm with a checklist: Yes and No after the lines"); }
+    UI().ids.get("dt-opt-rq_c1-0")._h.on_click({}, { stop_propagation() {} }); A.deepEqual(picks.at(-1), ["rq_c1", "Send them now"], "a chip still makes its option the draft");
+    const cf = draw(ask({ kind: "confirm", checklist: ["Oven model", "Flour"] }));
+    A.deepEqual(texts(cf[1]), [...W.YES_NO], "a confirm with a checklist: Yes and No after the rows"); }
   // No line: nothing.
   for (const it of [ask(), ask({ checklist: [] }), ask({ checklist: ["  ", 7] }), ask({ checklist: "Oven model" }), { id: "rq_q", direction: "human_to_agent", checklist: ["a"] }]) {
     A.deepEqual(draw(it), [], `no line, nothing: ${JSON.stringify(it.checklist ?? null)}`);
     A.notEqual(D.bodyOf(it), "checklist", "...and bodyOf does not name a checklist");
+    fresh(); A.equal(B.checklistSegments(mkHost(), T(), it), null, "...nor any segment");
   }
-  // A closed ask's lines are drawn as well (they are its content); its chips take no click.
-  { const out = draw(ask({ status: "resolved", checklist: ["Oven model"], options: ["A", "B"] }));
-    A.equal(out.length, 2); A.equal(UI().ids.get("dt-opt-rq_c1-0")._h.on_click, undefined, "a closed ask's chips: no click"); }
+  // A closed ask's rows: drawn with its answers, no typing; its chips take no click.
+  { const out = draw(ask({ status: "resolved", checklist: ["Oven model", "Flour"], options: ["A", "B"], draft: "2. Rye" }));
+    A.equal(out.length, 2); A.equal(UI().ids.get("dt-opt-rq_c1-0")._h.on_click, undefined, "a closed ask's chips: no click");
+    A.deepEqual([texts(field(0)).join(""), texts(field(1)).join("")], ["", "Rye"], "...its rows show what its draft answers"); }
+
+  // The segments under the title: one 28 × 4 px a line, 4 apart, the done colour where answered, else raised.
+  { const it = ask({ checklist: CL, draft: "1. a\n2. b" });
+    fresh(); const bar = B.checklistSegments(mkHost(), T(), it);
+    A.equal(bar._id, "dt-check-bar-rq_c1"); A.equal(bar._role, "progress_indicator");
+    A.deepEqual([bar._label, bar._tip], ["2 of 4 answered", "2 of 4 answered"], "its name and tooltip (words.js checklistBarWords)");
+    A.deepEqual(kidIds(bar), [0, 1, 2, 3].map((i) => `dt-check-seg-rq_c1-${i}`), "one segment a line");
+    A.deepEqual(bar._kids.map((k) => [k._wpx, k._hpx]), Array(4).fill([28, 4]), "28 × 4 px");
+    A.deepEqual(bar._kids.map((k) => k._bg), [colorOf("done"), colorOf("done"), colorOf("raised"), colorOf("raised")], "filled where answered");
+    fresh(); const b2 = B.checklistSegments(mkHost({ head: "4. Gas" }), T(), it);
+    A.deepEqual(b2._kids.map((k) => k._bg), [colorOf("raised"), colorOf("raised"), colorOf("raised"), colorOf("done")], "the dialog's head, by line, not by count");
+    A.deepEqual([b2._label, texts(b2)], ["1 of 4 answered", []], "...no word on the surface"); }
+
+  // The words (words.js, directly after the cards').
+  A.deepEqual(W.CHECK_WORDS, { filled: "Answered", empty: "Not answered yet" });
+  A.deepEqual([W.checkRowName("Oven model", true), W.checkRowName("Gas or electric?", false), W.checkRowName("  ", false)],
+    ["Oven model. Answered", "Gas or electric? Not answered yet", "Not answered yet"], "checkRowName");
+  A.equal(W.checkNoRoom("4,000"), "Not added: your answer would pass 4,000 characters. Shorten what you typed first.");
+  { const src = fs.readFileSync(path.join(MOD, "words.js"), "utf8"), at = (s) => src.indexOf(s);
+    A.ok(at("export const pickNoRoom") < at("export const CHECK_WORDS") && at("export const CHECK_WORDS") < at("export const fieldTip"),
+      "the checklist's words sit directly after the cards' (CARD_WORDS, cardName, pickNoRoom)"); }
+
   // Every text size through the theme's scale.
-  { const it = ask({ checklist: ["One", "Two", "Three"], options: ["A", "B"] });
+  { const it = ask({ checklist: ["One", "Two", "Three"], options: ["A", "B"], draft: "1. x" });
     draw(it, 1); const one = [...UI().sizes]; draw(it, 1.6); const big = [...UI().sizes];
-    A.ok(one.length >= 6, `${one.length} sizes drawn`); A.deepEqual(big, one.map((n) => scaleText(n, 1.6)), "every size at 160 % is its 100 % size scaled"); }
-  // Only detail.js draws it, by bodyOf, with the dialog's link handler.
+    A.ok(one.length >= 6, `${one.length} sizes drawn`); A.deepEqual(big, one.map((n) => scaleText(n, 1.6)), "every size at 160 % is its 100 % size scaled");
+    draw(it, 1.6, { onLink }, mkHost({ head: "", fields: [state(), state(), state()] })); A.ok(UI().sizes.every((n) => big.includes(n)), "...the inputs' too"); }
+
+  // Only detail.js draws it, by bodyOf, with the dialog's link handler; the segments under the title through BODY_HEADS.
   { const src = fs.readFileSync(path.join(MOD, "detail.js"), "utf8");
-    A.match(src, /import \{ checklistBody \} from "\.\/body-checklist\.js";/, "detail.js imports checklistBody");
-    A.match(src, /if \(make\) parts\.push\(\.\.\.make\(this, t, it, \{ onLink: this\.linkFn \}\)\);/, "...drawing it with the dialog's link handler"); }
-  console.log(`OK: body-checklist, ${checks} checks (the lines numbered and whole, their links, the chips after them, none without a line, bodyOf, the scale), 0 failure(s)`);
+    A.match(src, /import \{ checklistBody, checklistSegments \} from "\.\/body-checklist\.js";/, "detail.js imports checklistBody and checklistSegments");
+    A.match(src, /if \(make\) parts\.push\(\.\.\.make\(this, t, it, \{ onLink: this\.linkFn \}\)\);/, "...drawing the body with the dialog's link handler");
+    A.match(src, /const BODY_HEADS = Object\.freeze\(\{ checklist: checklistSegments \}\);/, "...and the segments as what a checklist draws under the title");
+    A.match(src, /const under = BODY_HEADS\[bodyOf\(it\)\]\?\.\(this, t, it\) \?\? null;/, "askHead asks the body for it"); }
+
+  // Across the seam to the agent (Asks.md 17.3): the draft a filled checklist makes, through the answer sheet
+  // (confluence.js answersSheet, answerLines) and the trunk's landing parser (ledgr_landing.py detect_all), comes back
+  // as the same lines; an answer typed with a line break in a row's field comes back on its line.
+  { const it = ask({ handle: "A3", checklist: CL });
+    const head = D.checklistHead(it, ["In the shared vault, named live", "hello@recipes.example\nor the team's", "", "  Yes  "]);
+    A.equal(head, "1. In the shared vault, named live\n2. hello@recipes.example or the team's\n4. Yes", "compose: a line break in an answer a space, the ends trimmed, line 3 left out");
+    const draft = D.draftJoin(it, head, "The date: I will tell you tomorrow.");
+    A.equal(draft, `${head}\nThe date: I will tell you tomorrow.`, "the draft: the numbered lines, then the words typed");
+    const escaped = D.draftJoin(it, head.split("\n").slice(0, 2).join("\n"), "4. Yes, as typed in the answer field");
+    const sheet = [CF.answersSheet("s1", 4, [{ ...it, draft }]), CF.answersSheet("s1", 4, [{ ...it, handle: "A4", draft: escaped }])].join("\n\n");
+    const py = spawnSync("python3", ["-I", "-B", "-c",
+      "import sys, json\nsys.path.insert(0, sys.argv[1])\nimport ledgr_landing\nprint(json.dumps(ledgr_landing.detect_all(sys.stdin.read())))",
+      path.join(MOD, "bin/lib")], { input: sheet, encoding: "utf8" });
+    A.equal(py.status, 0, `ledgr_landing.py ran (${String(py.stderr).trim().slice(0, 200)})`);
+    const got = JSON.parse(py.stdout);
+    A.equal(got.length, 2, "two sheets landed");
+    A.deepEqual(got[0].answers, { A3: draft }, "a filled checklist's draft lands as the same lines");
+    A.deepEqual(got[1].answers, { A4: escaped.split("\n").filter(Boolean).join("\n") }, "...and one with the escape's blank line lands as its lines, the blank one left out");
+    A.deepEqual(D.checklistValues(it, D.draftParts(it, got[0].answers.A3).head), ["In the shared vault, named live", "hello@recipes.example or the team's", "", "Yes"],
+      "what landed reads back into the same rows"); }
+
+  console.log(`OK: body-checklist, ${checks} checks (the rows: the box, a mark, the line whole and linked, a field over the dialog's state or one that takes no typing, the next empty outlined, the answers from the dialog's head or the draft, eight rows, the chips after them, none without a line; the segments; the words; the scale; detail.js's wiring; the draft through the answer sheet and ledgr_landing.py), 0 failure(s)`);
 } catch (e) {
   console.error(e);
   console.log(`FAIL: body-checklist, after ${checks} checks`);
@@ -137,3 +262,5 @@ try {
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }
+
+function holdsId(n, id) { return Boolean(n) && typeof n === "object" && (n._id === id || (n._kids ?? []).some((k) => holdsId(k, id))); }

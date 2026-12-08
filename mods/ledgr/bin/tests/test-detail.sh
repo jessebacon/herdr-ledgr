@@ -10,7 +10,8 @@
 # tests/test_body_choice.mjs and tests/test_body_checklist.mjs (2026-12-08: the ask dialog's two bodies,
 # body-choice.js and body-checklist.js, each in a file of its own so their next pieces can be built side by side).
 # Each builds its own scratch folder with a stub `herdr` (no argument). No Herdr window, no files outside a temp
-# folder, no process started but test_clip's osascript runs.
+# folder, no process started but test_clip's osascript runs and test_body_checklist's one python3 -I -B run of
+# bin/lib/ledgr_landing.py (2026-12-08: a checklist's draft through the answer sheet and the landing parser).
 # One summary line last (run-all.sh shows the last line).   bash tests/test-detail.sh
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 cd "$(dirname "$0")/.." || exit 1
