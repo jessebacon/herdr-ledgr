@@ -22,6 +22,16 @@
 // header's next → / ← prev show the next or previous record of its lane in the panel's order, in place
 // (step; "3 of 19" beside them), the keyboard left on the dialog itself. ⌘S
 // (ledgr.pin) is the capture box's and is ignored here.
+// The ask's frame (2026-12-08, docs/design/Asks-UX.md 3, Detail.md 9): every ask (live, a candidate, lapsed,
+// archived) is drawn in one frame (askFrame): a rail at the left listing the asks of its turn's group (railModel:
+// detailing.js railOf over listing.js laneOf; a fold's asks for one outside the asks lane), the only pager (a click
+// on an entry, railTo; ⌘↓ / ⌘↑ and the footer's chevrons, step), with a bar of the share answered and one primary
+// button (primaryOf: Paste N, the turn's answers as ⌘Enter; Promote on a candidate; Reopen on a closed or archived
+// one); the ask's header (askHead: a tile whose colour is the level and glyph the kind, the text as the title cut at
+// two lines, close); the body (today's sections less TEXT, in one column with the message under them); the footer
+// (askFoot: Done, Defer, Not needed, Ask about this and More as icons, previous and next). No word on its surface
+// but the primary button's: every icon's word is its tooltip and accessible name (words.js FRAME_WORDS). Questions,
+// pins and branches keep the header, the two columns and the footer described above.
 // An ask's left column (2026-11-23): TEXT, WHAT TO DO (its `summary`, the agent's words, when it has one),
 // OPTIONS, the answer box as the column's main region (its height the column's free height, measured with
 // on_size_change: noteFit, fitAnswer; at least eight rows; in one column its least, never filling), RESULT,

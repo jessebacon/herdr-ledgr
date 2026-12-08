@@ -2,8 +2,11 @@
 // spec (and the settings dialog's, settings.js: SETTINGS, settingsProps, settingsSpec), which kind a record is, the message split around its passage (moved from panel.js), text shown
 // exactly as stored through a markdown TextView, and the close rules: which staging results close the
 // dialog, how its closed record merges into shared("ledgr.detail"), and the Conclude text it keeps in
-// localStorage. Imports nothing (no herdr, no gpui): it loads in Node (bin/tests/test_detail.mjs) as in
-// Herdr. Not an engine file.
+// localStorage. Since 2026-12-08 also the ask's frame's pure parts (Detail.md 9): the body an ask is drawn with
+// (bodyOf), its size in px (FRAME, askSize, detailSpec's for an ask), the rail (railOf, railDone), the count the
+// primary button pastes (sheetCount) and the header's tile (tileOf). Imports nothing (no herdr, no gpui, no other
+// module of the mod: opener.js and attach.js load it and their tests copy it alone): it loads in Node
+// (bin/tests/test_detail.mjs) as in Herdr. Not an engine file.
 
 // The dialog's size (shares of the window; Herdr has no minimum), where it turns into two columns, the
 // left column's share of the width then, and the narrowest width it is laid out for.
