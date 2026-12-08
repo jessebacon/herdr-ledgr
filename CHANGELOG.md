@@ -4,7 +4,29 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The dialog's frame: the rail, the ask's header and the icon footer (2026-12-08)
+### The list for orienting: a card for what blocks you, one line for the rest (2026-12-08)
+
+- db392f9 (`chartr/B-01/P-0011`, `docs/design/Detail.md` 11, `BUILD-NOTES-detail.md` 26), built to the board the owner
+  leaned to. An open ask in ASKED OF YOU says what is asked and nothing else. One that blocks is a card (raised, a thin
+  outline in the blocking colour, the diamond, the request on at most two lines with a drawn ellipsis, since Herdr has
+  no line clamp). Any other is one line: today's marker, the request cut with an ellipsis. A tick at the right (the
+  dialog's `done` icon) marks an ask that has an answer: "Answered, not pasted yet", or "Answered, sent to the agent"
+  once its sheet has landed. A checklist ask has a small segment per line under its request (none filled until the
+  dialog's checklist rows exist).
+- Off the surface for these rows: the handle, the pill and the state word. The row's tooltip opens with them in words
+  ("Needed, a decision. Ask 5, answer ready") and the row has an accessible name. Done stays on the hovered or cursor
+  row as the `done` icon button; the row's own Paste answer button is gone (`listing.js` `askLook`, `rowModel`'s
+  `look`, `tick`, `bar`, `name`; `panel.js` `askRow`).
+- Unchanged: the turn groups, `placeOf`, every row inside a fold, questions, pins and branches, the cursor's keys, the
+  chip and the counts. This reverses "one line per item" for a blocking ask only.
+- The builder's decisions the lead accepted: an answered or rejoining ask is a line too, so a row does not change its
+  look when its sheet is pasted; a card carries the tick and the segments; the card's text keeps today's weight.
+- Its runs: list 841 checks (749), seams 240, the corpus 53 of 53, no keystrokes 1,200, `herdr-app check` of the mod
+  and of a scratch copy in its demo (cards, a line with Done and its tick, an answered line, three segments); the
+  lead's: detail 2,242 and settings 959 on the merged tree. Not seen drawn. The tick takes the theme's `done` colour,
+  which is not green in every theme.
+
+### ef17eae: the dialog's frame: the rail, the ask's header and the icon footer
 
 - 23b68f2, a039049, c09c2e0 (merged as f49a7ad; `chartr/B-01/P-0005`, `docs/design/Detail.md` 9,
   `BUILD-NOTES-detail.md` 23): an agent ask's dialog, whatever its state, is one frame. A rail at the left lists the
