@@ -136,6 +136,39 @@ export function stageLabels(paste) {
         again: "Copy confluence again", againMenu: "Copy the confluence again", how: "clipboard + focus the pane; nothing is typed", ask: "Copy to ask here", quick: "Copy" };
 }
 
+// ── the ask's frame (2026-12-08, docs/design/Asks-UX.md 3; Detail.md 9) ──────────────────────────
+// Its surface carries no word of its own but the primary button's; every icon-only control has its word as its
+// accessible name, and as its tooltip with its key when it has one. FRAME_WORDS: the names; frameTip: the tooltip.
+export const FRAME_WORDS = Object.freeze({ done: "Done", defer: "Defer", dismiss: "Not needed", ask: "Ask about this", more: "More",
+  prev: "Previous ask", next: "Next ask", close: "Close", paste: "Paste the answers", rail: "This turn's asks" });
+export const FRAME_KEYS = Object.freeze({ prev: "⌘↑", next: "⌘↓", close: "Esc", paste: "⌘Enter" });
+export const frameTip = (k) => (FRAME_KEYS[k] ? `${FRAME_WORDS[k]} (${FRAME_KEYS[k]})` : FRAME_WORDS[k] ?? "");
+// What More holds that no icon does (the actions today's dialog had as buttons or under ⋯): the text copied whole.
+export const COPY_TEXT = "Copy the text";
+// The kinds as a person says them (the tile's tooltip).
+export const KIND_WORDS = Object.freeze({ confirm: "a yes or no", decide: "a decision", provide: "something to give", do: "something to do", review: "something to review" });
+const cap = (s) => (s ? `${s[0].toUpperCase()}${s.slice(1)}` : s);
+// The tile's tooltip and name: the level and the kind, then the handle, the turn and where it came from.
+// "Blocking, a yes or no (Ask 25, turn 12, declared by the agent (tool))"; no level (a candidate): "Unconfirmed, …".
+export function tileWords({ level = null, kind = null, handle = null, turn = null, origin = null } = {}) {
+  const said = Object.prototype.hasOwnProperty.call(KIND_WORDS, String(kind)) ? KIND_WORDS[kind] : kind ? String(kind) : null;
+  const what = [cap(level ?? "unconfirmed"), said].filter(Boolean).join(", ");
+  const facts = [handle ? handleWords(handle) : null, turn != null ? `turn ${turn}` : null, originWords(origin) || null].filter(Boolean).join(", ");
+  return `${what} (${facts})`;
+}
+// A rail entry's tooltip and name: the ask whole, then its handle, level and state, and "current" on the one shown.
+export function railEntryWords(text, { handle = null, level = null, state = null, current = false } = {}) {
+  const facts = [handle ? handleWords(handle) : null, level, state, current ? "current" : null].filter(Boolean).join(", ");
+  return `${String(text ?? "").trim()} (${facts})`;
+}
+// The rail's bar (its name and tooltip): how many of the turn's asks have an answer.
+export const railBarWords = (n, of) => `${n} of ${of} answered`;
+// The primary button's words when it pastes the turn's answers: "Paste 3" (ui.pasteIntoPrompt off: "Copy 3"); its key
+// as a keycap beside them.
+export const primaryPasteWords = (n, paste = true) => `${paste ? "Paste" : "Copy"} ${n}`;
+export const PRIMARY_KEYCAP = "⌘↵";
+export const NOTHING_TO_PASTE = "Type an answer or pick an option first";
+
 // ── pins (docs/design/Pins.md 4.7) ──────────────────────────────────────
 export const pinsWords = (n) => `${n} pin${n === 1 ? "" : "s"}`;
 export const PINS_EMPTY = "No pins in this session. Select a passage in the agent's pane, ⌘J, then ⌘S.";

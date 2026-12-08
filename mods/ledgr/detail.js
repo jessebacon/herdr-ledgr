@@ -78,12 +78,13 @@ import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, s
   handleWords, pinsWords, pinSourceWords, pinAnchorWords, pinNameWords, pinLabel, pinUseLines, DETAIL_GONE, messageGone, PIN_MESSAGE_GONE,
   copiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
   restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
-  unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords } from "./words.js";
-import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, todoOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf } from "./listing.js";
+  unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords, FRAME_WORDS, FRAME_KEYS, frameTip, COPY_TEXT, tileWords,
+  railEntryWords, railBarWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE } from "./words.js";
+import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, todoOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
-  ACTION_STATES, strayBreak, RESTORE_WAIT_MS, answerFrame, answerMinFrame, answerRows } from "./detailing.js";
+  ACTION_STATES, strayBreak, RESTORE_WAIT_MS, answerFrame, answerMinFrame, answerRows, railOf, sheetCount, tileOf } from "./detailing.js";
 import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, optionChips, answerBox, confirmBox,
-  branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow } from "./views.js";
+  branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail } from "./views.js";
 import { parseLink, resolvePath, isRelative, shownPath, editorOf, openerArgv } from "./links.js";
 import { openPath, revealPath, gitToplevel, statAt, clipboardImage } from "./opener.js";
 import { ATTACH, attachDir, attachName, attachLines, withAttach, withoutAttach, isOurs, baseName, extOf, appRelative, sizeWords, copyIn, prepareSlot,
@@ -172,6 +173,7 @@ export class Detail extends Reader {
     this.brMsg = new Map();        // branch id -> {k, turn, text}: its newest finished turn
     this.preOpen = new Set();      // branches showing their preamble
     this.whole = false;            // the message whole, else around the passage
+    this.titleFit = null;          // the ask's title as measured: {id, box, text} (noteTitle: is it cut at two lines?)
     this.fieldOn = null;           // the field (InputState, TextareaState) that reported focus last (Tab moves from it)
     this.closedBy = null;          // "esc" | "act" | "stage" | "pane" | "box": what the closed record says (focusAfter)
     this.closedTerminal = null;
@@ -406,11 +408,16 @@ export class Detail extends Reader {
   noteWidth(size, cx) {
     const w = Number(size?.width) || 0;
     if (!w || Math.abs(w - this.width) <= 4) return;
-    const was = twoColumns(this.width);
+    const was = this.twoCol();
     this.width = w;
-    if (was !== twoColumns(w)) this.fitAnswer(cx);
+    if (was !== this.twoCol()) this.fitAnswer(cx);
     cx.notify();
   }
+
+  // Two columns (the item, the message beside it): from 760 px wide, except in the ask's frame (2026-12-08), whose
+  // body is one column with the message under it, as the narrow layout's; there the answer box stays at its least.
+  isFramed() { return this.target?.kind === "ask"; }
+  twoCol() { return !this.isFramed() && twoColumns(this.width); }
 
   // An item's measures (made on its first draw; the newest FIT_KEEP kept).
   fitOf(id) {
@@ -428,7 +435,7 @@ export class Detail extends Reader {
   // the same scrolling column) its least, never filling; in two, its own fitted frame, else the last one fitted
   // (a guess until its measures are in), never under its least.
   frameFor(id, scale) {
-    if (!twoColumns(this.width)) return answerMinFrame(scale);
+    if (!this.twoCol()) return answerMinFrame(scale);
     const m = this.fit.by.get(id);
     return Math.max(m?.frame ?? this.frameH ?? 0, answerMinFrame(scale, this.fit.col));
   }
@@ -444,7 +451,7 @@ export class Detail extends Reader {
     if (!m || !this.answer || this.answerFor !== f.id || this.released) return;
     const scale = textScaleOf(this.cfg);
     let F;
-    if (!twoColumns(this.width)) F = answerMinFrame(scale);
+    if (!this.twoCol()) F = answerMinFrame(scale);
     else {
       if (!(f.col > 0) || m.above === null || m.below === null || m.chrome === null) return;
       F = answerFrame({ col: f.col, used: 2 * LEFT_PY + m.above + m.below + m.chrome + m.gaps, scale, current: m.frame ?? m.drawn });
@@ -1007,22 +1014,50 @@ export class Detail extends Reader {
 
   // The lane this record is drawn in, in the panel's order (listing.js laneOf), and where it stands there.
   // An archived record's: the archived rows as read (the store's ids left out, as the panel lists them).
+  // An ask's (2026-12-08): its rail (railModel), the only pager of the ask's frame.
   laneSpot(st, r) {
     if (!r) return neighbors([], null);
+    if (r.kind === "ask") { const m = this.railModel(st, r); return { at: m.at, of: m.of, prev: m.prev, next: m.next }; }
     const archive = r.archived ? (this.arch?.list ?? []).filter((x) => !st.item(x.id)) : null;
     return neighbors(laneOf(st, r.kind, r.x, { threshold: thresholdOf(this.cfg), archive }).ids, r.x.id);
   }
 
-  // Next (d 1) or previous (d -1), from ⌘↓ / ⌘↑ or the header: the neighbouring record of its lane,
-  // shown in place (retarget), the keyboard on the dialog itself so the next ⌘↓ steps again (Tab enters
-  // the answer box). What was typed here goes first: the ask's draft (Reader sendDraft), a pin's note
-  // typed and not saved (retarget, saveNote). At either end nothing happens (no wrap); nor while a paste
-  // or a closing act is pending (the dialog closes when it is decided). true when it moved.
+  // An ask's rail (detailing.js railOf): the asks of the lane it is drawn in, in the panel's order (listing.js
+  // laneOf), only its turn's in ASKED OF YOU; an archived record's from the Closed fold's archived rows as read
+  // (the store's ids left out, as the panel lists them). Its `get` finds a record by id (the store, then the
+  // archive as read). null for anything but an ask.
+  railModel(st, r) {
+    if (r?.kind !== "ask") return null;
+    const archive = r.archived ? (this.arch?.list ?? []).filter((x) => !st.item(x.id)) : null;
+    const recs = new Map((archive ?? []).map((x) => [x.id, x]));
+    const get = (id) => st.item(id) ?? recs.get(id) ?? (id === r.x.id ? r.x : null);
+    return { ...railOf(laneOf(st, "ask", r.x, { threshold: thresholdOf(this.cfg), archive }), get, r.x.id), get };
+  }
+
+  // Next (d 1) or previous (d -1), from ⌘↓ / ⌘↑, the footer's chevrons (an ask) or the header (the rest): the
+  // neighbouring record of its lane (an ask's: its rail), shown in place (moveTo). At either end nothing happens (no
+  // wrap); nor while a paste or a closing act is pending (the dialog closes when it is decided). true when it moved.
   step(d, cx) {
     const st = this.viewStore(), r = this.resolve(st);
     if (!r || this.closing || this.pastePending()) return false;
     const nb = this.laneSpot(st, r), id = d > 0 ? nb.next : nb.prev;
     if (!id) return false;
+    return this.moveTo(st, r, id, cx);
+  }
+
+  // A click on an entry of the rail (2026-12-08): that ask, in place; nothing for the one shown, nor while a paste or a
+  // closing act is pending. true when it moved.
+  railTo(id, cx) {
+    const st = this.viewStore(), r = this.resolve(st);
+    if (!r || r.kind !== "ask" || !id || id === r.x.id || this.closing || this.pastePending()) return false;
+    if (!this.railModel(st, r).entries.some((e) => e.id === id)) return false;
+    return this.moveTo(st, r, id, cx);
+  }
+
+  // The record `id` shown in place of r (retarget), the keyboard on the dialog itself so the next ⌘↓ steps again (Tab
+  // enters the answer box). What was typed here goes first: the ask's draft (Reader sendDraft), a pin's note typed and
+  // not saved (retarget, saveNote).
+  moveTo(st, r, id, cx) {
     if (r.kind === "ask" && !r.archived) this.sendDraft(r.x.id, cx);
     // In CLOSED's archived rows the next one is an archived record too (its own file).
     const rec = r.archived && !st.item(id) ? this.archRecord(id) : null;
@@ -1640,10 +1675,13 @@ export class Detail extends Reader {
         cx.notify();
       });
     }
-    const two = twoColumns(this.width);
+    // An ask (live, a candidate, lapsed, archived: 2026-12-08) is drawn in the ask's frame (askFrame); the rest as before.
+    const framed = r.kind === "ask";
+    const two = !framed && twoColumns(this.width);
     const left = this.leftParts(t, st, r);
     const msg = this.messageParts(t, st, r);
     const busy_ = this.closing || this.pastePending();
+    if (framed) return root.child(this.askFrame(t, st, r, [...left, ...msg.parts], busy_));
     // The marked passage, scrolled into view once per message view.
     const hitIdx = msg.hitAt < 0 ? -1 : two ? msg.hitAt : left.length + msg.hitAt;
     const view = `${r.x.id}:${this.whole}:${two}:${msg.size}`;
@@ -1770,6 +1808,171 @@ export class Detail extends Reader {
       .child(esc);
   }
 
+  // ── the ask's frame (2026-12-08, docs/design/Asks-UX.md 3; Detail.md 9) ──────────────────────────────
+  // Every ask (live, a candidate, lapsed, archived) in one frame: the rail at the left (askRail: the bar, an entry per
+  // ask of its turn, the primary button), then the ask: its header (askHead: the tile, the request as the title, at
+  // most two lines, close), the body (`dt-left`: today's sections less TEXT, in one column with the message under them,
+  // the narrow layout's, opening at its top), and the footer (askFoot: the status line, then Done, Defer, Not needed,
+  // Ask about this and More as icons, previous and next at the right). The surface carries no word of its own but the
+  // primary button's: every icon's word is its tooltip and accessible name (words.js). Questions, pins and branches
+  // keep their dialog.
+  askFrame(t, st, r, parts, busy_) {
+    const rail = this.railView(st, r);
+    const body = v_flex().id("dt-left").flex_1().min_h(0).w_full().overflow_y_scrollbar().track_scroll(this.leftScroll).px(24).py(LEFT_PY).gap(LEFT_GAP)
+      .on_size_change((size, cx) => this.noteFit("col", null, size?.height, cx))
+      .when(busy_, (el) => el.opacity(0.55))
+      .children(parts);
+    return h_flex().id("dt-frame").flex_1().min_h(0).w_full().items_stretch()
+      .child(askRail(this, t, rail, this.primaryOf(st, r)))
+      .child(v_flex().id("dt-ask").flex_1().min_w(0).min_h(0)
+        .child(this.askHead(t, st, r))
+        .child(body)
+        .child(this.askFoot(t, st, r, busy_, rail)));
+  }
+
+  // The rail as drawn (railModel, then each entry's words): its first line, and its tooltip and name, the ask whole
+  // with its handle, level and state (words.js railEntryWords); the bar's words (railBarWords).
+  railView(st, r) {
+    const m = this.railModel(st, r), ctx = rowCtx(this, st, this.target.session);
+    return { ...m, barTip: railBarWords(m.done, m.of), entries: m.entries.map((e) => {
+      const it = m.get(e.id);
+      return { ...e, text: firstLine(it?.text) || H(it),
+        tip: railEntryWords(squash(it?.text) || H(it), { handle: it?.handle, level: shownLevel(it), state: stateOf("ask", it, ctx).word, current: e.current }) };
+    }) };
+  }
+
+  // The rail's one primary button: Reopen on an archived record (the restore, as before), Promote on a candidate,
+  // Reopen on a closed ask (a lapsed one too), else the turn's answers pasted (pasteSheet: what ⌘Enter does), "Paste
+  // N" with N the answers the sheet carries (detailing.js sheetCount; "Copy N" with ui.pasteIntoPrompt off), a keycap
+  // beside the words, at 0 drawn off. null when the ask's session is not known (nothing to paste into).
+  primaryOf(st, r) {
+    const it = r.x, id = it.id;
+    if (r.archived) {
+      const busy = this.reopening?.id === id && !this.reopening.slow;   // slow: Reopen can be pressed again
+      return { id: `dt-restore-${id}`, label: busy ? "Reopening…" : "Reopen", disabled: busy, onClick: (_e, cx) => this.reopenArchived(it, cx),
+        tip: `Back to the list, open: the ledgr writer reads ${H(it)} from ${it.archiveFile} and puts it back under its own handle` };
+    }
+    if (isUnconfirmed(it)) return { id: `dt-promote-${id}`, label: "Promote", tip: unconfirmedPromoteTip(promoteLevel(it)), onClick: (_e, cx) => this.act(id, "promote", null, cx) };
+    if (isClosed(it)) return { id: `dt-reopen-${id}`, label: "Reopen", onClick: (_e, cx) => this.act(id, "reopen", null, cx) };
+    const s = st.d.sessions[it.anchor?.sessionId] ?? null;
+    if (!s) return null;
+    const n = sheetCount(st.itemsOf(s.sessionId), it.anchor?.turn, id), paste = this.pasteOn(), L = stageLabels(paste);
+    return { id: `dt-sheet-${id}`, label: primaryPasteWords(n, paste), icon: "paste", keycap: PRIMARY_KEYCAP, name: L.sheet(n), disabled: n === 0,
+      tip: n ? `${L.sheet(n, s.terminal)} (${FRAME_KEYS.paste})` : NOTHING_TO_PASTE, onClick: (_e, cx) => this.pasteSheet(id, cx) };
+  }
+
+  // The ask's header: the tile (detailing.js tileOf: its glyph the kind, its colour the level while the ask waits on
+  // the person; its tooltip and name the level, the kind, the handle, the turn and the origin), the ask's text as the
+  // title (markdown, selectable, its links opening as the old TEXT section's did; at most two lines: the box is cut at
+  // two of its lines and, when the text is taller, a "…" covers the end of the second and the box's tooltip is the text
+  // whole: noteTitle), and close.
+  askHead(t, st, r) {
+    const it = r.x, id = it.id, L = t.ts(24), level = shownLevel(it);
+    const waiting = !r.archived && !isClosed(it) && !isUnconfirmed(it) && !isSuggestion(it, st.threshold);
+    const tip = tileWords({ level, kind: it.kind, handle: it.handle, turn: it.anchor?.turn, origin: it.origin });
+    const cut = this.titleCut(id);
+    const text = readable(t, `dt-text-${id}`, it.text ?? "", { size: 18, onLink: this.linkFn })
+      .on_size_change((size, cx) => this.noteTitle(id, "text", size?.height, cx));
+    const title = div().id(`dt-title-${id}`).relative().flex_1().min_w(0).mt(2).max_h(2 * L).overflow_hidden()
+      .line_height(`${L}px`).text_size(t.ts(18)).font_semibold()
+      .on_size_change((size, cx) => this.noteTitle(id, "box", size?.height, cx))
+      .when(cut, (el) => el.tooltip(squash(it.text)))
+      .child(text)
+      .when(cut, (el) => el.child(div().id(`dt-title-more-${id}`).absolute().right(0).bottom(0).h(L).pl(12).bg(t.popover).text_size(t.ts(18)).child("…")));
+    return h_flex().id("dt-head").flex_none().w_full().pt(20).pb(2).px(24).gap(12).items_start()
+      .child(askTile(t, `dt-tile-${id}`, tileOf({ kind: it.kind, level, waiting }), tip))
+      .child(title)
+      .child(iconButton(t, "dt-esc", "close", () => { this.closedBy = "esc"; this.close(); }, { bare: true, word: FRAME_WORDS.close, tip: frameTip("close") }));
+  }
+
+  // The title's two measures (on_size_change, from a handler): "box", the cut box's height, and "text", the text's
+  // own; a redraw only when whether the text is cut changes (titleCut).
+  noteTitle(id, key, h, cx) {
+    const v = Number(h);
+    if (!Number.isFinite(v) || v < 0 || this.released) return;
+    const was = this.titleCut(id);
+    if (this.titleFit?.id !== id) this.titleFit = { id, box: 0, text: 0 };
+    this.titleFit[key] = v;
+    if (this.titleCut(id) !== was) cx.notify();
+  }
+  titleCut(id) { const f = this.titleFit; return Boolean(f && f.id === id && f.box > 0 && f.text > f.box + 1); }
+
+  // The ask's footer: the status line (withStatus), then the icons at the left (askIcons, and More) and the previous
+  // and next ask at the right (the rail's neighbours; off at either end).
+  askFoot(t, st, r, busy_, rail) {
+    const it = r.x, s = st.d.sessions[it.anchor?.sessionId] ?? null;
+    const icons = r.archived || !s ? [] : this.askIcons(t, s, it);
+    const nav = (id, name, to, d, k) => iconButton(t, id, name, (_e, cx) => { this.step(d, cx); cx.notify(); }, { word: FRAME_WORDS[k], tip: frameTip(k), disabled: !to });
+    return this.withStatus(t, v_flex().id("dt-foot").flex_none().border_t(1).border_color(t.border).px(24).py(12).gap(8))
+      .child(h_flex().id("dt-foot-row").w_full().gap(8).items_center()
+        .child(h_flex().id("dt-acts").flex_1().min_w(0).gap(8).items_center().when(busy_, (el) => el.opacity(0.55))
+          .children([...icons, this.moreMenu(t, st, s, r)].filter(Boolean)))
+        .child(nav("dt-prev", "chevron-left", rail.prev, -1, "prev"))
+        .child(nav("dt-next", "chevron-right", rail.next, 1, "next")));
+  }
+
+  // The footer's icons, as today's buttons offered them: Done (not closed), Defer (open, not a candidate: today's
+  // menu, Tomorrow, In a week, Next session), Not needed and Ask about this (not closed). Each closes the dialog as
+  // before (actClose, askAbout).
+  askIcons(t, s, it) {
+    const closed = isClosed(it), guess = isUnconfirmed(it), out = [];
+    const ic = (k, name, fn) => out.push(iconButton(t, `dt-${k}-${it.id}`, name, fn, { word: FRAME_WORDS[k], tip: frameTip(k) }));
+    if (!closed) ic("done", "done", (_e, cx) => this.actClose(it, "resolve", null, cx));
+    if (!closed && !guess && it.status !== "deferred") out.push(menuButton(this, t, `defer-${it.id}`, FRAME_WORDS.defer, this.deferItems(it),
+      { width: 150, anchor: "bottom_left", icon: "defer", tip: frameTip("defer") }));
+    if (!closed) ic("dismiss", "not-needed", (_e, cx) => this.actClose(it, "dismiss", null, cx));
+    if (!closed) ic("ask", "ask-about", (_e, cx) => this.askAbout(it, s, cx));
+    return out;
+  }
+
+  // More (an icon, its menu's words off the surface): what today's dialog offered that no icon carries. Promote (a
+  // suggestion, below the threshold), Reopen (a deferred ask), the way to its anchor (anchorItems: Go to anchor, or
+  // Resume session when its terminal is gone), and Copy the text (the title's text whole, as the TEXT section's Copy
+  // did). An archived record: Copy the text alone.
+  moreMenu(t, st, s, r) {
+    const it = r.x, closed = isClosed(it), guess = isUnconfirmed(it), items = [];
+    if (!r.archived && !closed && !guess && isSuggestion(it, st.threshold)) items.push(["promote", "Promote", (_e, cx) => this.act(it.id, "promote", null, cx), { tip: "Make it an open ask that counts on the chip" }]);
+    if (!r.archived && it.status === "deferred") items.push(["reopen", "Reopen", (_e, cx) => this.act(it.id, "reopen", null, cx)]);
+    if (!r.archived && s) items.push(...this.anchorItems(st, s, it));
+    if (it.text) items.push(["copy", COPY_TEXT, (_e, cx) => this.copyText(it.text, "The text", cx), { tip: "The ask's text as stored, to the clipboard; nothing is pasted" }]);
+    if (!items.length) return null;
+    return menuButton(this, t, `more-${it.id}`, FRAME_WORDS.more, items, { anchor: "bottom_left", icon: "more", tip: frameTip("more") });
+  }
+
+  // Defer's menu (an ask's or a question's): Tomorrow, In a week, Next session; each closes the dialog (actClose).
+  deferItems(it) {
+    return [
+      ["tomorrow", "Tomorrow", (_e, cx) => this.actClose(it, "defer", Date.now() + DAY, cx)],
+      ["week", "In a week", (_e, cx) => this.actClose(it, "defer", Date.now() + 7 * DAY, cx)],
+      ["next", "Next session", (_e, cx) => this.actClose(it, "defer", "next_session", cx), { tip: "Opens again when a session starts in the same folder" }],
+    ];
+  }
+
+  // The way to an item's anchor, as menu items: Go to anchor while its terminal is there; when it is gone, Resume
+  // session for a Claude Code session whose transcript is there (Transcript gone, off, when it is not), else Go to
+  // anchor, off (the saved message is in the dialog either way).
+  anchorItems(st, s, it) {
+    const gone = this.terminalGone(st, s), rs = s.resume;
+    const resuming = Boolean(rs && (rs.state === "launching" || rs.state === "launched") && Date.now() - (rs.at ?? 0) < 60000);
+    if (!gone) return [["go", "Go to anchor", (_e, cx) => this.goTo(it, s, cx), { tip: "Focus the agent's pane and copy a slice of the quote to search for there (no keys are sent); the dialog closes" }]];
+    if (!this.branchable(s)) return [["go", "Go to anchor", () => {}, { disabled: true, tip: `Its terminal${s.terminal ? ` (${P(s.terminal)})` : ""} is gone, and only a Claude Code session can be resumed. The saved message is here.` }]];
+    const tx = this.transcriptOk(s);
+    if (tx === false) return [["resume", "Transcript gone", () => {}, { disabled: true, tip: `No transcript at ${transcriptPathOf(s, home())}: nothing to resume. The saved message is here.` }]];
+    return [["resume", resuming ? "Resuming…" : "Resume session…", (_e, cx) => this.resume(s, cx),
+      { disabled: resuming || tx !== true, tip: tx === undefined ? "Checking the transcript…" : `Its terminal${s.terminal ? ` (${P(s.terminal)})` : ""} is gone: start claude --resume ${String(s.sessionId).slice(0, 8)} in ${s.cwd || "its folder"}, in a new pane` }]];
+  }
+
+  // The status line on top of a footer (this.flash), and, while it says where a link click found a path, Reveal in
+  // Finder and Copy path beside it.
+  withStatus(t, el) {
+    const hit = this.linkHit && this.flash === this.linkHit.flash ? this.linkHit : null;
+    return el.when(Boolean(this.flash) && !hit, (x) => x.child(div().id("dt-flash").text_size(t.ts(11)).text_color(t.muted).child(this.flash)))
+      .when(Boolean(hit), (x) => x.child(h_flex().id("dt-flash-row").gap(6).items_center()
+        .child(div().id("dt-flash").flex_1().min_w(0).text_size(t.ts(11)).text_color(t.muted).child(this.flash))
+        .child(chip(t, "dt-link-reveal", "Reveal in Finder", (_e, cx) => this.revealLink(cx), { tip: `Show ${hit.shown} in its folder (open -R); nothing is launched` }))
+        .child(chip(t, "dt-link-copy", "Copy path", (_e, cx) => this.copyLinkPath(cx), { tip: `${hit.path} to the clipboard; nothing is pasted` }))));
+  }
+
   // ── the left column (2.4) ────────────────────────────────────────────
   leftParts(t, st, r) {
     if (r.kind === "ask" || r.kind === "question") return this.itemParts(t, st, r.kind, r.x);
@@ -1814,7 +2017,8 @@ export class Detail extends Reader {
     const guess = ask && isUnconfirmed(it) && !archived;
     if (guess) above.push(section(t, `dt-sec-unc-${it.id}`, "UNCONFIRMED",
       div().id(`dt-unc-${it.id}`).text_size(t.ts(12)).text_color(t.muted).child(unconfirmedWords(promoteLevel(it)))));
-    if (it.text) above.push(section(t, `dt-sec-text-${it.id}`, "TEXT",
+    // An ask's text is the frame's title (2026-12-08, askHead); a question keeps its TEXT section.
+    if (it.text && !ask) above.push(section(t, `dt-sec-text-${it.id}`, "TEXT",
       readable(t, `dt-text-${it.id}`, it.text, { mode, size: 13, onLink }), { extra: this.copyChip(t, `dt-cp-text-${it.id}`, it.text, "The text") }));
     const quoteSec = quote ? section(t, `dt-sec-quote-${it.id}`, it.kind === "bookmark" ? "BOOKMARKED PASSAGE" : "QUOTE",
       readable(t, `dt-quote-${it.id}`, quote, ask ? { mode, italic: true, dim: true, size: 12, onLink } : { mode, italic: true, muted: true, onLink }),
@@ -2022,14 +2226,8 @@ export class Detail extends Reader {
       acts = [branchActions(this, t, st, s, br, { canC: this.canConclude(st, br), concl, staged: br.status === "concluded" || br.status === "rejoined", focusOk, live, it, anchor: "bottom_right" })];
     }
     const field = { answer: r.kind === "ask" && answerable(r.x) && this.answerFor === r.x.id, note: this.note?.pinId === r.x.id, conclude: this.conclude?.branchId === r.x.id };
-    // A path a link click found: Reveal in Finder and Copy path beside the status line, while it says so.
-    const hit = this.linkHit && this.flash === this.linkHit.flash ? this.linkHit : null;
-    return v_flex().id("dt-foot").flex_none().border_t(1).border_color(t.border).px(16).py(8).gap(6)
-      .when(Boolean(this.flash) && !hit, (el) => el.child(div().id("dt-flash").text_size(t.ts(11)).text_color(t.muted).child(this.flash)))
-      .when(Boolean(hit), (el) => el.child(h_flex().id("dt-flash-row").gap(6).items_center()
-        .child(div().id("dt-flash").flex_1().min_w(0).text_size(t.ts(11)).text_color(t.muted).child(this.flash))
-        .child(chip(t, "dt-link-reveal", "Reveal in Finder", (_e, cx) => this.revealLink(cx), { tip: `Show ${hit.shown} in its folder (open -R); nothing is launched` }))
-        .child(chip(t, "dt-link-copy", "Copy path", (_e, cx) => this.copyLinkPath(cx), { tip: `${hit.path} to the clipboard; nothing is pasted` }))))
+    // A path a link click found: Reveal in Finder and Copy path beside the status line, while it says so (withStatus).
+    return this.withStatus(t, v_flex().id("dt-foot").flex_none().border_t(1).border_color(t.border).px(16).py(8).gap(6))
       .child(h_flex().gap(10).items_center()
         .child(h_flex().id("dt-acts").flex_1().min_w(0).flex_wrap().gap(6).items_center().when(busy_, (el) => el.opacity(0.55)).children(acts))
         .child(keyHints(t, detailHints({ ...field, paste: this.pasteOn() }))));
@@ -2061,11 +2259,7 @@ export class Detail extends Reader {
     if (closed || it.status === "deferred") b("reopen", "Reopen", (_e, cx) => this.act(it.id, "reopen", null, cx));
     if (guess) b("promote", "Promote", (_e, cx) => this.act(it.id, "promote", null, cx), { primary: true, tip: unconfirmedPromoteTip(promoteLevel(it)) });
     if (!closed) b("done", "Done", (_e, cx) => this.actClose(it, "resolve", null, cx), { tip: DONE_TIP });
-    if (!closed && !guess && it.status !== "deferred" && !pend) a.push(menuButton(this, t, `defer-${it.id}`, "Defer ▾", [
-      ["tomorrow", "Tomorrow", (_e, cx) => this.actClose(it, "defer", Date.now() + DAY, cx)],
-      ["week", "In a week", (_e, cx) => this.actClose(it, "defer", Date.now() + 7 * DAY, cx)],
-      ["next", "Next session", (_e, cx) => this.actClose(it, "defer", "next_session", cx), { tip: "Opens again when a session starts in the same folder" }],
-    ], { width: 150, anchor: "bottom_left" }));
+    if (!closed && !guess && it.status !== "deferred" && !pend) a.push(menuButton(this, t, `defer-${it.id}`, "Defer ▾", this.deferItems(it), { width: 150, anchor: "bottom_left" }));
     if (agent && !closed && !guess && isSuggestion(it, st.threshold)) b("promote", "Promote", (_e, cx) => this.act(it.id, "promote", null, cx), { tip: "Make it an open ask that counts on the chip" });
     if (isHuman(it) && !closed && !pend) {
       const ok = this.branchable(s);
@@ -2085,18 +2279,8 @@ export class Detail extends Reader {
       m("btw", "Stage /btw", (_e, cx) => this.stageQuestion(it, s, true, cx));
     }
     // Go to anchor needs the session's terminal; when it is gone, a Claude session can be resumed in a new
-    // pane instead (the saved message stays on the right either way).
-    const gone = this.terminalGone(st, s);
-    const rs = s.resume;
-    const resuming = Boolean(rs && (rs.state === "launching" || rs.state === "launched") && Date.now() - (rs.at ?? 0) < 60000);
-    if (!gone) m("go", "Go to anchor", (_e, cx) => this.goTo(it, s, cx), { tip: "Focus the agent's pane and copy a slice of the quote to search for there (no keys are sent); the dialog closes" });
-    else if (!this.branchable(s)) m("go", "Go to anchor", () => {}, { disabled: true, tip: `Its terminal${s.terminal ? ` (${P(s.terminal)})` : ""} is gone, and only a Claude Code session can be resumed. The saved message is here.` });
-    else {
-      const tx = this.transcriptOk(s);
-      if (tx === false) m("resume", "Transcript gone", () => {}, { disabled: true, tip: `No transcript at ${transcriptPathOf(s, home())}: nothing to resume. The saved message is here.` });
-      else m("resume", resuming ? "Resuming…" : "Resume session…", (_e, cx) => this.resume(s, cx),
-        { disabled: resuming || tx !== true, tip: tx === undefined ? "Checking the transcript…" : `Its terminal${s.terminal ? ` (${P(s.terminal)})` : ""} is gone: start claude --resume ${String(s.sessionId).slice(0, 8)} in ${s.cwd || "its folder"}, in a new pane` });
-    }
+    // pane instead (the saved message stays on the right either way): anchorItems.
+    more.push(...this.anchorItems(st, s, it));
     if (more.length) a.push(menuButton(this, t, `more-${it.id}`, "⋯", more, { anchor: "bottom_right", tip: "More actions" }));
     return a;
   }

@@ -54,9 +54,13 @@ export function detailProps(p, maxSel = 12, isArchiveFile = null) {
 }
 
 // The OverlaySpec the panel opens the dialog with (2.2): a centered dialog of this mod, never a layout.
-// p.archived (an archived row's file, retention 2026-11-19) goes into the props only when given.
+// p.archived (an archived row's file, retention 2026-11-19) goes into the props only when given. An ask (2026-12-08,
+// the ask's frame, Detail.md 9) opens in pixels, its height from the ask (askSize: p.item, the record, and p.scale,
+// the text scale, when the opener gives them; neither goes into the props); a question, a pin or a branch keeps
+// today's shares of the window.
 export function detailSpec(p = {}) {
-  return { mod: "ledgr", kind: "dialog", width: DETAIL.width, height: DETAIL.height,
+  const ask = p?.kind === "ask" ? askSize(p?.item ?? null, { scale: p?.scale }) : null;
+  return { mod: "ledgr", kind: "dialog", width: ask ? ask.width : DETAIL.width, height: ask ? ask.height : DETAIL.height,
     props: { view: "detail", session: p?.session ?? null, kind: p?.kind ?? null, id: p?.id ?? null, open: p?.open ?? null,
       sel: Array.isArray(p?.sel) ? [...p.sel] : [], opener: p?.opener ?? null, demo: p?.demo === true,
       ...(typeof p?.archived === "string" && p.archived ? { archived: p.archived } : {}) } };
@@ -123,6 +127,109 @@ export function answerFrame({ col = 0, used = null, scale = 1, current = null } 
 // its rows rather than by the height it is given, it still fills about the frame), at least floorRows.
 export const answerRows = (frame, scale = 1) =>
   Math.max(ANSWER_BOX.floorRows, Math.floor((Number(frame) - ANSWER_BOX.frame - ANSWER_BOX.inner) / answerRowPx(scale)));
+
+// ── the ask's frame (2026-12-08, docs/design/Asks-UX.md 3; Detail.md 9) ─────────────────────────────────────
+// One dialog for every ask: a rail at the left listing the turn's asks, the ask's header (a tile, the request as its
+// title, close), the body, and a footer of icons. What it is built from, pure, so the probe's second round
+// (BUILD-NOTES-detail.md 22.6) can change a rule here without touching the frame. This module imports nothing
+// (opener.js and attach.js load it, and their tests copy it alone), so it reads an item's fields itself, the way
+// store.js and listing.js read them; test_detail.mjs holds each reading equal to theirs.
+const isAsk = (it) => it?.direction === "agent_to_human";                        // store.js isAgentAsk
+const isShut = (it) => it?.status === "resolved" || it?.status === "dismissed";  // store.js isClosed
+const squashed = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+// Choices to draw: options of its own, or Yes and No for a confirm that names none (listing.js choicesOf).
+const hasChoices = (it) => isAsk(it) && ((Array.isArray(it.options) && it.options.length > 0) || it.kind === "confirm");
+// The lines of its checklist (listing.js checklistOf: the non-empty strings).
+const checkLines = (it) => (isAsk(it) && Array.isArray(it.checklist) ? it.checklist.filter((l) => typeof l === "string" && l.trim()).length : 0);
+
+// The body an ask is drawn with, the seam for the pieces after the frame: "checklist" (a checklist with a line),
+// "choice" (choices: listing.js choicesOf has options), else "free". Anything but an agent ask: "free".
+export function bodyOf(it) {
+  if (checkLines(it)) return "checklist";
+  if (hasChoices(it)) return "choice";
+  return "free";
+}
+
+// The frame's size in px (the board: 860 × 430; BUILD-NOTES-detail.md 22.1: an overlay takes pixels and nothing
+// resizes an open one, so the height is chosen before it opens). width: the board's; rail: the rail's width; floor
+// and ceil: the least and the most height (a script cannot read the window's size, so the most is a number that fits
+// a laptop's window); guess: the height when the opener gives no ask. The rest are the estimate's parts at text scale
+// 1, in px: head, the header's padding and the gap under it; title, one line of the title (two at most, titleChars
+// to a line); foot, the footer; pad, the body's padding; gap, between the body's parts; section, a section's title;
+// line, a line of the body's text (lineChars to a line; a quote at most quoteLines); chips, a row of option chips
+// (chipsPerRow to a row); answer, the ANSWER section less its box (its title, the attachments row, the hint row);
+// result, the section an ask that takes no answer shows instead (UNCONFIRMED, RESULT, ARCHIVED); stamp, the foot line.
+export const FRAME = { width: 860, rail: 248, floor: 430, ceil: 720, guess: 600, head: 34, title: 24, titleChars: 52, foot: 56,
+  pad: 24, gap: 12, section: 18, line: 19, lineChars: 84, quoteLines: 4, chips: 30, chipsPerRow: 4, answer: 92, result: 54, stamp: 14 };
+
+// The lines a text takes at `per` characters to a line, each of its own lines at least one; none for no text.
+const linesOf = (text, per) => (String(text ?? "").trim() ? String(text).trim().split(/\r?\n/).reduce((n, l) => n + Math.max(1, Math.ceil(l.trim().length / per)), 0) : 0);
+
+// An ask's frame, {width, height} in px (detailSpec): the header with its title's lines (one or two), the body's
+// parts as this round draws them (WHAT TO DO with the summary's lines and the checklist's, the option chips' rows,
+// the answer box at its least for an ask that takes an answer, else the section that says why not, the quote, the
+// foot line), and the footer; every text height at the text scale. Between FRAME.floor and FRAME.ceil: a taller body
+// scrolls (the message under the parts is not counted; it scrolls into view). No ask: the guess.
+export function askSize(it, { scale = 1 } = {}) {
+  const F = FRAME, s = Number(scale) > 0 ? Number(scale) : 1;
+  if (!isAsk(it)) return { width: F.width, height: F.guess };
+  const px = (n) => n * s;
+  const title = Math.min(2, Math.max(1, Math.ceil(squashed(it.text).length / F.titleChars)));
+  const summary = typeof it.summary === "string" ? it.summary.trim() : "", lines = checkLines(it);
+  const parts = [];
+  if (summary || lines) parts.push(px(F.section) + px(F.line) * (linesOf(summary, F.lineChars) + (lines ? lines + (summary ? 1 : 0) : 0)));
+  if (hasChoices(it)) {
+    const n = Array.isArray(it.options) && it.options.length ? it.options.length : 2;
+    parts.push(px(F.section) + Math.ceil(n / F.chipsPerRow) * px(F.chips));
+  }
+  const takes = !it.archiveFile && (it.status === "open" || it.status === "answered" || it.status === "deferred" || it.status == null);
+  parts.push(takes ? px(F.answer) + answerMinFrame(s) : px(F.result));
+  const quote = squashed(it.anchor?.quote);
+  if (quote) parts.push(px(F.section) + px(F.line) * Math.min(F.quoteLines, linesOf(quote, F.lineChars)));
+  parts.push(px(F.stamp));
+  const body = F.pad + parts.reduce((a, b) => a + b, 0) + F.gap * (parts.length - 1);
+  const h = F.head + title * px(F.title) + body + F.foot;
+  return { width: F.width, height: Math.round(Math.min(F.ceil, Math.max(F.floor, h))) };
+}
+
+// A rail entry is done when nothing is left to give it this turn: closed, its answer landed (answered), or an answer
+// typed or picked that the sheet would carry (a draft that is not blank; a candidate takes none).
+export const railDone = (it) => isShut(it) || it?.status === "answered" || (it?.status !== "unconfirmed" && squashed(it?.draft) !== "");
+
+// The rail (the lead's rule, chartr P-0005): the asks of the lane the shown ask is drawn in, in the panel's order
+// (lane: listing.js laneOf's {lane, ids}, which the caller computes), questions left out; in the asks lane (ASKED OF
+// YOU) only those of the shown ask's turn: the panel's turn group. recordOf(id): the record (the store's item, or an
+// archived line). The shown ask is always on it, alone should the lane not hold it. {lane, turn, entries: [{id, done,
+// current}], at (from 1), of, prev, next (null at the ends: no wrap), done (how many), share (done of `of`, 0 to 1)}.
+export function railOf(lane, recordOf, current) {
+  const get = typeof recordOf === "function" ? recordOf : () => null;
+  const cur = get(current);
+  let ids = (Array.isArray(lane?.ids) ? lane.ids : []).filter((id) => isAsk(get(id)));
+  if (lane?.lane === "asks") ids = ids.filter((id) => get(id)?.anchor?.turn === cur?.anchor?.turn);
+  if (!ids.includes(current)) ids = cur ? [current] : [];
+  const entries = ids.map((id) => ({ id, done: railDone(get(id)), current: id === current }));
+  const i = ids.indexOf(current), done = entries.filter((e) => e.done).length;
+  return { lane: lane?.lane ?? null, turn: cur?.anchor?.turn ?? null, entries, at: i + 1, of: ids.length,
+    prev: i > 0 ? ids[i - 1] : null, next: i >= 0 && i < ids.length - 1 ? ids[i + 1] : null, done, share: ids.length ? done / ids.length : 0 };
+}
+
+// How many answers the turn's sheet carries (the rail's primary button: Reader copyAnswers' rule, with the shown ask
+// as its own): the agent asks of `items` (one session's) at `turn` that are open, or are `own` and not closed, with an
+// answer typed or picked.
+export function sheetCount(items, turn, own = null) {
+  return (Array.isArray(items) ? items : []).filter((it) => isAsk(it) && it.anchor?.turn === turn
+    && (it.status === "open" || (it.id === own && !isShut(it))) && squashed(it.draft) !== "").length;
+}
+
+// The header's tile (Asks-UX.md 3): its glyph is the kind (an icon of mods/ledgr/icons, or null: a kind without one
+// gets a dot), its tone the level while the ask waits on the person (blocking "blocked", needed "accent"); anything
+// else (a suggestion, a candidate, a closed or archived ask, no level) "dim". level: the level shown (listing.js
+// shownLevel); waiting: open, answered or deferred, not below the threshold.
+export const KIND_ICONS = Object.freeze({ confirm: "kind-confirm", decide: "kind-decide", provide: "kind-provide" });
+export function tileOf({ kind = null, level = null, waiting = false } = {}) {
+  const tone = waiting && level === "blocking" ? "blocked" : waiting && level === "needed" ? "accent" : "dim";
+  return { icon: Object.prototype.hasOwnProperty.call(KIND_ICONS, String(kind)) ? KIND_ICONS[kind] : null, tone };
+}
 
 // Herdr's app folder as ledgr names paths under it (2026-11-23, the second review's 9.4: one normalisation for
 // attach.js attachDir and opener.js clipDir, so the two always agree): runs of slashes made one, a trailing slash
