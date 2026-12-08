@@ -7,7 +7,8 @@
 // archived rows and the dialog's archived record are read the same way (reader.js loadArchive reads the
 // files; this decides which line counts). Not an engine file.
 import { isAgentAsk, isHuman, isClosed, isSuggestion, isBlocking, levelOf, coldRecordError, itemVerdict } from "./store.js";
-import { handleWords, branchWords, agoWords, pinsWords, dismissedByWords, YES_NO, askRowWords, askRowName, TICK_DRAFTED, TICK_SENT, checklistBarWords } from "./words.js";
+import { handleWords, branchWords, agoWords, pinsWords, dismissedByWords, YES_NO, askRowWords, askRowName, TICK_DRAFTED, TICK_SENT, checklistBarWords,
+  sheetBarWords, sheetButtonTip, SHEET_NOTHING, primaryPasteWords, PRIMARY_KEYCAP, stageLabels, quietLineWords } from "./words.js";
 
 // A branch's live word (branch.js liveStatus, or the demo's), as the list and the dialog say it.
 export const BR_WORD = { working: "working", blocked: "needs you", done: "done", idle: "idle", starting: "starting", launching: "launching…",
@@ -20,13 +21,11 @@ const BR_SPIN = new Set(["working", "launching", "launched", "starting"]);
 // The row at the panel's 280 px minimum (Detail.md 6.1): the state word is capped at stateMaxW and
 // truncates; the text's first line keeps at least textMinW. stateChars: the longest word stateOf gives
 // for a known status (bin/tests/test_list.mjs holds every word to it).
-// sheetHowMinW (2026-12-08): the least width, at text scale 1, the words beside a turn's Paste answers button keep.
-// The row wraps, so where the button leaves them less they go under it at the row's full width; before, they
-// were squeezed into what was left (about 65 px in a 340 px panel, four lines of two words).
 // cardLines, cardLineH (2026-12-08, chartr P-0011): a blocking ask's card shows its request on at most cardLines lines of
 // cardLineH px at text scale 1 (t.ts(cardLineH)); Herdr has no line clamp, so the panel caps the height at that and
-// draws the "…" itself (panel.js askRow, rowCut).
-export const ROW = { stateMaxW: 104, textMinW: 48, stateChars: 20, sheetHowMinW: 150, cardLines: 2, cardLineH: 18 };
+// draws the "…" itself (panel.js askRow, rowCut). (sheetHowMinW, the least width the words beside a turn's Paste
+// button kept, went with those words: chartr P-0013's paste block has none beside its button.)
+export const ROW = { stateMaxW: 104, textMinW: 48, stateChars: 20, cardLines: 2, cardLineH: 18 };
 
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -77,7 +76,7 @@ export const shownLevel = (it) => (!isAgentAsk(it) || hintOnly(it) ? null : leve
 // updatedAt is over a day old, and, as before, an open parked question over a day old: OLDER THAN A DAY; any
 // other agent ask: ASKED OF YOU; any other parked question: YOUR QUESTIONS. A counted ask stays in ASKED OF YOU
 // under its turn however old it is (it is on the chip). The only age rule of the lanes (laneOf, panel.js body,
-// classOf, the footer folds); `now` is the caller's clock.
+// classOf, the quiet line's folds and counts: quietOf); `now` is the caller's clock.
 export function placeOf(it, { threshold, now = Date.now() } = {}) {
   const v = itemVerdict(it, threshold);
   if (v.state === "closed") return "closed";
@@ -288,7 +287,7 @@ export function rowModel(kind, x, ctx = {}) {
   // A card or a line: the level, kind, handle and state in words, first in the tooltip (askRowWords).
   const head = look ? askRowWords({ level: shownLevel(it), kind: it.kind, handle: it.handle, state: state.word }) : null;
   const tip = [head, tipOf(it.text, it.anchor?.quote, null, summaryOf(it)), drafted ? `Your answer, not sent yet: ${cut(squash(it.draft), 120)}` : null].filter(Boolean).join("\n");
-  const answered = look && (it.status === "answered" || Boolean(squash(it.draft)));
+  const answered = look && ticked(it);
   const lines = look ? checklistOf(it).length : 0;
   return { key: entryKey(k, it.id), kind: k, id: it.id, sessionId: it.anchor?.sessionId ?? null, handle: handleWords(it.handle), pill,
     text, state, glyph: [...glyphOf(it, sug), null],
@@ -297,6 +296,43 @@ export function rowModel(kind, x, ctx = {}) {
     tick: answered ? { tip: it.status === "answered" ? TICK_SENT : TICK_DRAFTED } : null,
     bar: lines ? { of: lines, filled: 0, tip: checklistBarWords(0, lines) } : null,
     name: look ? askRowName(cut(squash(it.text), 300) || text, head) : null };
+}
+
+// Whether an ask drawn as a card or a line has an answer (the tick, and the paste block's bar): its sheet landed
+// (answered), or an answer typed or picked that is not blank, which the turn's sheet carries (detailing.js railDone,
+// the dialog rail's rule, less the closed asks, which are never in a turn's group).
+const ticked = (it) => it?.status === "answered" || Boolean(squash(it?.draft));
+
+// ── the turn's paste block (2026-12-08, chartr P-0013; docs/design/Detail.md 12) ──────────────────────
+// What the block under a turn's asks shows: a thin bar, the share of the turn's asks drawn as cards and lines that
+// are answered (the ticked ones: the bar agrees with the ticks above it), and the one button, the dialog rail's own,
+// that pastes the turn's answer sheet. rows: the turn's asks drawn as cards and lines (askLook); below: its asks below
+// the threshold (the "below threshold (N)" line's), whose answers the sheet carries too; a row the panel draws only
+// for its fade (__ghost) counts for nothing. paste: ui.pasteIntoPrompt; terminal: the session's pane. {show, n, done,
+// of, share, bar: {tip} | null, button: {label, name, keycap, tip, disabled}}: show as the sheet line was (a row not
+// closed, or an answer below the threshold); n the answers the sheet carries (Reader copyAnswers: the turn's open
+// asks with an answer typed or picked); no bar when no ask is drawn as a card or a line; with nothing to paste the
+// button is off and its tooltip says why. No word stands beside the button.
+export function sheetModel({ rows = [], below = [], paste = true, terminal = null } = {}) {
+  const real = (l) => (Array.isArray(l) ? l : []).filter((it) => it && !it.__ghost);
+  const r = real(rows), b = real(below);
+  const show = r.some((it) => !isClosed(it)) || b.some((it) => squash(it.draft));
+  const n = [...r, ...b].filter((it) => it.status === "open" && squash(it.draft)).length;
+  const done = r.filter(ticked).length, of = r.length;
+  return { show, n, done, of, share: of ? done / of : 0, bar: of ? { tip: sheetBarWords(done, of) } : null,
+    button: { label: primaryPasteWords(n, paste), name: stageLabels(paste).sheet(n), keycap: PRIMARY_KEYCAP, disabled: n === 0,
+      tip: n ? sheetButtonTip(n, terminal, paste) : SHEET_NOTHING } };
+}
+
+// ── the quiet line (2026-12-08, chartr P-0013; docs/design/Detail.md 12) ──────────────────────────────
+// What sits behind the one line at the bottom of ASKED OF YOU, counted by where placeOf draws each item: the
+// candidates ("unconfirmed"), OLDER THAN A DAY ("older"), "deferred" and "closed"; and the archive's rows
+// (`archived`: the caller's count, the store's or the rows read: archivedCount). {counts, any, words}: any, whether
+// anything is behind it (none: no line); words, quietLineWords (a part with none is not said).
+export function quietOf(items, { threshold, now = Date.now(), archived = 0 } = {}) {
+  const counts = { unconfirmed: 0, older: 0, deferred: 0, closed: 0, archived: Math.max(0, Math.floor(Number(archived) || 0)) };
+  for (const it of Array.isArray(items) ? items : []) { const p = placeOf(it, { threshold, now }); if (p in counts && p !== "archived") counts[p]++; }
+  return { counts, any: Object.values(counts).some((n) => n > 0), words: quietLineWords(counts) };
 }
 
 // ── the archive (retention, 2026-11-19) ──────────────────────────────────
