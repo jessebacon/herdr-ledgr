@@ -1,0 +1,176 @@
+{
+ "v": 1,
+ "name": "many-asks-one-checklist",
+ "about": "Asks.md 15: the nudge followed. The same four related needs declared as four asks get the hint; the agent withdraws three with resolve_asks and revises the first with repeat_of into one ask whose summary is a numbered checklist: no turn_hints, no note, and the store holds one open, counted ask with the checklist, the three closed by the agent.",
+ "green_from": 13,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Get the spring menu ready to launch and tell me what you need from me."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send the payment provider's live key for the spring menu launch",
+     "summary": "Paste the live key from the payment provider's dashboard (Keys, the one named live). It goes into the launch secrets only; checkout stays on the test key until then."
+    },
+    {
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send the support address for the spring menu launch emails",
+     "summary": "Give the address the launch emails should reply to. Until then they reply to the old shop address."
+    },
+    {
+     "level": "needed",
+     "kind": "decide",
+     "text": "Choose the launch date for the spring menu",
+     "summary": "Pick the day the spring menu goes live; it is ready from next Monday."
+    },
+    {
+     "level": "needed",
+     "kind": "review",
+     "text": "Approve the spring menu's banner text",
+     "summary": "Read the banner on the staging home page and say yes, or send the words you want."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3",
+     "A4",
+     "A5",
+     "A6"
+    ],
+    "turn_hints": [
+     "many_asks"
+    ],
+    "notes": [
+     "This turn holds 4 open asks. Where several belong to one decision, one job or one release, make them one ask with a numbered checklist in its summary: revise one with repeat_of and withdraw the others with resolve_asks"
+    ]
+   }
+  },
+  {
+   "do": "resolve",
+   "handles": [
+    "A4",
+    "A5",
+    "A6"
+   ],
+   "note": "folded into A3's checklist",
+   "expect": {
+    "resolved": [
+     "A4",
+     "A5",
+     "A6"
+    ]
+   }
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A3",
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send what the spring menu launch still needs from you",
+     "summary": "Answer each line; the launch waits on all four.\n1. The payment provider's live key (its dashboard, Keys, the one named live).\n2. The address the launch emails should reply to.\n3. The launch date: the menu is ready from next Monday.\n4. A yes on the banner on the staging home page, or the words you want."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "same_turn",
+      "state": "open",
+      "counted": true
+     }
+    ],
+    "turn_declared": [
+     {
+      "handle": "A3",
+      "level": "needed"
+     }
+    ],
+    "notes": [],
+    "pointer": "ledgr: 1 item for you"
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The spring menu is built on staging: the recipes, the banner and the launch emails. The launch waits on a few things from you, all in ledgr.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Send what the spring menu launch still needs from you",
+    "summary": "Answer each line; the launch waits on all four.\n1. The payment provider's live key (its dashboard, Keys, the one named live).\n2. The address the launch emails should reply to.\n3. The launch date: the menu is ready from next Monday.\n4. A yes on the banner on the staging home page, or the words you want.",
+    "turn": 5,
+    "created_turn": 5
+   },
+   {
+    "handle": "A4",
+    "state": "closed",
+    "how": "agent",
+    "counted": false
+   },
+   {
+    "handle": "A5",
+    "state": "closed",
+    "how": "agent",
+    "counted": false
+   },
+   {
+    "handle": "A6",
+    "state": "closed",
+    "how": "agent",
+    "counted": false
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "closed": [
+    "A4",
+    "A5",
+    "A6"
+   ]
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

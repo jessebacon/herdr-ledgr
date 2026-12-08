@@ -60,7 +60,8 @@ text}: writer_stalled, writer_behind, handles_pending, cold_unreadable, syntheti
 `do_next` (declare_asks' closing instruction, one of four fixed sentences) and `explain`. declare_asks gives each
 item its `effect` (new, same_turn, revised, confirmed, reopened, raised_again with `closed`) and `repeat_result`
 for a repeat_of that names no recorded ask, and an item whose text opens with an id or ends with a colon, or whose
-summary opens with a label or an id, `text_hints` and one note each, never a refusal (Asks.md 14); open_asks lists
+summary opens with a label or an id, `text_hints` and one note each, never a refusal (Asks.md 14); a turn with more
+than MANY_ASKS open declared asks, `turn_hints: ["many_asks"]` and one note (Asks.md 15); open_asks lists
 the open rows (counted first, at most MAX_LIST) with their state, the unconfirmed ones and the ones closed in the
 last 7 days, with `totals`.
 Below the threshold (docs/design/Asks.md 13): with config.json extract.belowThreshold "drop", an item of a
@@ -238,7 +239,9 @@ TOOLS = [
             "until the user acts); never suggestions or offers (a step beyond what you were asked is one: do "
             "not take it or declare it, a line of prose at most), never work you could do yourself, never a "
             "request to look up, verify or summarise what you can, and never a wait on your own subagents, "
-            "tools, builds or tests, even when you write \"I need\". text: one line. summary: required on every item, so it "
+            "tools, builds or tests, even when you write \"I need\". One ask per decision or hand-over: put related "
+            "needs into one item, with a numbered checklist in its summary. text: one line. summary: required on every "
+            "item, so it "
             "stands on its own (a call missing one records nothing). quote: the sentence of your "
             "reply it comes from, verbatim. options: only for a choice. Call it when the reply's work is done; "
             "a second call in the turn adds to the first (repeat_of revises an item, resolve_asks withdraws "
@@ -762,6 +765,15 @@ HINT_WORDS = {
     "ends_with_colon": "the text ends with a colon, so its point is elsewhere. Put the request in the line itself",
     "summary_leads_with_label": "the summary opens with a label or an id. Begin it with the request itself",
 }
+
+
+# One ask per decision (docs/design/Asks.md 15, 2026-12-07): a turn whose open declared asks (turn_declared, after the
+# call) number more than MANY_ASKS gets `turn_hints: ["many_asks"]` and one note. A nudge, never a refusal; ledgr merges
+# nothing itself.
+MANY_ASKS = 3
+MANY_ASKS_NOTE = ("This turn holds {n} open asks. Where several belong to one decision, one job or one release, make them "
+                  "one ask with a numbered checklist in its summary: revise one with repeat_of and withdraw the others "
+                  "with resolve_asks")
 
 
 def lead_id(s):
@@ -1536,6 +1548,11 @@ class Server:
             rows.append(row)
         if hinted:
             log(f"declare {sid} turn={turn}: text_hints {hinted} (recorded as declared)")
+        # Asks.md 15: many open asks in one turn (held-back and closed ones are never in turn_declared).
+        turn_hints = ["many_asks"] if len(declared) > MANY_ASKS else []
+        if turn_hints:
+            notes.append(MANY_ASKS_NOTE.format(n=len(declared)))
+            log(f"declare {sid} turn={turn}: turn_hints many_asks ({len(declared)} open asks this turn)")
         stalled = applied == "stalled"
         # Retention Phase 2: a cold session whose file cannot be read. The event is kept (held by the writer,
         # or still in the spool) and applied once the session is read again, reset or forgotten: ok, no retry.
@@ -1582,6 +1599,8 @@ class Server:
                 "do_next": do_next, "unconfirmed": unc, "unconfirmed_more": unc_more,
                 "totals": totals_of(sa["rows"], sa["threshold"]), "writer": applied, "warnings": warnings,
                 "below_setting": below_rows, "setting": setting}
+        if turn_hints:
+            data["turn_hints"] = turn_hints
         if wstat:
             data["writer_status"] = wstat
         if ctx.get("note"):
