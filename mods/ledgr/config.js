@@ -82,6 +82,10 @@ export const LIMITS = {
   // An option's consequence (docs/design/Asks.md 16): one line on what choosing it leads to. Cut here, never refused
   // (store.js optionsOf; bin/lib/ledgr_asks.py MAX_LEADS_TO, the same number).
   leadsTo: 120,
+  // An ask's checklist (docs/design/Asks.md 17): its lines, 2 to `checklist`, each one line cut at `checklistLine`
+  // (store.js checklistOf; bin/lib/ledgr_asks.py MIN_CHECKLIST, MAX_CHECKLIST, MAX_CHECKLIST_LINE, the same numbers).
+  checklist: 8,
+  checklistLine: 160,
   // Pins (docs/design/Pins.md 7.1)
   pin: 4000,             // a pin's passage: the box's candidate, store.js on_pin (longer: cut, `clipped`)
   pinNote: 200,          // a pin's one-line note
