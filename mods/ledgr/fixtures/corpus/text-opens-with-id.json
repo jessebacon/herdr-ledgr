@@ -1,0 +1,97 @@
+{
+ "v": 1,
+ "name": "text-opens-with-id",
+ "about": "Asks.md 14: a declaration whose one-line text opens with the agent's own package id and a version, and whose summary opens with a bold label of ids, is recorded as declared (never refused), and the result nudges: text_hints leads_with_id and summary_leads_with_label on the item, one note each with the handle to revise it under.",
+ "green_from": 12,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Finish the recipe search work package and tell me when it can merge."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "blocking",
+     "kind": "confirm",
+     "text": "Confirm that RS-0102 can ship: it does more than was agreed and now rebuilds the recipe search index",
+     "summary": "**RS-0102 2.3, RS-0103, M-7:** the recipe search package does more than was agreed. It now also rebuilds the search index on every deploy. Say yes and I merge it; say no and I split the index rebuild into its own package first."
+    }
+   ],
+   "expect": {
+    "ok": true,
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "item": 1,
+      "handle": "A3",
+      "effect": "new",
+      "state": "open",
+      "counted": true,
+      "text_hints": [
+       "leads_with_id",
+       "summary_leads_with_label"
+      ]
+     }
+    ],
+    "rejected": [],
+    "notes": [
+     "item 1: the text opens with an id (RS-0102). The list shows only the start of this line and the user may not know the id: say the thing in plain words first and put the id after it in brackets. Revise with repeat_of set to A3",
+     "item 1: the summary opens with a label or an id. Begin it with the request itself. Revise with repeat_of set to A3"
+    ],
+    "pointer": "ledgr: 1 item for you, 1 blocking"
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The recipe search package is done and its tests pass. It does more than was agreed: it now rebuilds the search index on every deploy, so the merge waits on your word.\n\nledgr: 1 item for you, 1 blocking",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "blocking",
+    "state": "open",
+    "counted": true,
+    "text": "Confirm that RS-0102 can ship: it does more than was agreed and now rebuilds the recipe search index",
+    "turn": 5,
+    "created_turn": 5
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}
