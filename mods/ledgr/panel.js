@@ -10,8 +10,10 @@
 // (parked human asks, then the session's branches) and asks of you (agent asks, grouped by turn).
 // The list and the detail dialog (2026-11-10, docs/design/Detail.md 1): one line per item, pin or
 // branch (listing.js rowModel: glyph, handle, one pill, the text's first line, a state word). Done (on
-// the hovered row and the cursor row) and Paste answer (an answer is ready; Promote on a row below the
-// threshold) are the only buttons on a row. A click on a row, or Enter on it, opens the detail dialog
+// the hovered row and the cursor row; Promote on a row below the threshold and on a candidate) is the only
+// button on a row. An ask in its turn's group (2026-12-08, chartr P-0011: askRow) shows its request alone, a
+// card when it blocks, one line otherwise, with a tick when it is answered; its words are in its tooltip. The
+// list is for orienting: nothing is answered or pasted from a row. A click on a row, or Enter on it, opens the detail dialog
 // (detail.js, its own copy of ledgr: openOverlay with {view: "detail", …}), which shows the item whole,
 // its text selectable, with every action the expanded rows had: answering, Branch… and the manifest,
 // Conclude… and Paste into trunk, the pins' Ask here…, Note, Archive, Delete. When the dialog closes,
@@ -24,12 +26,12 @@
 // under its questions (one line each, with their live word from Herdr), and ledgr.branch, conclude,
 // ask-conclusion, copy-confluence and close-branch open the dialog in that state. The session menu
 // nests branch sessions under their parent and offers Forget for sessions whose terminal is gone.
-// "Paste N answers" (a turn group's sheet line) and a row's Paste answer stage the answer sheet through
+// "Paste N answers" (a turn group's sheet line) stages the answer sheet through
 // Reader.stage (the clipboard, the pane focused, `terminal.paste` once Herdr reports that pane
 // focused; never Enter). ui.pasteIntoPrompt false: clipboard plus focus only (words.js stageLabels).
 // Severity: asks below extract.threshold (config.json) sit in a folded "below threshold (N)" line at
-// the bottom of their turn group, uncounted, each with Promote; blocking asks sort first with ◆ and a
-// pill. Turn groups: the newest is open, and so is every group that holds an open blocking ask; the
+// the bottom of their turn group, uncounted, each with Promote; blocking asks sort first, each a card with
+// its ◆. Turn groups: the newest is open, and so is every group that holds an open blocking ask; the
 // person's click wins over both (groupOpen). A folded group with a blocker shows "◆ N blocking".
 // A closed row's state word says who closed it when it was not the person's Done: its branch, the
 // agent (resolve_asks), or "answered by you" (the answer took at the next turn's end).
@@ -89,12 +91,13 @@ import { THRESHOLD_WORDS, itemWords as H, paneWords as P, sessionWords, stageLab
   archivedLineWords, ARCHIVED_LINE_TIP, ARCHIVE_READING, archiveEmptyWords, archiveFailedWords,
   olderSessionsWords, idleWords, olderPillTip, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY, COLD_RESET, coldResetConfirm, coldLostWords,
   coldFaultsLine, coldWaitWords, coldUnreadWords, UNCONFIRMED_TIP, unconfirmedLineWords, unconfirmedPromoteTip, unconfirmedNoAnswerWords,
-  DEMO_PILL, DEMO_LEAVE_PILL, DEMO_LEAVE_TIP, DEMO_ENTER, DEMO_ENTER_FORCED } from "./words.js";
+  DEMO_PILL, DEMO_LEAVE_PILL, DEMO_LEAVE_TIP, DEMO_ENTER, DEMO_ENTER_FORCED, FRAME_WORDS } from "./words.js";
 import { loadAdapters, adapterOf, asksMode } from "./adapters.js";
 import { thenRequest, thenStale } from "./pinning.js";
 import { Reader, ARCHIVE_RETRY_MS, COLD_ARM_MS } from "./reader.js";
 import { rowModel, entryKey, moveCursor, keepPlace, ROW, archivedCount, touchedOf, candidatesOf, promoteLevel, isUnconfirmed, placeOf, laneOf } from "./listing.js";
 import { detailSpec, settingsSpec, railOf } from "./detailing.js";
+import { icon as frameIcon, iconButton, withAlpha } from "./views.js";
 
 const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
 // The panel's one indent: a child question's row (under the ask it is about) hangs here, the status
@@ -160,6 +163,9 @@ export class Panel extends Reader {
     this.fx = new Map();
     this.ghosts = new Map();
     this.rowH = new Map();
+    // A blocking ask's card (askRow, 2026-12-08): its request's two measures by item id ({box, text}: noteCut), so a
+    // request taller than two lines is drawn cut with a "…" (rowCut).
+    this.cutFit = new Map();
     this.prevCls = null;           // id -> {c, status, sid, turn} as last observed; null: record only
     this.obsVer = undefined;
     this.renders = 0;
@@ -433,8 +439,9 @@ export class Panel extends Reader {
       if (!sid) this.flash = "No session shown.";
       else { this.folds.closed = true; if (this.archShown.has(sid)) this.archShown.delete(sid); else this.archShown.add(sid); }
     }
-    // `pick:<handle>:<n>` posts option n (from 0) of that ask as its answer; `copy-answer:<handle>` is its
-    // Paste answer (Copy answer when ui.pasteIntoPrompt is off). The dialog open on that ask does both.
+    // `pick:<handle>:<n>` posts option n (from 0) of that ask as its answer; `copy-answer:<handle>` pastes its
+    // answer alone (Copy answer when ui.pasteIntoPrompt is off), what the row's Paste button did before
+    // 2026-12-08. The dialog open on that ask does both.
     else if (c.startsWith("pick:") || c.startsWith("copy-answer:")) {
       const st = this.viewStore(), sid = this.current(st), s = sid ? st.d.sessions[sid] : null;
       const [, h, n] = c.split(":");
@@ -1054,13 +1061,14 @@ export class Panel extends Reader {
   openOf(x) { return x?.archiveFile ? { archived: x.archiveFile } : {}; }
 
   // The row: one line, h(26). A pin's checkbox; the glyph (a pin, a branch's icon or spinner); the handle
-  // in words; one pill; the text's first line; the state word (left out when Paste answer is the
-  // state); the quick actions: Done (hovered or cursor row), Promote (below the threshold), Paste
-  // answer (an open ask whose answer is ready). The row whose dialog is open is raised; the cursor row
-  // is `selected` with an accent edge. At the 280 px minimum the text keeps ROW.textMinW and the state
-  // word, capped at ROW.stateMaxW, truncates first. `o.child`: a question about the ask above it
-  // (indented); `o.inert`: a ghost.
+  // in words; one pill; the text's first line; the state word; the quick actions: Done (hovered or cursor
+  // row), Promote (below the threshold, a candidate). No row pastes (2026-12-08: the turn's sheet line and
+  // the dialog do). The row whose dialog is open is raised; the cursor row is `selected` with an accent
+  // edge. At the 280 px minimum the text keeps ROW.textMinW and the state word, capped at ROW.stateMaxW,
+  // truncates first. `o.child`: a question about the ask above it (indented); `o.inert`: a ghost. An ask in
+  // its turn's group (m.look, listing.js askLook) is drawn by askRow instead: its request alone.
   listRow(t, st, s, m, x, o = {}) {
+    if (m.look) return this.askRow(t, st, s, m, x, o);
     const inert = Boolean(o.inert), isItem = m.kind === "ask" || m.kind === "question";
     // A second drawing of a row (a child question also in its lane) gets an id of its own.
     const domId = `${m.kind === "pin" ? "pin" : m.kind === "branch" ? "br" : "row"}-${m.id}${o.dup ? "-dup" : ""}`;
@@ -1078,14 +1086,10 @@ export class Panel extends Reader {
         : icon ? svg(ICON(icon)).size(11).text_color(tone(gt)) : ch);
     const quick = [];
     if (!inert && isItem) {
-      const L = stageLabels(this.pasteOn()), ses = st.d.sessions[x.anchor?.sessionId] ?? s;
       if (m.quick.done && (hov || cur)) quick.push(this.quickBtn(t, `qdone-${m.id}`, "Done", DONE_TIP, (cx) => this.act(m.id, "resolve", null, cx)));
       if (m.quick.promote) quick.push(this.quickBtn(t, `promote-${m.id}`, "Promote",
         guess ? unconfirmedPromoteTip(promoteLevel(x)) : "Make it an open ask: it leaves the below-threshold line and counts on the chip",
         (cx) => this.act(m.id, "promote", null, cx)));
-      if (m.quick.paste) quick.push(this.quickBtn(t, `qpaste-${m.id}`, L.quick,
-        `${H(x)}'s answer alone: ${this.pasteOn() ? `pasted into the prompt in ${P(ses?.terminal, "the pane")}, never sent` : `clipboard + focus ${P(ses?.terminal, "the pane")}`}`,
-        (cx) => this.copyAnswer(x, ses, cx), true));
     }
     // Motion: entering, the row fades in from 6 px above (staggered when several arrive) under a
     // highlight (blocked colour for a blocking ask, else accent); answered, a `done` highlight. The
@@ -1111,9 +1115,95 @@ export class Panel extends Reader {
       .child(div().flex_1().min_w(ROW.textMinW).truncate().text_size(t.ts(12.5))
         .text_color(m.kind === "branch" || closed ? t.dim : dimmed || sug ? t.muted : t.foreground)
         .when(isItem && x.status === "dismissed", (y) => y.line_through()).child(m.text || " "))
-      .when(inert || !m.quick.paste, (el) => el.child(div().flex_shrink_1().min_w(0).max_w(ROW.stateMaxW).truncate().text_size(t.ts(10.5)).text_color(tone(m.state.tone)).child(m.state.word)))
+      .child(div().flex_shrink_1().min_w(0).max_w(ROW.stateMaxW).truncate().text_size(t.ts(10.5)).text_color(tone(m.state.tone)).child(m.state.word))
       .children(quick);
   }
+
+  // An ask in its turn's group (2026-12-08, chartr P-0011; docs/design/Detail.md 11): the list is for orienting and
+  // the dialog for deciding, so the row is the request alone. m.look "card" (an open ask that blocks): raised, a thin
+  // outline in the blocked colour, the diamond and the request on at most ROW.cardLines lines (cut by height, a
+  // measured "…" over the end of the last: noteCut, rowCut, as the dialog's title is cut); "line": the marker in its
+  // level's colour and the request on one line, cut with an ellipsis. Under the request a checklist's segments
+  // (m.bar: none filled until the dialog reads a checklist's draft). At the right the tick (m.tick: an answer typed,
+  // picked or sent; views.js icon "done" in the done colour, its tooltip and name its words) and, on the hovered or
+  // cursor row, Done as an icon (views.js iconButton, "Done" its name and tooltip). The handle, pill and state word
+  // are not drawn: the row's tooltip (m.tip) opens with them in words, and its accessible name (m.name) is the
+  // request, then those words. The id is a row's (`row-<id>`); one entry of the cursor; a click or Enter opens the
+  // dialog; the motion (entering, the answered glow, the ghost) as any row's.
+  askRow(t, st, s, m, x, o = {}) {
+    const inert = Boolean(o.inert), card = m.look === "card";
+    const domId = `row-${m.id}${o.dup ? "-dup" : ""}`;
+    const cur = !inert && !o.dup && this.isCur(m.key), open = !inert && this.openKey === m.key, hov = !inert && this.hoverKey === m.key;
+    const f = inert ? null : this.fxOf(m.id);
+    const dimmed = x.origin === "extract_model" && this.cfg.extract?.mode === "always-model";
+    const fg = dimmed ? t.muted : t.foreground;
+    // One line of the request (ROW.cardLineH at the text scale); a line row's first line at least as tall as today's
+    // row and as the Done icon (24 px), so the row does not grow when Done shows.
+    const L = t.ts(ROW.cardLineH), top = Math.max(t.ts(26), 26);
+    const marker = div().w(t.ts(12)).h(card ? L : top).flex_none().flex().items_center().text_size(t.ts(11)).text_color(t[m.glyph[1]] ?? t.muted).child(m.glyph[0]);
+    const tick = div().id(`tick-${m.id}`).w(14).h(card ? L : top).flex_none().flex().items_center().justify_center()
+      .when(Boolean(m.tick), (el) => el.role("image").accessibility_label(m.tick.tip).tooltip(m.tick.tip).child(frameIcon("done", t.done, 14)));
+    const done = !inert && m.quick.done && (hov || cur)
+      ? iconButton(t, `qdone-${m.id}`, "done", (_e, cx) => { this.act(m.id, "resolve", null, cx); cx.notify(); }, { bare: true, word: FRAME_WORDS.done }) : null;
+    // What the card's "…" is drawn on: the card's own background, the cursor's when it is the cursor.
+    const under = cur ? t.selected : t.raised;
+    const cut = card && this.rowCut(m.id);
+    const request = card
+      ? div().id(`row-cut-${m.id}`).relative().w_full().min_w(0).max_h(ROW.cardLines * L).overflow_hidden().line_height(`${L}px`)
+        .text_size(t.ts(12.5)).text_color(fg)
+        .when(!inert, (el) => el.on_size_change((size, cx) => this.noteCut(m.id, "box", size?.height, cx)))
+        .child(div().id(`row-text-${m.id}`).when(!inert, (el) => el.on_size_change((size, cx) => this.noteCut(m.id, "text", size?.height, cx))).child(m.text || " "))
+        .when(cut, (el) => el.child(div().id(`row-more-${m.id}`).absolute().right(0).bottom(0).h(L).pl(12).bg(under).text_size(t.ts(12.5)).child("…")))
+      : h_flex().h(top).w_full().min_w(0).items_center()
+        .child(div().flex_1().min_w(ROW.textMinW).truncate().text_size(t.ts(12.5)).text_color(fg).child(m.text || " "));
+    // The segments' track: raised on a plain row, the line's colour where the row itself is raised or selected.
+    const track = card || cur || open ? t.border : t.raised;
+    const bar = m.bar ? h_flex().id(`row-bar-${m.id}`).flex_none().gap(4).items_center()
+      .role("progress_indicator").accessibility_label(m.bar.tip).tooltip(m.bar.tip)
+      .children(Array.from({ length: m.bar.of }, (_, i) => div().w(16).h(4).flex_none().rounded(2).bg(i < m.bar.filled ? t.done : track))) : null;
+    // A card's column at least as tall as the Done icon (24 px), so a one-line request's card does not grow when Done shows.
+    const main = v_flex().flex_1().min_w(0).when(card, (el) => el.gap(6).min_h(24)).child(request).when(Boolean(bar), (el) => el.child(bar));
+    // Motion, as listRow's: entering, a fade from 6 px above under a highlight (the blocked colour on a card); answered,
+    // a `done` highlight; the pointer passing over records the height, so a row closed by a click can collapse.
+    const glowColor = f?.kind === "answered" ? t.done + "2e" : card ? t.blocked + "2e" : t.accent + "26";
+    const ease = (ms) => ({ duration: ms, delay: (f?.k ?? 0) * 45, easing: "ease-out" });
+    return h_flex().id(domId).flex_none().relative().gap(card ? 8 : 6).items_start()
+      .when(card, (el) => el.my(2).p(10).rounded(8).bg(under).border_1()
+        .border_color(cur ? t.accent : open ? t.blocked : withAlpha(t.blocked, "66"))
+        .when(!inert && !cur && !open, (y) => y.hover((z) => z.border_color(t.blocked))))
+      .when(!card, (el) => el.px(6).rounded(6).when(Boolean(m.bar), (y) => y.pb(6))
+        .when(open, (y) => y.bg(t.raised))
+        .when(cur, (y) => y.bg(t.selected).border_l(2).border_color(t.accent))
+        .when(!inert && !open && !cur, (y) => y.hover((z) => z.bg(t.hover))))
+      .when(Boolean(m.tip), (el) => el.tooltip(m.tip))
+      .when(Boolean(m.name), (el) => el.role("button").accessibility_label(m.name))
+      .when(!inert, (el) => el.cursor_pointer()
+        .on_click((_e, cx) => { this.focusList(); this.openDetail(m.kind, m.id, m.sessionId ?? s.sessionId, this.openOf(x), cx); })
+        .on_hover((on, cx) => this.hoverRow(m.key, on, cx)))
+      .when(!inert && this.animOn(), (el) => el.on_mouse_move((e) => { const h = e?.bounds?.height; if (h > 0) this.rowH.set(m.id, { h, at: Date.now() }); }))
+      .when(f?.kind === "enter", (el) => el.opacity(f.phase ? 1 : 0).top(f.phase ? 0 : -6).transition("opacity", ease(200)).transition("top", ease(260)))
+      .when(Boolean(f), (el) => el.child(this.glow(`glow-${m.id}`, glowColor, f, card ? 8 : 6)))
+      .child(marker)
+      .child(main)
+      .when(Boolean(done), (el) => el.child(done))
+      .child(tick);
+  }
+
+  // A card's request, its two measures (on_size_change, from a handler): "box", the cut box's height, and "text",
+  // the request's own; a redraw only when whether it is cut changes (rowCut). The dialog's title does the same
+  // (detail.js noteTitle, titleCut). The newest 200 cards' measures are kept.
+  noteCut(id, key, h, cx) {
+    const v = Number(h);
+    if (!Number.isFinite(v) || v < 0) return;
+    const was = this.rowCut(id);
+    const f = this.cutFit.get(id) ?? { box: 0, text: 0 };
+    f[key] = v;
+    this.cutFit.delete(id);
+    this.cutFit.set(id, f);
+    if (this.cutFit.size > 200) this.cutFit.delete(this.cutFit.keys().next().value);
+    if (this.rowCut(id) !== was) cx.notify();
+  }
+  rowCut(id) { const f = this.cutFit.get(id); return Boolean(f && f.box > 0 && f.text > f.box + 1); }
 
   // A row's quick action: a small bordered button whose click never opens the dialog.
   quickBtn(t, id, label, tip, fn, strong = false) {

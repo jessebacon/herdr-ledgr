@@ -34,7 +34,7 @@ screen with `TextView.markdown(...).selectable(true)`, Esc back).
 
 | Topic | Decision | Section |
 |---|---|---|
-| Row | One line: glyph, handle, one pill, the text's first line, a state word; Done (on hover and on the cursor row) and Paste answer (when an answer is ready) are the only buttons on it | 1.2-1.4 |
+| Row | One line: glyph, handle, one pill, the text's first line, a state word; Done (on hover and on the cursor row) and Paste answer (when an answer is ready) are the only buttons on it. Since 2026-12-08 an ask in its turn's group is its request alone, a card on two lines when it blocks, one line otherwise, a tick when answered; no row pastes | 1.2-1.4, 11 |
 | Keyboard in the list | A click gives the list the keyboard; ↑ ↓ move a cursor, Enter opens, Space checks a pin, Esc clears. No `focusable` in mod.json; a `focus-list` command, unbound | 1.6-1.7 |
 | The dialog | A new view `{view: "detail", session, kind, id}` of the same mod, its own copy: `detail.js` | 2 |
 | Kinds | `ask`, `question`, `pin`, `branch`: one dialog, sections per kind | 2.4 |
@@ -87,6 +87,10 @@ it) and the person should see it before choosing to go on without the missing on
 The rows, state words and quick actions are the usual ones (1.2-1.4).
 
 ### 1.2 The row
+
+Since 2026-12-08 (Section 11) an agent ask in its turn's group under ASKED OF YOU (an open one that counts, one
+whose answer landed, one rejoining) is drawn otherwise: its request alone, a card when it blocks. Every other row
+is as this section has it.
 
 One `h_flex` per item, `h(26)`, `px(6)`, `gap(6)`, `items_center`, `rounded(6)`, one line, no wrap.
 Element ids stay as today (`row-<id>`, `pin-<id>`, `br-<id>`) so scripted looks keep working.
@@ -162,6 +166,9 @@ First match wins. Tones are `theme()` color names.
 `glyphOf(it, sug)` is today's `glyph` mapping (:2032-2039) as data: `[char, tone]`.
 
 ### 1.4 Quick actions
+
+Since 2026-12-08 (Section 11) no row has Paste answer: the turn's sheet line and the dialog paste. Done on an ask
+in its turn's group is an icon; elsewhere it is as below.
 
 | Action | On | Shown | Does |
 |---|---|---|---|
@@ -1354,3 +1361,124 @@ the window; a retarget keeps the size the dialog opened with, so the frame lays 
 - The rail of an ask outside ASKED OF YOU (a fold's asks, whatever their turn) is this piece's reading of the rule.
 - Whether revealing the body's first part (9.3) leaves its 12 px top padding above the view: Herdr's typings say only
   "the smallest scroll needed"; not seen drawn.
+
+## 11. The list for orienting: a card for what blocks you, one line for the rest (2026-12-08, chartr P-0011)
+
+The owner uses the list to orient and always opens the dialog to decide (`docs/design/Asks-UX.md` 7: a decision needs
+more context and more room than a row has). So an ask's row says what is asked and whether it is answered, and
+nothing is answered in the list. Of the two redrawn boards he leaned to the one that shows what blocks him first
+(Asks-UX.md 4, "Sidebar variant: what blocks you first"); this section is that board as built, with the turn groups
+kept. It reverses section 0's "one line per item" for a blocking ask only: that ask is a card of up to two lines,
+because it is what he orients by first and its request is cut least; every other row stays one line. Built:
+`BUILD-NOTES-detail.md` 26.
+
+```
+ASKED OF YOU ▾                                        9 open
+turn 17 · 9 asks                                           ▾
+┌────────────────────────────────────────────────────────┐
+│ ◆  Run the load test after tonight's deploy            │
+└────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────┐
+│ ◆  Choose the cutover night for the pool change, and   │
+│    say whether the reporting job may be paused fo…     │
+└────────────────────────────────────────────────────────┘
+ ●  Pick the connection pool mode for production         ✓
+ ◐  OK to drop the orders_legacy view?                   ✓
+ ●  Review the pool settings export in reports/pool-se…
+    ▬ ▬ ▬
+ ●  Shall I restart the legacy gateway now?
+```
+
+### 11.1 Which rows
+
+`listing.js` `askLook(it, threshold)` says how a row is drawn; where it is drawn stays `placeOf`'s alone (7.1 of
+`Asks.md`). An agent ask that is not a suggestion below the threshold and not an archived record:
+
+| The ask | Look |
+|---|---|
+| open and counted, blocking (`isBlocking`: its level, or a legacy `blocking: true`) | `card` |
+| open and counted, any other level (a promoted suggestion, an optional one at threshold optional) | `line` |
+| answered (the sheet landed; the reply has not ended), whatever its level | `line` |
+| rejoining | `line` |
+
+Each of these is drawn in its turn's group under ASKED OF YOU, never in a fold (placeOf puts every agent ask in "asks"
+that is neither closed, deferred, a candidate nor an old suggestion). Everything else keeps the row of 1.2 to 1.4,
+handle, pill and state word included: an ask below the threshold in its turn's "below threshold (N)" line, a candidate
+in `unconfirmed (N)`, a deferred, closed or lapsed ask, an archived record, OLDER THAN A DAY, a question, a pin, a
+branch. An answered ask is a line even when it blocked: the agent has its answer.
+
+### 11.2 The card
+
+Raised (`t.raised`), radius 8, padding 10, a 1 px outline in the blocked colour at 40 % (`views.js` `withAlpha`, "66"),
+2 px above and below. The diamond in the blocked colour in the glyph column, on the first line; the request
+(`rowModel().text`, the text's first line, 12.5 at the text scale, today's weight) on at most `ROW.cardLines` (2) lines of
+`ROW.cardLineH` (18) at the text scale. Herdr has no line clamp (`BUILD-NOTES-detail.md` 22.4), so the request's box is
+capped at two lines and both its height and the request's own are measured (`on_size_change`, `panel.js` `noteCut`);
+when the request is taller (`rowCut`, more than a pixel over) a "…" is drawn at the box's bottom right on the card's
+background, covering the end of the second line, as the dialog's title is cut (9.2). The first draw has no "…"; the
+redraw after the measure adds it. The card's column is at least 24 px tall, so a one-line request does not grow when
+Done shows. Hovered, its outline takes the blocked colour whole; its dialog open, the same; the cursor, the selected
+background and an accent outline (the "…" then on the selected background).
+
+### 11.3 The line
+
+Today's row height (`t.ts(26)`, at least 26 px so the Done icon fits), `px(6)`, radius 6: the marker in its level's
+colour (`glyphOf`: ● accent for an open ask, ◐ for one whose answer landed, ↩ rejoining), the request on one line cut
+with an ellipsis (`truncate`), then the tick's column. Hover, the dialog open and the cursor are drawn as 1.2's rows
+are (hover, raised, selected with an accent edge).
+
+### 11.4 The tick
+
+At the right of a card or a line, a 14 px column, always there so the requests line up; it holds the dialog's `done`
+icon (`icons/done.svg`, `views.js` `icon`) at 14 px in the done colour (`t.done`, the colour the dialog's rail ticks
+with; the theme decides its hue) when the ask has an answer: one typed or picked that is not blank (the turn's sheet
+carries it) or one the sheet already took (answered). That is the rail's own rule (`detailing.js` `railDone`, less the
+closed asks, which are never in a turn's group). Its tooltip and accessible name: "Answered, not pasted yet" for a
+draft, "Answered, sent to the agent" once the sheet landed (`words.js` `TICK_DRAFTED`, `TICK_SENT`). The answer itself
+is not shown in the row; the row's tooltip ends with it, as before ("Your answer, not sent yet: …").
+
+### 11.5 A checklist's segments
+
+An ask with a checklist (`listing.js` `checklistOf`) has under its request a bar of segments, one per line, 16 × 4 px,
+radius 2, 4 px apart, as many filled (in the done colour) as the draft answers. The reading of a checklist's draft is
+the dialog's next piece (`detailing.js`, not yet built), so until then none is filled. The track is `t.raised` on a
+line and `t.border` on a card or a raised or selected line. Its accessible name and tooltip: "0 of 3 answered"
+(`words.js` `checklistBarWords`). A blocking checklist ask's card has the segments too.
+
+### 11.6 Words: the tooltip and the accessible name
+
+The handle, the level or kind pill and the state word are not drawn on a card or a line. The row's tooltip opens with
+them in words (`words.js` `askRowWords`: the level, the kind as the dialog's tile says it, then the handle in words
+and the state word of 1.3), then the text, the quote, the summary and the answer, as 1.2's tooltip had them. Its
+accessible name (`askRowName`, `rowModel().name`, with `role("button")`) is the request, then the same words.
+
+| Ask | Tooltip's first line |
+|---|---|
+| open, blocking, a decision | Blocking, a decision. Ask 15, open |
+| open, needed, something to give | Needed, something to give. Ask 3, open |
+| an answer typed | Needed, a decision. Ask 5, answer ready |
+| raised again | Needed, a yes or no. Ask 9, raised again |
+| answered | Needed, a yes or no. Ask 7, answered |
+
+### 11.7 Buttons and keys
+
+Done stays, on the hovered row and on the cursor row, as the `done` icon (`views.js` `iconButton`, 24 px, no line),
+"Done" its accessible name and tooltip; it closes the ask as before (`act resolve`) and never opens the dialog. The
+row's own Paste answer is gone, from every row: the turn's sheet line and the dialog paste (the `copy-answer:<handle>`
+command still pastes one answer, for scripts). A click on a card or a line, or Enter on the cursor, opens the dialog;
+a card or a line is one cursor stop, its id `row-<id>` as any row's, and the motion (entering, the answered glow, the
+ghost of a row leaving) is as 1.5 has it.
+
+### 11.8 Not settled
+
+- Not seen drawn: everything above. `herdr-app check` built a card, a cut card with its "…", a line with Done and a
+  tick, an answered line and a checklist line (a scratch copy with the demo forced on and a checklist added to a demo
+  ask), which shows that each call exists, not how it lays out or paints.
+- Whether the request's box takes `line_height` as written (if not, the cut at two lines of 18 px may fall inside a
+  line), and whether the "…" sits where the second line ends; the same question as the dialog's title (9.6).
+- The board aligned the card's diamond with the rows' markers (12 px padding on both); here a line keeps the panel's
+  6 px inset, as every other row has it, and the card's is 11, so the card's diamond sits 5 px right of the lines'.
+- The turn's paste line and the quiet folds' line are the next piece's (Asks-UX.md 4); the threshold menu stays on
+  the lane head until then.
+- What the tick's done colour looks like in the owner's theme: the brief and the board say green; the theme the check
+  ran with gave `done` a blue (`#76a8ff`), and the dialog's rail ticks in the same colour.

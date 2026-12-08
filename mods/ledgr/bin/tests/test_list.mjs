@@ -3,7 +3,9 @@
 // winning; rowModel's handle, pill, text, quick actions and tooltip; the drafted mark (draftPending, an
 // answer not sent: 2026-11-11); entryKey; moveCursor and keepPlace; laneOf and neighbors (the dialog's
 // previous and next, in the panel's order); choicesOf (2026-12-08: an ask's choices, Yes and No for a confirm
-// that names none).
+// that names none). The asks in a turn's group (2026-12-08, chartr P-0011): askLook (a card for an open ask that
+// blocks, one line for the rest), the tick, a checklist's segments, the words in the tooltip and the accessible
+// name, the rows that stay as they were; panel.js askRow as text, and the card's cut (noteCut, rowCut) evaluated.
 // Candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): an `unconfirmed` ask and a lapsed one (glyph, state word,
 // pill, quick actions at every threshold), candidatesOf and the `unconfirmed` lane, the panel's fold as text.
 // Cold sessions (retention Phase 2, 2026-11-19): parseCold (a cold file checked as the writer's thaw checks
@@ -164,7 +166,7 @@ try {
   // ── rowModel ─────────────────────────────────────────────────────────────
   const M = (kind, x, c = ctx) => LS.rowModel(kind, x, c);
   let m = M("ask", ask("A5", { level: "blocking", kind: "decide" }));
-  A.deepEqual(Object.keys(m).sort(), ["drafted", "glyph", "handle", "id", "key", "kind", "pill", "quick", "sessionId", "state", "text", "tip"].sort(), "the model's fields");
+  A.deepEqual(Object.keys(m).sort(), ["bar", "drafted", "glyph", "handle", "id", "key", "kind", "look", "name", "pill", "quick", "sessionId", "state", "text", "tick", "tip"].sort(), "the model's fields (look, tick, bar and name since 2026-12-08)");
   A.equal(m.key, "item:rq_a5"); A.equal(m.kind, "ask"); A.equal(m.id, "rq_a5"); A.equal(m.sessionId, SID); A.equal(m.handle, "Ask 5");
   A.deepEqual(m.pill, { text: "blocking", tone: "blocked" }, "blocking pill");
   A.deepEqual(m.glyph, ["◆", "blocked", null]);
@@ -185,36 +187,36 @@ try {
   A.deepEqual(M("question", { ...qPins, origin: "btw" }).pill, { text: "2 pins", tone: "accent" }, "pins win over /btw");
   A.equal(M("question", q("Q2")).pill, null, "a plain question: none");
   A.equal(M("question", q("Q2", { text: "first line\nsecond line" })).text, "first line");
-  // quick actions
-  A.deepEqual(M("ask", ask("A5")).quick, { done: true, paste: false, promote: false }, "open, no answer");
-  A.deepEqual(M("ask", ask("A5", { draft: "fast" })).quick, { done: true, paste: true, promote: false }, "an answer ready: Paste");
-  // Answered (the sheet landed, the draft stays) or deferred: no Paste (a second paste would repeat an answer
-  // already sent), and the row keeps its state word, which the panel draws whenever Paste is not shown.
+  // quick actions (2026-12-08, chartr P-0011: no row pastes any more, the turn's sheet line and the dialog do; the
+  // model's `paste` went with the button)
+  A.deepEqual(M("ask", ask("A5")).quick, { done: true, promote: false }, "open, no answer");
+  A.deepEqual(M("ask", ask("A5", { draft: "fast" })).quick, { done: true, promote: false }, "an answer ready: Done, no Paste on the row");
+  // Answered (the sheet landed, the draft stays) or deferred: Done, and the state word as before.
   for (const [status, word] of [["answered", "answered|accent"], ["deferred", "drafted|dim"]]) {
     const am = M("ask", ask("A5", { draft: "fast", status }));
-    A.deepEqual(am.quick, { done: true, paste: false, promote: false }, `${status} with a draft: Done, no Paste`);
+    A.deepEqual(am.quick, { done: true, promote: false }, `${status} with a draft: Done`);
     A.equal(`${am.state.word}|${am.state.tone}`, word, `${status} with a draft: its state word`);
   }
-  A.equal(M("ask", ask("A5", { draft: "fast" })).state.word, "answer ready", "Paste shows only where the word is answer ready");
-  A.deepEqual(M("ask", ask("A5", { draft: "fast", status: "resolved" })).quick, { done: false, paste: false, promote: false }, "closed: nothing");
-  A.deepEqual(M("ask", ask("A5", { draft: "fast", status: "dismissed" })).quick, { done: false, paste: false, promote: false });
-  A.deepEqual(M("ask", ask("A5", { level: "optional", draft: "fast" })).quick, { done: true, paste: false, promote: true }, "below the threshold: Promote stands in for Paste");
-  A.deepEqual(M("ask", ask("A5", { level: "optional", status: "dismissed" })).quick, { done: false, paste: false, promote: false });
-  A.deepEqual(M("question", q("Q2", { draft: "x" })).quick, { done: true, paste: false, promote: false }, "a question never pastes");
-  A.deepEqual(M("question", q("Q2", { status: "rejoin_pending" })).quick, { done: true, paste: false, promote: false }, "rejoin_pending keeps Done");
-  A.deepEqual(M("question", q("Q2", { status: "resolved" })).quick, { done: false, paste: false, promote: false });
-  // the tooltip
-  A.equal(M("ask", ask("A5", { text: "Pick one", anchor: { sessionId: SID, turn: 7, quote: "  Which   pool mode?  " } })).tip, "Pick one\n“Which pool mode?”", "text, then the quote");
+  A.equal(M("ask", ask("A5", { draft: "fast" })).state.word, "answer ready", "an open ask with an answer: answer ready (in its tooltip now)");
+  A.deepEqual(M("ask", ask("A5", { draft: "fast", status: "resolved" })).quick, { done: false, promote: false }, "closed: nothing");
+  A.deepEqual(M("ask", ask("A5", { draft: "fast", status: "dismissed" })).quick, { done: false, promote: false });
+  A.deepEqual(M("ask", ask("A5", { level: "optional", draft: "fast" })).quick, { done: true, promote: true }, "below the threshold: Promote");
+  A.deepEqual(M("ask", ask("A5", { level: "optional", status: "dismissed" })).quick, { done: false, promote: false });
+  A.deepEqual(M("question", q("Q2", { draft: "x" })).quick, { done: true, promote: false }, "a question: Done");
+  A.deepEqual(M("question", q("Q2", { status: "rejoin_pending" })).quick, { done: true, promote: false }, "rejoin_pending keeps Done");
+  A.deepEqual(M("question", q("Q2", { status: "resolved" })).quick, { done: false, promote: false });
+  // the tooltip (an open ask's opens with its level, kind, handle and state in words since 2026-12-08: below)
+  A.equal(M("ask", ask("A5", { text: "Pick one", anchor: { sessionId: SID, turn: 7, quote: "  Which   pool mode?  " } })).tip, "Needed, a decision. Ask 5, open\nPick one\n“Which pool mode?”", "its words, the text, then the quote");
   const tl = M("ask", ask("A5", { text: "t".repeat(400), anchor: { sessionId: SID, turn: 7, quote: "q".repeat(200) } })).tip.split("\n");
-  A.equal(tl[0].length, 300); A.ok(tl[0].endsWith("…")); A.equal(tl[1].length, 122, "the quote's first 120 in quotes"); A.ok(tl[1].startsWith("“") && tl[1].endsWith("”"));
+  A.equal(tl[1].length, 300); A.ok(tl[1].endsWith("…")); A.equal(tl[2].length, 122, "the quote's first 120 in quotes"); A.ok(tl[2].startsWith("“") && tl[2].endsWith("”"));
   A.equal(M("question", q("Q2", { text: "Why?", anchor: { sessionId: SID, turn: 7 } })).tip, "Why?", "no quote");
-  // drafted (2026-11-11): an answer typed or picked that has not reached the agent, on an open row (Paste
-  // shows it), a suggestion and a deferred ask (the word "drafted", dim); gone once the sheet lands.
+  // drafted (2026-11-11): an answer typed or picked that has not reached the agent, on an open row (the tick
+  // shows it, 2026-12-08), a suggestion and a deferred ask (the word "drafted", dim); gone once the sheet lands.
   const DR = (o, c = ctx) => M("ask", ask("A5", { draft: "Two lines\nof answer", ...o }), c);
-  A.equal(DR({}).drafted, true, "open with a draft: drafted"); A.equal(DR({}).quick.paste, true, "...shown as Paste"); A.equal(DR({}).state.word, "answer ready", "...the word Paste stands for");
+  A.equal(DR({}).drafted, true, "open with a draft: drafted"); A.deepEqual(DR({}).tick, { tip: "Answered, not pasted yet" }, "...shown as the tick"); A.equal(DR({}).state.word, "answer ready", "...its state word (in the tooltip)");
   A.equal(DR({ level: "optional" }).drafted, true, "a suggestion with a draft: drafted");
   A.deepEqual(DR({ level: "optional" }).state, { word: "drafted", tone: "dim" }, "...the dim word, not accent");
-  A.equal(DR({ level: "optional" }).quick.paste, false, "...still no Paste on a suggestion (Promote)");
+  A.deepEqual([DR({ level: "optional" }).look, DR({ level: "optional" }).tick], [null, null], "...a suggestion's row as before: no tick (its word says drafted)");
   A.equal(DR({ level: "needed" }, { ...ctx, threshold: "blocking" }).state.word, "drafted", "a needed ask below a blocking threshold (the maintainer's): drafted");
   A.equal(DR({ status: "deferred" }).drafted, true, "deferred with a draft: drafted"); A.deepEqual(DR({ status: "deferred" }).state, { word: "drafted", tone: "dim" });
   for (const status of ["answered", "resolved", "dismissed"]) {
@@ -241,7 +243,9 @@ try {
   // the answer; none, no line; a question's never (it has none).
   { const SUM = "Reply **yes** to approve:\n- the five rows of the table";
     A.equal(M("ask", ask("A5", { text: "Pick one", summary: SUM, anchor: { sessionId: SID, turn: 7, quote: "Which pool mode?" } })).tip,
-      `Pick one\n“Which pool mode?”\nWhat to do: ${SUM}`, "text, quote, then what to do (its line breaks kept)");
+      `Needed, a decision. Ask 5, open\nPick one\n“Which pool mode?”\nWhat to do: ${SUM}`, "its words, text, quote, then what to do (its line breaks kept)");
+    A.equal(M("ask", ask("A5", { text: "Pick one", level: "optional", summary: SUM, anchor: { sessionId: SID, turn: 7, quote: "Which pool mode?" } })).tip,
+      `Pick one\n“Which pool mode?”\nWhat to do: ${SUM}`, "a suggestion's tooltip as before: text, quote, then what to do");
     const long = M("ask", ask("A5", { text: "Pick one", summary: "s".repeat(700) })).tip.split("\n").at(-1);
     A.equal(long.length, "What to do: ".length + 300, "the summary's first 300 characters"); A.ok(long.endsWith("…"));
     const withDraft = DR({ summary: "  Say which night.  " }).tip.split("\n");
@@ -261,10 +265,77 @@ try {
     A.equal(LS.todoOf(ask("A5", { summary: " x " })), "x", "todoOf: no checklist, the summary alone");
     A.equal(LS.todoOf(ask("A5", { checklist: ["a", "b"] })), "1. a\n2. b", "todoOf: no summary, the lines alone");
     A.equal(LS.todoOf(ask("A5")), "", "todoOf: neither, nothing"); A.equal(LS.todoOf(q("Q2", { summary: "x", checklist: ["a", "b"] })), ""); }
+
+  // ── the asks in a turn's group (2026-12-08, chartr P-0011; Detail.md 11): a card for what blocks, one line for the
+  // rest, a tick for what is answered, the words in the tooltip ──
+  { const WD = await import(`${dir}/words.js`);
+    const SHORT = "Choose the oven for the sourdough bake", LONG = `Choose the oven for the sourdough bake ${"and say which rack it goes on ".repeat(12)}`.trim();
+    const look = (o, c = ctx) => M("ask", ask("A5", { kind: "decide", ...o }), c);
+    // A blocking ask, short and long: a card; its request the first line (cut at 160 with "…", the panel cuts it at two
+    // lines on screen); the words first in the tooltip, the text after them (cut at 300); its name the request, then them.
+    const bs = look({ level: "blocking", blocking: true, text: SHORT });
+    A.equal(bs.look, "card", "blocking: a card"); A.deepEqual(bs.glyph, ["◆", "blocked", null], "...the diamond in the blocked colour"); A.equal(bs.text, SHORT, "...its request whole");
+    A.equal(bs.tip, `Blocking, a decision. Ask 5, open\n${SHORT}\n“the quote of A5”`, "...its tooltip: level, kind, handle, state, then the text and the quote");
+    A.equal(bs.name, `${SHORT}. Blocking, a decision. Ask 5, open`, "...its accessible name: the request, then the words");
+    A.deepEqual([bs.tick, bs.bar], [null, null], "...no answer, no checklist: no tick, no segments");
+    A.deepEqual(bs.quick, { done: true, promote: false }, "...Done (on hover and the cursor)");
+    const bl = look({ level: "blocking", blocking: true, text: LONG });
+    A.equal(bl.look, "card"); A.equal(bl.text, LS.firstLine(LONG), "a long request: its first line cut at 160"); A.ok(bl.text.length <= 160 && bl.text.endsWith("…"));
+    A.equal(bl.tip.split("\n")[1], LONG.length > 300 ? `${LONG.slice(0, 299).trimEnd()}…` : LONG, "...its tooltip has the request (its first 300)");
+    A.ok(bl.name.startsWith(LONG.slice(0, 200)) && bl.name.endsWith("… Blocking, a decision. Ask 5, open"), "...and its name (the cut's \"…\" its stop)");
+    A.equal(look({ level: undefined, blocking: true, text: SHORT }).look, "card", "a legacy blocking: true is a card too");
+    // A needed ask: one line; its words.
+    const nd = look({ kind: "provide", text: SHORT });
+    A.equal(nd.look, "line", "needed: one line"); A.deepEqual(nd.glyph, ["●", "accent", null], "...its marker in its level's colour");
+    A.equal(nd.tip.split("\n")[0], "Needed, something to give. Ask 5, open"); A.deepEqual([nd.tick, nd.bar], [null, null]);
+    A.equal(look({ repeatOf: "rq_x" }).tip.split("\n")[0], "Needed, a decision. Ask 5, raised again", "raised again: its state in the words");
+    A.equal(look({ kind: "confirm", level: "optional", promoted: true }).look, "line", "a promoted suggestion: a line");
+    A.equal(look({ kind: "confirm", level: "optional", promoted: true }).tip.split("\n")[0], "Optional, a yes or no. Ask 5, open");
+    A.equal(look({ kind: "weird" }).tip.split("\n")[0], "Needed, weird. Ask 5, open", "a kind with no words: as it is");
+    A.equal(look({ kind: undefined }).tip.split("\n")[0], "Needed. Ask 5, open", "no kind: the level alone");
+    // Drafted (an answer typed or picked, not sent): the tick, "Answered, not pasted yet"; its words "answer ready"; the
+    // tooltip ends with the answer. On a card too.
+    const dr = look({ draft: "The left oven, middle rack" });
+    A.deepEqual(dr.tick, { tip: "Answered, not pasted yet" }, "drafted: the tick"); A.equal(dr.tip.split("\n")[0], "Needed, a decision. Ask 5, answer ready");
+    A.equal(dr.tip.split("\n").at(-1), "Your answer, not sent yet: The left oven, middle rack");
+    A.deepEqual([look({ level: "blocking", draft: "Yes" }).look, look({ level: "blocking", draft: "Yes" }).tick?.tip], ["card", "Answered, not pasted yet"], "a blocking ask drafted: a card with its tick");
+    A.equal(look({ draft: "  \n " }).tick, null, "a blank draft: no tick");
+    A.deepEqual(look({ draft: "No", answer: "No" }).tick, { tip: "Answered, not pasted yet" }, "reopened with the answer that landed as its draft: ticked, as the dialog's rail ticks it (the sheet would carry it)");
+    // Answered (the sheet landed, the reply not ended): a line, ticked "sent", whatever its level.
+    const an = look({ status: "answered", answer: "Yes", draft: "Yes", level: "blocking" });
+    A.deepEqual([an.look, an.tick?.tip, an.glyph[0]], ["line", "Answered, sent to the agent", "◐"], "answered: a line (no longer blocking you), ticked as sent, its glyph as before");
+    A.equal(an.tip.split("\n")[0], "Blocking, a decision. Ask 5, answered"); A.equal(an.drafted, false);
+    A.equal(look({ status: "rejoin_pending" }).look, "line", "rejoining: a line");
+    // A checklist ask: its segments, one a line (checklistOf's), none filled yet; on a card too.
+    const cl = look({ kind: "provide", checklist: ["The oven's top temperature", "", "Its inner width in cm", "Gas or electric"] });
+    A.deepEqual(cl.bar, { of: 3, filled: 0, tip: "0 of 3 answered" }, "a checklist: its segments, none filled until the dialog reads its draft");
+    A.deepEqual(look({ level: "blocking", checklist: ["a", "b"] }).bar, { of: 2, filled: 0, tip: "0 of 2 answered" }, "...on a card too");
+    A.deepEqual(look({ level: "blocking", checklist: ["a", "b"], draft: "1. hot" }).tick, { tip: "Answered, not pasted yet" }, "...and its tick when drafted");
+    // Unchanged: a suggestion below the threshold (its pill, its word, its tooltip), a candidate, deferred, closed and
+    // archived asks, a question.
+    const sg = look({ level: "optional", draft: "x", checklist: ["a", "b"] });
+    A.deepEqual([sg.look, sg.tick, sg.bar, sg.name], [null, null, null, null], "a suggestion: as before (no card, line, tick or segments)");
+    A.deepEqual(sg.pill, { text: "optional", tone: "dim" }); A.equal(sg.state.word, "drafted"); A.ok(!sg.tip.startsWith("Optional"), "...its tooltip without the words");
+    A.equal(look({ level: "needed" }, { ...ctx, threshold: "blocking" }).look, null, "a needed ask below a blocking threshold: a suggestion, as before");
+    A.equal(look({ level: "blocking" }, { ...ctx, threshold: "blocking" }).look, "card", "...and a blocking one a card at every threshold");
+    A.equal(look({ level: "optional" }, { ...ctx, threshold: "optional" }).look, "line", "at threshold optional an optional ask counts: a line");
+    for (const o of [{ status: "deferred", draft: "x" }, { status: "resolved" }, { status: "dismissed" }, { status: "dismissed", dismissedBy: "lapse" }])
+      A.deepEqual([look(o).look, look(o).tick], [null, null], `${JSON.stringify(o)}: as before`);
+    A.equal(M("question", q("Q2", { draft: "x" })).look, null, "a question: as before");
+    // askLook directly, and the words.
+    A.equal(LS.askLook(ask("A1", { level: "blocking" }), "needed"), "card"); A.equal(LS.askLook(ask("A1"), "needed"), "line"); A.equal(LS.askLook(ask("A1"), "blocking"), null);
+    A.equal(LS.askLook(ask("A1", { status: "unconfirmed", levelHint: "blocking", level: undefined }), "optional"), null, "a candidate: none, at any threshold");
+    A.equal(LS.askLook(ask("A1", { archiveFile: "items-1-aaaaaa.jsonl" }), "needed"), null, "an archived record: none"); A.equal(LS.askLook(q("Q1"), "needed"), null); A.equal(LS.askLook(null, "needed"), null);
+    A.equal(WD.askRowWords({ level: "blocking", kind: "confirm", handle: "A25", state: "open" }), "Blocking, a yes or no. Ask 25, open");
+    A.equal(WD.askRowWords({ kind: "review" }), "Something to review", "no level, no facts: the kind alone"); A.equal(WD.askRowWords(), "");
+    A.equal(WD.askRowName("OK to bake it tonight?", "Needed, a yes or no. Ask 3, open"), "OK to bake it tonight? Needed, a yes or no. Ask 3, open", "a request that ends in its own stop keeps it");
+    A.equal(WD.askRowName("", "x"), "x"); A.equal(WD.askRowName("y", null), "y");
+    A.equal(WD.TICK_DRAFTED, "Answered, not pasted yet"); A.equal(WD.TICK_SENT, "Answered, sent to the agent"); A.equal(WD.checklistBarWords(1, 4), "1 of 4 answered"); }
   // pins
   m = M("pin", pins["pn_test-pin-0001"]);
   A.equal(m.key, "pin:pn_test-pin-0001"); A.equal(m.kind, "pin"); A.equal(m.handle, "Pin 1"); A.equal(m.pill, null); A.equal(m.text, "Pinned passage P1");
-  A.deepEqual(m.quick, { done: false, paste: false, promote: false }, "pins have no quick action");
+  A.deepEqual(m.quick, { done: false, promote: false }, "pins have no quick action");
+  A.deepEqual([m.look, m.tick, m.bar, m.name], [null, null, null, null], "a pin's row as before");
   A.deepEqual(m.glyph, ["•", "accent", "pin"]);
   A.deepEqual(M("pin", pin("P3", { status: "archived" })).glyph, ["•", "dim", "pin"]);
   A.equal(M("pin", pin("P3", { note: "the key one" })).tip, "Pinned passage P3\nNote: the key one", "a pin's tooltip adds its note");
@@ -275,7 +346,8 @@ try {
   A.deepEqual(m.state, { word: "working", tone: "working" });
   A.deepEqual(m.glyph, ["↳", "working", "spinner"], "a working branch spins");
   A.deepEqual(M("branch", branches.br_3).glyph, ["↳", "blocked", "git-branch"]);
-  A.deepEqual(m.quick, { done: false, paste: false, promote: false }, "branches have no quick action");
+  A.deepEqual(m.quick, { done: false, promote: false }, "branches have no quick action");
+  A.deepEqual([m.look, m.tick, m.bar, m.name], [null, null, null, null], "a branch's row as before");
   A.equal(M("branch", { id: "br_z", requestId: "rq_gone", name: null, status: "launching" }).handle, "branch of a question", "its question gone");
 
   // ── choicesOf (2026-12-08, docs/design/Asks-UX.md 5.3): an ask's choices, one reading for the dialog's chips ──
@@ -309,7 +381,7 @@ try {
     A.deepEqual(C(ask("A5", { kind: "confirm" })).options, ["Yes", "No"], "...and YES_NO untouched"); }
 
   // ── the row at 280 px (Detail.md 6.1): the state word capped and truncated, the text kept ───────
-  A.deepEqual(LS.ROW, { stateMaxW: 104, textMinW: 48, stateChars: 20, sheetHowMinW: 150 });
+  A.deepEqual(LS.ROW, { stateMaxW: 104, textMinW: 48, stateChars: 20, sheetHowMinW: 150, cardLines: 2, cardLineH: 18 });
   const words = new Set();
   const addW = (kind, x, c = ctx) => words.add(S(kind, x, c).word);
   for (const status of ["open", "answered", "resolved", "dismissed", "deferred", "unconfirmed"]) {
@@ -329,6 +401,36 @@ try {
   A.ok(/\.flex_1\(\)\.min_w\(ROW\.textMinW\)\.truncate\(\)/.test(lrow), "panel.js listRow: the text keeps ROW.textMinW");
   A.ok(/\.flex_shrink_1\(\)\.min_w\(0\)\.max_w\(ROW\.stateMaxW\)\.truncate\(\)[^\n]*m\.state\.word/.test(lrow), "panel.js listRow: the state word is capped at ROW.stateMaxW and truncates");
   A.ok(!/flex_none\(\)[^\n]*m\.state\.word/.test(lrow), "panel.js listRow: the state word is no longer flex_none");
+  // The asks in a turn's group, as text (2026-12-08, chartr P-0011): listRow hands a card or a line to askRow, which
+  // draws the request alone (no handle, pill or state word), the tick, a checklist's segments and Done as an icon;
+  // one entry of the cursor each (rowEntry, as any row); no row pastes.
+  const psrc0 = src("panel.js");
+  const arow = (psrc0.match(/^  askRow\([^)]*\) \{[\s\S]*?^  \}$/m) ?? [""])[0];
+  A.ok(/^    if \(m\.look\) return this\.askRow\(t, st, s, m, x, o\);$/m.test(lrow), "listRow: a card or a line is askRow's");
+  A.ok(arow.length > 0, "panel.js askRow");
+  A.ok(!/m\.handle|m\.pill|m\.state/.test(arow), "askRow: no handle, pill or state word on the surface");
+  A.ok(/const domId = `row-\$\{m\.id\}/.test(arow), "askRow: the row's id is a row's (row-<id>)");
+  A.ok(/\.tooltip\(m\.tip\)/.test(arow) && /\.role\("button"\)\.accessibility_label\(m\.name\)/.test(arow), "askRow: its tooltip and accessible name carry the words");
+  A.ok(/\.role\("image"\)\.accessibility_label\(m\.tick\.tip\)\.tooltip\(m\.tick\.tip\)\.child\(frameIcon\("done", t\.done, 14\)\)/.test(arow), "askRow: the tick is the dialog's done icon in the done colour, its words its name and tooltip");
+  A.ok(/m\.quick\.done && \(hov \|\| cur\)\s*\? iconButton\(t, `qdone-\$\{m\.id\}`, "done", [^\n]*\{ bare: true, word: FRAME_WORDS\.done \}\)/.test(arow), "askRow: Done as the done icon on the hovered or cursor row, its word its name and tooltip");
+  A.ok(/\.max_h\(ROW\.cardLines \* L\)\.overflow_hidden\(\)\.line_height\(`\$\{L\}px`\)/.test(arow) && (arow.match(/this\.noteCut\(m\.id, "(box|text)"/g) ?? []).length === 2
+    && /\.when\(cut, \(el\) => el\.child\(div\(\)\.id\(`row-more-\$\{m\.id\}`\)\.absolute\(\)\.right\(0\)\.bottom\(0\)/.test(arow), "askRow: the card's request cut at two lines by height, both heights measured, a … drawn when cut");
+  A.ok(/m\.bar \? h_flex\(\)[^\n]*\n\s*\.role\("progress_indicator"\)\.accessibility_label\(m\.bar\.tip\)\.tooltip\(m\.bar\.tip\)/.test(arow), "askRow: the segments, their words their name and tooltip");
+  A.ok(/this\.put\(out, this\.listRow\(t, st, s, m, x, \{ \.\.\.o, dup: this\.entrySeen\.has\(m\.key\) \}\), m\.key, /.test(psrc0), "rowEntry: a card or a line is one entry of the cursor, as any row");
+  A.ok(!/qpaste|copyAnswer\(/.test((psrc0.match(/^  listRow\([\s\S]*?^  rowCut\(/m) ?? ["qpaste"])[0]), "no row pastes: no qpaste, no copyAnswer in listRow or askRow");
+  { // The cut's rule, evaluated from the source: noteCut and rowCut as one class.
+    const nc = (psrc0.match(/^  noteCut\(id, key, h, cx\) \{[\s\S]*?^  \}$/m) ?? [""])[0], rc = (psrc0.match(/^  rowCut\(id\) \{[^\n]*\}$/m) ?? [""])[0];
+    A.ok(nc && rc, "panel.js noteCut and rowCut");
+    const K = new Function(`return class { constructor() { this.cutFit = new Map(); }\n${nc}\n${rc}\n};`)();
+    const k = new K(); let n = 0; const cx = { notify: () => { n++; } };
+    k.noteCut("a", "box", 36, cx); A.deepEqual([k.rowCut("a"), n], [false, 0], "cut: the box alone measured, not cut");
+    k.noteCut("a", "text", 54, cx); A.deepEqual([k.rowCut("a"), n], [true, 1], "...the text taller than the box: cut, one redraw");
+    k.noteCut("a", "text", 54, cx); A.equal(n, 1, "...the same measure again: no redraw");
+    k.noteCut("a", "text", 36.8, cx); A.deepEqual([k.rowCut("a"), n], [false, 2], "...within a pixel of the box: not cut");
+    k.noteCut("a", "box", NaN, cx); k.noteCut("a", "box", -1, cx); A.equal(k.cutFit.get("a").box, 36, "...a measure that is no height is ignored");
+    A.equal(k.rowCut("never"), false, "never measured: not cut");
+    for (let i = 0; i < 250; i++) k.noteCut(`x${i}`, "box", 1, cx);
+    A.equal(k.cutFit.size, 200, "the newest 200 cards' measures are kept"); A.ok(k.cutFit.has("x249") && !k.cutFit.has("a")); }
   // The turn's sheet line (2026-12-08): on a narrow panel the words beside the button were squeezed into four lines.
   const psheet = src("panel.js");
   const sheetRow = (psheet.match(/h_flex\(\)\.id\(`sheet-\$\{turn\}`\)[^\n]*/) ?? [""])[0];
@@ -446,13 +548,14 @@ try {
       const m = M("ask", cand("A1", { kind: "confirm", levelHint: "blocking" }), c);
       A.deepEqual(m.pill, { text: "confirm", tone: "dim" }, `the pill: its kind, dim, never a level, even a blocking hint (${th})`);
       A.deepEqual(m.glyph, ["?", "dim", null]);
-      A.deepEqual(m.quick, { done: true, paste: false, promote: true }, `quick actions: Promote and Done (${th})`);
-      A.deepEqual(M("ask", cand("A1", { draft: "an answer" }), c).quick, { done: true, paste: false, promote: true }, `...never Paste, a draft or not (${th})`);
+      A.deepEqual(m.quick, { done: true, promote: true }, `quick actions: Promote and Done (${th})`);
+      A.deepEqual(M("ask", cand("A1", { draft: "an answer" }), c).quick, { done: true, promote: true }, `...a draft or not (${th})`);
+      A.deepEqual([m.look, M("ask", cand("A1", { draft: "an answer" }), c).tick], [null, null], `...its row as before: no card, no line, no tick (${th})`);
       A.equal(M("ask", cand("A1", { draft: "an answer" }), c).drafted, false, "a candidate is never drafted");
       A.equal(W("ask", lapsed("A2"), c), "not confirmed|dim", `a lapsed one: not confirmed, dim (${th})`);
       const ml = M("ask", lapsed("A2", { kind: "do" }), c);
       A.deepEqual(ml.pill, { text: "do", tone: "dim" }, `a lapsed one's pill: its kind, dim, no level (${th})`);
-      A.deepEqual(ml.glyph, ["✕", "dim", null], "...✕, dim, as dismissed"); A.deepEqual(ml.quick, { done: false, paste: false, promote: false }, "...no quick action");
+      A.deepEqual(ml.glyph, ["✕", "dim", null], "...✕, dim, as dismissed"); A.deepEqual(ml.quick, { done: false, promote: false }, "...no quick action");
     }
     A.equal(LS.ROW.stateChars >= "not confirmed".length, true);
     // Promoted (the store's promote: level from the hint, levelHint kept as provenance): an ordinary open ask.
@@ -460,7 +563,7 @@ try {
     A.deepEqual(M("ask", prom).pill, { text: "blocking", tone: "blocked" }, "promoted: its level shows (levelHint kept beside level)");
     A.equal(W("ask", prom), "open|blocked"); A.equal(G(prom), "◆|blocked");
     // A lapsed one the person reopened (the store's reopen promotes it): level needed, an open ask.
-    A.deepEqual(M("ask", { ...cand("A4"), status: "open", level: "needed", blocking: false, promoted: true }).quick, { done: true, paste: false, promote: false }, "reopened and promoted: Done, no Promote");
+    A.deepEqual(M("ask", { ...cand("A4"), status: "open", level: "needed", blocking: false, promoted: true }).quick, { done: true, promote: false }, "reopened and promoted: Done, no Promote");
     A.equal(W("item", cand("A1")), "unconfirmed|dim", "kind item resolves it by its direction");
     // The helpers.
     A.equal(LS.isUnconfirmed(cand("A1")), true); A.equal(LS.isUnconfirmed(lapsed("A1")), false); A.equal(LS.isUnconfirmed(q("Q1", { status: "unconfirmed" })), false, "a question never is");
@@ -588,9 +691,10 @@ try {
     A.equal(mA.kind, "ask"); A.equal(mA.handle, "Ask 2"); A.deepEqual(mA.glyph, ["✓", "done", null], "a resolved one keeps its ✓");
     A.equal(mQ.kind, "question"); A.equal(mQ.handle, "Question 1"); A.deepEqual(mQ.glyph, ["✕", "dim", null], "a cleared question keeps its ✕");
     A.deepEqual(mD.state, { word: "archived", tone: "dim" });
-    for (const m of [mA, mQ, mD]) { A.deepEqual(m.quick, { done: false, paste: false, promote: false }, `${m.handle}: no Done, Paste or Promote`); A.equal(m.archived, true); A.equal(m.key, `item:${m.id}`, "its entry key is the item's (a reopened one keeps the cursor)"); }
+    for (const m of [mA, mQ, mD]) { A.deepEqual(m.quick, { done: false, promote: false }, `${m.handle}: no Done or Promote`); A.equal(m.look, null, `${m.handle}: an archived row as before`); A.equal(m.archived, true); A.equal(m.key, `item:${m.id}`, "its entry key is the item's (a reopened one keeps the cursor)"); }
     A.ok(mA.tip.includes("Archived"), "its tooltip says it is archived");
-    A.equal(LS.rowModel("item", { ...byH.A2, archiveFile: undefined, status: "open", draft: "x" }, actx).quick.paste, true, "the same record live: its quick actions back");
+    { const live = LS.rowModel("item", { ...byH.A2, archiveFile: undefined, status: "open", draft: "x" }, actx);
+      A.deepEqual([live.quick.done, live.look, live.tick?.tip], [true, "line", "Answered, not pasted yet"], "the same record live: Done back, a line with its tick"); }
     A.equal(W("item", { ...byH.A1, archiveFile: null }, actx), "not needed|dim", "without its file: the word it had in CLOSED");
 
     // CLOSED's line counts the store's count until the rows are read, then the rows (hidden at 0).
@@ -788,7 +892,7 @@ try {
     } else sheetNote = "; the layout-blocks.json width check skipped (not in the repo)";
   }
 
-  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, choicesOf, the row's widths at 280 px, entryKey, moveCursor, keepPlace, placeOf (the lanes' one age rule, Asks.md 7.1); laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
+  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, choicesOf, the asks in a turn's group (card, line, tick, segments, words; askRow as text, the card's cut evaluated), the row's widths at 280 px, entryKey, moveCursor, keepPlace, placeOf (the lanes' one age rule, Asks.md 7.1); laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
 } finally {
   if (own) fs.rmSync(dir, { recursive: true, force: true });
 }

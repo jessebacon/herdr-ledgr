@@ -7,7 +7,7 @@
 // archived rows and the dialog's archived record are read the same way (reader.js loadArchive reads the
 // files; this decides which line counts). Not an engine file.
 import { isAgentAsk, isHuman, isClosed, isSuggestion, isBlocking, levelOf, coldRecordError, itemVerdict } from "./store.js";
-import { handleWords, branchWords, agoWords, pinsWords, dismissedByWords, YES_NO } from "./words.js";
+import { handleWords, branchWords, agoWords, pinsWords, dismissedByWords, YES_NO, askRowWords, askRowName, TICK_DRAFTED, TICK_SENT, checklistBarWords } from "./words.js";
 
 // A branch's live word (branch.js liveStatus, or the demo's), as the list and the dialog say it.
 export const BR_WORD = { working: "working", blocked: "needs you", done: "done", idle: "idle", starting: "starting", launching: "launching…",
@@ -23,7 +23,10 @@ const BR_SPIN = new Set(["working", "launching", "launched", "starting"]);
 // sheetHowMinW (2026-12-08): the least width, at text scale 1, the words beside a turn's Paste answers button keep.
 // The row wraps, so where the button leaves them less they go under it at the row's full width; before, they
 // were squeezed into what was left (about 65 px in a 340 px panel, four lines of two words).
-export const ROW = { stateMaxW: 104, textMinW: 48, stateChars: 20, sheetHowMinW: 150 };
+// cardLines, cardLineH (2026-12-08, chartr P-0011): a blocking ask's card shows its request on at most cardLines lines of
+// cardLineH px at text scale 1 (t.ts(cardLineH)); Herdr has no line clamp, so the panel caps the height at that and
+// draws the "…" itself (panel.js askRow, rowCut).
+export const ROW = { stateMaxW: 104, textMinW: 48, stateChars: 20, sheetHowMinW: 150, cardLines: 2, cardLineH: 18 };
 
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -206,26 +209,49 @@ function tipOf(text, quote, note, summary = "") {
     w ? `What to do: ${cut(w, 300)}` : null].filter(Boolean).join("\n");
 }
 
+// The look of an agent ask's row in its turn's group (2026-12-08, chartr P-0011; docs/design/Detail.md 11): the list
+// is for orienting and the dialog for deciding, so such a row says what is asked and whether it is answered, nothing
+// else. "card": an open ask that blocks (counted, blocking): its request on at most two lines. "line": any other
+// ask drawn in a turn's group, an open one that counts, or one whose answer landed (answered) or that is rejoining:
+// its request on one line. null: every other row, drawn as before (a suggestion below the threshold, a candidate, a
+// deferred, closed or archived ask, a question, a pin, a branch): where a row is drawn stays placeOf's, and these
+// are the asks placeOf puts in ASKED OF YOU that are no suggestion, so they never sit in a fold.
+export function askLook(it, threshold) {
+  if (!isAgentAsk(it) || it.archiveFile || isSuggestion(it, threshold)) return null;
+  const v = itemVerdict(it, threshold);
+  if (v.state === "open") return isBlocking(it) ? "card" : "line";
+  return v.state === "answered" || v.state === "rejoining" ? "line" : null;
+}
+
 // One list row (1.2). kind: "ask", "question", "pin", "branch" ("item": an ask or a question by its
 // direction). ctx: {threshold, now, here, store, branchLive: (br) => live word}. Returns {key, kind, id,
 // sessionId, handle, pill: {text, tone} | null, text, state: {word, tone}, glyph: [char, tone, icon],
-// quick: {done, paste, promote}, drafted, tip}. glyph[2] names an icon the drawer may use instead of the
-// char ("pin", "git-branch", "spinner"; null for items). quick.done: an ask or question not closed (shown
-// on hover and on the cursor row); quick.paste: an open ask (not answered, deferred or closed: an answer
-// that landed is not pasted twice), not below the threshold, with an answer typed or picked;
-// quick.promote: an ask below the threshold, not closed, or a candidate (it stands in for Paste; a candidate
-// takes no answer). The pill: blocking, else a suggestion's level, else the kind; an ask whose level is
-// only the model's guess (hintOnly: a candidate, a lapsed one) never shows a level. drafted: an answer
-// typed or picked and not sent (draftPending): Paste (an open row) or the word "drafted" (a suggestion, a
-// deferred ask) shows it, and the tooltip ends with the answer.
+// quick: {done, promote}, drafted, tip, look, tick, bar, name}. glyph[2] names an icon the drawer may use
+// instead of the char ("pin", "git-branch", "spinner"; null for items). quick.done: an ask or question not
+// closed (shown on hover and on the cursor row); quick.promote: an ask below the threshold, not closed, or a
+// candidate (a candidate takes no answer). No row has a Paste button any more (2026-12-08, chartr P-0011: the
+// turn's paste line and the dialog paste). The pill: blocking, else a suggestion's level, else the kind; an
+// ask whose level is only the model's guess (hintOnly: a candidate, a lapsed one) never shows a level.
+// drafted: an answer typed or picked and not sent (draftPending): the word "drafted" (a suggestion, a deferred
+// ask) or the tick (an ask in its turn's group) shows it, and the tooltip ends with the answer.
+// look (askLook): "card", "line" or null. For a card or a line the handle, the pill and the state word are not
+// drawn: the tooltip opens with them in words (words.js askRowWords: level, kind, handle, state), then the text,
+// the quote, the summary and the answer as before, and `name` (its accessible name) is the request, then the
+// same words. tick: {tip} on a card or a line that has an answer (its sheet landed: answered) or a draft that is
+// not blank (the turn's sheet carries it), as detailing.js railDone ticks the dialog's rail; else null. bar:
+// {of, filled, tip} on a card or a line whose ask has a checklist (checklistOf): one segment a line, `filled`
+// those the draft answers (0: the reading of a checklist's draft is the dialog's next piece); else null. The
+// pill, handle and state word stay in the model: the dialog's sub-rows (views.js subRow) and the other rows
+// draw them.
 export function rowModel(kind, x, ctx = {}) {
   const k = rowKind(x, kind);
-  const none = { done: false, paste: false, promote: false };
+  const none = { done: false, promote: false };
+  const plain = { look: null, tick: null, bar: null, name: null };
   if (k === "pin") {
     const p = x ?? {};
     return { key: entryKey("pin", p.id), kind: "pin", id: p.id, sessionId: p.sessionId ?? null, handle: handleWords(p.handle), pill: null,
       text: firstLine(p.text), state: stateOf("pin", p, ctx), glyph: ["•", p.status === "archived" ? "dim" : "accent", "pin"],
-      quick: { ...none }, drafted: false, tip: tipOf(p.text, null, p.note) };
+      quick: { ...none }, drafted: false, tip: tipOf(p.text, null, p.note), ...plain };
   }
   if (k === "branch") {
     const br = x ?? {}, it = typeof ctx.store?.item === "function" ? ctx.store.item(br.requestId) : null;
@@ -233,7 +259,7 @@ export function rowModel(kind, x, ctx = {}) {
     return { key: entryKey("branch", br.id), kind: "branch", id: br.id, sessionId: br.parentSessionId ?? null, handle: branchWords(it),
       pill: br.name ? { text: br.name, tone: "dim" } : null, text: it ? itemText(it) : "", state: st,
       glyph: ["↳", st.tone, BR_SPIN.has(live) ? "spinner" : "git-branch"], quick: { ...none }, drafted: false,
-      tip: tipOf(it?.text || it?.anchor?.quote || "", null, null) };
+      tip: tipOf(it?.text || it?.anchor?.quote || "", null, null), ...plain };
   }
   const it = x ?? {}, ask = k === "ask", closed = isClosed(it);
   // A candidate (unconfirmed) is no suggestion whatever the threshold: its own fold, its own Promote.
@@ -254,14 +280,23 @@ export function rowModel(kind, x, ctx = {}) {
   if (it.archiveFile) {
     return { key: entryKey(k, it.id), kind: k, id: it.id, sessionId: it.anchor?.sessionId ?? null, handle: handleWords(it.handle), pill,
       text: itemText(it), state: stateOf(k, it, ctx), glyph: [...glyphOf(it, sug), null], quick: { ...none }, drafted: false, archived: true,
-      tip: [tipOf(it.text, it.anchor?.quote, null, summaryOf(it)), "Archived: out of the list; its dialog reads it and can reopen it."].filter(Boolean).join("\n") };
+      tip: [tipOf(it.text, it.anchor?.quote, null, summaryOf(it)), "Archived: out of the list; its dialog reads it and can reopen it."].filter(Boolean).join("\n"), ...plain };
   }
   const drafted = ask && draftPending(it);
-  const tip = tipOf(it.text, it.anchor?.quote, null, summaryOf(it));
+  const state = stateOf(k, it, ctx), text = itemText(it);
+  const look = ask ? askLook(it, ctx.threshold) : null;
+  // A card or a line: the level, kind, handle and state in words, first in the tooltip (askRowWords).
+  const head = look ? askRowWords({ level: shownLevel(it), kind: it.kind, handle: it.handle, state: state.word }) : null;
+  const tip = [head, tipOf(it.text, it.anchor?.quote, null, summaryOf(it)), drafted ? `Your answer, not sent yet: ${cut(squash(it.draft), 120)}` : null].filter(Boolean).join("\n");
+  const answered = look && (it.status === "answered" || Boolean(squash(it.draft)));
+  const lines = look ? checklistOf(it).length : 0;
   return { key: entryKey(k, it.id), kind: k, id: it.id, sessionId: it.anchor?.sessionId ?? null, handle: handleWords(it.handle), pill,
-    text: itemText(it), state: stateOf(k, it, ctx), glyph: [...glyphOf(it, sug), null],
-    quick: { done: !closed, paste: ask && it.status === "open" && !sug && Boolean(squash(it.draft)), promote: ask && !closed && (sug || guess) },
-    drafted, tip: drafted ? [tip, `Your answer, not sent yet: ${cut(squash(it.draft), 120)}`].filter(Boolean).join("\n") : tip };
+    text, state, glyph: [...glyphOf(it, sug), null],
+    quick: { done: !closed, promote: ask && !closed && (sug || guess) },
+    drafted, tip, look,
+    tick: answered ? { tip: it.status === "answered" ? TICK_SENT : TICK_DRAFTED } : null,
+    bar: lines ? { of: lines, filled: 0, tip: checklistBarWords(0, lines) } : null,
+    name: look ? askRowName(cut(squash(it.text), 300) || text, head) : null };
 }
 
 // ── the archive (retention, 2026-11-19) ──────────────────────────────────
