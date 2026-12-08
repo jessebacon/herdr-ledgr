@@ -114,7 +114,7 @@ beside it).
   labels: the summary, muted; a 32 px quote line (the quote cut to one line, a chevron opening the
   message under it, with around, whole, Go to anchor and Copy); cards two to a row (raised, radius
   8, the label at 15 px semibold, what it leads to muted, a star on the recommended one; picked, an
-  accent line and a tick); a checklist's numbered lines; the answer field ("Add to your answer", one
+  accent line and a tick); a checklist's rows, a field per line; the answer field ("Add to your answer", one
   row, three for a free ask, growing to eight, attach and paste icons inside; under it a chip per
   attached image, a PNG's or JPEG's thumbnail in 112 × 72, its name, Reveal and Remove); the result.
   Footer: the status line, then icons whose word is their tooltip (Done, Defer, Not needed, Ask
