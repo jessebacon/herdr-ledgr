@@ -5,7 +5,9 @@
 // localStorage. Since 2026-12-08 also the ask's frame's pure parts (Detail.md 9): the body an ask is drawn with
 // (bodyOf), its answer field's rows (ANSWER_FIELD, fieldRows; Detail.md 10), its size in px (FRAME, askSize,
 // detailSpec's for an ask), the rail (railOf, railDone), the count the
-// primary button pastes (sheetCount) and the header's tile (tileOf). Imports nothing (no herdr, no gpui, no other
+// primary button pastes (sheetCount) and the header's tile (tileOf); and the seam by which a body owns the head of
+// the answer's draft (draftParts, draftJoin; Detail.md 13), with a choice's labels and consequences as the cards
+// read them (choiceLabels, leadsOf). Imports nothing (no herdr, no gpui, no other
 // module of the mod: opener.js and attach.js load it and their tests copy it alone): it loads in Node
 // (bin/tests/test_detail.mjs) as in Herdr. Not an engine file.
 
@@ -104,6 +106,22 @@ const isShut = (it) => it?.status === "resolved" || it?.status === "dismissed"; 
 const squashed = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 // Choices to draw: options of its own, or Yes and No for a confirm that names none (listing.js choicesOf).
 const hasChoices = (it) => isAsk(it) && ((Array.isArray(it.options) && it.options.length > 0) || it.kind === "confirm");
+// The two words of a confirm that names no options (words.js YES_NO; this module imports nothing, so a copy that
+// test_detail.mjs holds equal to it).
+const YES_NO_COPY = Object.freeze(["Yes", "No"]);
+// An ask's choices as labels, in order (listing.js choicesOf(it).options, read here as test_detail.mjs holds it): its
+// own options, else Yes and No for a confirm that names none, else none. A fresh array every call.
+export const choiceLabels = (it) => (!isAsk(it) ? [] : Array.isArray(it.options) && it.options.length ? [...it.options]
+  : it.kind === "confirm" ? [...YES_NO_COPY] : []);
+// What choosing each of an ask's own options leads to (the store's `leadsTo`, docs/design/Asks.md 16): a list as long
+// as its options, each squashed to one line ("" where an option has none), or null when it has none, when the list is
+// not as long as the options (Asks.md 16.4: an older build may have left consequences that no longer match) or for a
+// confirm's implied Yes and No.
+export function leadsOf(it) {
+  if (!isAsk(it) || !Array.isArray(it.options) || !it.options.length || !Array.isArray(it.leadsTo) || it.leadsTo.length !== it.options.length) return null;
+  const out = it.leadsTo.map((l) => (typeof l === "string" ? squashed(l) : ""));
+  return out.some(Boolean) ? out : null;
+}
 // The lines of its checklist (listing.js checklistOf: the non-empty strings).
 const checkLines = (it) => (isAsk(it) && Array.isArray(it.checklist) ? it.checklist.filter((l) => typeof l === "string" && l.trim()).length : 0);
 
@@ -122,6 +140,45 @@ export function bodyOf(it) {
 export const ANSWER_FIELD = Object.freeze({ minRows: 1, freeRows: 3, maxRows: 8 });
 export const fieldRows = (it) => ({ min: bodyOf(it) === "free" ? ANSWER_FIELD.freeRows : ANSWER_FIELD.minRows, max: ANSWER_FIELD.maxRows });
 
+// ── the answer's draft, shared by a body and the field (2026-12-08, chartr P-0007; Detail.md 13) ─────────────────
+// An ask's answer stays one draft string (the store's `draft`: what the answer sheet pastes, what the rail counts as
+// done, what the cut at LIMITS.answer and the attachment lines work on). A body may own its head: a choice's picked
+// card is the draft's first line, and the answer field shows and edits only the rest (attachment lines included).
+// draftParts(it, draft) reads a draft into {head, rest}; draftJoin(it, head, rest) makes the draft from them. Both
+// go by bodyOf(it) through SPLITTERS, one {parts, join} per body; a body with no head of its own ("free", and
+// "checklist" until its piece puts its own splitter in its entry) reads every draft as head "" and the whole draft
+// as the rest. Every splitter keeps three rules (test_detail.mjs holds them on each): draftJoin(it, "", rest) is
+// rest; draftJoin(it, head, rest) of draftParts(it, d) is d, for every string d, so nothing typed by hand is lost or
+// doubled; and a head draftJoin put in comes back out of draftParts with the same rest.
+
+// The choice's splitter: the head is the draft's first line when that line is exactly one of its choices
+// (choiceLabels) and is either the whole draft or followed by a line break and more; the rest is what follows that
+// line break. A first line that is a choice followed by a line break and nothing ("Yes\n") is no head: read as one,
+// it would come back as "Yes" and lose the break. join: the head alone, the rest alone, or the two on lines of their
+// own.
+const choiceSplit = Object.freeze({
+  parts(it, d) {
+    const i = d.indexOf("\n"), first = i < 0 ? d : d.slice(0, i);
+    if (first && choiceLabels(it).includes(first) && (i < 0 || i < d.length - 1)) return { head: first, rest: i < 0 ? "" : d.slice(i + 1) };
+    return { head: "", rest: d };
+  },
+  join: (it, head, rest) => (head ? (rest ? `${head}\n${rest}` : head) : rest),
+});
+// A body with no head: the whole draft is the rest. A head given to join anyway is kept, on a line of its own.
+const plainSplit = Object.freeze({
+  parts: (it, d) => ({ head: "", rest: d }),
+  join: (it, head, rest) => (head ? (rest ? `${head}\n${rest}` : head) : rest),
+});
+// One per body bodyOf names. The checklist's piece replaces its entry with a splitter of its own that keeps the rules.
+const SPLITTERS = Object.freeze({ choice: choiceSplit, checklist: plainSplit, free: plainSplit });
+const splitterOf = (it) => SPLITTERS[bodyOf(it)] ?? plainSplit;
+
+// {head, rest} of an ask's draft (a string; anything else reads as ""): head what its body owns ("" for none), rest
+// what the answer field shows.
+export const draftParts = (it, draft) => splitterOf(it).parts(it, typeof draft === "string" ? draft : String(draft ?? ""));
+// The draft made from a head and the field's rest (either may be "").
+export const draftJoin = (it, head, rest) => splitterOf(it).join(it, String(head ?? ""), String(rest ?? ""));
+
 // The frame's size in px (the board: 860 × 430; BUILD-NOTES-detail.md 22.1: an overlay takes pixels and nothing
 // resizes an open one, so the height is chosen before it opens). width: the board's; rail: the rail's width; floor
 // and ceil: the least and the most height (a script cannot read the window's size, so the most is a number that fits
@@ -129,21 +186,41 @@ export const fieldRows = (it) => ({ min: bodyOf(it) === "free" ? ANSWER_FIELD.fr
 // 1, in px (Detail.md 10.6): head, the header's padding and the gap under it; title, one line of the title (two at
 // most, titleChars to a line); foot, the footer; pad, the body's padding; gap, between the body's parts; explain, a
 // line of the agent's explanation (explainChars to a line); quote, the quote line; line, a line of the checklist
-// (lineChars to a line); chips, a row of option chips (chipsPerRow to a row); field, the answer field at one row, and
-// fieldRow, each row more (fieldChars to a row of the draft); result, what an ask that takes no answer shows instead
-// (an unconfirmed ask's words, a closed one's result, an archived one's).
+// (lineChars to a line); chips, a row of option chips (chipsPerRow to a row; a checklist's, beside its lines); a
+// choice's cards (Detail.md 13), two to a row (cardsPerRow) cardsGap apart: a card's padding and border, both sides
+// told (cardPad), its label's lines (cardLabel, cardLabelChars to a line beside the star and the tick), then, when it
+// has a consequence, the gap under the label (cardGap) and the consequence's lines (cardLine, cardLineChars to a line),
+// a row as tall as its taller card; field, the answer field at one row, and
+// fieldRow, each row more (fieldChars to a row of what it shows: the draft less a picked card's line); result, what an
+// ask that takes no answer shows instead (an unconfirmed ask's words, a closed one's result, an archived one's).
 export const FRAME = { width: 860, rail: 248, floor: 430, ceil: 720, guess: 600, head: 34, title: 24, titleChars: 52, foot: 56,
   pad: 24, gap: 12, explain: 21, explainChars: 76, quote: 32, line: 21, lineChars: 76, chips: 30, chipsPerRow: 4,
+  cardsPerRow: 2, cardsGap: 12, cardPad: 30, cardLabel: 20, cardLabelChars: 24, cardGap: 6, cardLine: 18, cardLineChars: 36,
   field: 36, fieldRow: 21, fieldChars: 70, result: 54 };
 
 // The lines a text takes at `per` characters to a line, each of its own lines at least one; none for no text.
 const linesOf = (text, per) => (String(text ?? "").trim() ? String(text).trim().split(/\r?\n/).reduce((n, l) => n + Math.max(1, Math.ceil(l.trim().length / per)), 0) : 0);
 
+// The height of a choice's cards (Detail.md 13) at text scale s: rows of FRAME.cardsPerRow, each as tall as its
+// tallest card. 0 for an ask with no choices.
+function cardsHeight(it, s) {
+  const F = FRAME, labels = choiceLabels(it), leads = leadsOf(it) ?? [], px = (n) => n * s;
+  const card = (i) => F.cardPad + px(F.cardLabel) * Math.max(1, linesOf(labels[i], F.cardLabelChars))
+    + (leads[i] ? F.cardGap + px(F.cardLine) * linesOf(leads[i], F.cardLineChars) : 0);
+  let h = 0;
+  for (let r = 0; r * F.cardsPerRow < labels.length; r++) {
+    const row = labels.slice(r * F.cardsPerRow, (r + 1) * F.cardsPerRow).map((_l, k) => card(r * F.cardsPerRow + k));
+    h += (r ? F.cardsGap : 0) + Math.max(...row);
+  }
+  return h;
+}
+
 // An ask's frame, {width, height} in px (detailSpec): the header with its title's lines (one or two), the body's
-// parts as Detail.md 10 draws them (the explanation's lines, the quote line, the checklist's lines, the option chips'
-// rows, the answer field at the rows its draft takes, between fieldRows' least and most, for an ask that takes an
-// answer, else what says why not), and the footer; every text height at the text scale. Between FRAME.floor and
-// FRAME.ceil: a taller body scrolls (the whole reply, opened from the quote line, is not counted). No ask: the guess.
+// parts as Detail.md 10 and 13 draw them (the explanation's lines, the quote line, the checklist's lines, a choice's
+// cards or a checklist's option chips, the answer field at the rows what it shows takes, between fieldRows' least and
+// most, for an ask that takes an answer, else what says why not), and the footer; every text height at the text
+// scale. Between FRAME.floor and FRAME.ceil: a taller body scrolls (the whole reply, opened from the quote line, is not
+// counted). No ask: the guess.
 export function askSize(it, { scale = 1 } = {}) {
   const F = FRAME, s = Number(scale) > 0 ? Number(scale) : 1;
   if (!isAsk(it)) return { width: F.width, height: F.guess };
@@ -154,13 +231,14 @@ export function askSize(it, { scale = 1 } = {}) {
   if (summary) parts.push(px(F.explain) * linesOf(summary, F.explainChars));
   parts.push(px(F.quote));
   if (checkLines(it)) parts.push(px(F.line) * it.checklist.filter((l) => typeof l === "string" && l.trim()).reduce((n, l) => n + linesOf(l, F.lineChars), 0));
-  if (hasChoices(it)) {
+  if (bodyOf(it) === "choice") parts.push(cardsHeight(it, s));
+  else if (hasChoices(it)) {
     const n = Array.isArray(it.options) && it.options.length ? it.options.length : 2;
     parts.push(Math.ceil(n / F.chipsPerRow) * px(F.chips));
   }
   const takes = !it.archiveFile && (it.status === "open" || it.status === "answered" || it.status === "deferred" || it.status == null);
   if (takes) {
-    const rows = fieldRows(it), drafted = linesOf(it.draft, F.fieldChars);
+    const rows = fieldRows(it), drafted = linesOf(draftParts(it, typeof it.draft === "string" ? it.draft : "").rest, F.fieldChars);
     parts.push(px(F.field) + (Math.min(rows.max, Math.max(rows.min, drafted)) - 1) * px(F.fieldRow));
   } else parts.push(px(F.result));
   const body = F.pad + parts.reduce((a, b) => a + b, 0) + F.gap * (parts.length - 1);

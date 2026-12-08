@@ -2289,3 +2289,156 @@ piece's files, left for the lead: `main.js`'s command list (`menu:threshold`, `m
 `settings.js`'s and `reader.js`'s headers ("the panel's threshold menu"), `writer.js` 728 ("the threshold menu"),
 README.md (55, 120: "Paste N answers in the list" and "Paste on its row", 158: "also on the lane head's menu"),
 RECIPE.md (66-67: the menu's words), and Detail.md 1.10's table (`menu:threshold`, `menu:off` as "panel, unchanged").
+
+## 28. Answers as cards, and the draft's head (2026-12-08, chartr P-0007; branch `p-0007-answer-cards`)
+
+An ask with choices is answered by picking a card: the option's label, under it what choosing it leads to, a star on
+the one the agent recommends; a confirm with none shows Yes and No the same way. A picked card is the first line of
+the answer's draft and the answer field shows and edits the rest, through one seam every body can own a head by (the
+spec as built: `Detail.md` 13). Built against the brief `chartr/B-01/P-0007/brief.md` and the lead's addition (the
+seam, so the checklist piece can plug into it); nothing of it is seen drawn.
+
+### 28.1 Where it lives
+
+- `body-choice.js` `choiceBody`: the cards (rows of two, `card`), replacing the stub's chips. It reads the choices
+  from `listing.js` `choicesOf`, the consequences from `detailing.js` `leadsOf`, the picked label from the dialog's
+  `answerHead` (a host without one: `draftParts` of the draft), and a click calls the dialog's `pickChoice`. It no
+  longer imports `optionChips` (the checklist's stub still draws them).
+- `detailing.js` (still importing nothing): `choiceLabels` (choicesOf's options read here, with its own copy of Yes
+  and No), `leadsOf`, the seam (`SPLITTERS`, `choiceSplit`, `plainSplit`, `draftParts`, `draftJoin`), `FRAME`'s card
+  numbers, `cardsHeight` and `askSize`'s use of them (the field's rows from the draft's rest).
+- `detail.js`: `fieldHead` (the head the field's text follows), `makeAnswer` (the field made with the rest; its change
+  handler joins the head back, ignores a field left behind), `splitDraft`, `answerHead`, `unbreak` (the break looked
+  for in the field's text), `setDraft` (a whole draft split for the field), `pickChoice` (a card's click: pick or take
+  back), `pickOption` (a command's pick), `setHead` (the draft with a new head, refused past the limit); `retarget`
+  clears `fieldHead`; `detail:pick:<n>` and `pick:<h>:<n>` call `pickOption`.
+- `words.js`, directly after `BODY_WORDS`: `CARD_WORDS` (`recommended`, `picked`), `cardName`, `pickNoRoom`.
+
+### 28.2 UI methods
+
+None the mod did not already call. The cards use `p`, `gap`, `rounded`, `border_1`, `border_color`, `bg`, `flex_1`,
+`min_w`, `items_stretch` (detail.js), `items_start`, `font_semibold`, `size`, `justify_center`, `role`,
+`accessibility_label`, `tooltip`, `cursor_pointer`, `hover`, `on_click` and `views.js` `icon` (`star`, `done`, both
+already in `icons/`). No `Toggle`, no `rounded_full` (the disc is `size(18).rounded(9)`, as the rail's discs are drawn).
+
+### 28.3 Decisions (the brief left them open, or the code made them)
+
+- The head's rule. The lead's: the draft's first line when it is exactly one of the choices. Taken, with one refinement:
+  a first line that is a choice followed by a line break and nothing ("Yes\n") is no head, because read as one it
+  joins back as "Yes" and the break is lost. With it, `draftJoin(draftParts(d))` is `d` for every string, not only for
+  drafts `draftJoin` made. Exact match, so " Yes", "yes" and "Yes " stay typed text (the stub's chips matched the
+  trimmed draft; a draft " Rye " showed that chip chosen and now picks nothing, losing no character).
+- The field's head is the dialog's (`fieldHead`), not re-read from the draft at every change. Re-reading would double a
+  label typed by hand: with "Thursday night" typed into an empty field, the draft "Thursday night" re-read gives head
+  "Thursday night" and rest "", and the next keystroke would join "Thursday night\nThursday night!". So the head
+  changes only with the field's text: at its making (the draft's own head), by a pick, or by a whole draft written
+  (`setDraft`, which keeps the field's head when the draft still begins with it, and keeps no head when the field had
+  none, so nothing jumps out of the field under the caret). The cards draw the dialog's head (`answerHead`); a typed
+  label is the field's until the field is made again, when the stored draft decides (the same answer either way).
+- A pick past the limit is refused with a word (`pickNoRoom`), not cut: a cut takes the end of what was typed, and a
+  pick should never cost typed words. Typing past the limit is cut as before, on the whole draft, the head kept.
+- Commands pick, clicks toggle: `detail:pick:<n>` twice leaves the card picked (a script's pick is idempotent, as the
+  old `setDraft` was); a click on the picked card takes it back (the brief). On a body that is not a choice (a
+  checklist with options) the commands keep the old meaning (the option is the whole draft), because a head there
+  would be in the draft with no card to show it.
+- A card is a plain element announced as a button, with its state in its accessible name ("…. Picked"), not a
+  `Toggle`: every control of the frame is built that way (`iconButton`, the rail's entries), a `Toggle` needs a wrapper
+  for a tooltip (22.3), and the test stubs of `gpui-base` (`test_detail.mjs`, `test_settings.mjs`, which imports
+  `detail.js`) export no `Toggle`: a named import of it would fail to load in both, and `test_settings.mjs` is not
+  this piece's. The cost: VoiceOver reads the state as words, not as a pressed state.
+- The tick sits inside the card at the end of the label's line, as the board draws it, not hanging out of the corner
+  (22.5's sketch): nothing to clip in a scroll area.
+- Not pickable: a candidate, a closed or dismissed ask, an archived record (the stub's rule, `isClosed`, `archiveFile`,
+  unconfirmed), and a host with no `pickChoice`. Drawn the same, with no click, hover or button role; the card its
+  draft names is drawn picked (an archived A16 shows "the read replica").
+- `leadsTo` is used only when it is as long as the options (Asks.md 16.4) and has at least one non-empty line; a
+  confirm's implied Yes and No never take it.
+- An odd last card keeps a card's width beside an empty cell; a row's cards are stretched to one height.
+- The seam's splitter for a body with no head (`plainSplit`) keeps a head given to `draftJoin` on a line of its own
+  rather than dropping it: should `bodyOf` change while the dialog is open (a store reload that removes the options),
+  the head stays in the draft.
+- A change from a field that is no longer `this.answer` writes nothing. Before, such a change wrote its own ask's whole
+  draft, harmless; with heads it could join one field's text to no head and drop the card's line.
+- `askSize`: the cards' numbers estimate a card 276 px wide (the body's 564 px less a 12 px gap, halved), its label
+  at 24 characters a line beside the star and the tick, its consequence at 36; chars per line are not scaled with the
+  text, as the explanation's are not.
+
+### 28.4 The seam, for the checklist piece
+
+```js
+// detailing.js
+export const draftParts = (it, draft) => /* {head: string, rest: string} */;
+export const draftJoin = (it, head, rest) => /* string */;
+const SPLITTERS = Object.freeze({ choice: choiceSplit, checklist: plainSplit, free: plainSplit });
+// a splitter: { parts(it, d /* a string */) => ({head, rest}), join(it, head /* string */, rest /* string */) => string }
+```
+
+The checklist piece defines its own splitter in `detailing.js` (pure: it may read the item's fields, not import
+`listing.js`) and puts it in the `checklist:` entry of `SPLITTERS`; nothing in `detail.js` changes. It must keep the
+three rules `test_detail.mjs` holds on every splitter (the loop over `DRAFTS` near the pure `bodyOf` checks: add its
+item there): `draftJoin(it, "", r) === r`; `draftJoin(it, draftParts(it, d).head, draftParts(it, d).rest) === d` for
+every string; and a head it owns, put in with any rest, comes back out with that rest. The dialog then shows its rest in
+the field and keeps its head in `fieldHead`; its body reads the head with `host.answerHead(it)` and writes a new head
+with `host.setHead(it, head, cx)` (the field's text kept, refused past the limit). `setDraft` (whole drafts: images,
+`detail:answer`) keeps a field's head when `draftParts` of the new draft gives the same head. `askSize` counts the
+field's rows from `draftParts(it, draft).rest`.
+
+### 28.5 Tests
+
+`bash tests/test-detail.sh`: list 841 (839 at 4fd6179), detail 2764 (2353), settings 966 (950), links 476, clip 38,
+body-choice 86 (29), body-checklist 39, 0 failures. `python3 -I -B tests/test_no_keystrokes.py`: 1220, unchanged (rule
+16's `this.pathsIn(id, before, v, cx);` kept word for word: `v` is the whole draft). `herdr-app check` of the mod from
+the worktree passes (the scheduler warning it printed before), and so do seven scratch copies (outside the repo and
+Herdr's home) whose main view is the dialog on a demo ask, the demo's A15 patched per case: two options with
+consequences and a recommendation, three, four with consequences on two, a card picked (a draft "Thursday
+night\nafter the backup finishes"), the confirm A9's Yes and No, the candidate A13, the archived A16; each case fails
+the check with a method no element has put in the card, and the picked, the archived, the two-option and the four-option
+cases fail it with one put in the tick, the tick, the star and the consequence's line, so the check reached each.
+
+New checks. `test_body_choice.mjs` (rewritten for the cards): one row of two, three (two rows, an empty cell), four,
+five; each card's label and consequence, consequences on some only, `leadsTo` not matching the options or blank (none
+drawn), squashed; the star, its tooltip, name, icon and colour; none picked, the picked card's line, background and
+tick, its tooltip and the card's name; the head from `answerHead` or, without it, from the draft (eight drafts); a click
+to `pickChoice` with the label, the click stopped; Yes and No for a confirm with none, no star, no consequence; a
+candidate, a closed, a dismissed, an archived ask and a host with no `pickChoice`: no click, no button; no choices:
+nothing; the words and their place in `words.js`; every size scaled; detail.js's wiring, no `optionChips`.
+`test_detail.mjs`: `choiceLabels` held to `choicesOf` and to `YES_NO`; `leadsOf`; `draftParts` on thirteen drafts of a
+choice, a confirm's, a free ask's and a checklist's; `draftJoin`; the three rules over nineteen drafts for four bodies;
+`askSize`'s cards (the numbers, a second row, four as three, a consequence's gap and line, a row as tall as its
+tallest card, a wrapped consequence and label, a mismatched `leadsTo`, a confirm as two options, the text scale, a
+checklist's chips as before, the field's rows from the rest); the dialog: type then pick, another card, unpick, pick
+then type, an Enter, a label typed by hand never doubled, `detail:pick` twice, `detail:answer`, the sheet, ⌘Enter's
+stray break with a card picked (`unbreak` and the one after the paste), the cut at 4,000 with a card, a longer pick
+refused there, unpick and pick again at the limit, an image's line with a card (`attachWritten`, Remove, with words and
+without), the demo's path left as text, a move along the rail and back, a field left behind writing nothing, a
+retarget, and live: a drop and a pasted path with a card picked (copied in, under the card's line), a path into an
+empty field under a card, Remove; closed and reopened (the whole draft posted and handed to the panel, reopened with
+the card picked and the words in the field, nothing rewritten).
+
+Checks changed, each because the cards replace the chips:
+- the demo A15's option click (`dt-opt-…-1`) is a card's (`dt-card-…-1`), and "the option fills the answer field"
+  is now the field empty with the card as the head;
+- `detail:pick:1`'s "the answer field holds the option" is now the draft holds it and the field is empty; and
+  `detail:answer`'s draft is shown in the field with no card picked;
+- the choice body's element: `dt-opts-<id>` is now the row `dt-cards-<id>-0` holding `dt-card-<id>-0` and `-1`;
+- A9 (a confirm's Yes and No): its chips are cards (`dt-cards-…-0`), each a button; the field stays empty after a
+  pick; an unpick added; the picked card's outline and tick checked;
+- A9 with its own options: "(rec.)" in the chip's text is now the star with its tooltip;
+- the candidate A13, the candidate decide, the archived A16 (now with its picked card checked) and A17: the cards,
+  taking no click, in place of the chips;
+- "every action of today's ask dialog": `dt-opt-…-0` in the body is `dt-card-…-0`;
+- the old `test_body_choice.mjs` (the stub's chips, "(rec.)", the draft's chip in accent by its trimmed draft) is
+  replaced by the cards' checks above. Nothing was removed without a replacement.
+
+### 28.6 Not verified
+
+Nothing is seen drawn: the cards' look, two to a row stretched to one height, a long label wrapping beside the star
+and the tick, the tick's disc, the hover, the tooltips over a dialog, what VoiceOver reads for a card. Not tried live:
+that Herdr's textarea fires no change for our own `set_value` in a way that matters (the handler is written for either),
+and how the field's caret behaves when a pick does not touch its text (it should not move: no `set_value` is made). The
+checklist's splitter is the next piece's. `tests/run-all.sh` was not run (the lead runs it after the merge). Main has
+moved since 4fd6179 (the turn's paste block, `75be403`, at `4c8ebc4`): `git merge-tree` of this branch with it
+conflicts only where both appended to `Detail.md` and to this file (main's sections 12 and 27, these 13 and 28: keep
+both, in that order); the code merges by itself, and on that merged tree (a scratch extract) `test-detail.sh` (list
+952, detail 2841, settings 951, links 476, clip 38, body-choice 86, body-checklist 39), `test_no_keystrokes.py` (1220)
+and `herdr-app check` pass.
