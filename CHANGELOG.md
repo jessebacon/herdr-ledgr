@@ -4,7 +4,33 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Asks: the documents for plain words, the checklist and the demo's way out (2026-12-07)
+### The dialog and the sidebar: a UX proposal, design only (2026-12-08)
+
+- No code, test or fixture changed. The owner, asked to look at the installed build, answered "This is looking good."
+  and asked for a UX evaluation of the detail dialog and the sidebar; his `/design` command (the model cannot start it)
+  made a canvas private to him with six boards from one shared spec, all content invented. The proposal is described
+  in `docs/design/Asks-UX.md`; `CLAUDE.md` (status row, repo layout, the 2026-12-08 log entry, one pointer in the
+  2026-12-07 entry) and `docs/design/Asks.md`'s not-seen list say so.
+- Revision 1: the request first in a row and as the dialog's title, quick-answer chips for a decision's options or a
+  yes or no, the agent's reply folded to its quoted passage, a rail listing the turn's asks with a checklist answered
+  line by line. "This is an improvement"; then "it's very wordy".
+- Revision 2: every word a shape, a colour, a position or an icon can carry came off the dialog's surface (a tile for
+  level and kind, icons with tooltips, a keycap in the one primary button, no section labels): about 40 surface words
+  down to 7 and 3, the dialogs 840 × 430 and 860 × 430 against today's 920 × 660 on the board.
+- Revision 3, on his screenshots of the drawn boards (the first time any of it was seen drawn): the dots that stood
+  for the turn's asks were not understood, so the rail is the only pager; the field reads "Add to your answer" and is
+  pasted with the answer, since "note" already means a pin's note; one dialog on two kinds of ask. What it taught: a
+  visual element that needs explaining is worse than the words it replaced.
+- State: nothing of it built; the sidebar boards were not revised for wordiness; the owner has not chosen what to
+  build. It needs what the product lacks: an option's consequence, a checklist as structured parts, a default yes and
+  no for a `confirm` without options, and a check that Herdr's overlay can size to its content.
+- Seen live that day, in the lead's own resumed session only: the MCP server's new results (`resolve_asks`
+  `results` per handle, `declare_asks` `turn_declared`, `totals`, `setting`, `below_setting`) and the note naming
+  candidates the extractor made from the lead's prose, eight times. The design doc's Section 11 status line and
+  `BUILD-NOTES-hooks.md`'s not-seen list say so too. 21 commits unpublished once this one is in.
+- The owner, asked whether these public documents keep the counts read from his own ledger: "Keep the counts".
+
+### 3a16dcf: asks, the documents for plain words, the checklist and the demo's way out
 
 - The documents brought in line with 81fb33d, feaeb72 and debf91e; no code, test or fixture changed: `CLAUDE.md` (status
   row, Architecture 4 and 8, Testing, the 2026-12-07 log entry), `README.md` and `RECIPE.md` (the instruction's size,

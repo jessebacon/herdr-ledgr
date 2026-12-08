@@ -929,12 +929,18 @@ from any ask's text), which settles part of the list above:
 - `herdr-app check` passed for the three installed mods (it passed from the repo at every commit).
 
 Not seen live: anything by eye (the `unconfirmed (N)` fold, the candidate's row and dialog, a lapsed row's "not
-confirmed", the settings row of Section 13); the MCP server's new results in a live session (a running session keeps
-the server process it started with until `/mcp` or a resume; the hooks are new at once); a new extraction's candidate in any
+confirmed", the settings row of Section 13); a new extraction's candidate in any
 session but the lead's own (the lapses first seen were migrated ones; there one was seen made, named by the note and
 lapsed at its turn's end, and a second confirmed under its handle by a declaration of its text, on turns the session's
 older MCP server process did not gate); a confirm by `repeat_of`; the
 setting switched to "Not recorded"; the chips after the migration; what an older build does with an unconfirmed item.
+
+Seen live on 2026-12-08, in the lead's own resumed session only (a running session keeps the server process it started
+with until `/mcp` or a resume, and a resume starts the newer one; the hooks are new at once): the MCP server's new
+results, `resolve_asks` with `results` per handle (among them `already_closed` with `how: "person"` for an ask the
+owner had closed with Done) and `declare_asks` with `turn_declared`, `totals`, `setting` and `below_setting`, and the
+note at the next prompt naming the candidates the extractor made from the lead's prose, eight times. No other session
+has been seen with them.
 
 ## 13. Below the threshold: a setting
 

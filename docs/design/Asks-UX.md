@@ -1,0 +1,221 @@
+# ledgr asks: the detail dialog and the sidebar, a proposal
+
+Date: 2026-12-08. Status: a proposal. Design only: nothing is built and no code is changed. Made on a design canvas private to
+the owner (no link is given here); every name, ask and number on it is invented: a recipe-sharing site's release 2.4, turn 12,
+seven asks (A20, A21, A24 to A28) and, once the agent follows the checklist rule, one more (A30). Builds on `Detail.md` (the list
+and the dialog as built) and `Asks.md` (the asks' contract). The six boards, by their titles: Sidebar today; Sidebar proposed: the
+request first; Sidebar variant: by urgency; Dialog today; Dialog proposed: a yes or no; Dialog proposed: a checklist.
+
+Sizes are px as drawn on boards of 360 × 900 (the sidebar) and 960 × 700 (a dialog on its backdrop). The product sizes the dialog as
+a share of the window (0.6 × 0.75 today), so only ratios carry over. Colours are the boards' token names: window `#1a1b26`, panel
+`#1e2030`, dialog `#282a3e`, raised `#32354b`, raised-2 and line `#3b3f58`, text `#dfe3f5`, muted `#a9afcd`, dim `#9096b8`, accent
+`#7aa2f7`, blocking `#f7768e` on blocking-bg `#47293a`, teal `#73daca`, yellow `#e0af68`, green `#9ece6a`, primary-bg `#dfe3f5`
+with ink `#1a1b26`.
+
+## 1. What today's UI costs
+
+From the two "today" boards, which follow `panel.js`, `listing.js`, `detail.js` and `views.js`. The sidebar:
+
+- A row spends about 130 of its 330 px on the glyph, the handle (`Ask 25`), one pill and the state word, so the request is cut
+  after about 40 characters. The seven requests are 52 to 71 characters long; all seven end in an ellipsis.
+- Every open row ends in the word "open" (teal; blocking on the blocking row): seven times a word the lane's name already says.
+  A blocking ask's pill reads "blocking" in place of its kind, so A25 does not show that it is a `confirm`; the other six show theirs.
+- A row answers nothing: its buttons are Done (on hover) and Paste answer (once a draft exists). The answer chips (the dialog's
+  OPTIONS) exist only for a `decide`, so a `confirm` (A25, A27) has no quick answer, and Paste answer stays disabled until
+  something is typed. The turn already ends with a sheet line: "Paste 0 answers", disabled, "type an answer or pick an option first".
+- Seven asks of one turn are seven equal rows under "turn 12 · 7 asks"; only sort order and a marker colour put the blocking one
+  first. The seven rows take 182 px (206 with the 4 px gaps).
+
+The dialog (920 × 660):
+- The header holds eleven things: ◆, "Ask 25", the pill, "confirm · turn 12 · declared by the agent (tool)", "open", the agent's
+  pill, the session's name, "← prev", "1 of 7", "next →" and "Esc".
+- The ask column (423 px, 46 % of the width) runs TEXT, WHAT TO DO, OPTIONS (drawn for a `decide` only, so not for A25), ANSWER,
+  QUOTE and a foot line; THE MESSAGE fills the rest. The request is read in TEXT and again in WHAT TO DO's first sentence ("Say
+  approve or hold."); the quoted sentence is on screen twice, in QUOTE and, marked, in the message.
+- What ⌘Enter does is written three times: in the answer box's placeholder, in the 40-word hint under it, and in the footer's key
+  strip. The footer is Done, Defer ▾, ⋯ and five key hints (Esc close, Tab next field, ⌘Enter paste the turn's answers, Enter
+  newline, ⌘V attach an image).
+- To say "approve" the person reads WHAT TO DO, types a word into a box of at least eight rows and presses ⌘Enter; nothing offers
+  the answer. "← prev 1 of 7 next →" says where the person is and nothing about the other six.
+
+## 2. The rule the owner set
+
+On the first proposals (an answer-first dialog and a batch dialog, with section labels, a counter and a key strip) Jesse said:
+"one pattern I'm noticing with AI agents that do design: it's very wordy". He named the dialog's header, where the paging is, the
+footer and the title, and asked for visual elements in their place.
+
+It became (revision 2): every word that a shape, a colour, a position or an icon can carry comes off the surface. What stays as
+words: the ask (the title), the agent's own explanation, the answers, and what the person types. So: no section labels; no words for
+paging, progress, closing or the secondary actions; no key-hint strip (one keycap sits inside the primary button); every icon-only
+control is a real button whose accessible name and tooltip say the word, so nothing is lost, only moved off the surface; and, apart
+from the ask's own content, a board carries fewer than ten words.
+
+The limit he found at once: revision 2 stood a row of seven small marks in the header for the turn's asks (a disc for answered, a
+ring for open, a diamond for the blocking one, a ring round the current one). He asked what they meant. A visual element that needs
+explaining is worse than the words it replaced: a legend is words again, and a mark without one is a puzzle. Revision 3 drops the
+marks and lists the asks in a rail, each with its request in words. The same test is still open for what revision 3 leaves to
+colour and icons: the tile, the star and the footer's four icons (section 5).
+
+## 3. The dialog, as proposed (revision 3)
+
+One dialog for every ask: a rail on the left, the ask on the right, one footer under the ask. A yes or no, a decision and a
+checklist are bodies in that one frame. Dialogs for pins, questions and branches are not drawn and stay as `Detail.md` has them.
+
+**The frame.** 860 × 430, radius 10, dialog background, 1 px line, centred on the 960 × 700 backdrop; today's board is 920 × 660.
+That is 93 % of the width, 65 % of the height and 61 % of the area. No header row across the dialog, no message column, no key strip.
+
+**The rail** (248 px, background `#232538`, a 1 px line at its right, padding 16 10 12), top to bottom:
+
+- A bar, 4 px high, radius 2, track raised, fill green at the share answered (43 % for 3 of 7 on the yes or no board, 40 % for 2 of
+  5 on the checklist board). No label; its accessible name is "3 of 7 answered".
+- 12 px under it, one entry per ask of the turn, the blocking one first: 34 px high, radius 6, 2 px apart; a 16 px mark
+  and the request at 13 px, cut with an ellipsis. No handle and no number; each entry is a button whose tooltip names the ask
+  ("... (A25, blocking, answered, current)"). Answered: a green `done` tick, text muted. Open: an 8 px ring (1.5 px dim), text
+  `text`. Current: background raised, text weight 500, and its own mark (a tick if answered, an 8 px teal disc if open).
+- Pinned at the bottom, the board's one primary button: full width, 30 px, primary-bg, the `paste` icon, "Paste 3" (the number of
+  asks answered; "Paste 2" on the checklist board) and a keycap, `⌘↵` (16 px high, 1 px border at 35 % opacity, radius 4, 10.5 px).
+  Its tooltip is "Paste 3 answers (⌘Enter)".
+
+**The ask's header** (padding 20 24 0), one row:
+
+- The kind tile, 28 × 28, radius 7, a 16 px glyph. Its colour is the level: blocking is `blocking` on blocking-bg, needed is teal
+  on raised. Its glyph is the kind: a circle with a question mark for a yes or no (`confirm`), a tray for `provide`, a fork for
+  `decide` (defined, not drawn). Its tooltip says both: "Blocking: a yes or no (A25, turn 12)", "Needed, provide".
+- The title: the ask's text, 18 / 24, weight 600, up to two lines, aligned to the tile's first line.
+- Close: an icon button, 24 × 24, no border, muted, tooltip "Close (Esc)".
+
+On the checklist board a bar of segments sits under the title: one 28 × 4 segment per item, radius 2, 4 px apart, green when its
+field is filled, raised when empty (2 of 4); it stands where "2 of 4" would be.
+
+**The body for a yes or no or a decision** (the yes or no board), 14 px under the header, each part 12 to 16 px under the last:
+
+1. The agent's explanation, no label, 14 / 21 muted. On the board it is A25's summary without its first sentence (the title says
+   it) and without its two consequences (the cards carry them): why the change grew, and that the agent recommends approving.
+2. The agent's quote in one line: a 32 px row, raised, radius 6, a `quote` icon in accent, the sentence at 13 px cut with an
+   ellipsis, and at the right a `chevron-down` button (24 × 24, tooltip "Show the whole reply"). It replaces today's QUOTE section
+   and the message column.
+3. The answers as cards, two equal columns 12 px apart, one per option (A25: Approve, Hold). A card is raised, radius 8, padding
+   14, 1 px line: the option's label at 15 px, weight 600, and under it at 13 px muted its consequence ("Merges it. 2.4 ships with
+   it." / "Parks it. 2.4 ships with the old index."). The recommended option carries a `star` in accent after its label (tooltip
+   "Recommended by the agent"). The picked card is raised-2 with a 1 px accent outline and, at its top right, an 18 px accent disc
+   holding a `done` tick at 12 px in `#1a1b26`. Cards are toggle buttons. Only a two-option ask is drawn.
+4. The field "Add to your answer": 36 px high, raised, 1 px line, radius 6; a `note` icon in dim at its left, the words as an
+   overlay (muted, 14 px), and an `attach` button at its right (28 × 28, tooltip "Attach an image"). What is typed here is pasted
+   with the answer: the chosen option first, then the typed words, then any image (as an attachment line is today). It is not
+   called "note", because in ledgr a note is a pin's private line and one word should not mean both.
+
+**The body for a checklist** (the checklist board), 20 px under the header: an outlined box (1 px line, radius 8) of rows 1 px
+apart. A row is a grid of 20 px, the item and 220 px, 16 px apart, padding 10 14: a mark (a green `done` tick when its field is
+filled, an 8 px dim ring when empty), the item at 14 px, and a field 220 × 30 (raised, 1 px line, radius 6, no placeholder). Rows 1
+and 2 hold "41 GB" and "22.3"; the next field to fill has a 1 px accent outline. No "2 of 4" is written. Under the box, 16 px
+down, the same "Add to your answer" field.
+
+**The footer** (padding 12 24, a 1 px line above), the same on both boards. At the left, four icon buttons 30 × 30, radius 6, 1 px
+line, icon muted, 8 px apart: done, defer, not needed, ask about this (today's Done, Defer, Not needed and Ask about this, the last
+two from ⋯ today). At the right, `chevron-left` and `chevron-right`, the same buttons: the previous and next ask (the previous is
+drawn disabled, at half opacity, on the first ask). Each has the word as its accessible name and tooltip. Surface words apart
+from the ask's content, the answers and what is typed: "Add to your answer" and "Paste 3" (or "Paste 2").
+
+**The icon set.** All 16 × 16, `viewBox="0 0 16 16"`, `fill="none"`, `stroke="currentColor"`, `stroke-width="1.5"`, round caps and
+joins, coloured by their parent's `color`. Markup inside the `<svg>`:
+
+| Name | Stands for | Used for | Markup |
+|---|---|---|---|
+| chevron-left | previous | footer | `<path d="M10 3.5L5.5 8 10 12.5"/>` |
+| chevron-right | next | footer | `<path d="M6 3.5L10.5 8 6 12.5"/>` |
+| chevron-down | show more | the quote row | `<path d="M3.5 6L8 10.5 12.5 6"/>` |
+| close | close the dialog | ask header | `<path d="M4 4l8 8M12 4l-8 8"/>` |
+| done | answered, filled, done | rail, checklist, picked card, footer | `<path d="M3.5 8.5l3 3 6-7"/>` |
+| defer | defer | footer | `<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/>` |
+| not-needed | not needed | footer | `<circle cx="8" cy="8" r="5.5"/><path d="M4.2 11.8l7.6-7.6"/>` |
+| ask-about | ask about this | footer | `<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/><path d="M6.7 6.2a1.3 1.3 0 1 1 1.9 1.1c-.4.3-.6.5-.6.9"/><path d="M8 9.4v.1"/>` |
+| paste | paste the answers | primary button | `<path d="M3.5 3.5v4a2 2 0 0 0 2 2h7"/><path d="M9.5 6.5l3 3-3 3"/>` |
+| quote | the agent's own words | quote row | `<path d="M3.5 10c0-2.6 1-4.2 3-5.2M9 10c0-2.6 1-4.2 3-5.2"/>` |
+| note | the field for typed words | answer field | `<path d="M3 13l.6-2.8L10.9 3a1.2 1.2 0 0 1 1.7 0l.4.4a1.2 1.2 0 0 1 0 1.7L5.8 12.4z"/>` |
+| attach | attach an image | answer field | `<path d="M11.5 7.5l-4 4a2.1 2.1 0 0 1-3-3l5-5a1.4 1.4 0 0 1 2 2l-5 5a.7.7 0 0 1-1-1l4.2-4.2"/>` |
+| star | the agent recommends it | a card | `<path d="M8 2.5l1.7 3.4 3.8.6-2.7 2.7.6 3.8L8 11.2l-3.4 1.8.6-3.8L2.5 6.5l3.8-.6z"/>` |
+| kind-confirm | a yes or no | tile | `<circle cx="8" cy="8" r="5.5"/><path d="M6.5 6.4a1.6 1.6 0 1 1 2.4 1.4c-.6.3-.9.7-.9 1.2"/><path d="M8 10.9v.1"/>` |
+| kind-decide | a choice | tile (not drawn) | `<path d="M8 13.5V8.5"/><path d="M8 8.5C8 6 5 6 5 3M8 8.5C8 6 11 6 11 3"/>` |
+| kind-provide | something to give | tile | `<path d="M2.5 9.5l2-5.5h7l2 5.5v3h-11z"/><path d="M2.5 9.5h3l.8 1.5h3.4l.8-1.5h3"/>` |
+
+`kind-confirm` is the glyph the yes or no board draws; the working spec drew a tick in the circle, and the board is followed. The
+set has glyphs for three of the five kinds (`do` and `review` have none).
+
+## 4. The sidebar, as proposed (revision 1)
+
+Not yet reduced in words: the "fewer words" pass of section 2 was made for the dialog only.
+
+**Sidebar proposed: the request first** (360 × 900). From the top:
+
+- The header, 42 px: `ledgr`, the agent's pill with the session's name, `hold`, `turn 12`, the gear. PINS and YOUR QUESTIONS are
+  closed 24 px lines ("1 pin", "1 open"), as today. ASKED OF YOU: the label, two count chips (`1 blocking`, blocking on blocking-bg;
+  `6 needed`, teal on raised) and the threshold menu's glyph at the right. The turn head: "turn 12 · 7 asks", and `Answer all` in accent.
+- Seven asks, blocking first, each a row with 8 px vertical padding and a 1 px line above it: a 14 px marker (◆ in blocking, ● in
+  teal); the request at 13 / 18 (weight 600 for the blocking one), wrapping to two lines, never cut; under it an 11.5 px dim meta
+  line, the kind, a middot, the handle (`confirm · A25`), then `· drafted` in yellow when the ask has a draft. "open" is never written.
+- Under the meta, for an ask with a closed answer, chips 24 px high (11.5 px, raised, 1 px line, radius 6): A25 Approve and Hold; A21
+  and A28 their three options; A27 Yes and No. The recommended option comes first, with a 6 px accent dot. A picked chip is raised-2
+  with an accent outline: A21's "Reassign to the editor" and A27's "Yes" are drawn picked, so both rows say drafted. The asks with a
+  free answer (A20, A24, A26) have no chips; their meta line ends with an `Answer` link in accent.
+- The turn's sheet line (raised, radius 6, 42 px): `2 of 7 answered` in muted and the board's one primary button, `Paste answers`.
+  Pinned at the bottom, 32 px: `More: 1 unconfirmed · 3 closed ›` in dim, in place of the three footer folds and `unconfirmed (1)`.
+
+**Sidebar variant: by urgency** (360 × 900). The turn after the agent followed the checklist rule: five asks (A25, A30, A21, A27,
+A28), A20, A24 and A26 having become the checklist ask A30. Two sections replace the turn group, under closed PINS and YOUR QUESTIONS
+(34 px lines) and an ASKED OF YOU line with the threshold glyph and no count chips:
+
+- `BLOCKING YOU · 1`, its label in blocking. A25 is a card (raised, radius 8, padding 12): ◆, the request at 13 px, weight 600, on two
+  lines; the meta `confirm · A25 · the agent stopped at turn 12`; two buttons 26 px high, 80 px wide at least: `Approve` (the
+  board's primary) and `Hold` (outlined).
+- `NEEDED TO FINISH · 4`, its label in teal: four one-line rows (padding 7 12), each a ● marker, the request cut with an ellipsis,
+  and at the right the handle in dim, with no kind and no "open". A30 comes first and has two lines: its request, then a 72 × 4 bar
+  (track raised) and `0 of 4`. A27 shows `drafted` in yellow before its handle.
+- The sheet line, `1 of 5 answered` with an outlined `Paste answers` (the primary is A25's), and the same `More:` line (36 px).
+
+**What they cost.** The request-first board's seven asks take about 650 px (645 by its own row heights) where today's rows take
+about 190, and the board is full (890 of 900 px). The variant's five asks take about 330 px, estimated from its markup. Rows of two
+or three lines with chips reverse part of the 2026-11-10 decision "one line per item" (`Detail.md` section 0): the list stops being
+a scan list in return for answers given in place. A chip would do what the `pick` command does today, post the option as the
+ask's draft; nothing new reaches the store.
+
+## 5. What it needs that the product does not have
+
+1. **An option's consequence.** An option is a label today (`options` on `declare_asks` is a list of strings), so the card's second
+   line has no source. Proposed: an option may be a label alone or a label with a one-line consequence. `recommended` is already a
+   field of a declared item and gives the star. The agent's summary then stops carrying "If you approve ... If you hold ...",
+   which is where A25's consequences live today.
+2. **A checklist as structured parts.** Today it is a numbered list in the free markdown of the summary (`Asks.md` 15), so the
+   dialog cannot draw rows, fields, ticks and segments without parsing prose, and a parse is a guess. Prefer a field on
+   `declare_asks` items: an ordered list of items, one line each. Not designed: where a half-filled checklist's answers live (an ask
+   has one draft string today) and how the answer sheet lays one out. A checklist only in a summary stays as today.
+3. **A default yes and no for a `confirm` with no options.** A27 has none, so today it has no chip. A `confirm` with no `options`
+   is drawn with Yes and No (as the sidebar board does for A27), pasted as that word, with no star.
+4. **Whether Herdr's overlay can size to its content.** Unchecked. The dialog's 430 px suits a yes or no; a six-row checklist or a
+   long explanation is taller, and `openOverlay` takes shares of the window today. If a size cannot follow the content, one share
+   is chosen for the tallest body and a yes or no sits in more room than drawn.
+5. **Whether the four footer icons read without their tooltips.** Not tested; nor the tile's colour and glyph, nor the star. Also
+   unchecked: whether a mod can draw these shapes or only Herdr's own named icons.
+
+## 6. Considered and not taken
+
+- **Free-text answers typed in the sidebar.** 330 px is too narrow for a text box with an attach control, and a row that grows a box
+  reflows the list under the person's hands. The sidebar answers what is closed (chips); a free answer opens the dialog.
+- **Dropping handles.** The agent, the answer sheet (`[A3]` refs, `A3:` lines) and the landing parser all name asks by them. The
+  boards move the handle to a quiet line (sidebar) or a tooltip (the rail, the tile) and keep it.
+- **The row of dots as a pager** (revision 2's marks). Jesse could not read it. The rail says the same, in words, and needs no legend.
+- **Keeping one-line rows and moving the handle to the right.** It gains about 15 characters; a yes or no still needs the dialog.
+
+## 7. Open
+
+- The owner has not chosen what to build: the dialog (one body or both), the sidebar (the request-first board, the variant or
+  neither), or the order. The sidebar boards have not had the "fewer words" pass: `Answer all`, `Answer`, `2 of 7 answered`,
+  `Paste answers`, the count chips and the `More:` line are words a shape or a position might carry.
+- One state the lead chose and has not seen drawn: with an answer picked, the rail's current entry shows a tick while still raised.
+  The yes or no board's markup contains it (A25, Approve picked, counted in the 3 of 7).
+- Seen on the boards, not decided:
+  - "Add to your answer" is one line (36 px). Today's box is at least eight rows and takes line breaks, and an ask with no options
+    and no checklist (A20, A26) would have only this field.
+  - What the quote row's chevron opens is not drawn. The message column (the passage marked) goes, and so do Go to anchor, the
+    Copy buttons and the per-ask Paste answer button; no icon stands for any of them.
+  - The rail does not mark blocking; only the sort order and the tile do (revision 2's red diamond went with the marks).
+  - Defer is a menu today ("Defer ▾"); the footer's icon is one button. "Declared by the agent" is on no surface now.

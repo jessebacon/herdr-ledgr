@@ -1039,7 +1039,9 @@ the agent (block 0, tool 52), 148 extracted by the model". Read from `hook.log` 
   of the session (each got `notedTurn`), and at those turns' ends 123 and 44 migrated candidates lapsed, none un-named.
   Two more sessions had been given the note and had not ended their turn.
 - Not seen: the MCP server's new results in a live session (a running session keeps the server process it started
-  with until `/mcp` or a resume; the hooks are new at once); a new extraction's candidate in any session but the lead's own
+  with until `/mcp` or a resume; the hooks are new at once; seen the next day, 2026-12-08, in the lead's own resumed
+  session only, `resolve_asks` with `results` per handle and `declare_asks` with `turn_declared`, `totals`, `setting`
+  and `below_setting`: `Asks.md` Section 12); a new extraction's candidate in any session but the lead's own
   (there one was seen whole: `hook.log` `extract … source=model asks=1 … dropped=1`, `unconfirmed_pending`, then
   `asks_note … items=1 (after turn N)` at the next prompt, and its lapse at that turn's end; a second was confirmed
   under its handle by a declaration of its text); the gate on a turn with a ledgr tool call; the blocking-only text (the setting is at its
