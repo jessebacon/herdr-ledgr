@@ -892,6 +892,46 @@ try {
     A.deepEqual(kids.slice(0, 2), [`dt-sec-quote-${ids.Q6}`, `dt-sec-about-${ids.Q6}`], "a question (a bookmark: no text): its quote, then ABOUT, as before");
     A.ok(!all.includes("WHAT TO DO") && !UI().ids.has(`dt-above-${ids.Q6}`), "no WHAT TO DO, no groups"); }
 
+  // ── a confirm that names no options (2026-12-08, listing.js choicesOf; Asks-UX.md 5.3): Yes and No as its option
+  // chips, a pick making the word the answer as an option's does; a candidate's shown, never picked ──
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const id = ids.A9, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
+    A.equal(it().kind, "confirm"); A.equal((it().options ?? []).length, 0, "A9: a confirm that names no options");
+    draw(d, cx);
+    A.deepEqual(ids_(UI().ids.get(`dt-above-${id}`)), [`dt-sec-text-${id}`, `dt-sec-opts-${id}`], "above: TEXT, OPTIONS");
+    A.ok(texts(UI().ids.get(`dt-sec-opts-${id}`)).includes("OPTIONS"), "the section's title");
+    const chips = ids_(UI().ids.get(`dt-opts-${id}`));
+    A.deepEqual(chips, [`dt-opt-${id}-0`, `dt-opt-${id}-1`], "two chips");
+    A.deepEqual(chips.map((k) => texts(UI().ids.get(k)).join("")), W.YES_NO, "Yes and No (words.js), neither marked (rec.)");
+    A.deepEqual(chips.map((k) => typeof UI().ids.get(k)._h.on_click), ["function", "function"], "both take a click");
+    click(`dt-opt-${id}-1`, cx);
+    A.equal(it().draft, "No", "a click: the word is the draft"); A.equal(d.answer.value(), "No", "...and fills the answer field");
+    draw(d, cx); click(`dt-opt-${id}-0`, cx); A.equal(it().draft, "Yes", "the other chip: Yes"); A.equal(d.answer.value(), "Yes");
+    d.command("detail:pick:1", cx); A.equal(it().draft, "No", "detail:pick:1: No"); A.equal(d.answer.value(), "No");
+    d.command("pick:A9:0", cx); A.equal(it().draft, "Yes", "pick:A9:0 (this dialog open on it): Yes");
+    d.flash = ""; d.command("detail:pick:2", cx); A.equal(d.flash, "No such option here.", "no third choice"); A.equal(it().draft, "Yes", "...the draft kept");
+    d.flash = ""; d.command("pick:A9:2", cx); A.equal(d.flash, "A9 has no option 2."); A.equal(it().draft, "Yes");
+    draw(d, cx); A.ok(UI().ids.has(`dt-copy1-${id}`) && typeof UI().ids.get(`dt-copy1-${id}`)._h.on_click === "function", "Paste answer enabled by the pick"); }
+  // A confirm that names its own options: those, not Yes and No (any kind with options draws them now).
+  { const id = ids.A9, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
+    Object.assign(it(), { options: ["Bake it at 200 °C", "Keep 180 °C"], recommended: "Keep 180 °C" }); draw(d, cx);
+    const chips = ids_(UI().ids.get(`dt-opts-${id}`));
+    A.deepEqual(chips.map((k) => texts(UI().ids.get(k)).join("")), ["Bake it at 200 °C", "Keep 180 °C (rec.)"], "its own options, the recommended marked");
+    click(`dt-opt-${id}-1`, cx); A.equal(it().draft, "Keep 180 °C", "a click: that option");
+    d.command("detail:pick:0", cx); A.equal(it().draft, "Bake it at 200 °C");
+    Object.assign(it(), { kind: "provide", options: ["The rye loaf", "The sourdough"], recommended: null }); draw(d, cx);
+    A.ok(UI().ids.has(`dt-sec-opts-${id}`), "a provide with options: OPTIONS too");
+    Object.assign(it(), { kind: "decide", options: [] }); draw(d, cx);
+    A.ok(!UI().ids.has(`dt-sec-opts-${id}`), "a decide with none: no OPTIONS"); }
+  // A candidate confirm (A13, no options): Yes and No shown, never picked.
+  { const id = ids.A13, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
+    A.equal(it().kind, "confirm"); A.equal((it().options ?? []).length, 0);
+    draw(d, cx);
+    const chips = ids_(UI().ids.get(`dt-opts-${id}`));
+    A.deepEqual(chips.map((k) => texts(UI().ids.get(k)).join("")), W.YES_NO, "a candidate confirm: Yes and No shown");
+    A.ok(chips.every((k) => UI().ids.get(k)._h.on_click === undefined), "...taking no click");
+    d.command("detail:pick:0", cx); A.equal(it().draft, undefined, "detail:pick: no draft"); A.equal(d.flash, W.unconfirmedNoAnswerWords(it()), "...said"); }
+
   // ── an image in an answer (2026-11-23): a drop copied in by fs, the clipboard's PNG through the pinned call ──
   {
     const ATT = path.join(APP, "ledgr-data/attachments"), SRC = path.join(dir, "drops");
@@ -1936,6 +1976,16 @@ try {
     draw(d, cx);
     A.ok(UI().ids.has(`dt-sec-arch-${A16}`) && !UI().ids.has(`dt-sec-ans-${A16}`) && !UI().ids.has(`dt-answer-${A16}`), "an archived line that says open: still no answer box");
     A.equal(UI().ids.get(`dt-opt-${A16}-0`)?._h?.on_click, undefined, "...nor an option to pick"); A.ok(UI().ids.has(`dt-restore-${A16}`), "Reopen only"); }
+  // An archived confirm that names no options (Ask 17, 2026-12-08, listing.js choicesOf): Yes and No shown, never picked.
+  { const { d, cx } = await open(A17, { kind: "ask", archived: F1 });
+    const rec = d.resolve(d.viewStore())?.x;
+    A.equal(rec?.kind, "confirm"); A.equal((rec?.options ?? []).length, 0, "Ask 17: an archived confirm with no options");
+    draw(d, cx);
+    const chips = ids_(UI().ids.get(`dt-opts-${A17}`));
+    A.deepEqual(chips.map((k) => texts(UI().ids.get(k)).join("")), W.YES_NO, "Yes and No shown");
+    A.ok(chips.every((k) => UI().ids.get(k)._h.on_click === undefined), "...taking no click");
+    d.command("detail:pick:0", cx); A.equal(d.flash, W.ARCHIVED_READONLY, "detail:pick: read-only");
+    d.command("pick:A17:0", cx); A.equal(d.viewStore().item(A17), null, "nothing written into the store"); }
 
   // A branch whose question was archived since (br.requestId names no item in the store): its dialog and its
   // list row still draw, and nothing that needs the question runs (Conclude, Paste into trunk say why).

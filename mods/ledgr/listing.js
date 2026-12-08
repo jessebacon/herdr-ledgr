@@ -7,7 +7,7 @@
 // archived rows and the dialog's archived record are read the same way (reader.js loadArchive reads the
 // files; this decides which line counts). Not an engine file.
 import { isAgentAsk, isHuman, isClosed, isSuggestion, isBlocking, levelOf, coldRecordError, itemVerdict } from "./store.js";
-import { handleWords, branchWords, agoWords, pinsWords, dismissedByWords } from "./words.js";
+import { handleWords, branchWords, agoWords, pinsWords, dismissedByWords, YES_NO } from "./words.js";
 
 // A branch's live word (branch.js liveStatus, or the demo's), as the list and the dialog say it.
 export const BR_WORD = { working: "working", blocked: "needs you", done: "done", idle: "idle", starting: "starting", launching: "launching…",
@@ -33,6 +33,19 @@ const DAY = 86400e3, HOUR = 3600e3;
 // its text, trimmed, or "" (none, or not an agent ask: questions, pins and branches have none). The
 // dialog's WHAT TO DO and the row's tooltip read it here.
 export const summaryOf = (it) => (isAgentAsk(it) && typeof it.summary === "string" ? it.summary.trim() : "");
+
+// An ask's choices (2026-12-08, docs/design/Asks-UX.md 5.3), the one reading of them: the dialog's option chips
+// draw them and its pick commands index them, and the dialog's cards and the sidebar's chips are to read the
+// same. {options, recommended, implied}: an agent ask's own options, as stored, with its recommendation when that
+// names one of them (else null), implied false; a confirm with none, Yes and No (words.js YES_NO), no
+// recommendation, implied true; anything else (an ask of another kind with none, a question, a pin, a branch,
+// nothing) no options. A fresh array every call.
+export function choicesOf(it) {
+  const own = isAgentAsk(it) && Array.isArray(it.options) ? it.options : [];
+  if (own.length) return { options: [...own], recommended: own.includes(it.recommended) ? it.recommended : null, implied: false };
+  if (isAgentAsk(it) && it.kind === "confirm") return { options: [...YES_NO], recommended: null, implied: true };
+  return { options: [], recommended: null, implied: false };
+}
 
 // ── candidates (2026-12-07, docs/design/Asks.md 3.1, 7.2, 7.3) ───────────
 // A candidate: an agent ask in status `unconfirmed`, what ledgr's extractor read in the agent's prose and

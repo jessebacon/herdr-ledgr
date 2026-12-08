@@ -59,6 +59,10 @@ export const unconfirmedPromoteTip = (level) => `Make it an open ask (${level}):
 export const PROMOTE_TO_ANSWER = "Promote it to answer it";
 export const unconfirmedNoAnswerWords = (it) => `${itemWords(it)} is unconfirmed: promote it to answer it.`;
 
+// The two choices of a confirm that names no options (2026-12-08, docs/design/Asks-UX.md 5.3; listing.js
+// choicesOf): the dialog draws them as its option chips, and a pick makes the word the answer, as an option's.
+export const YES_NO = Object.freeze(["Yes", "No"]);
+
 // The questions lane's Clear button (two clicks): "Clear 3"; armed, "Clear 3 questions? 1 branched
 // kept"; after, "3 questions cleared, 1 branched kept". The kept part only when something is kept.
 const qs = (n) => `${n} question${n === 1 ? "" : "s"}`;

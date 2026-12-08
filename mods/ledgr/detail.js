@@ -79,7 +79,7 @@ import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, s
   copiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
   restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
   unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords } from "./words.js";
-import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel } from "./listing.js";
+import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
   ACTION_STATES, strayBreak, RESTORE_WAIT_MS, answerFrame, answerMinFrame, answerRows } from "./detailing.js";
 import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, optionChips, answerBox, confirmBox,
@@ -894,7 +894,7 @@ export class Detail extends Reader {
       if (item && !isClosed(x)) this.actClose(x, "resolve", null, cx); else this.flash = "Nothing to mark done here.";
     } else if (c === "detail:whole") this.whole = !this.whole;
     else if (c.startsWith("detail:pick:")) {
-      const o = r.kind === "ask" ? (x.options ?? [])[Number(c.slice("detail:pick:".length))] : undefined;
+      const o = r.kind === "ask" ? choicesOf(x).options[Number(c.slice("detail:pick:".length))] : undefined;
       if (o === undefined) this.flash = "No such option here."; else this.setDraft(x, o, cx);
     } else if (c.startsWith("detail:answer:")) {
       if (r.kind === "ask" && answerable(x)) this.setDraft(x, c.slice("detail:answer:".length), cx); else this.flash = isUnconfirmed(x) ? unconfirmedNoAnswerWords(x) : "No open ask here.";
@@ -920,7 +920,7 @@ export class Detail extends Reader {
     else if (/^(pick|copy-answer|go|whole|menu|ask-here):/.test(c)) {
       const [kind, h, arg] = c.split(":");
       if (!this.isMine(st, r, h)) return;
-      if (kind === "pick" && r.kind === "ask") { const o = (x.options ?? [])[Number(arg)]; if (o === undefined) this.flash = `${h} has no option ${arg}.`; else this.setDraft(x, o, cx); }
+      if (kind === "pick" && r.kind === "ask") { const o = choicesOf(x).options[Number(arg)]; if (o === undefined) this.flash = `${h} has no option ${arg}.`; else this.setDraft(x, o, cx); }
       else if (kind === "copy-answer" && r.kind === "ask" && isUnconfirmed(x)) this.flash = unconfirmedNoAnswerWords(x);
       else if (kind === "copy-answer" && r.kind === "ask" && s) this.copyAnswer(x, s, cx);
       else if (kind === "go" && r.kind === "pin") { if (s) this.goToPin(x, s, cx); }
@@ -1826,7 +1826,9 @@ export class Detail extends Reader {
         div().id(`dt-todo-edge-${it.id}`).w_full().min_w(0).pl(8).border_l(2).border_color(t.accent)
           .child(readable(t, `dt-todo-${it.id}`, todo, { mode, size: 12.5, onLink })),
         { tone: t.accent, extra: this.copyChip(t, `dt-cp-todo-${it.id}`, todo, "What to do") }));
-      if (it.kind === "decide" && (it.options ?? []).length) above.push(section(t, `dt-sec-opts-${it.id}`, "OPTIONS", optionChips(this, t, it)));
+      // OPTIONS when the ask has choices (listing.js choicesOf, 2026-12-08: its own options, of any kind, or Yes and
+      // No for a confirm that names none).
+      if (choicesOf(it).options.length) above.push(section(t, `dt-sec-opts-${it.id}`, "OPTIONS", optionChips(this, t, it)));
       // Never on an archived record, whatever status its line holds (it is read-only until Reopen). A candidate
       // has no ANSWER section: one dim line in its place.
       if (guess) above.push(div().id(`dt-unc-noanswer-${it.id}`).text_size(t.ts(11.5)).text_color(t.dim).child(PROMOTE_TO_ANSWER));
