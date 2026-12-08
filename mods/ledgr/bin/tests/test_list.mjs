@@ -2,7 +2,8 @@
 // cursor. firstLine; glyphOf for every status; stateOf for every row of 1.3, each kind, the first match
 // winning; rowModel's handle, pill, text, quick actions and tooltip; the drafted mark (draftPending, an
 // answer not sent: 2026-11-11); entryKey; moveCursor and keepPlace; laneOf and neighbors (the dialog's
-// previous and next, in the panel's order).
+// previous and next, in the panel's order); choicesOf (2026-12-08: an ask's choices, Yes and No for a confirm
+// that names none).
 // Candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): an `unconfirmed` ask and a lapsed one (glyph, state word,
 // pill, quick actions at every threshold), candidatesOf and the `unconfirmed` lane, the panel's fold as text.
 // Cold sessions (retention Phase 2, 2026-11-19): parseCold (a cold file checked as the writer's thaw checks
@@ -266,6 +267,36 @@ try {
   A.deepEqual(M("branch", branches.br_3).glyph, ["↳", "blocked", "git-branch"]);
   A.deepEqual(m.quick, { done: false, paste: false, promote: false }, "branches have no quick action");
   A.equal(M("branch", { id: "br_z", requestId: "rq_gone", name: null, status: "launching" }).handle, "branch of a question", "its question gone");
+
+  // ── choicesOf (2026-12-08, docs/design/Asks-UX.md 5.3): an ask's choices, one reading for the dialog's chips ──
+  { const Wd = await import(`${dir}/words.js`);
+    const C = LS.choicesOf, none = { options: [], recommended: null, implied: false };
+    A.deepEqual([...Wd.YES_NO], ["Yes", "No"], "words.js YES_NO: the two words"); A.ok(Object.isFrozen(Wd.YES_NO), "...frozen");
+    const two = ["Publish the pie recipe tonight", "Hold it for the weekend issue"];
+    A.deepEqual(C(ask("A5", { options: two, recommended: two[1] })), { options: two, recommended: two[1], implied: false }, "options with a recommendation: its own, starred");
+    A.deepEqual(C(ask("A5", { options: two })), { options: two, recommended: null, implied: false }, "options without one: no recommendation");
+    A.deepEqual(C(ask("A5", { options: two, recommended: null })), { options: two, recommended: null, implied: false }, "...recommended null");
+    A.equal(C(ask("A5", { options: two, recommended: "Neither of them" })).recommended, null, "a recommendation that names no option: none");
+    const yn = { options: ["Yes", "No"], recommended: null, implied: true };
+    A.deepEqual(C(ask("A5", { kind: "confirm" })), yn, "a confirm with no options: Yes and No, implied, no recommendation");
+    A.deepEqual(C(ask("A5", { kind: "confirm", options: [] })), yn, "...an empty list too");
+    A.deepEqual(C(ask("A5", { kind: "confirm", options: null, recommended: "Yes" })), yn, "...null too, and a stray recommendation is not starred");
+    A.deepEqual(C(ask("A5", { kind: "confirm", status: "unconfirmed", levelHint: "needed", level: undefined })), yn, "a candidate confirm: Yes and No (shown, never picked: views.js)");
+    A.deepEqual(C(ask("A5", { kind: "confirm", options: ["Swap in the gluten-free crust", "Keep the usual crust"], recommended: "Keep the usual crust" })),
+      { options: ["Swap in the gluten-free crust", "Keep the usual crust"], recommended: "Keep the usual crust", implied: false }, "a confirm with options: its own, not implied");
+    A.deepEqual(C(ask("A5")), none, "a decide with none: no choices");
+    A.deepEqual(C(ask("A5", { options: [] })), none, "...an empty list");
+    for (const k of ["do", "provide", "review"]) A.deepEqual(C(ask("A5", { kind: k })), none, `a ${k} with none: no choices`);
+    A.deepEqual(C(ask("A5", { kind: "provide", options: two })).options, two, "a provide with options: its own (any kind)");
+    A.deepEqual(C(q("Q2", { options: two, recommended: two[0] })), none, "a question: no choices, whatever it carries");
+    A.deepEqual(C(q("Q2", { kind: "confirm" })), none, "...even one marked confirm");
+    A.deepEqual(C(pins["pn_test-pin-0001"]), none, "a pin: no choices");
+    A.deepEqual(C(branches.br_1), none, "a branch: no choices");
+    A.deepEqual(C(null), none); A.deepEqual(C(undefined), none);
+    const it5 = ask("A5", { options: two }), got = C(it5); got.options.push("x");
+    A.deepEqual(it5.options, two, "a fresh array: the item's options untouched");
+    const yes = C(ask("A5", { kind: "confirm" })); yes.options.push("Maybe");
+    A.deepEqual(C(ask("A5", { kind: "confirm" })).options, ["Yes", "No"], "...and YES_NO untouched"); }
 
   // ── the row at 280 px (Detail.md 6.1): the state word capped and truncated, the text kept ───────
   A.deepEqual(LS.ROW, { stateMaxW: 104, textMinW: 48, stateChars: 20, sheetHowMinW: 150 });
@@ -741,7 +772,7 @@ try {
     } else sheetNote = "; the layout-blocks.json width check skipped (not in the repo)";
   }
 
-  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, the row's widths at 280 px, entryKey, moveCursor, keepPlace, placeOf (the lanes' one age rule, Asks.md 7.1); laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
+  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, choicesOf, the row's widths at 280 px, entryKey, moveCursor, keepPlace, placeOf (the lanes' one age rule, Asks.md 7.1); laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
 } finally {
   if (own) fs.rmSync(dir, { recursive: true, force: true });
 }

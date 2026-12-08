@@ -458,13 +458,21 @@ RESULT, QUESTIONS ABOUT IT)
 |---|---|---|
 | TEXT | the ask, whole | always |
 | WHAT TO DO | the ask's summary (2.11): markdown, linkified as the text is, behind a 2 px accent edge, the title in accent, Copy | it has one (a closed or archived ask too) |
-| OPTIONS | chips; the chosen one in accent; "(rec.)" | kind decide with options |
+| OPTIONS | chips of its choices (`listing.js` `choicesOf`); the chosen one in accent; "(rec.)" | it has choices: options of its own (any kind), or Yes and No for a `confirm` that names none (2026-12-08; until then a decide with options only) |
 | ANSWER | `answerBox`: the box (below), then the attachments row (2.12), then the hint "⌘Enter pastes the answers for turn N (Enter starts a new line); pasting or dropping an image attaches it, as a picture or as its file's path; …" (the hint since the fix after the live check) with Paste answer (`L.one`) at its right | open, not archived, its session known |
 | RESULT | "→ answer" (verbatim); who closed it and when (`resolvedByWords`, :2094-2096); "raised again" with the dismissed ask; `it.note`; "deferred until …" | as they apply |
 | QUESTIONS ABOUT IT | sub-rows of its child questions | there are some |
 | QUOTE | the quote, whole (today's 300-character cap, :2231, goes), dim, italic, 12 px, with Copy: the message beside it marks the passage | there is one |
 | foot | `Ask 15 · declared by the agent · blocking · turn 17 · #hash` (:2249-2250) | always |
 | message (right) | its anchor turn (`loadPassage`), the quote marked | always |
+
+The choices (2026-12-08, `docs/design/Asks-UX.md` 5.3). `listing.js` `choicesOf(it)` is the one reading of an
+ask's choices, `{options, recommended, implied}`: an agent ask's own options as stored, with its recommendation
+when that names one of them, `implied: false`; a `confirm` that names none, Yes and No (`words.js` `YES_NO`), no
+recommendation, `implied: true`; anything else, none. The OPTIONS chips draw them, and `detail:pick:<n>` and
+`pick:<h>:<n>` (with the dialog open on the ask) index them, so a click on Yes makes "Yes" the answer exactly as a
+pick of an option does. A candidate's and an archived record's are shown and never picked. The panel's own
+`pick:<h>:<n>`, with no dialog open on the ask, still indexes the stored options alone.
 
 The answer box (2026-11-23; `BUILD-NOTES-detail.md` 19 and 19.1). It is the column's main region:
 the column's full width and, in two columns, its free height. A Textarea is sized by `rows`,

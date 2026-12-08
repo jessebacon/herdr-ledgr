@@ -19,7 +19,7 @@ import { isClosed, itemVerdict } from "./store.js";
 import { manifestLines } from "./branch.js";
 import { confluenceMessage, extractConclusion, forkTurnOf, wrapperWords } from "./confluence.js";
 import { itemWords as H, paneWords as P, trunkWords, branchWords, stageLabels } from "./words.js";
-import { glyphOf, rowModel, BR_WORD } from "./listing.js";
+import { glyphOf, rowModel, BR_WORD, choicesOf } from "./listing.js";
 import { passageParts, mdVerbatim, hardBreaks, ANSWER_BOX } from "./detailing.js";
 import { linkify, parseLink } from "./links.js";
 
@@ -182,17 +182,19 @@ export function manifestView(t, m, frozen = false) {
     .child(div().flex_1().min_w(0).text_size(t.ts(11.5)).text_color(k === "Refused" ? t.blocked : t.foreground).child(v))));
 }
 
-// A decide's options: a wrapped set of buttons; the chosen one (the draft) in accent, "(rec.)" on the
-// recommended one. A click makes it the answer (host.setDraft). An archived record's and a candidate's
-// (unconfirmed: no answer until promoted) are shown, never picked.
+// An ask's choices (listing.js choicesOf: its own options, or Yes and No for a confirm that names none, 2026-12-08):
+// a wrapped set of buttons; the chosen one (the draft) in accent, "(rec.)" on the recommended one. A click makes it
+// the answer (host.setDraft). An archived record's and a candidate's (unconfirmed: no answer until promoted) are
+// shown, never picked.
 export function optionChips(host, t, it) {
   const closed = isClosed(it) || Boolean(it.archiveFile) || itemVerdict(it).state === "unconfirmed";
-  return h_flex().id(`dt-opts-${it.id}`).flex_wrap().gap(6).children((it.options ?? []).map((o, i) => {
+  const { options, recommended } = choicesOf(it);
+  return h_flex().id(`dt-opts-${it.id}`).flex_wrap().gap(6).children(options.map((o, i) => {
     const chosen = String(it.draft ?? "").trim() === o;
     return div().id(`dt-opt-${it.id}-${i}`).min_w(0).px(8).py(2).rounded(6).border_1().border_color(chosen ? t.accent : t.border)
       .text_size(t.ts(11.5)).text_color(chosen ? t.accent : t.muted).when(!closed, (d) => d.cursor_pointer().hover((x) => x.bg(t.hover))
         .on_click((_e, cx) => { cx.stop_propagation(); host.setDraft(it, o, cx); }))
-      .child(o === it.recommended ? `${o} (rec.)` : o);
+      .child(o === recommended ? `${o} (rec.)` : o);
   }));
 }
 
