@@ -35,6 +35,14 @@
 //     level, Promote and Done, ⋯ Not needed and Ask about this, no Defer, every way to answer refused, its lane)
 //     and on a lapsed one (RESULT, Reopen); the act each button posts; the panel's fold (closed by default, its
 //     rows, Promote, the command, Enter, the light) and a candidate in no other lane or count;
+//   the ask's frame (2026-12-08, Detail.md 9): detailing.js bodyOf (held to listing.js's readings), askSize, railOf,
+//     railDone, sheetCount, tileOf and detailSpec's px for an ask; words.js tileWords, railEntryWords, railBarWords,
+//     primaryPasteWords, frameTip; the icons' files; every ask (live, a candidate, lapsed, archived) drawn in it: the rail
+//     (its turn's group, the bar, each entry's tooltip and tick, a click retargeting, the primary button: Paste N,
+//     Promote, Reopen), the header (the tile's colour, glyph and words, the title cut at two lines, close), the body (one
+//     column, no TEXT, the box at its least, nothing scrolled), the footer (each icon's name and tooltip, More); the
+//     surface's words; every action of today's ask dialog reachable; the stub records tooltips, accessible names,
+//     roles and colours (each theme name its own colour);
 //   links (2026-11-10): the message's paths linked and every markdown TextView taking the click, a question's
 //     verbatim text taking none; a web link to cx.open_url; a path found in the session's folder, then the
 //     repository's top (git's answer), opened with links.editor (open, zed) through a recording exec; a
@@ -407,6 +415,90 @@ try {
     A.equal("archived" in D.detailSpec({ kind: "ask", id: "rq_1", archived: null }).props, false, "no file: no archived key (the props as before)");
     A.equal(D.RESTORE_WAIT_MS, 15000, "the usual wait: as long as Clear N's"); }
   A.deepEqual(D.DETAIL, { width: 0.6, height: 0.75, twoColumnsAt: 760, leftShare: 0.46, minWidth: 420 });
+
+  // ── the ask's frame, the pure half (2026-12-08, Detail.md 9: detailing.js bodyOf, askSize, railOf, railDone,
+  // sheetCount, tileOf; words.js tileWords, railEntryWords, railBarWords, primaryPasteWords, frameTip) ──
+  { const LS = await import(`${dir}/listing.js`);
+    const ask = (o = {}) => ({ id: "rq_x", direction: "agent_to_human", status: "open", kind: "do", text: "Bake the rye loaf", anchor: { sessionId: "s1", turn: 4 }, ...o });
+    // bodyOf: a checklist first, then a choice, else free; held to listing.js's own readings (checklistOf, choicesOf).
+    const cases = [ask(), ask({ kind: "confirm" }), ask({ kind: "decide", options: ["Rye", "Spelt"] }), ask({ kind: "decide", options: [] }),
+      ask({ checklist: ["Oven model", "Flour brand"] }), ask({ kind: "confirm", checklist: ["  ", 7] }), ask({ kind: "provide", options: ["A"], checklist: ["One line"] }),
+      ask({ kind: "review", options: "not a list" }), { id: "rq_q", direction: "human_to_agent", kind: "confirm", options: ["a"], checklist: ["b"] }, null, {}];
+    for (const it of cases) {
+      const want = LS.checklistOf(it).length ? "checklist" : LS.choicesOf(it).options.length ? "choice" : "free";
+      A.equal(D.bodyOf(it), want, `bodyOf ${String(JSON.stringify(it)).slice(0, 70)}: ${want}, as listing.js reads it`);
+    }
+    A.equal(D.bodyOf(ask({ kind: "confirm" })), "choice", "a confirm with no options: Yes and No, a choice");
+    A.equal(D.bodyOf(ask({ checklist: ["x"], options: ["a", "b"] })), "checklist", "a checklist before options");
+    // askSize: the board's width; within the floor and the ceiling; taller with more to draw; no ask: the guess.
+    const F = D.FRAME;
+    A.deepEqual([F.width, F.rail, F.floor, F.ceil], [860, 248, 430, 720], "the board's width and rail; the floor and the ceiling");
+    A.deepEqual(D.askSize(null), { width: 860, height: F.guess }, "no ask: the board's width, the guess");
+    const h = (o, s) => D.askSize(ask(o), { scale: s }).height;
+    A.ok(h({}) >= F.floor && h({}) <= F.ceil && Number.isInteger(h({})), `a bare do: within the floor and the ceiling, whole px (${h({})})`);
+    A.ok(h({ summary: "x".repeat(400) }) > h({ summary: "x".repeat(40) }), "a longer summary: taller");
+    A.ok(h({ checklist: ["a", "b", "c", "d", "e", "f"] }) > h({ checklist: ["a"] }), "more checklist lines: taller");
+    A.ok(h({ kind: "decide", options: ["1", "2", "3", "4", "5"] }) > h({ kind: "decide", options: ["1", "2"] }), "a second row of choices: taller");
+    A.ok(h({ kind: "confirm" }) > h({}), "a yes or no (its two chips): taller than a free one");
+    A.ok(h({ text: "y".repeat(120) }) > h({ text: "y".repeat(20) }) && h({ text: "y".repeat(400) }) === h({ text: "y".repeat(120) }), "the title: one line or two, never more");
+    A.ok(h({ status: "resolved" }) < h({}) && h({ status: "unconfirmed" }) < h({}), "a closed ask or a candidate (no answer box): shorter");
+    A.ok(D.askSize(ask({ archiveFile: "items-1-aaaaaa.jsonl" })).height < h({}), "an archived line, even one that says open: no answer box");
+    A.ok(h({}, 1.6) > h({}, 1) && h({}, 0.8) < h({}, 1), "the text scale: taller at 1.6, shorter at 0.8");
+    A.equal(h({ summary: "z\n".repeat(200), checklist: Array(40).fill("line") }), F.ceil, "never past the ceiling: the body scrolls");
+    A.equal(D.askSize(ask(), { scale: "x" }).height, h({}), "a scale that is not a number: 1");
+    // detailSpec: an ask in px (from the item and the scale when the opener gives them; neither in the props), the rest in shares.
+    const sp = D.detailSpec({ session: "s1", kind: "ask", id: "rq_x", item: ask({ summary: "Pick one." }), scale: 1.2 });
+    A.deepEqual([sp.width, sp.height], [860, D.askSize(ask({ summary: "Pick one." }), { scale: 1.2 }).height], "an ask: its size in px");
+    A.ok(!("item" in sp.props) && !("scale" in sp.props), "...the item and the scale stay out of the props");
+    A.deepEqual([D.detailSpec({ kind: "ask", id: "rq_1" }).width, D.detailSpec({ kind: "ask", id: "rq_1" }).height], [860, F.guess], "no item (the panel's call of today): the guess");
+    for (const kind of ["question", "pin", "branch"]) { const s2 = D.detailSpec({ kind, id: kind === "pin" ? pn(1) : "x", item: ask() }); A.deepEqual([s2.width, s2.height], [0.6, 0.75], `a ${kind}: today's shares`); }
+    // railOf: the lane's asks in its order (a question out), only the shown ask's turn in the asks lane; the current, done
+    // and open; the bar's share; the shown ask always on it; no wrap.
+    const recs = new Map(), put = (o) => { const it = ask(o); recs.set(it.id, it); return it.id; };
+    put({ id: "a1" }); put({ id: "a2", draft: "Rye" }); put({ id: "a3", status: "answered" }); put({ id: "a4", anchor: { sessionId: "s1", turn: 3 } });
+    put({ id: "a5", draft: "   " }); put({ id: "a6", status: "unconfirmed", draft: "x" });
+    recs.set("q1", { id: "q1", direction: "human_to_agent", status: "open", anchor: { sessionId: "s1", turn: 4 } });
+    const get = (id) => recs.get(id) ?? null, lane = { lane: "asks", ids: ["a2", "a1", "q1", "a3", "a5", "a4"] };
+    const r1 = D.railOf(lane, get, "a1");
+    A.deepEqual(r1.entries.map((e) => e.id), ["a2", "a1", "a3", "a5"], "the asks lane: the shown ask's turn, in the lane's order, the question out");
+    A.deepEqual(r1.entries.map((e) => e.done), [true, false, true, false], "done: an answer typed, an answer landed; open: none, a blank one");
+    A.deepEqual(r1.entries.map((e) => e.current), [false, true, false, false], "the current entry");
+    A.deepEqual([r1.at, r1.of, r1.prev, r1.next, r1.done, r1.share, r1.turn, r1.lane], [2, 4, "a2", "a3", 2, 0.5, 4, "asks"], "where it stands, its neighbours, 2 of 4 done: the bar half full");
+    const first = D.railOf(lane, get, "a2"), last = D.railOf(lane, get, "a5");
+    A.deepEqual([first.prev, first.next, last.prev, last.next], [null, "a1", "a3", null], "no wrap at either end");
+    A.deepEqual(D.railOf(lane, get, "a4").entries.map((e) => e.id), ["a4"], "another turn's ask: its own turn's group (here alone)");
+    A.deepEqual(D.railOf({ lane: "closed", ids: ["q1", "a4", "a1"] }, get, "a1").entries.map((e) => e.id), ["a4", "a1"], "a fold's lane: its asks, whatever their turn");
+    A.deepEqual(D.railOf({ lane: "asks", ids: ["a2"] }, get, "a1").entries.map((e) => e.id), ["a1"], "the shown ask not in the lane: it alone");
+    A.deepEqual(D.railOf(null, get, "zz"), { lane: null, turn: null, entries: [], at: 0, of: 0, prev: null, next: null, done: 0, share: 0 }, "nothing known: an empty rail");
+    A.equal(D.railDone(recs.get("a6")), false, "a candidate is never done (it takes no answer)");
+    A.ok(D.railDone({ status: "dismissed" }) && D.railDone({ status: "resolved" }), "closed: done");
+    // sheetCount: Reader copyAnswers' rule (the open asks of the turn with an answer, the shown ask's own if not closed).
+    const items = [...recs.values(), ask({ id: "b1", status: "deferred", draft: "later" }), ask({ id: "b2", status: "resolved", draft: "old" })];
+    A.equal(D.sheetCount(items, 4), 1, "open with an answer: a2 (an answered one is not pasted again; a blank draft is none)");
+    A.equal(D.sheetCount(items, 4, "b1"), 2, "...and the shown deferred ask's own"); A.equal(D.sheetCount(items, 4, "b2"), 1, "...never a closed one's");
+    A.equal(D.sheetCount(items, 3), 0, "another turn: none"); A.equal(D.sheetCount(null, 4), 0);
+    // tileOf: the kind's glyph, the level's tone while it waits on the person.
+    A.deepEqual(D.tileOf({ kind: "confirm", level: "blocking", waiting: true }), { icon: "kind-confirm", tone: "blocked" });
+    A.deepEqual(D.tileOf({ kind: "decide", level: "needed", waiting: true }), { icon: "kind-decide", tone: "accent" });
+    A.deepEqual(D.tileOf({ kind: "provide", level: "optional", waiting: true }), { icon: "kind-provide", tone: "dim" });
+    A.deepEqual(D.tileOf({ kind: "do", level: "blocking", waiting: false }), { icon: null, tone: "dim" }, "a kind with no glyph: none (a dot); not waiting: dim");
+    A.equal(D.tileOf({ kind: "constructor" }).icon, null, "a name Object has is no kind");
+    for (const n of Object.values(D.KIND_ICONS)) A.ok(fs.existsSync(path.join(MOD, "icons", `${n}.svg`)), `icons/${n}.svg is there`);
+    // The words (words.js): the tile's, a rail entry's, the bar's, the primary's, every icon's name and tooltip.
+    A.equal(W.tileWords({ level: "blocking", kind: "confirm", handle: "A25", turn: 12, origin: "tool" }), "Blocking, a yes or no (Ask 25, turn 12, declared by the agent (tool))");
+    A.equal(W.tileWords({ level: null, kind: "provide", handle: "A3", turn: 2, origin: "extract_model" }), "Unconfirmed, something to give (Ask 3, turn 2, found by the extractor)");
+    A.equal(W.tileWords({ level: "needed", kind: "do" }), "Needed, something to do", "no facts: no brackets");
+    A.equal(W.tileWords({ level: "optional", kind: "constructor" }), "Optional, constructor", "an unknown kind as it is");
+    A.equal(W.railEntryWords("Pick the flour", { handle: "A2", level: "needed", state: "answer ready", current: true }), "Pick the flour (Ask 2, needed, answer ready, current)");
+    A.equal(W.railEntryWords("Pick the flour", { state: "open" }), "Pick the flour (open)");
+    A.equal(W.railBarWords(3, 7), "3 of 7 answered"); A.equal(W.primaryPasteWords(3), "Paste 3"); A.equal(W.primaryPasteWords(1, false), "Copy 1");
+    A.deepEqual(Object.keys(W.FRAME_WORDS).map(W.frameTip), ["Done", "Defer", "Not needed", "Ask about this", "More", "Previous ask (⌘↑)", "Next ask (⌘↓)", "Close (Esc)", "Paste the answers (⌘Enter)", "This turn's asks"],
+      "every icon's tooltip: its word, with its key when it has one");
+    for (const n of ["done", "defer", "not-needed", "ask-about", "more", "chevron-left", "chevron-right", "close", "paste", "kind-confirm", "kind-decide", "kind-provide"]) {
+      const svgText = fs.readFileSync(path.join(MOD, "icons", `${n}.svg`), "utf8");
+      A.ok(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1\.5" stroke-linecap="round" stroke-linejoin="round">/.test(svgText),
+        `icons/${n}.svg: 16 × 16, stroked in currentColor (BUILD-NOTES-detail.md 22.2)`);
+    } }
   A.equal(D.kindOf(pn(1), null), "pin"); A.equal(D.kindOf("br_demo_q3_7c1e", null), "branch");
   A.equal(D.kindOf("rq_1", { direction: "agent_to_human" }), "ask"); A.equal(D.kindOf("rq_1", { direction: "human_to_agent" }), "question");
   A.equal(D.kindOf("rq_1", null), null);
@@ -1327,6 +1419,119 @@ try {
     const n0 = [...d.unwritten.values()].filter((e) => e.type === "pin_note").length;
     d.editPinNote(d.viewStore().pin(ids.P2), cx); d.step(1, cx);
     A.equal([...d.unwritten.values()].filter((e) => e.type === "pin_note").length, n0, "8: a note left as it was: nothing posted"); }
+
+  // ── the ask's frame (2026-12-08, Asks-UX.md 3; Detail.md 9): the rail, the ask's header and the icon footer drawn;
+  // no word on the frame's surface but the primary button's; every action today's ask dialog had still reachable ──
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const id = ids.A15, { d, cx } = await open(id, { width: 900 }); draw(d, cx);
+    const st = d.viewStore(), it = st.item(id);
+    A.deepEqual(ids_(UI().ids.get("ledgr-detail")), ["dt-frame"], "the root holds the frame alone (no header row across the dialog)");
+    A.deepEqual(ids_(UI().ids.get("dt-frame")), ["dt-rail", "dt-ask"], "the frame: the rail, then the ask");
+    A.deepEqual(ids_(UI().ids.get("dt-ask")), ["dt-head", "dt-left", "dt-foot"], "the ask: its header, its body, its footer");
+    // The header: the tile, the title, close; no word of its own.
+    A.deepEqual(ids_(UI().ids.get("dt-head")), [`dt-tile-${id}`, `dt-title-${id}`, "dt-esc"], "the header: tile, title, close");
+    const tile = UI().ids.get(`dt-tile-${id}`), tip = W.tileWords({ level: "blocking", kind: "decide", handle: "A15", turn: 17, origin: it.origin });
+    A.ok(tip.startsWith("Blocking, a decision (Ask 15, turn 17, ") && tip.endsWith(`${W.originWords(it.origin)})`), `the tile's tooltip: level, kind, handle, turn, origin (${tip})`);
+    A.deepEqual([tile._tip, tile._label, tile._role], [tip, tip, "image"], "...its tooltip and its accessible name");
+    A.equal(tileTone(tile), "blocked", "its colour: the level (blocking)"); A.deepEqual(svgsIn(tile), ["mods/ledgr/icons/kind-decide.svg"], "its glyph: the kind (a decision)");
+    A.deepEqual(texts(UI().ids.get("dt-head")).filter((x) => x !== UI().md.get(`dt-text-${id}`)), [], "the header draws no word but the ask's text");
+    const esc = UI().ids.get("dt-esc");
+    A.deepEqual([esc._label, esc._tip, esc._role, svgsIn(esc)[0]], ["Close", "Close (Esc)", "button", "mods/ledgr/icons/close.svg"], "close: an icon, its word its name, its key in its tooltip");
+    // The title: two lines at most: a text taller than its box gets a "…" and the box's tooltip is the text whole.
+    A.ok(!UI().ids.has(`dt-title-more-${id}`) && UI().ids.get(`dt-title-${id}`)._tip === undefined, "not measured yet: no …");
+    const n0 = cx.notified;
+    UI().ids.get(`dt-title-${id}`)._h.on_size_change({ width: 500, height: 48 }, cx); UI().ids.get(`dt-text-${id}-box`)._h.on_size_change({ width: 500, height: 72 }, cx);
+    A.equal(cx.notified, n0 + 1, "cut: one redraw"); draw(d, cx);
+    A.equal(texts(UI().ids.get(`dt-title-more-${id}`)).join(""), "…", "a text of three lines in a box of two: …");
+    A.equal(UI().ids.get(`dt-title-${id}`)._tip, it.text, "...and the box's tooltip, the text whole");
+    UI().ids.get(`dt-text-${id}-box`)._h.on_size_change({ width: 500, height: 48 }, cx); draw(d, cx);
+    A.ok(!UI().ids.has(`dt-title-more-${id}`), "two lines: no …");
+    // The rail: the bar, an entry per ask of the turn's group (its first line; its tooltip and name the ask whole with
+    // its handle, level and state), the primary button.
+    const m = d.railModel(st, d.resolve(st));
+    const order = LSm.laneOf(st, "ask", it, { threshold: "needed" }).ids.filter((x) => st.item(x)?.anchor?.turn === 17);
+    A.deepEqual(ids_(UI().ids.get("dt-rail-list")), order.map((x) => `dt-rail-${x}`), "the rail: the asks of turn 17's group, in the panel's order");
+    const bar = UI().ids.get("dt-rail-bar"), share = W.railBarWords(m.done, m.of);
+    A.ok(m.done > 0 && m.done < m.of, `some answered (${share})`);
+    A.deepEqual([bar._role, bar._label, bar._tip], ["progress_indicator", share, share], "the bar: how many have an answer, as its name and tooltip, no words drawn");
+    A.equal(UI().ids.get("dt-rail-fill")._wpx, `${Math.round((m.done / m.of) * 100)}%`, "...filled by that share");
+    for (const e of m.entries) {
+      const n = UI().ids.get(`dt-rail-${e.id}`), x = st.item(e.id);
+      A.ok(n._tip.startsWith(`${x.text.replace(/\s+/g, " ").trim()} (${W.handleWords(x.handle)}`) && n._label === n._tip && n._role === "button", `${x.handle}'s entry: the ask whole, its handle, as tooltip and name`);
+      A.equal(/, current\)$/.test(n._tip), e.current, `${x.handle}: "current" only on the one shown`);
+      A.ok(texts(n).includes(LSm.firstLine(x.text)), `${x.handle}: its first line drawn`);
+      A.deepEqual(svgsIn(n), e.done ? ["mods/ledgr/icons/done.svg"] : [], `${x.handle}: ${e.done ? "a tick" : "no tick (a ring or the shown one's disc)"}`);
+      A.equal(typeof n._h.on_click, "function", `${x.handle}: a button`);
+    }
+    A.ok(m.entries.find((e) => e.id === by("A5").id)?.done, "A5 (an answer typed) is done");
+    const pn0 = D.sheetCount(st.itemsOf(SID), 17, id), pb = UI().ids.get(`dt-sheet-${id}`);
+    A.ok(pn0 > 0 && holds(UI().ids.get("dt-rail"), `dt-sheet-${id}`), "the primary button, at the rail's bottom");
+    A.deepEqual(texts(pb), [W.primaryPasteWords(pn0), W.PRIMARY_KEYCAP], `its words: ${W.primaryPasteWords(pn0)}, and the keycap`);
+    A.deepEqual(svgsIn(pb), ["mods/ledgr/icons/paste.svg"]); A.equal(pb._label, `Paste ${pn0} answer${pn0 === 1 ? "" : "s"}`, "its name: what it pastes");
+    // The surface: the rail draws the asks' first lines and the primary's words, nothing else; the footer draws none.
+    A.deepEqual(texts(UI().ids.get("dt-rail")).filter((x) => !order.some((y) => LSm.firstLine(st.item(y).text) === x)), [W.primaryPasteWords(pn0), W.PRIMARY_KEYCAP],
+      "the rail's words: the asks' own and the primary button's");
+    A.deepEqual(texts(UI().ids.get("dt-foot")), [], "the footer draws no word (no status yet)");
+    // The footer: Done, Defer, Not needed, Ask about this, More, then previous and next; each an icon, its word its
+    // accessible name and tooltip (with its key when it has one).
+    for (const [eid, k, icon] of [[`dt-done-${id}`, "done", "done"], [`ddt-defer-${id}`, "defer", "defer"], [`dt-dismiss-${id}`, "dismiss", "not-needed"],
+      [`dt-ask-${id}`, "ask", "ask-about"], [`ddt-more-${id}`, "more", "more"], ["dt-prev", "prev", "chevron-left"], ["dt-next", "next", "chevron-right"]]) {
+      const n = UI().ids.get(eid);
+      A.ok(holds(UI().ids.get("dt-foot"), eid), `${eid}: in the footer`);
+      A.deepEqual([n._label, n._tip, n._role, svgsIn(n)], [W.FRAME_WORDS[k], W.frameTip(k), "button", [`mods/ledgr/icons/${icon}.svg`]], `${eid}: ${W.frameTip(k)}`);
+    }
+    A.deepEqual([UI().ids.get("dt-prev")._tip, UI().ids.get("dt-next")._tip], ["Previous ask (⌘↑)", "Next ask (⌘↓)"]);
+    // Nothing to paste: the primary drawn off, its tooltip says why.
+    for (const x of st.itemsOf(SID)) if (x.anchor?.turn === 17) x.draft = "";
+    draw(d, cx); const off = UI().ids.get(`dt-sheet-${id}`);
+    A.deepEqual([texts(off)[0], off._h.on_click, off._tip], [W.primaryPasteWords(0), undefined, W.NOTHING_TO_PASTE], "nothing to paste: Paste 0, off");
+    A.equal(UI().ids.get("dt-rail-fill")._wpx, `${Math.round((d.railModel(st, d.resolve(st)).done / m.of) * 100)}%`, "the bar follows");
+    d.setDraft(it, "Thursday night", cx); draw(d, cx); click(`dt-sheet-${id}`, cx);
+    A.ok(String(cx.clip).startsWith("ledgr answers") && String(cx.clip).includes("\nA15: Thursday night"), "a click on it: the turn's answers (demo: on the clipboard), as ⌘Enter");
+    A.ok(svgsIn(UI().ids.get(`dt-rail-${id}`)).includes("mods/ledgr/icons/done.svg"), "the shown ask, answered: its tick"); }
+  // Every action today's ask dialog offered, and where it is now (Detail.md 9.4).
+  { const id = ids.A15, { d, cx } = await open(id, { width: 900 }); draw(d, cx);
+    // In the body, as today: the option chips, the answer box, Paste answer, Paste image, the Copy chips, around and whole.
+    for (const eid of [`dt-opt-${id}-0`, `dt-answer-${id}`, `dt-copy1-${id}`, `dt-att-paste-${id}`, `dt-cp-quote-${id}`, `dt-cp-msg-${id}`, `dt-around-${id}`, `dt-whole-${id}`])
+      A.ok(holds(UI().ids.get("dt-left"), eid), `${eid}: in the body, as before`);
+    // Defer: its icon opens today's menu.
+    click(`ddt-defer-${id}`, cx); A.equal(d.dd, `defer-${id}`, "Defer: its menu opens"); draw(d, cx);
+    A.deepEqual(["tomorrow", "week", "next"].map((k) => UI().ids.has(`ddi-defer-${id}-${k}`)), [true, true, true], "...Tomorrow, In a week, Next session");
+    // More: Go to anchor and Copy the text (nothing of a suggestion's or a deferred ask's here).
+    d.dd = `more-${id}`; draw(d, cx);
+    A.deepEqual([...UI().ids.keys()].filter((k) => k.startsWith(`ddi-more-${id}-`)), [`ddi-more-${id}-go`, `ddi-more-${id}-copy`], "More: Go to anchor, Copy the text");
+    click(`ddi-more-${id}-copy`, cx); A.equal(cx.clip, d.viewStore().item(id).text, "Copy the text: the text as stored"); A.equal(d.flash, W.copiedWords("The text", cx.clip.length));
+    d.dd = `more-${id}`; draw(d, cx); click(`ddi-more-${id}-go`, cx); A.match(d.flash, /^\(demo\) Would focus the agent's pane/, "Go to anchor");
+    draw(d, cx); click(`dt-ask-${id}`, cx); A.match(d.flash, /^\(demo\) Would open the capture box with “re \[A15\] ”/, "Ask about this");
+    draw(d, cx); A.deepEqual(ids_(UI().ids.get("dt-foot")), ["dt-flash", "dt-foot-row"], "the status line, on top of the footer");
+    A.ok(texts(UI().ids.get("dt-flash")).includes(d.flash)); }
+  { const { d, cx } = await open(ids.A15); draw(d, cx); click(`dt-dismiss-${ids.A15}`, cx);
+    A.equal(d.viewStore().item(ids.A15).status, "dismissed", "Not needed: dismissed"); A.deepEqual(H().closed, ["ov-1"], "...the dialog closes"); }
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const { d, cx } = await open(ids.A15); d.dd = `defer-${ids.A15}`; draw(d, cx); click(`ddi-defer-${ids.A15}-week`, cx);
+    A.equal(d.viewStore().item(ids.A15).status, "deferred", "Defer, In a week: deferred"); A.deepEqual(H().closed, ["ov-1"], "...the dialog closes"); }
+  // A suggestion: Promote under More.
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const id = by("A12").id, { d, cx } = await open(id); d.viewStore().item(id).level = "optional"; draw(d, cx);
+    A.equal(tileTone(UI().ids.get(`dt-tile-${id}`)), "dim", "a suggestion's tile: dim (it does not count)");
+    d.dd = `more-${id}`; draw(d, cx); A.ok(UI().ids.has(`ddi-more-${id}-promote`), "More: Promote"); click(`ddi-more-${id}-promote`, cx);
+    A.equal(d.viewStore().item(id).promoted, true, "Promote: promoted"); A.deepEqual(H().closed, [], "...the dialog stays"); }
+  // A deferred ask (A4): no Defer; Reopen under More; its answer and the turn's paste as before.
+  { const id = by("A4").id, { d, cx } = await open(id); draw(d, cx);
+    A.ok(!UI().ids.has(`ddt-defer-${id}`) && UI().ids.has(`dt-done-${id}`) && UI().ids.has(`dt-sheet-${id}`), "deferred: no Defer; Done; the primary pastes");
+    d.dd = `more-${id}`; draw(d, cx); click(`ddi-more-${id}-reopen`, cx); A.equal(d.viewStore().item(id).status, "open", "More, Reopen: open"); }
+  // A closed ask: Reopen is the primary button; no Done, Defer, Not needed or Ask about this.
+  { const id = ids.A7, { d, cx } = await open(id); Object.assign(d.viewStore().item(id), { status: "resolved", resolvedBy: "answer" }); draw(d, cx);
+    A.ok(holds(UI().ids.get("dt-rail"), `dt-reopen-${id}`) && !UI().ids.has(`dt-sheet-${id}`), "closed: Reopen in the rail, no paste");
+    for (const b of ["done", "dismiss", "ask"]) A.ok(!UI().ids.has(`dt-${b}-${id}`), `no ${b}`);
+    A.ok(!UI().ids.has(`ddt-defer-${id}`) && UI().ids.has(`ddt-more-${id}`), "no Defer; More (Go to anchor, Copy the text)");
+    click(`dt-reopen-${id}`, cx); A.equal(d.viewStore().item(id).status, "open", "Reopen: open"); }
+  // Live, its terminal gone: Resume session… under More, as under ⋯ before.
+  fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText);
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const id = ids.A15, { d, cx } = await open(id, { demo: false }); d.transcriptOk = () => true; d.dd = `more-${id}`; draw(d, cx);
+    A.ok(UI().ids.has(`ddi-more-${id}-resume`) && !UI().ids.has(`ddi-more-${id}-go`), "its terminal gone: Resume session… in More");
+    A.equal(typeof UI().ids.get(`ddi-more-${id}-resume`)._h.on_click, "function", "...live"); }
 
   // 2: ⌘Enter in a deferred or answered ask's box carries that ask's own answer (copyAnswers keeps only the
   // open asks of the turn otherwise); its Paste answer stages it alone, whatever its status.
@@ -2632,7 +2837,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's left column (WHAT TO DO, the box fitted to the column, one column at its least, measures by item), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (A3, two days old and counted, in its lane), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (WHAT TO DO, the box at its least in the frame's one column, measures by item), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);

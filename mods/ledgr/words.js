@@ -154,12 +154,13 @@ export function tileWords({ level = null, kind = null, handle = null, turn = nul
   const said = Object.prototype.hasOwnProperty.call(KIND_WORDS, String(kind)) ? KIND_WORDS[kind] : kind ? String(kind) : null;
   const what = [cap(level ?? "unconfirmed"), said].filter(Boolean).join(", ");
   const facts = [handle ? handleWords(handle) : null, turn != null ? `turn ${turn}` : null, originWords(origin) || null].filter(Boolean).join(", ");
-  return `${what} (${facts})`;
+  return facts ? `${what} (${facts})` : what;
 }
 // A rail entry's tooltip and name: the ask whole, then its handle, level and state, and "current" on the one shown.
 export function railEntryWords(text, { handle = null, level = null, state = null, current = false } = {}) {
   const facts = [handle ? handleWords(handle) : null, level, state, current ? "current" : null].filter(Boolean).join(", ");
-  return `${String(text ?? "").trim()} (${facts})`;
+  const what = String(text ?? "").trim();
+  return facts ? `${what} (${facts})` : what;
 }
 // The rail's bar (its name and tooltip): how many of the turn's asks have an answer.
 export const railBarWords = (n, of) => `${n} of ${of} answered`;
