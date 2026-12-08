@@ -162,6 +162,7 @@ export function el(kind, extra = {}) {
     if (k === "children") return (xs) => { for (const x of xs ?? []) t._kids.push(x); return p; };
     if (k === "id") return (v) => { t._id = v; R().ids.set(v, t); return p; };
     if (k === "hover") return (f) => { f(el("style")); return p; };
+    if (k === "tooltip") return (v) => { t._tip = v; return p; };
     if (k === "h") return (v) => { t._hpx = v; return p; };
     if (k === "w") return (v) => { t._wpx = v; return p; };
     if (k.startsWith("on_")) return (f) => { t._h[k] = f; return p; };
@@ -2484,13 +2485,64 @@ try {
     let r; A.doesNotThrow(() => { r = draw(d, cx); }); A.ok(r.all.includes("Send the read-only credentials for the reporting replica"), "its text");
     A.ok(r.all.includes("I cannot start the backfill without them"), "its message from FIXTURE_TURNS"); }
 
+  // ── the demo's way out (2026-12-07) ─────────────────────────────────────────
+  // `herdr-app do ledgr.demo` toggles the demo and nothing on screen said so: the header's pill is now the way
+  // out ("demo · leave", the command's second run through leaveDemo), the status line says so on entering, and
+  // the preview build's forced demo (config.js FORCE_DEMO, which cannot be left) keeps the plain pill.
+  reset();
+  { A.equal(W.DEMO_LEAVE_PILL, "demo · leave", "words: the pill that leaves");
+    A.equal(W.DEMO_LEAVE_TIP, "Leave the demo and show your own sessions again (or run ledgr.demo once more)", "words: its tooltip");
+    A.equal(W.DEMO_ENTER, "Demo: sample items, nothing is saved. Click \"demo · leave\" in the header to leave.", "words: the status line on entering");
+    const ps = fs.readFileSync(path.join(MOD, "panel.js"), "utf8");
+    A.ok(/this\.pill\(t, DEMO_LEAVE_PILL, t\.accent\)/.test(ps) && /this\.pill\(t, DEMO_PILL, t\.accent\)/.test(ps), "panel.js: both demo pills are the header's own pill(), in the accent colour (size and colour as the others)");
+    A.ok(/if \(this\.demo && !FORCE_DEMO\) this\.leaveDemo\(cx\);/.test(ps) && /this\.leaveDemo\(cx\); \}\)/.test(ps) && (ps.match(/this\.leaveDemo\(/g) ?? []).length === 2 && !/this\.demo = false/.test(ps.replace(/^  leaveDemo\(cx\) \{[\s\S]*?^  \}$/m, "")),
+      "panel.js: the command and the pill's click both call leaveDemo, the one place that turns the demo off");
+    H().props = { view: "panel", demo: true }; const cx = mkcx(), pn = new Panel({}, cx); await drain(cx);
+    A.equal(pn.flash, W.DEMO_ENTER, "entering the demo: the status line names the control, once");
+    let r = draw(pn, cx); const pill = UI().ids.get("lg-demo");
+    A.ok(pill, "the header draws the demo pill as a control");
+    A.equal(texts(pill).join(""), "demo · leave", "its words: demo · leave"); A.equal(pill._tip, W.DEMO_LEAVE_TIP, "its tooltip");
+    A.ok(r.all.includes("demo · leave") && !/(^|\n)demo(\n|$)/.test(r.all), "no plain \"demo\" pill beside it");
+    // A click leaves the demo, as the command's second run does: the flag off, the store gone, the status line cleared.
+    const n0 = cx.notified; pn.cursor = "item:x"; click("lg-demo", cx);
+    A.equal(pn.demo, false, "a click: the demo flag is off"); A.equal(pn.demoStore, null, "...the demo store is gone");
+    A.equal(pn.flash, "", "...the status line is cleared"); A.equal(pn.cursor, null, "...the cursor too"); A.ok(cx.notified > n0, "...and the panel redrawn");
+    await drain(cx); r = draw(pn, cx);
+    A.ok(!UI().ids.has("lg-demo") && !r.all.includes("demo · leave"), "no demo pill once left");
+    // The command still toggles, and enters again with the same line; entering and leaving by the command end as the click does.
+    pn.command("demo", cx); A.equal(pn.demo, true, "ledgr.demo: in again"); A.ok(pn.demoStore, "...with its store"); A.equal(pn.flash, W.DEMO_ENTER, "...and the same line");
+    draw(pn, cx); A.ok(UI().ids.has("lg-demo"), "...and the pill again");
+    pn.command("demo", cx); A.equal(pn.demo, false, "ledgr.demo once more: out"); A.equal(pn.demoStore, null); A.equal(pn.flash, "");
+    await drain(cx); }
+  // The forced demo: the plain pill, no control, no way out, the old words.
+  reset();
+  { const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "ledgr-detail-forced."));
+    try {
+      for (const f of fs.readdirSync(dir)) if (f.endsWith(".js") || f === "package.json") fs.copyFileSync(path.join(dir, f), path.join(dir2, f));
+      fs.cpSync(path.join(dir, "node_modules"), path.join(dir2, "node_modules"), { recursive: true });
+      const cfgText = fs.readFileSync(path.join(dir2, "config.js"), "utf8");
+      A.ok(/^export const FORCE_DEMO = false;$/m.test(cfgText), "config.js: FORCE_DEMO is a plain constant, false in the mod");
+      fs.writeFileSync(path.join(dir2, "config.js"), cfgText.replace(/^export const FORCE_DEMO = false;$/m, "export const FORCE_DEMO = true;"));
+      const { Panel: ForcedPanel } = await import(`${dir2}/panel.js`);
+      H().props = { view: "panel" }; const cx = mkcx(), pn = new ForcedPanel({}, cx); await drain(cx);
+      A.equal(pn.demo, true, "forced: the panel is in the demo without a prop"); A.equal(pn.flash, W.DEMO_ENTER_FORCED, "forced: the status line has no word about leaving");
+      const { tree, all } = draw(pn, cx);
+      A.ok(!UI().ids.has("lg-demo"), "forced: no control for the pill"); A.ok(!all.includes("demo · leave"), "forced: it does not say leave");
+      const found = [], walk = (n, up) => { if (n == null || typeof n === "string") return; if ((n._kids ?? []).includes("demo")) found.push([n, up]); for (const k of n._kids ?? []) walk(k, [...up, n]); };
+      walk(tree, []);
+      A.equal(found.length, 1, "forced: the plain \"demo\" pill is drawn once");
+      A.ok(!found[0][0]._h.on_click && !found[0][1].some((a) => a._h.on_click), "forced: nothing on or above it takes a click");
+      pn.command("demo", cx); A.equal(pn.demo, true, "forced: the command cannot leave it (it only enters again)"); A.ok(pn.demoStore, "...the demo store stays");
+      await drain(cx);
+    } finally { fs.rmSync(dir2, { recursive: true, force: true }); } }
+
   // The source: no stage method of its own, copies only copy.
   const src = fs.readFileSync(path.join(MOD, "detail.js"), "utf8");
   A.ok(!/^ {2}(async )?stage\(/m.test(src), "detail.js defines no stage method (Reader's is the one door)");
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's left column (WHAT TO DO, the box fitted to the column, one column at its least, measures by item), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (A3, two days old and counted, in its lane), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's left column (WHAT TO DO, the box fitted to the column, one column at its least, measures by item), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (A3, two days old and counted, in its lane), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill)${DTS ? "; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);

@@ -88,7 +88,8 @@ import { THRESHOLD_WORDS, itemWords as H, paneWords as P, sessionWords, stageLab
   pinsWords, PINS_EMPTY, pinsSearchEmpty, pinsSelectedWords, askAboutPinsWords, pinNameWords, pinLabel, writerHealthWords, NO_WRITER,
   archivedLineWords, ARCHIVED_LINE_TIP, ARCHIVE_READING, archiveEmptyWords, archiveFailedWords,
   olderSessionsWords, idleWords, olderPillTip, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY, COLD_RESET, coldResetConfirm, coldLostWords,
-  coldFaultsLine, coldWaitWords, coldUnreadWords, UNCONFIRMED_TIP, unconfirmedLineWords, unconfirmedPromoteTip, unconfirmedNoAnswerWords } from "./words.js";
+  coldFaultsLine, coldWaitWords, coldUnreadWords, UNCONFIRMED_TIP, unconfirmedLineWords, unconfirmedPromoteTip, unconfirmedNoAnswerWords,
+  DEMO_PILL, DEMO_LEAVE_PILL, DEMO_LEAVE_TIP, DEMO_ENTER, DEMO_ENTER_FORCED } from "./words.js";
 import { loadAdapters, adapterOf, asksMode } from "./adapters.js";
 import { thenRequest, thenStale } from "./pinning.js";
 import { Reader, ARCHIVE_RETRY_MS, COLD_ARM_MS } from "./reader.js";
@@ -368,13 +369,8 @@ export class Panel extends Reader {
     // An item of a cold session this copy has not read yet: read first, then the command (coldWait).
     if (this.coldWait(c, cx)) return;
     if (c === "demo") {
-      if (this.demo && !FORCE_DEMO) {
-        if (this.detailId) this.closeDetail();
-        this.demo = false; this.demoStore = null; this.flash = ""; this.prevCls = null; this.cursor = null;
-        this.pinSel.clear(); this.thenReq = null; this.archRows.clear();
-        // A threshold picked in the demo was held in memory only: read config.json again.
-        cx.spawn(async (cx) => { this.cfg = await loadConfig(); this.obsVer = undefined; cx.notify(); });
-      } else this.enterDemo();
+      if (this.demo && !FORCE_DEMO) this.leaveDemo(cx);
+      else this.enterDemo();
     }
     else if (c === "capture") run("mod.open", { name: "ledgr" });
     // The settings dialog (settings.js), as the header's gear opens it; demo-settings: with the defaults
@@ -602,8 +598,18 @@ export class Panel extends Reader {
     this.override = null;
     this.cursor = null;
     this.archRows.clear();
-    this.flash = "Demo data: nothing here is saved or sent.";
+    this.flash = FORCE_DEMO ? DEMO_ENTER_FORCED : DEMO_ENTER;
     this.asksManual = { sid: DEMO_SESSION, stopAt: this.demoStore.d.sessions[DEMO_SESSION]?.lastStopAt ?? 0, open: true };
+  }
+
+  // Out of the demo: the `demo` command's second run and the header's "demo · leave" click, one code path.
+  leaveDemo(cx) {
+    if (this.detailId) this.closeDetail();
+    this.demo = false; this.demoStore = null; this.flash = ""; this.prevCls = null; this.cursor = null;
+    this.pinSel.clear(); this.thenReq = null; this.archRows.clear();
+    // A threshold picked in the demo was held in memory only: read config.json again.
+    cx.spawn(async (cx) => { this.cfg = await loadConfig(); this.obsVer = undefined; cx.notify(); });
+    cx.notify();
   }
 
   // ── which session ────────────────────────────────────────────────────
@@ -1451,7 +1457,12 @@ export class Panel extends Reader {
       .when(Boolean(off), (el) => el.child(this.pill(t, "off", t.dim)))
       // A cold session (retention Phase 2): a dim "older" pill, its tooltip naming the file.
       .when(Boolean(s?.cold?.file) && Boolean(this.coldOf(s?.sessionId, st)), (el) => el.child(div().id("lg-older-pill").flex_none().tooltip(olderPillTip(s.cold.file)).child(this.pill(t, "older", t.dim))))
-      .when(this.demo, (el) => el.child(this.pill(t, "demo", t.accent)))
+      // The demo: a pill that leaves it (the command's second run, leaveDemo); the preview build's forced demo
+      // cannot be left, so there it stays the plain pill.
+      .when(this.demo, (el) => el.child(FORCE_DEMO ? this.pill(t, DEMO_PILL, t.accent)
+        : div().id("lg-demo").flex_none().rounded(4).cursor_pointer().tooltip(DEMO_LEAVE_TIP).hover((x) => x.bg(t.hover))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.leaveDemo(cx); })
+          .child(this.pill(t, DEMO_LEAVE_PILL, t.accent))))
       // The settings dialog (text scale, threshold, closing list, the switches, branch depth, off spaces).
       .child(div().id("lg-settings").flex_none().w(t.ts(24)).h(t.ts(22)).flex().items_center().justify_center().rounded(6).cursor_pointer()
         .tooltip("Settings: text size, threshold, closing list, paste, motion, branch depth, off spaces")

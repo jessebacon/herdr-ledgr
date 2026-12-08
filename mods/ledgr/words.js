@@ -345,6 +345,14 @@ export function idleWords(ms, long = false) {
 export const olderSessionsWords = (n, open = false) => `OLDER SESSIONS (${n}) ${open ? "▾" : "›"}`;
 // A session's counts (store.js countsOf) in short: "3 open, 1 blocking", "nothing open".
 export const coldCountWords = (c) => (c && Number(c.open) > 0 ? `${c.open} open${Number(c.b) > 0 ? `, ${c.b} blocking` : ""}` : "nothing open");
+// The demo (`herdr-app do ledgr.demo`, 2026-12-07): the header's pill is the way out, so it says so; the forced
+// demo of a preview build cannot be left and keeps the plain pill and the old words. The status line on entering
+// (the panel's flash) names the control.
+export const DEMO_PILL = "demo";
+export const DEMO_LEAVE_PILL = "demo · leave";
+export const DEMO_LEAVE_TIP = "Leave the demo and show your own sessions again (or run ledgr.demo once more)";
+export const DEMO_ENTER = "Demo: sample items, nothing is saved. Click \"demo · leave\" in the header to leave.";
+export const DEMO_ENTER_FORCED = "Demo data: nothing here is saved or sent.";
 // The header's dim "older" pill: its tooltip names the file.
 export const olderPillTip = (file) => `An older session: nobody touched it for a while, so its items are kept in ledgr-data/cold/${file ?? "?"} and read from there while it is shown. Anything you do here brings it back into store.json.`;
 // While its file is read (the panel's line, the dialog): idleMs and counts optional.
