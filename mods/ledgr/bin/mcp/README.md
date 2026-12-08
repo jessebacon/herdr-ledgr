@@ -189,7 +189,7 @@ session behind that change, seven of the ten asks the extractor made came from s
 - `asks` is the union of the turn's declarations. Each entry is an ask exactly as its event sent it,
   every field included (`text`, `kind`, `level`, `options`, `recommended`, `blocking`, `quote`,
   `repeat_of`, `repeat_of_handle`, `hash`, `origin`, `quote_verified`, `summary`, `leads_to` when an option
-  has a consequence, and on a repeat
+  has a consequence, `checklist` when the declaration carried one, and on a repeat
   `repeat_status` and `repeat_match`), plus `handle` (null until the writer's handle is read), `call`
   (the call that last wrote it) and `settled`. A `declare_asks` merges its accepted asks in
   (`merge_entries`): the entry whose `handle` is the ask's `repeat_of_handle`, else the one with the
@@ -211,7 +211,7 @@ session behind that change, seven of the ten asks the extractor made came from s
 
 ## declare_asks
 
-Input: `{"items": [{level, kind, text, summary, quote?, options?, recommended?, repeat_of?}]}`. This is the
+Input: `{"items": [{level, kind, text, summary, quote?, options?, recommended?, checklist?, repeat_of?}]}`. This is the
 ledgr-asks item schema. `level` is `blocking` or `needed` (the schema's enum; an `optional` item still
 passes the shared validator, is kept as a suggestion and is not counted). `kind` is one of decide,
 confirm, do, provide, review. `repeat_of` takes the handle of a recorded ask: one this item revises (an
@@ -250,10 +250,10 @@ call, not a turn.
 - `turn_hints` (Asks.md 15, 2026-12-07): when the turn's open declared asks after the call number more than
   `MANY_ASKS` (3), the result carries `turn_hints: ["many_asks"]` (the key present only then) and one note after the
   items' own: "This turn holds N open asks. Where several belong to one decision, one job or one release, make
-  them one ask with a numbered checklist in its summary: revise one with repeat_of and withdraw the others with
-  resolve_asks." `N` counts every call of the turn; a closed or withdrawn ask and an item the setting kept out do
-  not count. Also a nudge: nothing is refused and ledgr merges nothing itself. The summary's limit stays 1,000
-  characters, so a long checklist is terse or split.
+  them one ask with one line each in its checklist: revise one with repeat_of and withdraw the others with
+  resolve_asks." (Asks.md 17: it said "a numbered checklist in its summary" before the `checklist` field.) `N`
+  counts every call of the turn; a closed or withdrawn ask and an item the setting kept out do not count. Also a
+  nudge: nothing is refused and ledgr merges nothing itself.
 - `options` (`docs/design/Asks.md` 16): an option is its label (a string), or `{label, leads_to}`, `leads_to` one
   line on what choosing it leads to, so the summary need not carry "if you approve …, if you hold …". After the
   tool `options` stays the list of labels, and `leads_to` travels beside it on the event's ask and the turn file's
@@ -265,6 +265,20 @@ call, not a turn.
   not a string, or a blank string), "item N: option M's leads_to is not a string, left out" (the option kept),
   M its place as sent. `recommended` still names a label. `ledgr_asks.options_of`, `validate(…, leads=True,
   notes=…)`; a block and the extractor read labels alone, as before.
+- `checklist` (`docs/design/Asks.md` 17): the ordered lines of an ask that folds several related needs into one,
+  so the dialog can draw a row and a field per line without parsing the summary. A list of strings: each line
+  squashed to one line and cut at 160 characters (`ledgr_asks.MAX_CHECKLIST_LINE`), the first 8 kept
+  (`MAX_CHECKLIST`), each said in a note; a line that is not a string or is blank is dropped with a note; fewer
+  than 2 lines left (`MIN_CHECKLIST`) and the checklist is dropped with a note, the item recorded without one ("item
+  N: checklist dropped: a single line is the ask itself", or "…: no line has text"); a value that is not a list is
+  left out with a note. Never a refusal, and the schema has no `minItems`, `maxItems` or `maxLength`. An empty list
+  is kept as `[]` and takes the item's checklist away; no key keeps it. The event's ask and the turn file's entry
+  carry it as kept; the result's row for the item carries `checklist`, the number of lines (`0` for an empty
+  list), rendered " [checklist: N lines]" or " [checklist: none]". The summary stays required and says what the
+  lines are for and what the agent does with the answers; it need not repeat them. The answer is one string,
+  `1. <answer>` per line answered, then any other words (Asks.md 17.3). `ledgr_asks.checklist_of`,
+  `validate(…, checklist=True)`; a block and the extractor never read the key (a block keeps a numbered list in
+  its summary).
 - Every item goes through `ledgr_asks.validate`. Items rejected with a reason (`rejected: [{item,
   reason}]`): not an object, empty text, an unknown level, the same text as an earlier item of the call,
   and anything past 20. The rest is recorded. An empty `items` records and spools nothing (`ok: true`);
@@ -597,6 +611,10 @@ beside a block's; `docs/design/Asks.md` 3.3):
    key left out when none has one). It follows `options`: an event with `options` replaces both (labels alone
    take an item's consequences away), one without keeps both, a model event sets neither, and `snapshot()`
    leaves it out, as the summary.
+5b. **`checklist`** (Asks.md 17). An ask's `checklist` becomes the item's (`store.js` `checklistOf`: the lines
+   cleaned again, 2 to `LIMITS.checklist`, each cut at `LIMITS.checklistLine`). An event that brings one replaces
+   it, an empty list takes it away, one without the key (or with a single line) keeps it; a model event sets none,
+   a parked question never has one, and `snapshot()` leaves it out, as the summary.
 6. **What the server reads back.** `snapshot()` writes each item's verdict (`state`, `counted`, `level`
    when it has one) and `threshold` at the top, and `asks[sid] = {next, closed}` per session that has
    issued an `A` handle (a cold session `next` only).
@@ -620,6 +638,9 @@ tool returned one, and no block. At Stop, `ledgr_extract.extract()`:
   as it is for a block. An entry's `leads_to` goes back beside its labels (each label rebuilt as `{label,
   leads_to}` and read by the same validator, Asks.md 16), so the re-emit carries the consequences exactly when the
   declaration did; without that the writer, which replaces both with `options`, would drop them at every Stop.
+  An entry's `checklist` goes back as it is (validated again with `checklist=True`), so the re-emit carries the key
+  exactly when the declaration did, `[]` included; an entry without one re-emits none and the writer keeps the
+  item's own.
 - The result carries `settle` (the entries it re-emitted); the adapter (`claude_extract.py`) takes the
   key out, spools the `asks` event with the resolved `message_uuid`, then `settle_declared` marks those
   entries `settled: true` under the same lock. A second Stop of the turn (after a `!` reply, which starts
@@ -711,7 +732,7 @@ runtime first probes stdio servers for revision 2026-07-28, and the v1 runtime (
 
 ## Tests
 
-`tests/test_mcp.py` (322 checks, in `tests/run-all.sh`) spawns the server over real stdio with a
+`tests/test_mcp.py` (363 checks, in `tests/run-all.sh`) spawns the server over real stdio with a
 scratch `LEDGR_DATA` and covers the following:
 
 - both handshakes, `tools/list`, the error codes, a batch;
@@ -729,6 +750,11 @@ scratch `LEDGR_DATA` and covers the following:
   notes word for word and in the rendered text; a revision with `repeat_of` with no hint; four asks in one call,
   three in a turn, two calls of two, one of four resolved and an item the setting kept out for `many_asks`; the
   `text` and `summary` descriptions and the sentence in the `declare_asks` description (under 2,048 characters);
+- a checklist as separate lines (`checklist_section`, Asks.md 17): `checklist_of` (none, an empty list, not a
+  list, lines squashed, a line not a string or blank dropped, a single line dropped, the cut at 160 in code points,
+  the first 8), `validate` with and without `checklist`, the schema word for word, the server's notes, rows,
+  rendered tails, event and turn file, `tool_asks` carrying it through (an older entry without one), `snapshot_copy`
+  leaving it out, and a checklist's answer landing whole through `ledgr_landing`;
 - rejected items, and every item rejected;
 - the gate's mark: `resolve_asks` alone makes the turn file with no asks, `open_asks` and
   `parked_questions` mark it too, `tool_declaration` finds it and `extract()` makes no model call; a

@@ -91,6 +91,11 @@
 // has none, the key left out when none has one. It follows `options`: a declaration with options replaces both, one
 // without keeps both; a model event sets neither; snapshot() leaves it out, as it does the summary.
 //
+// An ask's checklist (docs/design/Asks.md 17): a declared ask that holds several related needs carries them as
+// `checklist`, its ordered lines (2 to LIMITS.checklist, one line each, cut at LIMITS.checklistLine; checklistOf).
+// A declaration that brings one replaces it, an empty list takes it away, one that brings none keeps it (as
+// options); a model event sets none; snapshot() leaves it out, as the summary.
+//
 // Asks declared first (2026-12-07, docs/design/Asks.md 3): the agent's declaration (a tool call or a block) is
 // the ledger; the extractor's model only proposes. A model event makes candidates and changes nothing else:
 // `status: "unconfirmed"`, the model's level as `levelHint` (no `level`, no `blocking`, so levelOf and
@@ -314,6 +319,21 @@ export function optionsOf(a) {
     return s.length > LIMITS.leadsTo ? Array.from(s).slice(0, LIMITS.leadsTo).join("").trimEnd() : s;
   });
   return { hasOpts: true, options: pairs.map(([o]) => o), leadsTo: leadsTo.some(Boolean) ? leadsTo : null };
+}
+
+// An asks event item's checklist (Asks.md 17; bin/lib/ledgr_asks.py checklist_of, the tool's declaration and its
+// Stop re-emit). Not a list: none brought (hasList false, the item keeps its own). An empty list: hasList true and
+// checklist null (the item's goes). Else the lines that are strings with text, each squashed to one line and cut at
+// LIMITS.checklistLine code points (as Python counts), the first LIMITS.checklist; fewer than 2 left is none brought
+// (a single line is the ask itself; the server drops it with a note before it gets here).
+export function checklistOf(a) {
+  if (!Array.isArray(a?.checklist)) return { hasList: false, checklist: null };
+  if (!a.checklist.length) return { hasList: true, checklist: null };
+  const lines = a.checklist.filter((s) => typeof s === "string").map((s) => {
+    const t = squash(s);
+    return t.length > LIMITS.checklistLine ? Array.from(t).slice(0, LIMITS.checklistLine).join("").trimEnd() : t;
+  }).filter(Boolean).slice(0, LIMITS.checklist);
+  return lines.length >= 2 ? { hasList: true, checklist: lines } : { hasList: false, checklist: null };
 }
 
 // Pin search folding (capture.js unmark, plus `_` and case): lower case, `*`, backtick and `_`
@@ -786,9 +806,17 @@ export class Store {
       // kept); a new item gets it from `fields` or goes without the key.
       const summary = cleanSummary(a.summary);
       if (summary) fields.summary = summary;
+      // The checklist (Asks.md 17): a declaration's alone; in `fields` when the event brings one, so it replaces the
+      // item's, and none keeps it; an empty list takes it away (take).
+      const { hasList, checklist } = checklistOf(a);
+      if (declared && checklist) fields.checklist = checklist;
       // `fields` lands on a recorded ask through take(): options in the event replace the consequences too, so an
       // item's consequences go when the event's options have none (Asks.md 16); without options both stay.
-      const take = (it) => { Object.assign(it, fields); if (hasOpts && !leadsTo) delete it.leadsTo; };
+      const take = (it) => {
+        Object.assign(it, fields);
+        if (hasOpts && !leadsTo) delete it.leadsTo;
+        if (hasList && !checklist) delete it.checklist;
+      };
       // Quote source: the block's, the model's, or the tool's ("tool_unverified" until the Stop hook
       // has checked the quote against the turn's text).
       const quoteSource = tool ? (a.quote_verified === false ? "tool_unverified" : "tool") : ev.source === "block" ? "block" : "model";
@@ -1426,8 +1454,8 @@ export class Store {
       createdTurn: s.turnSource === "herdr-status" ? s.turn : num(r.createdTurn, anchor.turn), createdAt: num(r.createdAt, at), updatedAt: at, seq: 0,
     };
     // The Request is spread, so the fields only the store sets are never taken from it. A parked question has no
-    // summary (2026-11-23: an agent ask's field alone), nor an option's consequences (Asks.md 16).
-    delete it.askedVia; delete it.pinsAsked; delete it.summary; delete it.leadsTo;
+    // summary (2026-11-23: an agent ask's field alone), nor an option's consequences (Asks.md 16), nor a checklist (17).
+    delete it.askedVia; delete it.pinsAsked; delete it.summary; delete it.leadsTo; delete it.checklist;
     // Its pins (the box in pins mode): the ids that name a pin (open or archived), each once, in the
     // order given, at most LIMITS.pinsPerQuestion; none left drops the field. Each pin records the
     // question in usedIn, with its handle and head, so the pin can say so after the question is gone.
@@ -1752,7 +1780,7 @@ export class Store {
 
   // ledgr-data/snapshot.json, read by the extractor: open, answered and deferred items and the extractor's
   // candidates (OPEN_STATES), plus items dismissed in the last 7 days, lapsed ones among them (so the model can mark a re-raise with repeat_of);
-  // quotes over 200 characters dropped; no draft, no pin ids, no summary, no leadsTo. Pins never reach it (they are not items), nor do a
+  // quotes over 200 characters dropped; no draft, no pin ids, no summary, no leadsTo, no checklist. Pins never reach it (they are not items), nor do a
   // question's pin ids: the extractor and the MCP server see no pin this round.
   // Cold sessions (Phase 2): `cold` names each one's file and the writer's fault (its error, or null), and
   // their items are not here (the readers read the file: bin/lib ledgr_extract.session_items, with this
@@ -1773,6 +1801,7 @@ export class Store {
       delete c.pins;
       delete c.summary;   // an ask's summary (2026-11-23): the extractor and open_asks do not need it (bin/lib snapshot_copy drops it too)
       delete c.leadsTo;   // an option's consequences (Asks.md 16), as the summary
+      delete c.checklist; // an ask's checklist (Asks.md 17), as the summary
       return c;
     });
     const cold = {};
