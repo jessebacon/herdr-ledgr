@@ -268,7 +268,7 @@ try {
   A.equal(M("branch", { id: "br_z", requestId: "rq_gone", name: null, status: "launching" }).handle, "branch of a question", "its question gone");
 
   // ── the row at 280 px (Detail.md 6.1): the state word capped and truncated, the text kept ───────
-  A.deepEqual(LS.ROW, { stateMaxW: 104, textMinW: 48, stateChars: 20 });
+  A.deepEqual(LS.ROW, { stateMaxW: 104, textMinW: 48, stateChars: 20, sheetHowMinW: 150 });
   const words = new Set();
   const addW = (kind, x, c = ctx) => words.add(S(kind, x, c).word);
   for (const status of ["open", "answered", "resolved", "dismissed", "deferred", "unconfirmed"]) {
@@ -288,6 +288,13 @@ try {
   A.ok(/\.flex_1\(\)\.min_w\(ROW\.textMinW\)\.truncate\(\)/.test(lrow), "panel.js listRow: the text keeps ROW.textMinW");
   A.ok(/\.flex_shrink_1\(\)\.min_w\(0\)\.max_w\(ROW\.stateMaxW\)\.truncate\(\)[^\n]*m\.state\.word/.test(lrow), "panel.js listRow: the state word is capped at ROW.stateMaxW and truncates");
   A.ok(!/flex_none\(\)[^\n]*m\.state\.word/.test(lrow), "panel.js listRow: the state word is no longer flex_none");
+  // The turn's sheet line (2026-12-08): on a narrow panel the words beside the button were squeezed into four lines.
+  const psheet = src("panel.js");
+  const sheetRow = (psheet.match(/h_flex\(\)\.id\(`sheet-\$\{turn\}`\)[^\n]*/) ?? [""])[0];
+  const sheetHow = (psheet.match(/^[^\n]*L\.how : "type an answer or pick an option first"[^\n]*$/m) ?? [""])[0];
+  A.ok(/\.flex_wrap\(\)/.test(sheetRow), "panel.js sheet line: the row wraps");
+  A.ok(/\.flex_1\(\)\.min_w\(t\.ts\(ROW\.sheetHowMinW\)\)/.test(sheetHow) && !/min_w\(0\)/.test(sheetHow), "panel.js sheet line: the words keep ROW.sheetHowMinW, scaled with the text, or go under the button");
+  A.ok(LS.ROW.sheetHowMinW >= 120 && LS.ROW.sheetHowMinW <= 200, `ROW.sheetHowMinW (${LS.ROW.sheetHowMinW}) holds a line of four or five words and still fits beside a short button`);
 
   // ── entryKey ─────────────────────────────────────────────────────────────
   A.equal(LS.entryKey("ask", "rq_1"), "item:rq_1"); A.equal(LS.entryKey("question", "rq_1"), "item:rq_1"); A.equal(LS.entryKey("item", "rq_1"), "item:rq_1");

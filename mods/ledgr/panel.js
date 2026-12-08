@@ -1767,11 +1767,12 @@ export class Panel extends Reader {
         if (real(g).some((it) => !isClosed(it)) || real(sug).some((it) => this.answerOf(it))) {
           const n = real([...g, ...sug]).filter((it) => it.status === "open" && this.answerOf(it)).length;
           const sheet = (cx) => { if (n > 0) this.copyAnswers(s, turn, cx); };
-          put(h_flex().id(`sheet-${turn}`).flex_none().pl(6 + IND).pr(6).py(3).gap(8).items_center().rounded(5)
+          // The row wraps: the words keep ROW.sheetHowMinW beside the button or go under it (listing.js ROW).
+          put(h_flex().id(`sheet-${turn}`).flex_none().flex_wrap().pl(6 + IND).pr(6).py(3).gap(8).items_center().rounded(5)
             .when(this.isCur(`sheet:${turn}`), (el) => el.bg(t.selected))
             .child(this.btn(t, `copy-${turn}`, L.sheet(n, s.terminal), (_e, cx) => sheet(cx),
               { primary: n > 0, disabled: n === 0, tip: n ? `The answer sheet for turn ${turn}: ${this.pasteOn() ? `pasted into the prompt in ${P(s.terminal, "the pane")} once it has the focus; never sent` : `clipboard + focus ${P(s.terminal, "the pane")}`}` : "Type an answer or pick an option on an ask first" }))
-            .child(div().flex_1().min_w(0).text_size(t.ts(10.5)).text_color(t.dim).child(n ? L.how : "type an answer or pick an option first")), `sheet:${turn}`, sheet);
+            .child(div().flex_1().min_w(t.ts(ROW.sheetHowMinW)).text_size(t.ts(10.5)).text_color(t.dim).child(n ? L.how : "type an answer or pick an option first")), `sheet:${turn}`, sheet);
         }
         if (sug.length) this.suggestions(out, t, st, s, turn, sug);
       }
