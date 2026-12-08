@@ -954,7 +954,10 @@ export class Panel extends Reader {
     const st = this.viewStore();
     this.closeDetail();
     const sel = kind === "pin" && this.pinSel.has(id) ? this.selPins(st).map((p) => p.id) : [];
-    this.detailId = openOverlay(detailSpec({ session: sid, kind, id, open: o.open ?? null, sel, opener: this.panelId, demo: this.demo, archived: o.archived ?? null }));
+    // item and scale: an ask's dialog is sized in px from the ask itself (detailing.js askSize, 2026-12-08); an archived
+    // record is not in the store, so it opens at the default size.
+    this.detailId = openOverlay(detailSpec({ session: sid, kind, id, open: o.open ?? null, sel, opener: this.panelId, demo: this.demo, archived: o.archived ?? null,
+      item: kind === "ask" ? st.item(id) ?? null : null, scale: textScaleOf(this.cfg) }));
     this.cursor = entryKey(kind, id);
     this.reveal(this.cursor);
     this.flash = "";

@@ -656,7 +656,7 @@ try {
   for (const name of ["post", "act", "typeDraft", "reload", "overlayLocal", "watchStore", "stageAnswers", "copyAnswers", "copyAnswer", "loadPassage", "pinAct"]) {
     A.ok(!new RegExp(`^  ${name}\\(`, "m").test(psrc), `panel.js does not define ${name} again`);
   }
-  A.ok(/openOverlay\(detailSpec\(\{ session: sid, kind, id, open: o\.open \?\? null, sel, opener: this\.panelId, demo: this\.demo, archived: o\.archived \?\? null \}\)\)/.test(psrc), "openDetail opens detailSpec with the props of 5.2 (and an archived row's file)");
+  A.ok(/openOverlay\(detailSpec\(\{ session: sid, kind, id, open: o\.open \?\? null, sel, opener: this\.panelId, demo: this\.demo, archived: o\.archived \?\? null,\s+item: kind === \"ask\" \? st\.item\(id\) \?\? null : null, scale: textScaleOf\(this\.cfg\) \}\)\)/.test(psrc), "openDetail opens detailSpec with the props of 5.2 (and an archived row's file)");
   // The archive (retention, 2026-11-19): reader.js reads it with this copy's own reads, never the writer's; CLOSED ends with its line.
   const la = (rsrc.match(/^  async loadArchive\(sessionId\) \{[\s\S]*?^  \}$/m) ?? [""])[0];
   A.ok(la.includes("archiveRecords(") && la.includes("namesIn(own, ARCHIVE_ITEMS)") && la.includes("namesIn(root, ARCHIVE_LEGACY)") && /fs\.readFile\(path, "utf8"\)/.test(la),
