@@ -232,6 +232,27 @@ call, not a turn.
   two sentences what a summary holds, `do_next` is "Call declare_asks again with a summary on every
   item."), and a text rendered from them that names the items and says when an earlier call of the turn
   stands ("ledgr recorded nothing (earlier items of this turn stand): …").
+- `text` and `summary` in plain words (2026-12-07, `docs/design/Asks.md` 14): `text` is one line, what the user
+  must do or decide, in plain words; the thing is named by what it is, an id of the agent's own goes after the
+  name in brackets, and its first 50 characters carry the request. The `summary` begins with the request itself
+  (its schema description now starts "Begin with the request itself."). The two instruction files say the same
+  in one paragraph.
+- `text_hints` (Asks.md 14.2): a nudge on an accepted item's row in `items`, never a refusal. The item is recorded
+  exactly as before, with the same event, handles and `ok`; the key is present only when there is a hint, and one
+  note per hint is added to `notes`, ending "Revise with repeat_of set to <handle>" once the handle is known. The
+  hints are in the result alone: not in the spooled event, the turn file or the store. An item the user's setting
+  kept out (`below_setting`) gets none. In this order: `leads_with_id` (an id-like word among the text's first five
+  words: `WP-0102`, `#12`, `PR 12`, a commit hash; an id in brackets after a plain name is not judged),
+  `ends_with_colon` (the text ends with a colon, so its point is elsewhere) and `summary_leads_with_label` (the
+  summary opens with a bold label, a heading, or an id-like word among its first five words). A lower-case id
+  (`wp-0102`) is not caught. `ledgr_mcp.py` `text_hints`, `lead_id`, `ID_LIKE`, `HINT_WORDS`.
+- `turn_hints` (Asks.md 15, 2026-12-07): when the turn's open declared asks after the call number more than
+  `MANY_ASKS` (3), the result carries `turn_hints: ["many_asks"]` (the key present only then) and one note after the
+  items' own: "This turn holds N open asks. Where several belong to one decision, one job or one release, make
+  them one ask with a numbered checklist in its summary: revise one with repeat_of and withdraw the others with
+  resolve_asks." `N` counts every call of the turn; a closed or withdrawn ask and an item the setting kept out do
+  not count. Also a nudge: nothing is refused and ledgr merges nothing itself. The summary's limit stays 1,000
+  characters, so a long checklist is terse or split.
 - Every item goes through `ledgr_asks.validate`. Items rejected with a reason (`rejected: [{item,
   reason}]`): not an object, empty text, an unknown level, the same text as an earlier item of the call,
   and anything past 20. The rest is recorded. An empty `items` records and spools nothing (`ok: true`);
@@ -526,6 +547,7 @@ says beyond the rows has a field:
 | `explain` | why a call was refused |
 | `effect`, `closed`, `suggestion`, `repeat_result` | what each row's bracketed tail says |
 | `below_setting`, `setting` | on every `declare_asks` result (2026-12-07): the items the user's setting kept out, and `{threshold, below}` |
+| `text_hints`, `turn_hints` | `declare_asks` only, present only when there is one (2026-12-07, `declare_asks` above): a code list on an item's row, and on the result |
 
 Kept for older callers: `handles`, `repeats`, `rejected`, `notes`, `pointer`, `handoff`, `writer`,
 `writer_status`, `call`, `event_id`, `replaces_turn` (always false), `items[].suggestion`; `resolved`,
@@ -620,10 +642,10 @@ also say to act on every warning a result carries. The `declare_asks` descriptio
 call adds and to end with the pointer line only when the call returns one; the `repeat_of` property
 names what it does to an open, an unconfirmed and a closed ask; the `resolve_asks` description names
 its results and that it withdraws a declared item or closes an unconfirmed one; the `open_asks`
-description names the states, who recorded each ask, the unconfirmed ones and the closed. Sizes: the `ledgr` wording 687 words, `both` 625 (`wc -w`; 596 and 534 before); the server's
+description names the states, who recorded each ask, the unconfirmed ones and the closed. Sizes: the `ledgr` wording 828 words, `both` 766 (`wc -w`; 757 and 695 before the checklist rule, 687 and 625 before the plain-words rule, 596 and 534 before 2026-12-07); the server's
 instructions 2,362 characters (443 words), inside the 4,096 Claude Code keeps and over the 2,048 it kept
 before v2.1.296, where its last sentences would be cut (`test_mcp.py` holds it under 4,096); the
-`declare_asks` description 1,268 characters, `resolve_asks` 572, `open_asks` 397. A running session gets
+`declare_asks` description 1,378 characters (1,268 before the checklist sentence), `resolve_asks` 572, `open_asks` 397. A running session gets
 the new wording at its next SessionStart (a new session, `/clear`, resume or compact), and the server's
 texts after `/mcp` or a resume; the hooks print a wording again only when the mode changes.
 
@@ -670,7 +692,7 @@ runtime first probes stdio servers for revision 2026-07-28, and the v1 runtime (
 
 ## Tests
 
-`tests/test_mcp.py` (299 checks, in `tests/run-all.sh`) spawns the server over real stdio with a
+`tests/test_mcp.py` (322 checks, in `tests/run-all.sh`) spawns the server over real stdio with a
 scratch `LEDGR_DATA` and covers the following:
 
 - both handshakes, `tools/list`, the error codes, a batch;
@@ -683,6 +705,11 @@ scratch `LEDGR_DATA` and covers the following:
   carrying both through unchanged, and none from an older declaration; an off space answering off
   before asking for one; `snapshot_copy` leaving it out. The test client adds a summary to every other
   section's items (`Client.call`, unless `raw`);
+- plain words (`plain_words_section`) and the checklist (`many_asks_section`): each id form and the hint a text or
+  summary gets, none for a plain one, an id in brackets after the name, a handle, a version or a lower-case id; the
+  notes word for word and in the rendered text; a revision with `repeat_of` with no hint; four asks in one call,
+  three in a turn, two calls of two, one of four resolved and an item the setting kept out for `many_asks`; the
+  `text` and `summary` descriptions and the sentence in the `declare_asks` description (under 2,048 characters);
 - rejected items, and every item rejected;
 - the gate's mark: `resolve_asks` alone makes the turn file with no asks, `open_asks` and
   `parked_questions` mark it too, `tool_declaration` finds it and `extract()` makes no model call; a

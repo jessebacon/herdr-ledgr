@@ -35,8 +35,8 @@ beside it).
     a small dim "pane t21", a chevron) that opens the session list; the hold control (a faint "hold"
     while the panel follows focus, an accent pill "held" when it stays on one session); "turn N", in
     working with "· working" while the agent works; an "off" pill where ledgr is off; a dim "older"
-    pill on a cold session; a "demo" pill in the demo; at the right a 13 px dim gear for the settings
-    dialog.
+    pill on a cold session; a "demo · leave" pill in the demo (a click leaves it); at the right a
+    13 px dim gear for the settings dialog.
   - Session list: first a switch for the focused pane's space ("ledgr off in this space", or
     "ledgr on in this space" in accent, the space's name small and dim beside it); then live
     sessions grouped by agent and profile, each group headed by how its asks arrive ("declares asks"
@@ -161,6 +161,9 @@ beside it).
   status (what is done, pending or uncommitted), and not what it waits on from its own subagents,
   tools or builds, even when it writes "I need"; the quote is the one or two sentences that make the
   ask. Each ask carries a summary: exactly what you are to do, readable without the reply.
+  Its text and summary are in the user's words with the request first, an id of the agent's own
+  only after a name, in brackets; related needs are one ask per decision, with a numbered checklist
+  in its summary.
   Extracted only as a guess: a turn with no ledgr tool call and no block goes to the provider
   (Claude Haiku by default), and what it finds is unconfirmed, never counted, until the agent
   declares it, you promote it, or the next turn ends; the next prompt names them to the agent. The
@@ -524,7 +527,7 @@ adding it):
 
 - **Claude Code hooks** in each Claude settings file the person chooses (the entries above). Outside
   a Herdr terminal (`HC_TERMINAL_ID` unset) they do nothing. Their only output into the model's
-  context is the instruction (about 687 words for `ledgr`, 625 for `both`, none for `prose`), a
+  context is the instruction (about 828 words for `ledgr`, 766 for `both`, none for `prose`), a
   note naming unconfirmed asks (95 words and a line an ask, at most 8), and, with
   `extract.belowThreshold` drop at threshold `blocking`, 32 words saying only blocking items are kept,
   at the moments listed under The hooks; in an off space the three-line off text, once.
@@ -669,7 +672,8 @@ What tripped the build up:
   and, narrow, in one; Esc leaves the cursor on that row. `ledgr.demo-settings` shows two sample
   spaces and a stale id, and saves nothing. After `ledgr.archived`, CLOSED ends with "archived (3) ·
   hide" and three dim rows; Enter on Ask 17 opens it read-only with the newer file's line, and
-  Reopen restores it in the demo.
+  Reopen restores it in the demo. The demo is left by the header's "demo · leave" or by running
+  `ledgr.demo` once more; a click on the pill leaves it and shows your own sessions again.
 - With a store over 1 MiB, the first start after the install writes `store.pre-retention-<ms>.json`,
   files under `ledgr-data/archive/<sid>/` (none over 512 KiB) and a store under the cap; `writer.log`
   says what the run took, and the next save is one `writeTextFile`.
