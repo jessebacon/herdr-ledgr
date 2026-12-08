@@ -1944,3 +1944,116 @@ frame through there).
 Not verified: anything drawn. Whether `scroll_to_item(0)` leaves the body's 12 px top padding above the view (the
 typings say "the smallest scroll needed"); whether the rail's reveal lands where it should in a long rail; how the TEXT
 section's reappearance one draw after the title's measure looks; the sizes against what Herdr lays out.
+
+## 25. The ask's body (2026-12-08, chartr P-0006; branch `p-0006-ask-body`)
+
+Inside the frame of 23 and 24, an ask's body with no section label: the explanation, the quote line that opens the
+whole reply, the body `bodyOf` names, the answer field that grows with its text (the spec as built: `Detail.md` 10).
+Built against the brief `chartr/B-01/P-0006/brief.md`; nothing of it is seen drawn.
+
+### 25.1 Where it lives
+
+- `detail.js`: `askParts` (the body, in order; `render` draws it for an ask instead of `leftParts` plus the message),
+  `replyHead` (the reply's controls), `toggleReply` and `replyOpen`, `toggleWhole` (`detail:whole`, `whole:<h>`),
+  `resumeLines` (out of `itemParts`, shared), `BODIES` (`bodyOf`'s two bodies), `answerSection` (the field: the one
+  caller of `attachRow`), `makeAnswer` (the placeholder and `set_auto_grow` from `fieldRows`). `messageParts` has an
+  ask's branch (no title, `replyHead` first). `itemParts` draws questions only now (its ask path is `askParts`).
+  Removed with the old box: `noteFit`, `fitAnswer`, `frameFor`, `fitOf`, `isFramed`, `twoCol`, `frameH`, `fit`,
+  `rowsTold`, `FIT_KEEP`, the `on_size_change` of both `dt-left`s; `noteWidth` notes the width alone.
+- `views.js`: `answerBox` (the field's frame: the note icon, the textarea, `o.attach`, Paste answer as an icon; `o.chips`
+  under it), `attachRow` (returns `{chips, attach}`: the chips row only when an image is attached, the attach control an
+  icon), `quoteLine` (new), `iconButton` (`o.size`, `o.on`).
+- `detailing.js`: `ANSWER_FIELD`, `fieldRows`; `FRAME` and `askSize` for this body; `ANSWER_BOX`, `answerRowPx`,
+  `answerMinFrame`, `answerFrame`, `answerRows` removed. It still imports nothing.
+- `words.js`, right after the frame's words: `BODY_WORDS`, `fieldTip`, `attachTip`.
+- `body-choice.js` (`choiceBody`) and `body-checklist.js` (`checklistBody`), new, not engine files; each imports
+  `listing.js` and `views.js`, and only `detail.js` imports them.
+
+### 25.2 UI methods
+
+None the mod did not already call. `set_auto_grow` (`gpui-kit.d.ts` 21551, `set_auto_grow(min_rows: number, max_rows:
+number): void;`) was already the Conclude editor's; `herdr-app check` ran it on the answer field (a probe that called a
+method no textarea has right after it failed the check, and one without the `try` around it passed). `iconButton`'s
+new `o.on` uses `bg` and `text_color`, as before.
+
+### 25.3 Decisions (the brief left them open, or the code made them)
+
+- The quote line's text is plain text cut by `truncate`, not a markdown TextView (one line with an ellipsis needs a
+  plain element: 22.4); its links open in the reply's marked passage, and its tooltip is the quote whole.
+- The reply opens in place under the quote line (a disclosure), before the body and the field, with its passage
+  brought into view once per open; it closes on every move. The alternative, under the field, keeps the field in
+  place but puts the reply after the answer it explains.
+- The reply's controls are words (chips: around, whole, Go to anchor, three Copy actions), because no icon exists for
+  them and the icon set is not this piece's to grow; they are drawn only while the reply is open. The Copy of the
+  explanation (WHAT TO DO's Copy before) is among them, so no Copy the body had is lost.
+- No label on any part of an ask's body, beyond the four the brief names: RESULT, QUESTIONS ABOUT IT, UNCONFIRMED and
+  ARCHIVED went too (and the "archived" badge), because the brief's done-when is "no section label on the surface" and
+  an open ask can carry a result (raised again, deferred) and questions; their own words say what they are. A
+  question's sections keep their labels.
+- The foot line ("Ask 15 · declared by the agent · blocking · turn 17 · #hash") is gone from an ask's body: the tile's
+  tooltip says all of it but the passage's hash, which is on no surface now. A question keeps its foot line.
+- Paste answer stays (a per-ask paste is not in the brief's "gone" list), as an icon in the field, off until there is an
+  answer, so the field keeps its width as the person types.
+- The attach control is the Paste image control moved into the field (the clipboard's image): `attachRow` builds it,
+  so `pasteImage(` stays where rule 16 pins it. Its tooltip says what the hint said about images.
+- The old hint's words went to the field icon's tooltip (`fieldTip`: what the field is, ⌘Enter and Enter, that only the
+  paste reaches the agent and that Done only records), and its image clause to the attach control's (`attachTip`).
+- A checklist with choices too (a confirm's Yes and No, or options of its own): the checklist body draws today's chips
+  after its lines, so the stub loses no way to answer the dialog had; the next piece decides what such an ask shows.
+- A free ask's field starts at three rows (the brief); when `bodyOf` changes while the dialog is open (a store reload
+  that adds options), the field keeps the rows it was made with until the next move.
+- `askSize` counts the field at the rows its draft already takes (up to eight) and not the reply; with this shorter body
+  most asks open at the floor, 430 px.
+
+### 25.4 Tests
+
+`bash tests/test-detail.sh`: list 749, detail 2353 (was 2242), settings 964 (was 958: its per-file text-size checks
+cover the two new files), links 476, clip 38, body-choice 29 (new), body-checklist 39 (new), 0 failures.
+`python3 -I -B tests/test_no_keystrokes.py`: 1220 checks (was 1200: its per-file rules scan the two new files; no rule
+changed). `herdr-app check` of the mod from the worktree passes, and so do twelve scratch copies (outside the repo and
+Herdr's home) whose main view is the dialog on a demo ask: A6 (free), A15 (a choice; and with a checklist of three
+lines), A13 (a candidate), the archived A16 and A9 (a confirm's Yes and No), each with its reply closed and open, A15's
+whole too; a method no element has, placed in `askParts`, fails that check, so it builds the body.
+
+New checks: the quote line (its text, tooltip, icons, the chevron's words and pressed state, opening and closing, the
+passage brought into view once per open, closed on a move); the body's order for a choice, a checklist, a free ask, a
+closed ask; no label on it (A15, A7, A9, A5, A13, A14, and per case); the explanation (markdown, linked, selectable,
+muted); the checklist's lines numbered; the field (its icons, its tooltip words, no height of its own, raised, the
+attach control and Paste answer in it, Paste answer off until an answer); the reply's controls and each Copy, Go to
+anchor in it and not on an archived record; `detail:whole` and `open: "whole"` opening the reply; `fieldRows`,
+`ANSWER_FIELD` and `askSize`'s rows; the two bodies' own files.
+
+Checks changed or removed, each because this piece moves what it pinned:
+- `askSize`: "a longer summary", "more checklist lines", "a second row of choices", "the title", "closed or candidate",
+  "archived", "the text scale" now on an ask with an explanation of eleven lines (a bare ask now opens at the floor, so
+  no part showed); "a yes or no (its two chips): taller than a free one" removed (a free ask's three-row field is as
+  tall as a confirm's chips and one-row field); new ones pin the field's rows.
+- The demo cases' words: A15's "OPTIONS", "ANSWER" and "THE MESSAGE · turn 17", A7's "RESULT", A5's "QUESTIONS ABOUT IT"
+  and A13's "UNCONFIRMED" became checks that no label is drawn (A5 shows its question's text, A13 its words).
+- "A15: its passage is the marked block" and "nothing scrolled": the passage is checked once the reply is opened.
+- The answer box: "no auto-grow" and "eight rows at first" became auto-grow from one row to eight and the placeholder;
+  "its hint names ⌘Enter and Enter" moved to the field icon's tooltip.
+- The ask's body block (WHAT TO DO, OPTIONS, the groups above and below, QUOTE and the foot below the box, the frame at
+  190 px and 292 at 1.6, the textarea's height, Paste answer and the hint in the row under the box, the measures and
+  their 32-item cache, the pure `answerFrame`/`answerMinFrame`/`answerRows` checks): rewritten for the new body; the
+  fitting checks removed with the code.
+- A9's "above: OPTIONS" and "the section's title", "a provide with options: OPTIONS too", "a decide with none: no
+  OPTIONS": the choice body's element instead of the section.
+- The image: "the row under the box: Paste image, no chip yet" and "the hint" became: no row until an image is attached,
+  the attach control in the field, the image clause in its tooltip. Every route's checks pass unchanged.
+- Every action of today's ask dialog: the Copy chips, around and whole are checked in the reply once it is opened, with
+  Go to anchor there.
+- The title cut (fix 3): TEXT is the body's first part (`dt-left`'s, no `dt-above`), with no label and no Copy.
+- The candidate: "UNCONFIRMED is the first section ... then its Yes and No", "no ANSWER section ... no measured
+  groups", "where the box would be" (it was before `foot-`), "the foot line names no level", "then ANSWER, no
+  UNCONFIRMED"; the lapsed one's "RESULT" filter and "no level in the foot": the new ids, no foot line.
+- Links: the demo and the live message are read once the reply is opened; `dt-quote-<id>` (now plain text) is replaced
+  by `dt-summary-<id>` among the TextViews that take link clicks.
+- The archive: "marked ARCHIVED" is the label for a question and the archive file's words for an ask; the summary is
+  `dt-summary-<id>`; the message's link is read with the reply opened (and no Go to anchor there).
+
+### 25.5 Not verified
+
+Nothing is seen drawn: the field's one row beside its 30 px icon slots, `set_auto_grow` growing it live as lines are
+added, the quote line's cut at each text scale, the reply opening in place and its passage brought into view, the
+tooltips over a dialog. `tests/run-all.sh` was not run (the lead runs it after the merge).
