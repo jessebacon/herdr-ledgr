@@ -4,7 +4,19 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The dialog and the sidebar: a UX proposal, design only (2026-12-08)
+### The turn's paste line no longer squeezes its words (2026-12-08)
+
+- The owner's screenshot of the installed panel: beside "Paste 0 answers into pane t26" the words "type an answer or
+  pick an option first" stood in a column about 65 px wide, four lines of two words, pushed to the row's right edge. The
+  cause: the button keeps its own width and the words took what was left of one row (`flex_1().min_w(0)`), which in a
+  340 px panel is next to nothing.
+- The row now wraps (`panel.js`, the `sheet-<turn>` row) and the words keep `ROW.sheetHowMinW` (150 px at text scale 1,
+  `listing.js`): where the button leaves them less they go under it at the row's full width, and beside a short button
+  or in a wide panel they stay where they were. Only methods the panel already used (`flex_wrap`, `min_w`).
+- `test_list.mjs` 712 checks (709): the row wraps, the words keep the constant scaled with the text, the constant's
+  range. The offline suite and `herdr-app check` pass. Not seen drawn before the install that follows this commit.
+
+### 52af139: the dialog and the sidebar, a UX proposal, design only
 
 - No code, test or fixture changed. The owner, asked to look at the installed build, answered "This is looking good."
   and asked for a UX evaluation of the detail dialog and the sidebar; his `/design` command (the model cannot start it)

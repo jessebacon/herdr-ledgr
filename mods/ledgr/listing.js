@@ -20,7 +20,10 @@ const BR_SPIN = new Set(["working", "launching", "launched", "starting"]);
 // The row at the panel's 280 px minimum (Detail.md 6.1): the state word is capped at stateMaxW and
 // truncates; the text's first line keeps at least textMinW. stateChars: the longest word stateOf gives
 // for a known status (bin/tests/test_list.mjs holds every word to it).
-export const ROW = { stateMaxW: 104, textMinW: 48, stateChars: 20 };
+// sheetHowMinW (2026-12-08): the least width, at text scale 1, the words beside a turn's Paste answers button keep.
+// The row wraps, so where the button leaves them less they go under it at the row's full width; before, they
+// were squeezed into what was left (about 65 px in a 340 px panel, four lines of two words).
+export const ROW = { stateMaxW: 104, textMinW: 48, stateChars: 20, sheetHowMinW: 150 };
 
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
