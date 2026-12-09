@@ -297,11 +297,11 @@ export const draftJoin = (it, head, rest) => splitterOf(it).join(it, String(head
 // taller of its line's text (rowLine a line) and its field beside it (since 2026-12-09, Detail.md 17, as in 14; in 16
 // the field was under the line): rowField at one row (its padding and line), and for an ask that takes an answer
 // rowFieldRow each row more of the answer it holds, up to CHECK_FIELD.maxRows. How many characters a line or a field's
-// row holds comes from the share of the row each has (checkChars): the row is the body's width beside the rail less
-// rowSides (the body's padding, the box's line, the row's padding), the field CHECK_FIELD.share of it and at least
-// CHECK_FIELD.minWidth, the line what is left less rowMark (the mark and the two gaps), a field's row its width less
-// rowFieldPad (its line and padding), at rowCharPx a character of 14 px text times the text scale; chips, a row of
-// option chips (chipsPerRow to a row; a checklist's, after its rows); a
+// row holds comes from the share of the row each has (checkChars): the row is the ask's width (askWidth: the rail open
+// or shut, Detail.md 18) less rowSides (the body's padding, the box's line, the row's padding), the field
+// CHECK_FIELD.share of it and at least CHECK_FIELD.minWidth, the line what is left less rowMark (the mark and the two
+// gaps), a field's row its width less rowFieldPad (its line and padding), at rowCharPx a character of 14 px text times
+// the text scale; chips, a row of option chips (chipsPerRow to a row; a checklist's, after its rows); a
 // choice's cards (Detail.md 13), two to a row (cardsPerRow) cardsGap apart: a card's padding and border, both sides
 // told (cardPad), its label's lines (cardLabel a line, beside the star and the tick), then, when it has a
 // consequence, the gap under the label (cardGap) and the consequence's lines (cardLine a line), a row as tall as its
@@ -326,7 +326,8 @@ export const askWidth = (shut = false) => FRAME.width - (shut === true ? 0 : FRA
 // the code that draws it); px is what one of its characters takes on average at text scale 1, each calibrated so that
 // the old ask's 612 px give the old counts (the title 52, with the header's 124 px as they were before the rail's toggle
 // joined it; the explanation 76; the answer field 70; a card's label 24 and its consequence 36). The text scale is not
-// counted here, as it was not before. A checklist's rows keep their own counts in FRAME (rowChars, rowFieldChars).
+// counted here, as it was not before. A checklist's rows are measured from the same width by checkChars (below), which
+// counts the text scale.
 export const MEASURE = Object.freeze({
   // The title (detail.js askHead): the header's padding (24 + 24); the rail's toggle (24), the tile (28) and close (24),
   // each with the 12 px gap beside it. 18 px, semibold.
@@ -355,11 +356,13 @@ export function lineChars(width = askWidth()) {
 const linesOf = (text, per) => (String(text ?? "").trim() ? String(text).trim().split(/\r?\n/).reduce((n, l) => n + Math.max(1, Math.ceil(l.trim().length / per)), 0) : 0);
 
 // A checklist row's line and its field side by side (2026-12-09, Detail.md 17): the characters of 14 px text at text
-// scale s that a line holds beside the mark and the field, and that one row of the field holds; from FRAME's width and
-// rail, so it follows the dialog's width (at 860 and 248: the field its least, 220 px; the line 262 px, 36 characters;
-// a field's row 198 px, 27). {line, field}, each at least 1.
-export function checkChars(s = 1) {
-  const F = FRAME, per = F.rowCharPx * (Number(s) > 0 ? Number(s) : 1), row = F.width - F.rail - F.rowSides;
+// scale s that a line holds beside the mark and the field, and that one row of the field holds, in an ask `width` px
+// wide (askWidth: since Detail.md 18 the rail can be shut, so the caller gives the width the rows will have; the open
+// rail's when none is given), so it follows the dialog's width and the rail's state (at the board's 612 px, 860 less
+// 248: the field its least, 220 px; the line 262 px, 36 characters; a field's row 198 px, 27; at 692 px, 940 less the
+// open rail: 43 and 31; at 940 px, the rail shut: 64 and 44). {line, field}, each at least 1.
+export function checkChars(s = 1, width = askWidth()) {
+  const F = FRAME, per = F.rowCharPx * (Number(s) > 0 ? Number(s) : 1), row = (Number(width) > 0 ? Number(width) : askWidth()) - F.rowSides;
   const field = Math.max(CHECK_FIELD.minWidth, CHECK_FIELD.share * row);
   return { line: Math.max(1, Math.round((row - field - F.rowMark) / per)), field: Math.max(1, Math.round((field - F.rowFieldPad) / per)) };
 }
@@ -384,10 +387,10 @@ function cardsHeight(it, s, C = lineChars()) {
 // most, for an ask that takes an answer, else what says why not), and the footer; every text height at the text
 // scale. Between FRAME.floor and FRAME.ceil: a taller body scrolls (the whole reply, opened from the quote line, is not
 // counted). No ask: the guess. shut (2026-12-09, Detail.md 18): the rail shut, so the ask has the dialog's whole width
-// and its lines hold more (lineChars of askWidth(shut)); by default the rail is open, the narrower ask and so the taller
-// estimate. The width is the dialog's either way.
+// and its lines hold more (lineChars of askWidth(shut), and a checklist's rows checkChars of the same width); by default
+// the rail is open, the narrower ask and so the taller estimate. The width is the dialog's either way.
 export function askSize(it, { scale = 1, shut = false } = {}) {
-  const F = FRAME, s = Number(scale) > 0 ? Number(scale) : 1, C = lineChars(askWidth(shut === true));
+  const F = FRAME, s = Number(scale) > 0 ? Number(scale) : 1, W = askWidth(shut === true), C = lineChars(W);
   if (!isAsk(it)) return { width: F.width, height: F.guess };
   const px = (n) => n * s;
   const title = Math.min(2, Math.max(1, Math.ceil(squashed(it.text).length / C.title)));
@@ -397,12 +400,12 @@ export function askSize(it, { scale = 1, shut = false } = {}) {
   parts.push(px(F.quote));
   const takes = !it.archiveFile && (it.status === "open" || it.status === "answered" || it.status === "deferred" || it.status == null);
   // A checklist's rows (Detail.md 14; since 2026-12-09, 17): each the taller of its line's text (at the characters its
-  // share of the row holds, checkChars; CHECK_FIELD.inset lower when the field takes typing) and its field beside it,
-  // one row high, or for an ask that takes an answer as many rows as the answer it holds takes, up to
-  // CHECK_FIELD.maxRows (a field that takes no typing shows its answer on one line).
+  // share of the row holds at the ask's width W, checkChars; CHECK_FIELD.inset lower when the field takes typing) and
+  // its field beside it, one row high, or for an ask that takes an answer as many rows as the answer it holds takes, up
+  // to CHECK_FIELD.maxRows (a field that takes no typing shows its answer on one line).
   const rows = checkList(it);
   if (rows.length) {
-    const answers = checklistValues(it, draftParts(it, typeof it.draft === "string" ? it.draft : "").head), per = checkChars(s);
+    const answers = checklistValues(it, draftParts(it, typeof it.draft === "string" ? it.draft : "").head), per = checkChars(s, W);
     const fieldOf = (i) => (takes ? Math.min(CHECK_FIELD.maxRows, Math.max(CHECK_FIELD.minRows, linesOf(answers[i], per.field))) : CHECK_FIELD.minRows);
     const lineOf = (l) => (takes ? CHECK_FIELD.inset : 0) + px(F.rowLine) * Math.max(1, linesOf(l, per.line));
     parts.push(F.rowBox + F.rowSep * (rows.length - 1) + rows.reduce((h, l, i) => h + F.rowPad
