@@ -11,6 +11,32 @@ archived and deleted and the session forgotten afterwards through the panel's ow
 (History: until 2026-11-06 the shot was the demo mode's fixtures; on 2026-11-06 the block path; on
 2026-11-07 the tool path with expanded rows; on 2026-11-10 the list and the dialog.)
 
+## The 2026-12-09 take (the ask's new dialog and the list's new rows)
+
+Both images were retaken on 2026-12-09, after the dialog and the list were rebuilt (`docs/design/Detail.md` 9 to 15).
+What differs from the sections below, which still describe the staging as it was written for the older look:
+
+- **The frames.** The list: PINS with one pin; ASKED OF YOU, `turn 1 · 3 asks`: the two blocking asks as cards (Ask 1
+  as the cursor's, so it shows Done as an icon; Ask 2 with its tick, an option being picked), the needed ask as one
+  line, then the bar and `Paste 1`. The threshold was `needed` (the maintainer's since 2026-12-07), so nothing is
+  folded and no quiet line shows. The dialog, open on Ask 2: the rail with the turn's three asks and `Paste 1`, the
+  tile and the title, the explanation, the quote line, two cards with what each leads to (the agent declared the
+  consequences itself; the recommended one starred, the picked one ticked), the answer field, the footer's icons.
+- **The commands.** As below, without `ledgr.below-threshold` (there is no such fold at that threshold). After
+  `ledgr.pin`, give the writer a moment before `ledgr.pin-note:P1:…` (the first note, sent at once, was lost) and
+  read the pick back before the shot. The pinned sentence must be one of that run's own reply.
+- **The window.** Do not resize it. The maintainer keeps it smaller on purpose, so that what the image shows is
+  larger and clearer ("I intentionally wanted the window smaller so that the image was clearer"); the 1787 x 1344 of
+  the older takes is history. (The System Events call that sets the size also found no window that day.) The frames
+  were taken at the window's own size, 1471 x 1123 at zoom 1.1, and cropped to 1212 x 1041 at offset 48 down and 259
+  across: the pane's left border was found at x 267 by reading one row of the shot's pixels (the sidebar's edge at
+  257, nine pixels of window between), not by looking at the sidebar. The dialog is centred on the whole window, so
+  in the crop it sits to the left.
+- **The folder** `/private/tmp/claude-501/tally` did not exist and was made; Claude Code did not stop at a trust
+  prompt for it. The session printed its plan's name in its banner beside the model.
+- **The undo.** As below. The space closed with its last terminal. Herdr's own list of recent spaces keeps the entry
+  ("ledgr preview", the scratch folder); nothing of ledgr's is left.
+
 ## The state
 
 - The pane: the prompt, a plan in prose that keeps no list for you, Claude Code's folded tool call

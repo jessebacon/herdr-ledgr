@@ -4,7 +4,25 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Published (2026-12-09)
+### The preview images retaken (2026-12-09)
+
+- No code changed. `preview.png` (the gallery's image) and `docs/preview-list.png` now show the ask's dialog and the
+  list as rebuilt: the dialog open on a decision, with the rail of the turn's three asks, the cards and what each leads
+  to, the answer field and the footer's icons; the list with two blocking asks as cards, one line for the third, the
+  tick, the bar and Paste 1. Staged by `docs/preview-recipe.md` in the maintainer's window on his word ("Now"), from a
+  throwaway session in a scratch folder, and undone afterwards: the session, its asks and its pin forgotten through
+  the panel's own events, the space, tab, pane, text scale and clipboard as before.
+- The frames are 1212 x 1041, smaller than the older 1475 x 1262, and that is wanted: "I intentionally wanted the
+  window smaller so that the image was clearer". The recipe has a section for this take: no resize, the crop found by
+  reading one row of the shot's pixels so the sidebar was never looked at, the commands that changed with the new list.
+- Seen drawn in those frames, for the first time by anyone but in the owner's own first looks: the list's cards,
+  line, tick and paste block, the rail with several asks, the tile's glyph for a decision, and cards whose second
+  lines a real agent declared itself (the throwaway session's server was the installed one).
+- Noticed there and not changed: the cursor card's Done tick and an answered card's tick are two marks that look
+  alike; the drawn ellipsis of a cut card sits at the card's right edge, apart from the text.
+- The owner saw both images before they were committed: "Commit and push".
+
+### 2d98b7f: published
 
 - No code changed. The owner: "Push; leave chartr's record as it is". `main` is pushed to
   `github.com/jessebacon/herdr-ledgr` as a fast-forward, 66 commits: asks declared first with its three outside
