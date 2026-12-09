@@ -230,6 +230,14 @@ export const railBarWords = (n, of, lane = "asks") => `${n} of ${of} ${lane === 
 export const primaryPasteWords = (n, paste = true) => `${paste ? "Paste" : "Copy"} ${n}`;
 export const PRIMARY_KEYCAP = "⌘↵";
 export const NOTHING_TO_PASTE = "Type an answer or pick an option first";
+// The rail's toggle (2026-12-09, Detail.md 18): an icon at the left end of the ask's header whose name and tooltip say
+// what a click does, by what the rail holds (railNameWords): "Show this turn's asks", "Hide this turn's asks"; for a
+// fold's rail its own name, "Show closed asks", "Hide asks older than a day".
+export const RAIL_TOGGLE_WORDS = Object.freeze({ show: "Show", hide: "Hide" });
+export function railToggleWords(lane, shut) {
+  const n = railNameWords(lane);
+  return `${shut ? RAIL_TOGGLE_WORDS.show : RAIL_TOGGLE_WORDS.hide} ${n.charAt(0).toLowerCase()}${n.slice(1)}`;
+}
 
 // ── the ask's body (2026-12-08, chartr P-0006; Asks-UX.md 3; Detail.md 10) ──────────────────────────
 // No section label on its surface: the agent's explanation, its quote in one line, the body (a choice's options, a

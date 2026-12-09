@@ -1239,6 +1239,10 @@ here; everything not said here is as sections 2 to 3 have it. Built: `BUILD-NOTE
 └──────────────────────────┴───────────────────────────────────────────────────┘
 ```
 
+Since section 18 (2026-12-09): the dialog is 940 px wide, the rail still 248, so the ask has 692 px beside it; the rail
+can be shut by a toggle at the left end of the ask's header and is shut by default when it lists one ask; shut, the ask
+takes the dialog's whole width and the primary button is at the footer's right end.
+
 ### 9.1 The rail
 
 - Its asks (`detailing.js` `railOf`, over `listing.js` `laneOf`): the asks of the lane the shown ask is drawn in, in the
@@ -1271,7 +1275,11 @@ here; everything not said here is as sections 2 to 3 have it. Built: `BUILD-NOTE
   `ui.pasteIntoPrompt` off "Copy N"), N the answers the turn's sheet carries (`sheetCount`, Reader `copyAnswers`' rule
   with the shown ask as its own), with the paste icon and a keycap "⌘↵"; a click does what ⌘Enter does (`pasteSheet`).
   At 0 it is drawn off, its tooltip "Type an answer or pick an option first". Its ids are those of the buttons it
-  replaces (`dt-restore-`, `dt-promote-`, `dt-reopen-`), the paste's `dt-sheet-<id>`.
+  replaces (`dt-restore-`, `dt-promote-`, `dt-reopen-`), the paste's `dt-sheet-<id>`. Since section 18 (2026-12-09)
+  this is where it lives while the rail is open; while the rail is shut the same button is at the footer's right end
+  (18.6), and the bar is not drawn either.
+- Since section 18 (2026-12-09) the rail can be shut (18.3 to 18.5): not drawn, its bar with it; shut by default when
+  it lists one ask, a rail of more as the person last left one.
 
 ### 9.2 The ask's header
 
@@ -1290,6 +1298,7 @@ here; everything not said here is as sections 2 to 3 have it. Built: `BUILD-NOTE
 - Close: an icon, "Close" its name, "Close (Esc)" its tooltip. The header no longer shows the handle, the pill, the
   facts, the state word, the session, the pane or the demo pill: the tile's and the rail's tooltips carry the first
   ones; the session, the pane and "demo" are on no surface of the frame (the demo's acts still say "(demo) …").
+- Since section 18 (2026-12-09) the header's first icon, before the tile, is the rail's toggle (18.3), in both states.
 
 ### 9.3 The body, this round
 
@@ -1312,7 +1321,9 @@ field that grows with its text); what this section says of TEXT when the title i
 The status line on top, as before (with Reveal in Finder and Copy path after a link click); then, at the left, icons of
 30 px with a 1 px line, each a button whose word is its accessible name and its tooltip (`words.js` `FRAME_WORDS`,
 `frameTip`): Done, Defer, Not needed, Ask about this, More; at the right, previous and next (off at either end of the
-rail). An icon an ask has no use for is not drawn (as today's buttons were not). No key hints.
+rail). An icon an ask has no use for is not drawn (as today's buttons were not). No key hints. Since section 18
+(2026-12-09), while the rail is shut, the rail's primary button stands at the right end before previous and next
+(18.6); the table's "the rail's primary button" means that button wherever it is drawn.
 
 | Today's action (2.5) | In the frame |
 |---|---|
@@ -1351,7 +1362,10 @@ an ask (`panel.js` `railFor`: the record from the store, or from the archived ro
 the dialog's own rule, `listing.js` `laneOf`, then `railOf`; the scale `textScaleOf`). An ask the panel finds nowhere
 (and any opener that gives no item) opens 860 × 600 (`FRAME.guess`). A question, a pin or a branch keeps 0.6 × 0.75 of
 the window; a retarget keeps the size the dialog opened with, so the frame lays itself out in whatever it has. The
-estimate's parts are section 10's body since 2026-12-08 (10.6); the rest of this section holds.
+estimate's parts are section 10's body since 2026-12-08 (10.6); the rest of this section holds. Since section 18
+(2026-12-09) the width is 940 (860 above, and in `FRAME.guess`'s 860 × 600, is now 940), the characters a line holds come
+from the ask's width (18.2), and the height is estimated for the rail shut when the rail the panel gives lists one ask,
+else for the rail open (18.8).
 
 ### 9.6 Not settled
 
@@ -1359,7 +1373,8 @@ estimate's parts are section 10's body since 2026-12-08 (10.6); the rest of this
   demo ask passed `herdr-app check`), which shows that each call exists, not that it lays out or paints.
 - Whether the title's TextView takes the box's `line_height` (if it does not, the cut at two lines of 24 px may fall
   inside a line); whether the tooltips show over a dialog; what VoiceOver reads (22.3).
-- The size: whether 860 px fits every window the owner uses, and how close the estimate comes to what is drawn.
+- The size: whether 860 px fits every window the owner uses, and how close the estimate comes to what is drawn. (Since
+  section 18 the dialog is 940 px: 18.10.)
 - Whether More, a fifth icon, should stay, and whether each of its items belongs there.
 - The rail of an ask outside ASKED OF YOU (a fold's asks, whatever their turn) is this piece's reading of the rule.
 - Whether revealing the body's first part (9.3) leaves its 12 px top padding above the view: Herdr's typings say only
@@ -1501,7 +1516,9 @@ are stubs:
 each line at least one), the option chips' rows (`chips` 30, `chipsPerRow` 4), and the field at the rows its draft takes
 between `fieldRows`' least and eight (`field` 36 for one row, `fieldRow` 21 each row more, `fieldChars` 70 to a row), or
 what an ask that takes no answer shows instead (`result` 54); every text height at the text scale. The reply opened from
-the quote line is not counted (the body scrolls). Most asks now open at the floor (430 px).
+the quote line is not counted (the body scrolls). Most asks now open at the floor (430 px). Since section 18
+(2026-12-09) `explainChars` and `fieldChars` are gone from `FRAME`: those counts come from the ask's width (18.2; 86 and
+82 with the rail open, 120 and 121 shut).
 
 ### 10.7 Words on the body's surface
 
@@ -1866,7 +1883,8 @@ the person types in the answer field is the rest.
 `cardsGap` (12) apart, each as tall as its tallest card: `cardPad` (30, the padding and the line), the label's lines
 (`cardLabel` 20, `cardLabelChars` 24 to a line), and with a consequence `cardGap` (6) and its lines (`cardLine` 18,
 `cardLineChars` 36); text heights at the text scale. The field counts the lines of what it shows (the draft less a
-picked card's line). A checklist with options still counts its chips' row.
+picked card's line). A checklist with options still counts its chips' row. Since section 18 (2026-12-09) the two counts
+come from the ask's width (18.2): 28 and 41 with the rail open, 44 and 60 shut.
 
 ### 13.4 Words on the surface
 
@@ -2252,3 +2270,127 @@ scrolls; a row's answer of 150 characters adds two rows (42 px). `railSize` take
 - Whether the frame's 3 px padding and the textarea's own row make a one-row field about the answer field's 36 px, and
   whether `set_auto_grow` grows row by row as a long answer with no break wraps.
 - The read-only field stays one line, 30 px high, now under its line: the brief kept the plain-text rows as they were.
+
+## 18. The rail shut, and the dialog a little wider (2026-12-09)
+
+The owner used the installed dialog for a day and likes it. Two requests. He types longer answers than the frame was
+drawn for, so the dialog is a little wider. And the rail can be shut, and is shut by default when it lists one ask: with
+one ask the rail says nothing the title does not, and shut it gives its width to the ask. Everything inside the body,
+the tile, the title's cut, the footer's other icons, the draft's wiring, and the dialog of questions, pins and branches
+are as they were. Built: `BUILD-NOTES-detail.md` 33. Nothing of it is seen drawn.
+
+```
+┌ ask: the dialog's whole width (940 px) ──────────────────────────────────────────┐
+│ [▯] [tile] The ask's text, two lines at most…                                 ✕ │
+│ ─ body (scrolls) ─────────────────────────────────────────────────────────────── │
+│ ─ footer ─────────────────────────────────────────────────────────────────────── │
+│ status line                                                                      │
+│ [✓][◷][⊘][?][⋯]                                    [⎘ Paste 3  ⌘↵]  [‹][›]     │
+└──────────────────────────────────────────────────────────────────────────────────┘
+  [▯] the rail's toggle; open, the rail (248 px) is back at the left with the primary button at its bottom
+      and the bar at its top, and the footer has no primary button.
+```
+
+### 18.1 Wider
+
+`detailing.js` `FRAME.width` is 940 (860, the board's, before). The rail keeps its 248 px, so the ask gets the gain: 692
+px beside the open rail (612 before), the whole 940 when the rail is shut (`askWidth(shut)`). Shutting or opening the
+rail never changes the dialog's own width (nothing resizes an open overlay, 9.5).
+
+### 18.2 The line lengths, from the ask's width
+
+The characters a line holds of each text that spans the ask's width were numbers for 612 px; they now come from the
+ask's width, `detailing.js` `lineChars(width)` over `MEASURE`: a text's room is the width × its share less its inset (the
+px of its line that hold none of its text: paddings, lines, gaps, the icons and controls beside it, read from the code
+that draws it), divided by the px one of its characters takes on average at text scale 1, rounded down, at least one.
+Each px is calibrated so that 612 px give the old count; the text scale is not counted, as before.
+
+| Text | Share, inset | px a character | 612 px (before) | 692 px (open) | 940 px (shut) |
+|---|---|---|---|---|---|
+| title (18 px semibold) | 1, 160: the header's padding 48, the toggle 24, the tile 28, close 24, three gaps of 12 | 9.38 | 52 (with the old inset 124, no toggle) | 56 | 83 |
+| explanation (14 px) | 1, 48: the body's padding | 7.42 | 76 | 86 | 120 |
+| answer field (14 px) | 1, 167: the body's padding, the frame's line and padding (2, 12, 3), the note icon 16, two 28 px controls, three gaps of 10 | 6.35 | 70 | 82 | 121 |
+| a card's label (15 px semibold) | ½, 109: half the body's padding and the 12 px between cards (30), the card's padding and line (30), the star 16 and the tick 18 with three gaps of 5 | 8.2 | 24 | 28 | 44 |
+| a card's consequence (13 px) | ½, 60: the card's inner width | 6.83 | 36 | 41 | 60 |
+
+Left as they are: a checklist's rows' counts (`FRAME.rowChars` 68, `rowFieldChars` 70), which another piece is changing
+with the rows, and the option chips' `chipsPerRow` (4), a count of chips whose labels are of any length, not a line
+length.
+
+### 18.3 The toggle
+
+`detail.js` `askHead`: the header's first child, before the tile, in both states: `iconButton` `dt-rail-toggle`, bare (24
+px, no line, as close is), its icon `icons/sidebar.svg` (16 × 16 in the set's style: a rounded rectangle and a vertical
+line a third of the way in, the common mark for a side panel). Its accessible name and its tooltip say what a click does,
+by what the rail holds (`words.js` `railToggleWords(lane, shut)`): "Show this turn's asks" and "Hide this turn's asks",
+or a fold's rail by its own name as `railNameWords` gives it ("Show unconfirmed asks", "Hide closed asks", "Show asks
+older than a day"). It is not drawn pressed (the rail's presence shows the state, the name says it), and it has no key.
+A click is `toggleRail`.
+
+### 18.4 Shut
+
+The rail is not drawn, nor its bar: `dt-frame` holds `dt-ask` alone, which is `flex_1` and so takes the dialog's whole
+width. Nothing is asked of the rail's scroll handle while it is shut; opened again, its shown entry is revealed
+(`railScrolledTo` cleared), as when the dialog opens.
+
+### 18.5 The default, a click, and the kept choice
+
+- The default (`detailing.js` `railStartsShut(of, kept)`): a rail of one ask (or none) starts shut, always; a rail of more
+  starts as the person last left a rail of more, open when nothing is kept.
+- The kept choice: the dialog copy's `localStorage` under `detail.rail` (`RAIL_KEY`, a `detail.` key as the Conclude
+  text's), `"shut"` or `"open"`, read once when the dialog opens (`readRailKept`; `railPref` reads anything else, or a
+  storage that throws, as nothing kept).
+- A click (`toggleRail`) sets `railShut` for this dialog until it closes, whatever it shows next: a step, a rail entry, a
+  sub-row's retarget, a Promote that changes the rail's count. A click on a rail of more also writes the kept choice; a
+  click on a rail of one writes nothing (that rail always starts shut). A storage that refuses the write keeps the click
+  for this dialog.
+- The demo keeps the choice too: it is a view's preference, not the ledger's data (the demo keeps no Conclude text).
+
+### 18.6 The primary button, in one place
+
+While the rail is shut the footer draws the rail's primary button at the right end of `dt-foot-row`, after the icons
+(`dt-acts`) and before previous and next: the same model (`primaryOf`: its words, keycap, name, tooltip, enabled state
+and click; Paste N, Promote, Reopen, the archive's Reopen) drawn by the same code (`views.js` `primaryButton`, which
+`test_list.mjs` holds line for line to `askRail`'s), its width its own (`w_auto` after `primaryButton`'s `w_full`), its id
+the same as in the rail (`dt-sheet-<id>`, `dt-promote-<id>`, `dt-reopen-<id>`, `dt-restore-<id>`). While the rail is open
+the rail draws it and the footer has none. Never both, never neither; an ask whose session is not known has no primary
+button in either place, as before. It is not dimmed while a paste is pending, as the rail's is not.
+
+### 18.7 Moves and commands
+
+Unchanged, in both states: the chevrons, ⌘↓ / ⌘↑, `detail:next` and `detail:prev`, `railTo` (a rail entry's click), and
+the commands that name an ask (`pick:<h>:<n>`, `copy-answer:<h>`, `whole:<h>`, `go:<h>`, `menu:<h>:…`): they go by the
+rail's model (`railModel`), which does not depend on whether the rail is drawn.
+
+### 18.8 Size
+
+`askSize(it, {scale, shut})` and `railSize(items, {scale, shut})` estimate with the line lengths of `askWidth(shut)` (the
+rail open by default); the width stays 940. `detailSpec` chooses with `opensShut(p.rail)`: when the rail the opener gives
+(the panel's `railFor`: the rail's records, the shown ask among them) lists exactly one ask, the dialog starts shut, so it
+is sized for the dialog's whole width; given more, or no rail at all, it is sized for the open rail, the narrower ask and
+so the taller estimate. The panel cannot read the kept choice (it lives in the dialog copy's `localStorage`), so a rail of
+more that starts shut by that choice opens with room to spare rather than a body that scrolls. A rail of one opened by a
+click in a dialog sized shut leaves the ask narrower than the estimate: the body scrolls. For example, an ask with an
+explanation of 800 characters and a title of 70 opens at 517 px with the rail open and at the floor, 430, with it shut;
+most asks open at the floor either way. What the panel passes (`item`, `rail`, `scale`) is unchanged.
+
+### 18.9 Words
+
+New, after the frame's (`words.js`): `RAIL_TOGGLE_WORDS` ("Show", "Hide") and `railToggleWords`. Nothing new on the
+surface: the toggle is an icon, its words a tooltip and an accessible name.
+
+### 18.10 Not settled
+
+- Not seen drawn: everything above. `herdr-app check` built the dialog on scratch copies (a rail of one, shut, the
+  footer's primary drawn; turn 17's rail of several, open; the same shut by a kept choice), and a method no element has, put on
+  the toggle, failed all three, and put on the footer's primary, failed the two shut cases and not the open one. That
+  shows each call exists and is reached, not how it lays out or paints.
+- Whether 940 px fits every window the owner uses (the dialog has no minimum and a script cannot read the window's
+  size).
+- Whether `w_auto` after `w_full` gives the footer's button its content's width in Herdr's layout (a later style call
+  replaces an earlier one in GPUI; not seen).
+- How close the calibrated counts come to what is drawn at 692 and 940 px (they scale the old estimates, which were not
+  measured either).
+- The toggle's place beside the 28 px tile (`items_start`, as close sits); whether its tooltip shows over a dialog.
+- No key toggles the rail; the brief asked for none.
+- Keeping the choice in the demo as well; and whether the owner wants a rail of one ever to start open (the brief: never).

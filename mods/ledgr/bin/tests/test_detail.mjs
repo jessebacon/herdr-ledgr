@@ -63,6 +63,12 @@
 //     BUILD-NOTES-detail.md 24): the body back at its top on a move, railSize and the panel sizing for the tallest ask
 //     on the rail, TEXT back when the title is cut, a question's steps over a mixed fold's asks, the rail following the
 //     shown ask, h_full, withAlpha, the rail's and the tile's words;
+//   the rail shut and the dialog wider (2026-12-09, Detail.md 18): FRAME.width 940, askWidth, MEASURE and lineChars (the
+//     old counts back at 612 px, the new ones at 692 and 940), askSize and railSize shut, detailSpec's estimate by the
+//     rail it is given (opensShut), railPref and railStartsShut, the toggle's words and icon; in the dialog the toggle first
+//     in the header, a rail of one shut by default, one of more open, shut by a click and kept in localStorage for the next
+//     dialog, the primary button in the footer while shut and in the rail while open (never both, never neither: Paste,
+//     Promote, Reopen, the archive's Reopen), previous, next and the commands the same either way;
 //   links (2026-11-10): the message's paths linked and every markdown TextView taking the click, a question's
 //     verbatim text taking none; a web link to cx.open_url; a path found in the session's folder, then the
 //     repository's top (git's answer), opened with links.editor (open, zed) through a recording exec; a
@@ -577,15 +583,39 @@ try {
     }
     // askSize: the board's width; within the floor and the ceiling; taller with more to draw; no ask: the guess.
     const F = D.FRAME;
-    A.deepEqual([F.width, F.rail, F.floor, F.ceil], [860, 248, 430, 720], "the board's width and rail; the floor and the ceiling");
-    A.deepEqual(D.askSize(null), { width: 860, height: F.guess }, "no ask: the board's width, the guess");
+    A.deepEqual([F.width, F.rail, F.floor, F.ceil], [940, 248, 430, 720], "the dialog's width (2026-12-09: 940, was the board's 860) and the rail's (kept); the floor and the ceiling");
+    A.deepEqual(D.askSize(null), { width: 940, height: F.guess }, "no ask: the dialog's width, the guess");
+    // A little wider (2026-12-09, Detail.md 18): the rail keeps its width, so the ask gets the gain; shut, the ask has the
+    // dialog's whole width. The characters a line of each text holds come from the ask's width (lineChars, MEASURE).
+    A.deepEqual([D.askWidth(), D.askWidth(false), D.askWidth(true)], [692, 692, 940], "askWidth: 940 less the rail's 248 while it is open (612 before), the whole 940 when it is shut");
+    A.equal(D.askWidth(true) - D.askWidth(false), F.rail, "...the rail's width is what shutting it gives the ask");
+    A.deepEqual(Object.keys(D.MEASURE), ["title", "explain", "field", "cardLabel", "cardLine"], "MEASURE: the title, the explanation, the answer field, a card's label and its consequence");
+    A.ok(["titleChars", "explainChars", "fieldChars", "cardLabelChars", "cardLineChars"].every((k) => !(k in F)), "...no hard line length left in FRAME for them");
+    A.ok(Object.isFrozen(D.MEASURE) && Object.values(D.MEASURE).every(Object.isFrozen), "...frozen");
+    // Their calibration: at the old ask's 612 px (and the title's 124 px of header before the rail's toggle joined it)
+    // they give the counts the estimate had: the title 52, the explanation 76, the answer field 70, a card's 24 and 36.
+    { const at612 = D.lineChars(612), M = D.MEASURE;
+      A.equal(Math.floor((612 - (M.title.inset - 36)) / M.title.px), 52, "the title at 612 px with the old header (no toggle: 36 px less): 52, as before");
+      A.deepEqual([at612.explain, at612.field, at612.cardLabel, at612.cardLine], [76, 70, 24, 36], "at 612 px: the explanation 76, the field 70, a card's label 24 and its consequence 36, as before");
+      A.equal(M.title.inset, 24 + 24 + 24 + 12 + 28 + 12 + 24 + 12, "the title's inset: the header's padding, the toggle, the tile and close with their gaps");
+      A.equal(M.explain.inset, 24 + 24, "the explanation's: the body's padding");
+      A.equal(M.field.inset, 48 + 2 + 12 + 3 + 16 + 28 + 28 + 3 * 10, "the field's: the body's padding, the frame's line and padding, the note icon, two 28 px controls, three gaps");
+      A.equal(M.cardLabel.inset, (48 + F.cardsGap) / 2 + F.cardPad + (16 + 18 + 3 * 5), "a card's label: half the body's padding and the gap between two cards, the card's padding and line, the star and the tick with their gaps");
+      A.equal(M.cardLine.inset, (48 + F.cardsGap) / 2 + F.cardPad, "its consequence: the card's inner width");
+      A.deepEqual(D.lineChars(), D.lineChars(D.askWidth()), "lineChars with no width: the open rail's ask");
+      A.deepEqual(D.lineChars(), { title: 56, explain: 86, field: 82, cardLabel: 28, cardLine: 41 }, "the rail open (692 px): the title 56, the explanation 86, the field 82, a card's 28 and 41");
+      A.deepEqual(D.lineChars(D.askWidth(true)), { title: 83, explain: 120, field: 121, cardLabel: 44, cardLine: 60 }, "the rail shut (940 px): 83, 120, 121, 44 and 60");
+      for (const k of Object.keys(M)) A.ok(D.lineChars(D.askWidth(true))[k] > D.lineChars()[k] && D.lineChars()[k] > at612[k], `${k}: more to a line as the ask widens (612, 692, 940 px)`);
+      A.deepEqual(D.lineChars(10), { title: 1, explain: 1, field: 1, cardLabel: 1, cardLine: 1 }, "a width too narrow for any: one, never none or less");
+      A.deepEqual(D.lineChars("x"), D.lineChars(), "a width that is not a number: the open rail's"); }
     const h = (o, s) => D.askSize(ask(o), { scale: s }).height;
     A.ok(h({}) >= F.floor && h({}) <= F.ceil && Number.isInteger(h({})), `a bare do: within the floor and the ceiling, whole px (${h({})})`);
     // The body of Detail.md 10 (2026-12-08, chartr P-0006): a bare ask is short, so it opens at the floor; on an ask with
-    // an explanation of eleven lines (above the floor) each part's height shows.
+    // an explanation of ten lines (above the floor; 800 characters, 86 to a line with the rail open since 2026-12-09, 76
+    // and eleven lines before) each part's height shows.
     A.equal(h({}), F.floor, "a bare free ask: its body is short, the floor");
     const LONG = "x".repeat(800), hl = (o, s) => h({ summary: LONG, ...o }, s);
-    A.ok(hl({}) > F.floor && hl({}) < F.ceil, `an explanation of eleven lines: above the floor (${hl({})})`);
+    A.ok(hl({}) > F.floor && hl({}) < F.ceil, `an explanation of ten lines: above the floor (${hl({})})`);
     A.ok(h({ summary: "x".repeat(1000) }) > hl({}), "a longer explanation: taller");
     A.ok(hl({ checklist: ["a", "b", "c", "d", "e", "f"] }) > hl({ checklist: ["a"] }), "more checklist lines: taller");
     A.ok(hl({ checklist: ["x".repeat(200)] }) > hl({ checklist: ["a"] }), "a checklist line that wraps: taller");
@@ -603,7 +633,7 @@ try {
     A.equal(F.head, 34 + (12 - 2) + 1, "FRAME.head counts the header's line and the room above it");
     const ROW1 = F.rowPad + F.rowLine + F.rowGap + F.rowField;
     A.equal(ROW1, 20 + 21 + 8 + 36, "a short row: its padding, one line of text, the gap, its field at one row");
-    A.equal(hl({ checklist: ["a", "b"] }), 45 + 24 + 12 + 24 + (21 * 11 + 32 + (2 + 1 + 2 * (20 + 21 + 8 + 36)) + 36) + 12 * 3 + 56,
+    A.equal(hl({ checklist: ["a", "b"] }), 45 + 24 + 12 + 24 + (21 * 10 + 32 + (2 + 1 + 2 * (20 + 21 + 8 + 36)) + 36) + 12 * 3 + 56,
       "two short lines: the header and its segments, the explanation, the quote line, the box of two rows (padding, line, gap and field each), the field at one row, the gaps, the footer");
     // The differences on an explanation of four lines (hm), so three rows stay under the ceiling.
     const hm = (o, s) => h({ summary: "x".repeat(300), ...o }, s);
@@ -632,15 +662,16 @@ try {
     A.ok(hl({ kind: "decide", options: ["1", "2", "3", "4", "5"] }) > hl({ kind: "decide", options: ["1", "2"] }), "a second row of choices: taller");
     // A choice's cards (2026-12-08, chartr P-0007; Detail.md 13): two to a row, a row as tall as its tallest card (its
     // padding and line, its label's lines, then a consequence's gap and lines); a checklist's options keep the chips.
-    A.deepEqual([F.cardsPerRow, F.cardsGap, F.cardPad, F.cardLabel, F.cardLabelChars, F.cardGap, F.cardLine, F.cardLineChars], [2, 12, 30, 20, 24, 6, 18, 36], "the cards' numbers");
+    A.deepEqual([F.cardsPerRow, F.cardsGap, F.cardPad, F.cardLabel, F.cardGap, F.cardLine], [2, 12, 30, 20, 6, 18], "the cards' numbers");
+    A.deepEqual([D.lineChars().cardLabel, D.lineChars().cardLine], [28, 41], "...the characters to a line of a card's label and of its consequence, from the ask's width (24 and 36 at 860 px)");
     { const dec = (o = {}) => hl({ kind: "decide", options: ["Rye", "Spelt"], ...o }), two = dec();
       A.equal(hl({ kind: "decide", options: ["1", "2", "3"] }) - two, F.cardsGap + F.cardPad + F.cardLabel, "three options: a second row, its gap and one card");
       A.equal(hl({ kind: "decide", options: ["1", "2", "3", "4"] }), hl({ kind: "decide", options: ["1", "2", "3"] }), "four: the same two rows");
       A.equal(dec({ leadsTo: ["A dense loaf.", "A light loaf."] }) - two, F.cardGap + F.cardLine, "a consequence of one line on each: its gap and its line");
       A.equal(dec({ leadsTo: ["A dense loaf.", ""] }), dec({ leadsTo: ["A dense loaf.", "A light loaf."] }), "a consequence on one card of a row: the row as tall as that card");
-      A.equal(dec({ leadsTo: ["x".repeat(80), ""] }) - two, F.cardGap + 3 * F.cardLine, "a consequence that wraps (80 characters, 36 to a line): three lines");
+      A.equal(dec({ leadsTo: ["x".repeat(100), ""] }) - two, F.cardGap + 3 * F.cardLine, "a consequence that wraps (100 characters, 41 to a line): three lines");
       A.equal(dec({ leadsTo: ["only one"] }), two, "leadsTo not as long as the options: none counted");
-      A.equal(hl({ kind: "decide", options: ["Rye", "x".repeat(60)] }) - two, 2 * F.cardLabel, "a label that wraps (60 characters, 24 to a line): two lines more");
+      A.equal(hl({ kind: "decide", options: ["Rye", "x".repeat(60)] }) - two, 2 * F.cardLabel, "a label that wraps (60 characters, 28 to a line): two lines more");
       A.equal(hl({ kind: "confirm" }), two, "a confirm's Yes and No: one row, as two options");
       A.ok(F.cardPad + F.cardLabel > F.chips, "a card is taller than a chip was");
       A.equal(hl({ checklist: ["a"], options: ["Rye", "Spelt", "Einkorn"] }) - hl({ checklist: ["a"] }), F.chips + F.gap, "a checklist with options: its chips' row, as before (body-checklist.js)");
@@ -668,21 +699,21 @@ try {
     A.equal(D.askSize(ask(), { scale: "x" }).height, h({}), "a scale that is not a number: 1");
     // detailSpec: an ask in px (from the item and the scale when the opener gives them; neither in the props), the rest in shares.
     const sp = D.detailSpec({ session: "s1", kind: "ask", id: "rq_x", item: ask({ summary: "Pick one." }), scale: 1.2 });
-    A.deepEqual([sp.width, sp.height], [860, D.askSize(ask({ summary: "Pick one." }), { scale: 1.2 }).height], "an ask: its size in px");
+    A.deepEqual([sp.width, sp.height], [940, D.askSize(ask({ summary: "Pick one." }), { scale: 1.2 }).height], "an ask: its size in px");
     A.ok(!("item" in sp.props) && !("scale" in sp.props), "...the item and the scale stay out of the props");
-    A.deepEqual([D.detailSpec({ kind: "ask", id: "rq_1" }).width, D.detailSpec({ kind: "ask", id: "rq_1" }).height], [860, F.guess], "no item: the guess");
+    A.deepEqual([D.detailSpec({ kind: "ask", id: "rq_1" }).width, D.detailSpec({ kind: "ask", id: "rq_1" }).height], [940, F.guess], "no item: the guess");
     for (const kind of ["question", "pin", "branch"]) { const s2 = D.detailSpec({ kind, id: kind === "pin" ? pn(1) : "x", item: ask() }); A.deepEqual([s2.width, s2.height], [0.6, 0.75], `a ${kind}: today's shares`); }
     // The frame's review fix 2: sized for the tallest ask on the rail it will show (railSize), not the first-opened one.
     { const short = ask({ id: "rq_s" }), tall = ask({ id: "rq_t", summary: "w".repeat(600), kind: "decide", options: ["1", "2", "3", "4", "5"] });
       const hs = D.askSize(short).height, ht = D.askSize(tall).height;
       A.ok(ht > hs, `a taller rail-mate (${ht} over ${hs})`);
-      A.deepEqual(D.railSize([short, tall]), { width: 860, height: ht }, "railSize: the tallest ask's height, the board's width");
-      A.deepEqual(D.railSize([short, tall], { scale: 1.4 }), { width: 860, height: D.askSize(tall, { scale: 1.4 }).height }, "...at the text scale");
+      A.deepEqual(D.railSize([short, tall]), { width: 940, height: ht }, "railSize: the tallest ask's height, the dialog's width");
+      A.deepEqual(D.railSize([short, tall], { scale: 1.4 }), { width: 940, height: D.askSize(tall, { scale: 1.4 }).height }, "...at the text scale");
       A.deepEqual(D.railSize([short]), D.askSize(short), "one ask: its own size");
-      A.deepEqual(D.railSize([]), { width: 860, height: F.guess }, "none: the guess"); A.deepEqual(D.railSize([null, { id: "q", direction: "human_to_agent" }]), { width: 860, height: F.guess }, "...nor a question");
+      A.deepEqual(D.railSize([]), { width: 940, height: F.guess }, "none: the guess"); A.deepEqual(D.railSize([null, { id: "q", direction: "human_to_agent" }]), { width: 940, height: F.guess }, "...nor a question");
       A.equal(D.railSize([ask({ summary: "z\n".repeat(200) }), short]).height, F.ceil, "never past the ceiling");
       const sp2 = D.detailSpec({ session: "s1", kind: "ask", id: "rq_s", item: short, rail: [tall, short] });
-      A.deepEqual([sp2.width, sp2.height], [860, ht], "detailSpec: the shown ask short, its rail's tallest governs");
+      A.deepEqual([sp2.width, sp2.height], [940, ht], "detailSpec: the shown ask short, its rail's tallest governs");
       A.ok(!("rail" in sp2.props), "...the rail stays out of the props");
       A.equal(D.detailSpec({ kind: "ask", id: "rq_s", item: short, rail: "not a list" }).height, hs, "a rail that is not a list: the ask's own size");
       // A checklist on the rail (2026-12-09, Detail.md 16): its rows, each with its field under its line, and a row's
@@ -690,7 +721,42 @@ try {
       const ck = ask({ id: "rq_c", checklist: ["Oven model", "Flour brand", "Proofing time"] }), ckLong = { ...ck, draft: `1. ${"w".repeat(150)}` };
       A.ok(D.askSize(ck).height > hs, `a checklist of three short lines: taller than a bare ask (${D.askSize(ck).height} over ${hs})`);
       A.equal(D.askSize(ckLong).height - D.askSize(ck).height, 2 * F.rowFieldRow, "...its first row's field at three rows: two rows taller");
-      A.deepEqual(D.railSize([short, ckLong, ck]), { width: 860, height: D.askSize(ckLong).height }, "railSize: the checklist with the long answer governs"); }
+      A.deepEqual(D.railSize([short, ckLong, ck]), { width: 940, height: D.askSize(ckLong).height }, "railSize: the checklist with the long answer governs"); }
+    // The rail shut (2026-12-09, Detail.md 18): the ask has the dialog's whole width, so its lines hold more and the
+    // estimate is shorter or the same; the dialog's width does not change.
+    { const C0 = D.lineChars(), C1 = D.lineChars(D.askWidth(true)), short = ask({ id: "rq_s" });
+      const long = ask({ id: "rq_l", summary: "x".repeat(800), text: "y".repeat(70) });
+      A.deepEqual(D.askSize(long), D.askSize(long, { shut: false }), "askSize: the rail open by default");
+      A.equal(D.askSize(long, { shut: true }).width, 940, "...shut: the same dialog width");
+      A.equal(D.askSize(long).height - D.askSize(long, { shut: true }).height,
+        F.explain * (Math.ceil(800 / C0.explain) - Math.ceil(800 / C1.explain)) + F.title * (2 - 1),
+        `...shut: the explanation's 800 characters on ${Math.ceil(800 / C1.explain)} lines, not ${Math.ceil(800 / C0.explain)}, and a title of 70 on one line, not two`);
+      A.equal(D.askSize(long, { shut: "yes" }).height, D.askSize(long).height, "...only true shuts it");
+      A.equal(D.askSize(ask(), { shut: true }).height, F.floor, "a bare ask shut: still the floor");
+      for (const o of [{ summary: "x".repeat(300) }, { kind: "decide", options: ["Rye", "x".repeat(40)], leadsTo: ["y".repeat(50), ""] }, { draft: "z".repeat(400) }, { checklist: ["a", "b"] }])
+        A.ok(D.askSize(ask(o), { shut: true }).height <= D.askSize(ask(o)).height, `shut never taller (${Object.keys(o).join(", ")})`);
+      const dec = ask({ kind: "decide", options: ["Rye", "x".repeat(40)], leadsTo: ["y".repeat(50), ""], summary: "x".repeat(800) });
+      A.ok(D.askSize(dec).height - D.askSize(dec, { shut: true }).height > F.explain * (Math.ceil(800 / C0.explain) - Math.ceil(800 / C1.explain)),
+        "...a card's label of 40 and a consequence of 50 wrap with the rail open, not shut: more than the explanation's lines");
+      const typed = ask({ summary: "a\n".repeat(8), draft: "z".repeat(400) });
+      A.equal(D.askSize(typed).height - D.askSize(typed, { shut: true }).height, F.fieldRow * (Math.ceil(400 / C0.field) - Math.ceil(400 / C1.field)), "...the answer field's 400 characters: fewer rows shut");
+      A.equal(D.railSize([long, short], { shut: true }).height, D.askSize(long, { shut: true }).height, "railSize: shut, each estimated shut");
+      // detailSpec: the rail the opener gives lists one ask (it starts shut): the shut estimate; more, or none given: the
+      // open rail's, the taller.
+      for (const [rail, shut, what] of [[[long], true, "a rail of one"], [[long, long], true, "the shown ask given twice: still one"], [[{ ...long }], true, "...one by id"],
+        [[long, short], false, "a rail of two"], [[], false, "an empty rail: none given"], [undefined, false, "no rail"], ["x", false, "not a list"],
+        [[long, { id: "q", direction: "human_to_agent" }], true, "one ask and a question (never on a rail): one"]]) {
+        const sp3 = D.detailSpec({ kind: "ask", id: "rq_l", item: long, rail });
+        A.deepEqual([sp3.width, sp3.height, D.opensShut(rail)], [940, Math.max(D.askSize(long, { shut }).height, ...(Array.isArray(rail) && rail.includes(short) ? [D.askSize(short).height] : [])), shut],
+          `detailSpec, ${what}: ${shut ? "the rail shut" : "the rail open"}`);
+      }
+      A.equal(D.opensShut([short]), true); A.equal(D.opensShut([null]), false, "opensShut: no ask, not one"); A.equal(D.opensShut(null), false); }
+    // The rail's default (railStartsShut): one ask (or none) shut, always; more, as the person last left a rail of more
+    // (RAIL_KEY in the dialog's localStorage: "shut" or "open"; railPref reads anything else as nothing kept), open by default.
+    A.equal(D.RAIL_KEY, "detail.rail", "the kept choice's key, a detail. key as the Conclude text's");
+    A.deepEqual(["shut", "open", null, undefined, "", "Shut", "1", true].map(D.railPref), ["shut", "open", null, null, null, null, null, null], "railPref: shut, open, else nothing kept");
+    for (const [of, kept, want] of [[1, null, true], [1, "open", true], [1, "shut", true], [0, null, true], [undefined, null, true], [2, null, false], [2, "open", false], [2, "shut", true], [9, "bogus", false], [9, "shut", true]])
+      A.equal(D.railStartsShut(of, kept), want, `railStartsShut(${of}, ${kept}): ${want ? "shut" : "open"}`);
     // railOf: the lane's asks in its order (a question out), only the shown ask's turn in the asks lane; the current, done
     // and open; the bar's share; the shown ask always on it; no wrap.
     const recs = new Map(), put = (o) => { const it = ask(o); recs.set(it.id, it); return it.id; };
@@ -745,11 +811,22 @@ try {
       ["2 of 3 answered", "2 of 3 answered", "2 of 3 closed", "2 of 3 closed", "2 of 3 answered", "2 of 3 answered"], "the bar's words by its lane");
     A.deepEqual(Object.keys(W.FRAME_WORDS).map(W.frameTip), ["Done", "Defer", "Not needed", "Ask about this", "More", "Previous ask (⌘↑)", "Next ask (⌘↓)", "Close (Esc)", "Paste the answers (⌘Enter)", "This turn's asks"],
       "every icon's tooltip: its word, with its key when it has one");
-    for (const n of ["done", "defer", "not-needed", "ask-about", "more", "chevron-left", "chevron-right", "close", "paste", "kind-confirm", "kind-decide", "kind-provide"]) {
+    for (const n of ["done", "defer", "not-needed", "ask-about", "more", "chevron-left", "chevron-right", "close", "paste", "kind-confirm", "kind-decide", "kind-provide", "sidebar"]) {
       const svgText = fs.readFileSync(path.join(MOD, "icons", `${n}.svg`), "utf8");
       A.ok(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1\.5" stroke-linecap="round" stroke-linejoin="round">/.test(svgText),
         `icons/${n}.svg: 16 × 16, stroked in currentColor (BUILD-NOTES-detail.md 22.2)`);
-    } }
+    }
+    // The rail's toggle (2026-12-09, Detail.md 18): its icon, the common mark for a side panel (a rounded rectangle, a
+    // vertical line a third of the way in), and its words: what a click does, by what the rail holds.
+    { const sb = fs.readFileSync(path.join(MOD, "icons", "sidebar.svg"), "utf8");
+      const rect = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="([\d.]+)"\/>/.exec(sb), line = /<path d="M([\d.]+) ([\d.]+)v([\d.]+)"\/>/.exec(sb);
+      A.ok(rect && Number(rect[5]) > 0, "icons/sidebar.svg: a rounded rectangle");
+      A.ok(line && Number(line[1]) === Number(rect[1]) + Number(rect[3]) / 3 && Number(line[2]) === Number(rect[2]) && Number(line[3]) === Number(rect[4]), "...and a vertical line a third of the way in, top to bottom");
+      A.ok(sb.endsWith("</svg>\n") && !/fill="(?!none)/.test(sb) && !/stroke-width="(?!1\.5)/.test(sb), "...nothing filled, one stroke width"); }
+    A.deepEqual(["asks", "unconfirmed", "closed", "archive", "deferred", "older", null].map((l) => W.railToggleWords(l, true)),
+      ["Show this turn's asks", "Show unconfirmed asks", "Show closed asks", "Show archived asks", "Show deferred asks", "Show asks older than a day", "Show this turn's asks"], "the toggle on a shut rail: Show, and the rail's name");
+    A.deepEqual(["asks", "closed", "older"].map((l) => W.railToggleWords(l, false)), ["Hide this turn's asks", "Hide closed asks", "Hide asks older than a day"], "...on an open one: Hide");
+    A.deepEqual(W.RAIL_TOGGLE_WORDS, { show: "Show", hide: "Hide" }); }
   A.equal(D.kindOf(pn(1), null), "pin"); A.equal(D.kindOf("br_demo_q3_7c1e", null), "branch");
   A.equal(D.kindOf("rq_1", { direction: "agent_to_human" }), "ask"); A.equal(D.kindOf("rq_1", { direction: "human_to_agent" }), "question");
   A.equal(D.kindOf("rq_1", null), null);
@@ -1043,8 +1120,11 @@ try {
       A.doesNotThrow(() => { r = draw(d, cx); }, `${h} renders at ${width} px`);
       A.ok(UI().ids.has("ledgr-detail") && UI().ids.has("dt-head") && UI().ids.has("dt-foot"), `${h}: root, header, footer`);
       // An ask is drawn in the ask's frame (2026-12-08): the rail, one column whatever the width; the rest as before.
-      const ask = kindFor(id) === "ask";
-      A.equal(UI().ids.has("dt-rail"), ask, `${h}: ${ask ? "the ask's frame, its rail" : "no rail"}`);
+      // Since 2026-12-09 (Detail.md 18) its rail is drawn when it lists more than one ask (it starts shut for one), and
+      // the rail's toggle is in its header either way.
+      const ask = kindFor(id) === "ask", of = ask ? d.railModel(d.viewStore(), d.resolve(d.viewStore())).of : 0;
+      A.equal(UI().ids.has("dt-frame") && UI().ids.has("dt-rail-toggle"), ask, `${h}: ${ask ? "the ask's frame, the rail's toggle" : "no frame"}`);
+      A.equal(UI().ids.has("dt-rail"), ask && of > 1, `${h}: ${!ask ? "no rail" : of > 1 ? `its rail (${of} asks)` : "a rail of one: shut"}`);
       A.equal(UI().ids.has("dt-msg"), width >= 760 && !ask, `${h}: ${width >= 760 && !ask ? "two columns" : "one column"}`);
       if (width === 900) ids[`${h}:text`] = r.all;
     }
@@ -1619,7 +1699,7 @@ try {
       A.ok(!src.includes("set_soft_wrap("), "...its soft wrap left on (Herdr's default): the wrapping is the field's");
       A.match(src, /this\.track\(inp, \{ redraw: true \}\);/, "...its focus tracked with a redraw (the outline follows it)"); }
     A.ok(holds(UI().ids.get(`dt-title-col-${id}`), `dt-title-${id}`) && holds(UI().ids.get(`dt-title-col-${id}`), `dt-check-bar-${id}`), "under the title, in one column: the segments");
-    A.deepEqual(ids_(UI().ids.get("dt-head")), [`dt-tile-${id}`, `dt-title-col-${id}`, "dt-esc"], "...the header otherwise as before");
+    A.deepEqual(ids_(UI().ids.get("dt-head")), ["dt-rail-toggle", `dt-tile-${id}`, `dt-title-col-${id}`, "dt-esc"], "...the header otherwise as before (the rail's toggle first since 2026-12-09)");
     A.ok(holds(UI().ids.get("dt-head"), `dt-check-bar-${id}`) && (UI().ids.get("dt-head")._calls ?? []).some(([k, v]) => k === "border_b" && v === 1),
       "the segments stay above the header's line, with the title (P-0015)");
     A.deepEqual(ids_(UI().ids.get("dt-left")).slice(0, 3), [`dt-quote-row-${id}`, `dt-checklist-${id}`, `dt-answer-${id}`], "the body: the quote line, the rows, the answer field");
@@ -2167,7 +2247,10 @@ try {
   { const { d, cx } = await open(by("A5").id); draw(d, cx);
     A.ok(UI().ids.get(`dt-rail-${by("A5").id}`)._tip.includes("answer ready"), "an open ask with an answer: its entry says answer ready"); }
   { const { d, cx } = await open(by("A3").id); draw(d, cx);
-    A.equal(railPos(d), "1 of 1", "turn 12's A3: its own turn's group, alone"); A.deepEqual(ids_(UI().ids.get("dt-rail-list")), [`dt-rail-${by("A3").id}`]); }
+    A.equal(railPos(d), "1 of 1", "turn 12's A3: its own turn's group, alone");
+    // A rail of one starts shut (2026-12-09, Detail.md 18); its toggle opens it, its one entry.
+    A.ok(!UI().ids.has("dt-rail"), "...a rail of one: shut, not drawn");
+    click("dt-rail-toggle", cx); draw(d, cx); A.deepEqual(ids_(UI().ids.get("dt-rail-list")), [`dt-rail-${by("A3").id}`], "...opened by its toggle: its one entry"); }
   { const { d, cx } = await open(ids.Q3); draw(d, cx);
     A.equal(pos(), "7 of 7", "a question: YOUR QUESTIONS, newest first"); d.step(-1, cx); A.equal(d.target.id, ids.Q5); A.equal(d.target.kind, "question"); }
   { const { d, cx } = await open(ids.P1); draw(d, cx);
@@ -2220,7 +2303,7 @@ try {
     A.deepEqual(ids_(UI().ids.get("dt-frame")), ["dt-rail", "dt-ask"], "the frame: the rail, then the ask");
     A.deepEqual(ids_(UI().ids.get("dt-ask")), ["dt-head", "dt-left", "dt-foot"], "the ask: its header, its body, its footer");
     // The header: the tile, the title, close; no word of its own.
-    A.deepEqual(ids_(UI().ids.get("dt-head")), [`dt-tile-${id}`, `dt-title-${id}`, "dt-esc"], "the header: tile, title, close");
+    A.deepEqual(ids_(UI().ids.get("dt-head")), ["dt-rail-toggle", `dt-tile-${id}`, `dt-title-${id}`, "dt-esc"], "the header: the rail's toggle (2026-12-09), tile, title, close");
     // A line under the header (2026-12-08, chartr P-0015; Detail.md 15): 1 px in the theme's border colour, 12 px of room
     // above it (2 before), the body's own 12 px below it; the body a separate scrolling element under the header, never
     // inside it, so its text scrolls under the line and never under the title.
@@ -2385,6 +2468,9 @@ try {
     const m = d.railModel(d.viewStore(), d.resolve(d.viewStore()));
     A.deepEqual([UI().ids.get("dt-rail")._label, UI().ids.get("dt-rail-bar")._label], ["This turn's asks", `${m.done} of ${m.of} answered`], "8: in ASKED OF YOU: this turn's asks, answered"); }
   { const { d, cx } = await open(ids.A13); draw(d, cx);
+    // The demo's one candidate: its rail of one starts shut (2026-12-09, Detail.md 18); its toggle says the fold's name.
+    A.ok(!UI().ids.has("dt-rail") && UI().ids.get("dt-rail-toggle")._label === "Show unconfirmed asks", "8: a candidate's rail of one: shut, its toggle naming the unconfirmed asks");
+    click("dt-rail-toggle", cx); draw(d, cx);
     A.equal(UI().ids.get("dt-rail")._label, "Unconfirmed asks", "8: a candidate's rail: the unconfirmed asks"); }
   { const { d, cx } = await open(ids.A14); draw(d, cx);
     const m = d.railModel(d.viewStore(), d.resolve(d.viewStore()));
@@ -2423,10 +2509,137 @@ try {
     A.ok(tall > own, `2: a rail-mate taller than the ask opened (${tall} over ${own})`);
     pn.openDetail("ask", low, SID, {}, cx);
     const spec = H().overlays.at(-1)[1];
-    A.deepEqual([spec.props.id, spec.width, spec.height], [low, 860, tall], "2: the dialog sized for the tallest ask on its rail");
+    A.deepEqual([spec.props.id, spec.width, spec.height], [low, 940, tall], "2: the dialog sized for the tallest ask on its rail");
     A.ok(!("rail" in spec.props) && !("item" in spec.props), "2: ...nothing of it in the props");
     pn.openDetail("ask", by("A3").id, SID, {}, cx);
-    A.equal(H().overlays.at(-1)[1].height, D.askSize(st.item(by("A3").id), { scale: sc }).height, "2: an ask alone on its rail (turn 12's A3): its own size"); }
+    A.equal(H().overlays.at(-1)[1].height, D.askSize(st.item(by("A3").id), { scale: sc, shut: true }).height, "2: an ask alone on its rail (turn 12's A3): its own size, its rail shut (2026-12-09)");
+    // Since 2026-12-09 (Detail.md 18): a rail of one starts shut, so its ask is sized for the dialog's whole width; a
+    // rail of more for the open rail (the narrower ask, the taller estimate), whatever the person kept.
+    Object.assign(st.item(by("A3").id), { summary: "Say how long the dough rests before it is shaped, and where it rests.\n".repeat(8), text: "Pick the resting time for the dough before shaping it on the bench" });
+    const a3open = D.askSize(st.item(by("A3").id), { scale: sc }).height, a3shut = D.askSize(st.item(by("A3").id), { scale: sc, shut: true }).height;
+    A.ok(a3shut < a3open, `2: ...a long explanation: shorter with the rail shut (${a3shut} under ${a3open})`);
+    pn.openDetail("ask", by("A3").id, SID, {}, cx);
+    A.deepEqual([H().overlays.at(-1)[1].width, H().overlays.at(-1)[1].height], [940, a3shut], "2: ...the panel's dialog for it: 940 wide, the shut estimate's height");
+    pn.openDetail("ask", low, SID, {}, cx);
+    A.equal(H().overlays.at(-1)[1].height, Math.max(...group.map((x) => D.askSize(st.item(x), { scale: sc, shut: false }).height)), "2: a rail of more: the open rail's estimate"); }
+
+  // ── the rail shut, the dialog wider (2026-12-09, Detail.md 18): the rail's toggle at the left end of the ask's header,
+  // in both states; a rail of one starts shut, one of more as the person last left a rail of more (localStorage
+  // detail.rail), a click holding for that dialog until it closes; shut, no rail and no bar, the ask the frame's whole
+  // width, and the primary button (the same model) at the footer's right end before the chevrons: never both, never
+  // neither; previous, next and the commands that name an ask the same in both states ──
+  reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
+  { const placesOf = (pid) => [holds(UI().ids.get("dt-rail"), pid), holds(UI().ids.get("dt-foot"), pid)];
+    const footRow = () => ids_(UI().ids.get("dt-foot-row"));
+    const model = (d) => { const st = d.viewStore(), r = d.resolve(st); return { st, r, rail: d.railModel(st, r), p: d.primaryOf(st, r) }; };
+    // A rail of one (turn 12's A3): shut by default; the toggle first in the header; the primary in the footer.
+    { const id = by("A3").id, { d, cx } = await open(id); draw(d, cx);
+      let { st, rail, p } = model(d);
+      A.equal(rail.of, 1, "A3: a rail of one");
+      A.ok(!UI().ids.has("dt-rail") && !UI().ids.has("dt-rail-bar") && !UI().ids.has("dt-rail-list"), "a rail of one: shut by default, its bar with it");
+      A.deepEqual(ids_(UI().ids.get("dt-frame")), ["dt-ask"], "...the ask alone in the frame (flex_1: its whole width)");
+      const tg = UI().ids.get("dt-rail-toggle"), tcalls = (tg._calls ?? []).map(([k, ...a]) => `${k}(${a.join(",")})`);
+      A.equal(ids_(UI().ids.get("dt-head"))[0], "dt-rail-toggle", "the toggle: the header's first, before the tile");
+      A.deepEqual([tg._label, tg._tip, tg._role, svgsIn(tg)], ["Show this turn's asks", "Show this turn's asks", "button", ["mods/ledgr/icons/sidebar.svg"]],
+        "...its name and tooltip say what a click does; its icon the side panel's mark");
+      A.ok(tcalls.includes("size(24)") && !tcalls.includes("border_1()") && typeof tg._h.on_click === "function", "...a bare icon button, 24 px, as close is");
+      st.item(id).draft = ""; draw(d, cx); ({ p } = model(d));
+      A.deepEqual(placesOf(p.id), [false, true], "the primary button: in the footer, not in a rail");
+      A.deepEqual(footRow(), ["dt-acts", p.id, "dt-prev", "dt-next"], "...at its right end, before the chevrons");
+      { const pb = UI().ids.get(p.id), calls = (pb._calls ?? []).map(([k]) => k);
+        A.deepEqual([texts(pb), pb._label, pb._tip, pb._h.on_click, svgsIn(pb)], [[W.primaryPasteWords(0), W.PRIMARY_KEYCAP], p.name, W.NOTHING_TO_PASTE, undefined, ["mods/ledgr/icons/paste.svg"]],
+          "...nothing to paste: Paste 0 with its keycap, off, its tooltip why, as the rail's");
+        A.ok(calls.includes("w_full") && calls.lastIndexOf("w_auto") > calls.lastIndexOf("w_full"), "...its width its own (w_auto after primaryButton's w_full)"); }
+      d.setDraft(st.item(id), "svc-staging-reader", cx); draw(d, cx); ({ p } = model(d));
+      { const pb = UI().ids.get(p.id);
+        A.deepEqual([texts(pb), pb._label, pb._tip, typeof pb._h.on_click], [[p.label, p.keycap], p.name, p.tip, "function"], "...an answer typed: the model's words, keycap, name and tooltip, and its click");
+        A.equal(p.label, W.primaryPasteWords(1)); }
+      click(p.id, cx); A.ok(String(cx.clip).startsWith("ledgr answers") && String(cx.clip).includes("\nA3: svc-staging-reader"), "...a click: the turn's answers, as ⌘Enter");
+      A.deepEqual(d.railScroll._to, [], "shut: nothing asked of the rail's scroll");
+      // A click on the toggle opens it, for this dialog; a rail of one keeps nothing for the next dialog.
+      draw(d, cx); click("dt-rail-toggle", cx); draw(d, cx);
+      A.ok(UI().ids.has("dt-rail") && UI().ids.has("dt-rail-bar"), "the toggle: the rail of one opened, its bar with it");
+      A.deepEqual(placesOf(p.id), [true, false], "...the primary back in the rail, none in the footer");
+      A.deepEqual(footRow(), ["dt-acts", "dt-prev", "dt-next"], "...the footer's row as before the frame took the toggle");
+      A.equal(UI().ids.get("dt-rail-toggle")._label, "Hide this turn's asks", "...the toggle now hides it");
+      A.deepEqual(d.railScroll._to, [0], "...its shown entry revealed");
+      A.equal(localStorage.getItem("detail.rail"), null, "...a rail of one keeps nothing");
+      click("dt-rail-toggle", cx); draw(d, cx); A.ok(!UI().ids.has("dt-rail") && holds(UI().ids.get("dt-foot"), p.id), "a second click: shut again, the primary in the footer"); }
+    // A rail of more (turn 17's group, from A15): open by default; shut by its toggle and kept; the moves the same.
+    { const id = ids.A15, { d, cx } = await open(id); draw(d, cx);
+      let { rail, p } = model(d);
+      A.ok(rail.of > 1 && UI().ids.has("dt-rail") && UI().ids.has("dt-rail-bar"), `a rail of ${rail.of}: open by default, its bar with it`);
+      A.deepEqual(ids_(UI().ids.get("dt-frame")), ["dt-rail", "dt-ask"]);
+      A.deepEqual(placesOf(p.id), [true, false], "the primary button: in the rail; the footer has none");
+      A.deepEqual(footRow(), ["dt-acts", "dt-prev", "dt-next"]);
+      A.equal(UI().ids.get("dt-rail-toggle")._label, "Hide this turn's asks", "the toggle hides it");
+      A.deepEqual(d.railScroll._to, [rail.at - 1], "open: the rail brought to the shown entry");
+      click("dt-rail-toggle", cx); draw(d, cx);
+      A.ok(!UI().ids.has("dt-rail") && !UI().ids.has("dt-rail-bar"), "shut by its toggle: no rail, no bar");
+      A.deepEqual(ids_(UI().ids.get("dt-frame")), ["dt-ask"], "...the ask the frame's whole width");
+      A.deepEqual(placesOf(p.id), [false, true], "...the primary button in the footer");
+      A.deepEqual(footRow(), ["dt-acts", p.id, "dt-prev", "dt-next"]);
+      A.equal(UI().ids.get("dt-rail-toggle")._label, "Show this turn's asks");
+      A.equal(localStorage.getItem("detail.rail"), "shut", "...kept for the next dialog on a rail of more");
+      // Previous and next, the same while it is shut: the chevrons, ⌘↓ / ⌘↑, the scripts' commands; it stays shut.
+      const order = rail.entries.map((e) => e.id), at = order.indexOf(id);
+      click("dt-next", cx); A.equal(d.target.id, order[at + 1], "shut: the footer's next, along the rail's order"); draw(d, cx);
+      A.ok(!UI().ids.has("dt-rail") && holds(UI().ids.get("dt-foot"), model(d).p.id), "...still shut after the move (the click holds for the dialog), its primary in the footer");
+      click("dt-prev", cx); A.equal(d.target.id, id, "shut: the footer's previous");
+      d.keys.is_focused = () => true;
+      d.command("detail-next", cx); A.equal(d.target.id, order[at + 1], "⌘↓"); d.command("detail-prev", cx); A.equal(d.target.id, id, "⌘↑");
+      d.command("detail:next", cx); A.equal(d.target.id, order[at + 1], "detail:next"); d.command("detail:prev", cx); A.equal(d.target.id, id, "detail:prev");
+      A.equal(d.railTo(order[at + 2], cx), true, "railTo (a rail entry's click) still moves while the rail is shut"); A.equal(d.target.id, order[at + 2]);
+      d.railTo(id, cx); draw(d, cx);
+      // A command that names the shown ask, while shut: whole:<h>, pick:<h>:<n>, copy-answer:<h>.
+      d.command("whole:A15", cx); A.equal(d.whole, true, "whole:A15: the reply whole"); d.command("whole:A15", cx);
+      d.command("pick:A15:1", cx); A.equal(d.viewStore().item(id).draft.split("\n")[0], LSm.choicesOf(d.viewStore().item(id)).options[1], "pick:A15:1: the second card, as with the rail open");
+      cx.clip = null; d.command("copy-answer:A15", cx); A.ok(String(cx.clip ?? "").includes("\nA15: "), "copy-answer:A15: its answer");
+      A.deepEqual(d.railScroll._to, [rail.at - 1], "shut: the rail's scroll asked nothing more through the moves");
+      // Opened again: the shown entry revealed, the choice kept as open.
+      draw(d, cx); click("dt-rail-toggle", cx); draw(d, cx);
+      A.ok(UI().ids.has("dt-rail") && holds(UI().ids.get("dt-rail"), model(d).p.id) && !holds(UI().ids.get("dt-foot"), model(d).p.id), "opened again: the rail with the primary, the footer without");
+      A.deepEqual(d.railScroll._to, [rail.at - 1, rail.at - 1], "...the shown entry revealed again");
+      A.equal(localStorage.getItem("detail.rail"), "open", "...kept: open");
+      click("dt-rail-toggle", cx); A.equal(localStorage.getItem("detail.rail"), "shut"); }
+    // The kept choice is the next dialog's default on a rail of more; a rail of one starts shut whatever is kept.
+    { const { d, cx } = await open(ids.A15); draw(d, cx);
+      A.ok(d.railKept === "shut" && !UI().ids.has("dt-rail") && holds(UI().ids.get("dt-foot"), `dt-sheet-${ids.A15}`), "kept shut: the next dialog on a rail of more starts shut, its primary in the footer");
+      click("dt-rail-toggle", cx); draw(d, cx); A.ok(UI().ids.has("dt-rail"), "...its toggle opens it"); A.equal(localStorage.getItem("detail.rail"), "open"); }
+    { const { d, cx } = await open(ids.A15); draw(d, cx); A.ok(UI().ids.has("dt-rail"), "kept open: the next starts open"); }
+    { const { d, cx } = await open(by("A3").id); draw(d, cx);
+      A.ok(!UI().ids.has("dt-rail"), "a rail of one with open kept: shut all the same");
+      click("dt-rail-toggle", cx); click("dt-rail-toggle", cx); A.equal(localStorage.getItem("detail.rail"), "open", "...its clicks keep nothing"); }
+    // A click holds for the dialog until it closes, whatever it shows next: shut kept, a rail of one opened by its
+    // toggle, then a move to a rail of more (a sub-row's retarget) keeps it open, where the kept choice would shut it.
+    localStorage.setItem("detail.rail", "shut");
+    { const { d, cx } = await open(by("A3").id); draw(d, cx); click("dt-rail-toggle", cx);
+      d.retarget("ask", ids.A15, SID, cx); draw(d, cx);
+      A.ok(model(d).rail.of > 1 && UI().ids.has("dt-rail"), "a click holds for the dialog: a rail of more shown after it stays open, the kept shut notwithstanding");
+      A.equal(localStorage.getItem("detail.rail"), "shut", "...and the kept choice is unchanged (the click was on a rail of one)"); }
+    localStorage.setItem("detail.rail", "sideways");
+    { const { d, cx } = await open(ids.A15); draw(d, cx); A.ok(d.railKept === null && UI().ids.has("dt-rail"), "a kept value of no known shape: nothing kept, open"); }
+    // A copy whose localStorage refuses: the default holds, and a click still shuts the rail for that dialog.
+    { const was = globalThis.localStorage;
+      globalThis.localStorage = { getItem() { throw new Error("storage blocked"); }, setItem() { throw new Error("storage blocked"); }, removeItem() {} };
+      const { d, cx } = await open(ids.A15); draw(d, cx); A.ok(UI().ids.has("dt-rail"), "no storage: the default, open");
+      A.doesNotThrow(() => click("dt-rail-toggle", cx), "...a click does not throw"); draw(d, cx); A.ok(!UI().ids.has("dt-rail"), "...and shuts it for this dialog");
+      globalThis.localStorage = was; }
+    localStorage.removeItem("detail.rail");
+    // Never both, never neither: the primary button in exactly one place, open and shut, for each kind of primary (Paste,
+    // Promote on a candidate, Reopen on a lapsed ask, Reopen on an archived record, Paste on a deferred ask).
+    for (const [h, o] of [["A15", {}], ["A3", {}], ["A13", {}], ["A14", {}], ["A4", {}], ["A16", { kind: "ask", archived: FX.DEMO_ARCHIVE_FILES[0] }]]) {
+      const id = h === "A16" ? "rq_demo_a16" : by(h).id, { d, cx } = await open(id, o); draw(d, cx);
+      for (const turn of [0, 1]) {
+        const { rail, p } = model(d), shut = !UI().ids.has("dt-rail");
+        A.ok(p && UI().ids.has(p.id), `${h}: its primary (${p?.label}) drawn`);
+        A.deepEqual(placesOf(p.id), shut ? [false, true] : [true, false], `${h}, the rail ${shut ? "shut" : "open"} (${rail.of} on it): the primary ${shut ? "in the footer" : "in the rail"}, never both`);
+        A.equal(UI().ids.has("dt-rail-bar"), !shut, `${h}: the bar ${shut ? "gone with the rail" : "with the rail"}`);
+        A.equal(shut, turn === 0 ? rail.of < 2 : rail.of >= 2, `${h}: ${turn === 0 ? "the default" : "after a click"}: ${shut ? "shut" : "open"}`);
+        click("dt-rail-toggle", cx); draw(d, cx);
+      }
+    }
+    localStorage.removeItem("detail.rail"); }
 
   // 2: ⌘Enter in a deferred or answered ask's box carries that ask's own answer (copyAnswers keeps only the
   // open asks of the turn otherwise); its Paste answer stages it alone, whatever its status.
@@ -2680,9 +2893,10 @@ try {
     const tile = UI().ids.get(`dt-tile-${id}`);
     A.ok(/^Unconfirmed, a yes or no\. Ask 13, turn \d+, found by the extractor$/.test(tile._tip) && tile._label === tile._tip, `the tile: no level, its kind, handle, turn, origin (${tile._tip})`);
     A.equal(svgsIn(tile)[0], "mods/ledgr/icons/kind-confirm.svg", "...a yes or no's glyph");
-    A.ok(/\(Ask 13, unconfirmed, current\)$/.test(UI().ids.get(`dt-rail-${id}`)._tip), "its rail entry: unconfirmed, no level");
+    // The only candidate: its rail of one starts shut (2026-12-09, Detail.md 18), so Promote is at the footer's right end.
+    A.ok(!UI().ids.has("dt-rail"), "its rail of one: shut");
     A.ok(!UI().ids.has(`foot-${id}`) && !/\b(needed|blocking)\b/.test(texts(UI().ids.get("dt-left")).filter((x) => x !== W.unconfirmedWords("needed")).join(" ")), "no foot line; the body names no level (but in what Promote gives it)");
-    A.ok(holds(UI().ids.get("dt-rail"), `dt-promote-${id}`) && texts(UI().ids.get(`dt-promote-${id}`)).includes("Promote"), "Promote: the rail's primary button");
+    A.ok(holds(UI().ids.get("dt-foot"), `dt-promote-${id}`) && texts(UI().ids.get(`dt-promote-${id}`)).includes("Promote"), "Promote: the primary button, in the footer while the rail is shut");
     A.deepEqual(ids_(UI().ids.get("dt-acts")).slice(0, 3), [`dt-done-${id}`, `dt-dismiss-${id}`, `dt-ask-${id}`], "the footer: Done, Not needed, Ask about this");
     A.ok(!UI().ids.has(`ddt-defer-${id}`) && UI().ids.has(`ddt-more-${id}`), "no Defer; More for the rest");
     d.dd = `more-${id}`; draw(d, cx);
@@ -2704,7 +2918,9 @@ try {
     A.ok(UI().ids.get("dt-prev")._h.on_click === undefined && UI().ids.get("dt-next")._h.on_click === undefined, "...previous and next off");
     { const a12 = d.viewStore().item(by("A12").id); Object.assign(a12, { status: "unconfirmed", levelHint: "needed", unconfirmedAt: Date.now() }); delete a12.level; }
     draw(d, cx); A.equal(railPos(d), "2 of 2", "the unconfirmed fold: A12 (seq 7) then A13, both of turn 17");
-    A.deepEqual(ids_(UI().ids.get("dt-rail-list")), [`dt-rail-${by("A12").id}`, `dt-rail-${id}`]);
+    A.deepEqual(ids_(UI().ids.get("dt-rail-list")), [`dt-rail-${by("A12").id}`, `dt-rail-${id}`], "...a rail of two: open by default, drawn");
+    A.ok(/\(Ask 13, unconfirmed, current\)$/.test(UI().ids.get(`dt-rail-${id}`)._tip), "its rail entry: unconfirmed, no level");
+    A.ok(holds(UI().ids.get("dt-rail"), `dt-promote-${id}`) && !holds(UI().ids.get("dt-foot"), `dt-promote-${id}`), "...Promote back in the rail, not in the footer");
     A.equal(d.step(-1, cx), true); A.equal(d.target.id, by("A12").id, "⌘↑: the other candidate"); d.step(1, cx); A.equal(d.target.id, id);
     // Promote (demo: its own store): an open ask at the hint's level; the answer box shows at once, the dialog stays.
     draw(d, cx); click(`dt-promote-${id}`, cx);
@@ -3154,7 +3370,7 @@ try {
     { const { textScaleOf } = await import(`${dir}/config.js`), recs = pn.archRows.get(DS).list.filter((r) => r.id === A16 || r.id === A17);
       const want = D.railSize(recs, { scale: textScaleOf(pn.cfg) }).height, spec = H().overlays.at(-1)[1];
       A.equal(recs.length, 2); A.ok(want !== D.FRAME.guess, `2: the archived asks' size is not the guess (${want})`);
-      A.deepEqual([spec.width, spec.height], [860, want], "2: an archived ask's dialog sized for its rail, the archived rows' asks"); } }
+      A.deepEqual([spec.width, spec.height], [940, want], "2: an archived ask's dialog sized for its rail, the archived rows' asks"); } }
 
   // The dialog, demo: every archived case renders; read-only; the lane; Reopen restores it in its own store.
   reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
@@ -3844,7 +4060,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill), the first look's fixes (the header's line and its room, the caret kept where it was through withCaret: caretAfter's cases, an image appended and in a path's place, a pick, the cut, the stray break, a row, UTF-16), a checklist's rows after the owner's first use (the outline on the row whose field has the keyboard: outlinedRow, focus and blur, Tab; a textarea under each line, one row to six; a line break shown as the space it is stored as; ⌘Enter's stray break in a row; the rows' size)${DTS ?"; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill), the first look's fixes (the header's line and its room, the caret kept where it was through withCaret: caretAfter's cases, an image appended and in a path's place, a pick, the cut, the stray break, a row, UTF-16), a checklist's rows after the owner's first use (the outline on the row whose field has the keyboard: outlinedRow, focus and blur, Tab; a textarea under each line, one row to six; a line break shown as the space it is stored as; ⌘Enter's stray break in a row; the rows' size), the rail shut and the dialog wider (the line lengths from the ask's width, the size by the rail given, the toggle, the primary in the footer while shut, the kept choice)${DTS ?"; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);

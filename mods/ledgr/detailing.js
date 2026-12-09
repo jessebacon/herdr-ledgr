@@ -4,7 +4,8 @@
 // dialog, how its closed record merges into shared("ledgr.detail"), and the Conclude text it keeps in
 // localStorage. Since 2026-12-08 also the ask's frame's pure parts (Detail.md 9): the body an ask is drawn with
 // (bodyOf), its answer field's rows (ANSWER_FIELD, fieldRows; Detail.md 10), its size in px (FRAME, askSize,
-// detailSpec's for an ask), the rail (railOf, railDone), the count the
+// detailSpec's for an ask; since 2026-12-09, Detail.md 18, the line lengths from the ask's width, askWidth, MEASURE,
+// lineChars), the rail (railOf, railDone; shut or open: RAIL_KEY, railPref, railStartsShut, opensShut), the count the
 // primary button pastes (sheetCount) and the header's tile (tileOf); and the seam by which a body owns the head of
 // the answer's draft (draftParts, draftJoin; Detail.md 13), with a choice's labels and consequences as the cards
 // read them (choiceLabels, leadsOf) and a checklist's answers as its rows read and write them (checklistHead,
@@ -65,9 +66,11 @@ export function detailProps(p, maxSel = 12, isArchiveFile = null) {
 // the ask's frame, Detail.md 9) opens in pixels, sized for the tallest ask on the rail it will show (railSize over
 // p.item, the record, and p.rail, the rail's records, with p.scale, the text scale, when the opener gives them; none
 // of them goes into the props), since nothing resizes an open dialog and a walk along the rail stays in it; a
-// question, a pin or a branch keeps today's shares of the window.
+// question, a pin or a branch keeps today's shares of the window. The height is estimated for the width the ask will
+// have (2026-12-09, Detail.md 18): the whole dialog's when the rail it gives lists one ask (it starts shut), else the
+// open rail's, the taller case (opensShut).
 export function detailSpec(p = {}) {
-  const ask = p?.kind === "ask" ? railSize([p?.item ?? null, ...(Array.isArray(p?.rail) ? p.rail : [])], { scale: p?.scale }) : null;
+  const ask = p?.kind === "ask" ? railSize([p?.item ?? null, ...(Array.isArray(p?.rail) ? p.rail : [])], { scale: p?.scale, shut: opensShut(p?.rail) }) : null;
   return { mod: "ledgr", kind: "dialog", width: ask ? ask.width : DETAIL.width, height: ask ? ask.height : DETAIL.height,
     props: { view: "detail", session: p?.session ?? null, kind: p?.kind ?? null, id: p?.id ?? null, open: p?.open ?? null,
       sel: Array.isArray(p?.sel) ? [...p.sel] : [], opener: p?.opener ?? null, demo: p?.demo === true,
@@ -274,42 +277,81 @@ export const draftParts = (it, draft) => splitterOf(it).parts(it, typeof draft =
 export const draftJoin = (it, head, rest) => splitterOf(it).join(it, String(head ?? ""), String(rest ?? ""));
 
 // The frame's size in px (the board: 860 × 430; BUILD-NOTES-detail.md 22.1: an overlay takes pixels and nothing
-// resizes an open one, so the height is chosen before it opens). width: the board's; rail: the rail's width; floor
+// resizes an open one, so the height is chosen before it opens). width: the dialog's (the board's 860 until
+// 2026-12-09, Detail.md 18: 940, since the owner types longer answers than the board was drawn for; the rail keeps
+// its width, so the ask gets the gain); rail: the rail's width; floor
 // and ceil: the least and the most height (a script cannot read the window's size, so the most is a number that fits
 // a laptop's window); guess: the height when the opener gives no ask. The rest are the estimate's parts at text scale
 // 1, in px (Detail.md 10.6): head, the header's padding, its line and the gap under it (2026-12-08, chartr P-0015,
 // Detail.md 15: 34 before the header took a 1 px line under it and 12 px of room above that line, where it had 2, so
 // 34 + 10 + 1); title, one line of the title (two at
-// most, titleChars to a line); segs, a checklist's segments under the title and the gap above them (Detail.md 14);
-// foot, the footer; pad, the body's padding; gap, between the body's parts; explain, a line of the agent's explanation
-// (explainChars to a line); quote, the quote line; a checklist's rows (Detail.md 14) in their box (rowBox, its line
+// most; the characters a line of it holds, as of every text whose line spans the ask's width, come from that width:
+// lineChars, MEASURE, below); segs, a checklist's segments under the title and the gap above them (Detail.md 14);
+// foot, the footer; pad, the body's padding; gap, between the body's parts; explain, a line of the agent's explanation;
+// quote, the quote line; a checklist's rows (Detail.md 14) in their box (rowBox, its line
 // above and below), rowSep apart (the line between two rows), each rowPad (its padding, above and below), its line's
 // text (rowLine a line, rowChars to a line beside the mark), rowGap, then its field under the line at the row's full
 // width (2026-12-09, Detail.md 16: it was beside the line, 220 px wide, and the row the taller of the two): rowField at
 // one row (its padding and line), and for an ask that takes an answer rowFieldRow each row more of the answer it holds
 // (rowFieldChars to a row), up to CHECK_FIELD.maxRows; chips, a row of option chips (chipsPerRow to a row; a checklist's, after its rows); a
 // choice's cards (Detail.md 13), two to a row (cardsPerRow) cardsGap apart: a card's padding and border, both sides
-// told (cardPad), its label's lines (cardLabel, cardLabelChars to a line beside the star and the tick), then, when it
-// has a consequence, the gap under the label (cardGap) and the consequence's lines (cardLine, cardLineChars to a line),
-// a row as tall as its taller card; field, the answer field at one row, and
-// fieldRow, each row more (fieldChars to a row of what it shows: the draft less a picked card's line); result, what an
-// ask that takes no answer shows instead (an unconfirmed ask's words, a closed one's result, an archived one's).
-export const FRAME = { width: 860, rail: 248, floor: 430, ceil: 720, guess: 600, head: 45, title: 24, titleChars: 52, segs: 12, foot: 56,
-  pad: 24, gap: 12, explain: 21, explainChars: 76, quote: 32, rowBox: 2, rowSep: 1, rowPad: 20, rowLine: 21, rowChars: 68,
+// told (cardPad), its label's lines (cardLabel a line, beside the star and the tick), then, when it has a
+// consequence, the gap under the label (cardGap) and the consequence's lines (cardLine a line), a row as tall as its
+// taller card; field, the answer field at one row, and fieldRow, each row more (of what it shows: the draft less a
+// picked card's line); result, what an ask that takes no answer shows instead (an unconfirmed ask's words, a closed
+// one's result, an archived one's). The characters a line holds of the title, the explanation, the answer field and a
+// card's label and consequence: lineChars (below), from the ask's width.
+export const FRAME = { width: 940, rail: 248, floor: 430, ceil: 720, guess: 600, head: 45, title: 24, segs: 12, foot: 56,
+  pad: 24, gap: 12, explain: 21, quote: 32, rowBox: 2, rowSep: 1, rowPad: 20, rowLine: 21, rowChars: 68,
   rowGap: 8, rowField: 36, rowFieldRow: 21, rowFieldChars: 70,
   chips: 30, chipsPerRow: 4,
-  cardsPerRow: 2, cardsGap: 12, cardPad: 30, cardLabel: 20, cardLabelChars: 24, cardGap: 6, cardLine: 18, cardLineChars: 36,
-  field: 36, fieldRow: 21, fieldChars: 70, result: 54 };
+  cardsPerRow: 2, cardsGap: 12, cardPad: 30, cardLabel: 20, cardGap: 6, cardLine: 18,
+  field: 36, fieldRow: 21, result: 54 };
+
+// The ask's width in px (2026-12-09, Detail.md 18): the dialog's less the rail while the rail is drawn, the dialog's
+// whole width when the rail is shut (the dialog's own width does not change).
+export const askWidth = (shut = false) => FRAME.width - (shut === true ? 0 : FRAME.rail);
+
+// How many characters a line of each of the ask's texts holds, from the ask's width (2026-12-09, Detail.md 18; they were
+// numbers for the 612 px the 860 px dialog left beside its rail). A text's room is the ask's width × share less its
+// inset, the px of its line that hold no text of it (paddings, lines, gaps, the icons and controls beside it, read from
+// the code that draws it); px is what one of its characters takes on average at text scale 1, each calibrated so that
+// the old ask's 612 px give the old counts (the title 52, with the header's 124 px as they were before the rail's toggle
+// joined it; the explanation 76; the answer field 70; a card's label 24 and its consequence 36). The text scale is not
+// counted here, as it was not before. A checklist's rows keep their own counts in FRAME (rowChars, rowFieldChars).
+export const MEASURE = Object.freeze({
+  // The title (detail.js askHead): the header's padding (24 + 24); the rail's toggle (24), the tile (28) and close (24),
+  // each with the 12 px gap beside it. 18 px, semibold.
+  title: Object.freeze({ share: 1, inset: 160, px: 9.38 }),
+  // The explanation: the body's padding (24 + 24). 14 px.
+  explain: Object.freeze({ share: 1, inset: 48, px: 7.42 }),
+  // The answer field's text (views.js answerBox): the body's padding, then the field's frame: its line (1 + 1), its
+  // padding (12 + 3), the note icon (16), the attach control and Paste answer (28 each) and the three 10 px gaps. 14 px.
+  field: Object.freeze({ share: 1, inset: 167, px: 6.35 }),
+  // A card's label (body-choice.js): half the body less half the 12 px between two cards (the body's padding and that
+  // gap, 60, halved: 30), the card's padding and line (30), then the star (16) and the tick (18) with the three 5 px
+  // gaps beside them (49). 15 px, semibold.
+  cardLabel: Object.freeze({ share: 0.5, inset: 109, px: 8.2 }),
+  // A card's consequence: the card's whole inner width (30 + 30). 13 px.
+  cardLine: Object.freeze({ share: 0.5, inset: 60, px: 6.83 }),
+});
+// {title, explain, field, cardLabel, cardLine}: the characters to a line of each at an ask `width` px wide (askWidth;
+// the open rail's when none is given), at least one.
+export function lineChars(width = askWidth()) {
+  const w = Number(width) > 0 ? Number(width) : askWidth(), out = {};
+  for (const [k, m] of Object.entries(MEASURE)) out[k] = Math.max(1, Math.floor((w * m.share - m.inset) / m.px));
+  return out;
+}
 
 // The lines a text takes at `per` characters to a line, each of its own lines at least one; none for no text.
 const linesOf = (text, per) => (String(text ?? "").trim() ? String(text).trim().split(/\r?\n/).reduce((n, l) => n + Math.max(1, Math.ceil(l.trim().length / per)), 0) : 0);
 
-// The height of a choice's cards (Detail.md 13) at text scale s: rows of FRAME.cardsPerRow, each as tall as its
-// tallest card. 0 for an ask with no choices.
-function cardsHeight(it, s) {
+// The height of a choice's cards (Detail.md 13) at text scale s, C the line lengths at the ask's width (lineChars):
+// rows of FRAME.cardsPerRow, each as tall as its tallest card. 0 for an ask with no choices.
+function cardsHeight(it, s, C = lineChars()) {
   const F = FRAME, labels = choiceLabels(it), leads = leadsOf(it) ?? [], px = (n) => n * s;
-  const card = (i) => F.cardPad + px(F.cardLabel) * Math.max(1, linesOf(labels[i], F.cardLabelChars))
-    + (leads[i] ? F.cardGap + px(F.cardLine) * linesOf(leads[i], F.cardLineChars) : 0);
+  const card = (i) => F.cardPad + px(F.cardLabel) * Math.max(1, linesOf(labels[i], C.cardLabel))
+    + (leads[i] ? F.cardGap + px(F.cardLine) * linesOf(leads[i], C.cardLine) : 0);
   let h = 0;
   for (let r = 0; r * F.cardsPerRow < labels.length; r++) {
     const row = labels.slice(r * F.cardsPerRow, (r + 1) * F.cardsPerRow).map((_l, k) => card(r * F.cardsPerRow + k));
@@ -323,15 +365,17 @@ function cardsHeight(it, s) {
 // checklist's rows, a choice's cards or a checklist's option chips, the answer field at the rows what it shows takes, between fieldRows' least and
 // most, for an ask that takes an answer, else what says why not), and the footer; every text height at the text
 // scale. Between FRAME.floor and FRAME.ceil: a taller body scrolls (the whole reply, opened from the quote line, is not
-// counted). No ask: the guess.
-export function askSize(it, { scale = 1 } = {}) {
-  const F = FRAME, s = Number(scale) > 0 ? Number(scale) : 1;
+// counted). No ask: the guess. shut (2026-12-09, Detail.md 18): the rail shut, so the ask has the dialog's whole width
+// and its lines hold more (lineChars of askWidth(shut)); by default the rail is open, the narrower ask and so the taller
+// estimate. The width is the dialog's either way.
+export function askSize(it, { scale = 1, shut = false } = {}) {
+  const F = FRAME, s = Number(scale) > 0 ? Number(scale) : 1, C = lineChars(askWidth(shut === true));
   if (!isAsk(it)) return { width: F.width, height: F.guess };
   const px = (n) => n * s;
-  const title = Math.min(2, Math.max(1, Math.ceil(squashed(it.text).length / F.titleChars)));
+  const title = Math.min(2, Math.max(1, Math.ceil(squashed(it.text).length / C.title)));
   const summary = typeof it.summary === "string" ? it.summary.trim() : "";
   const parts = [];
-  if (summary) parts.push(px(F.explain) * linesOf(summary, F.explainChars));
+  if (summary) parts.push(px(F.explain) * linesOf(summary, C.explain));
   parts.push(px(F.quote));
   const takes = !it.archiveFile && (it.status === "open" || it.status === "answered" || it.status === "deferred" || it.status == null);
   // A checklist's rows (Detail.md 14; since 2026-12-09, 16): each its line's text, then its field under it, one row
@@ -344,13 +388,13 @@ export function askSize(it, { scale = 1 } = {}) {
     parts.push(F.rowBox + F.rowSep * (rows.length - 1) + rows.reduce((h, l, i) => h + F.rowPad + px(F.rowLine) * Math.max(1, linesOf(l, F.rowChars))
       + F.rowGap + px(F.rowField) + (fieldOf(i) - 1) * px(F.rowFieldRow), 0));
   }
-  if (bodyOf(it) === "choice") parts.push(cardsHeight(it, s));
+  if (bodyOf(it) === "choice") parts.push(cardsHeight(it, s, C));
   else if (hasChoices(it)) {
     const n = Array.isArray(it.options) && it.options.length ? it.options.length : 2;
     parts.push(Math.ceil(n / F.chipsPerRow) * px(F.chips));
   }
   if (takes) {
-    const rows = fieldRows(it), drafted = linesOf(draftParts(it, typeof it.draft === "string" ? it.draft : "").rest, F.fieldChars);
+    const rows = fieldRows(it), drafted = linesOf(draftParts(it, typeof it.draft === "string" ? it.draft : "").rest, C.field);
     parts.push(px(F.field) + (Math.min(rows.max, Math.max(rows.min, drafted)) - 1) * px(F.fieldRow));
   } else parts.push(px(F.result));
   const body = F.pad + parts.reduce((a, b) => a + b, 0) + F.gap * (parts.length - 1);
@@ -361,12 +405,31 @@ export function askSize(it, { scale = 1 } = {}) {
 // The frame for a rail (detailSpec; the second review's fix 2): the tallest askSize of the asks given (the shown one
 // and the rail's records the opener worked out: listing.js laneOf, then railOf), so the first-opened ask's height does
 // not govern the walk along the rail. Each askSize is between FRAME.floor and FRAME.ceil, so their largest is too;
-// no ask among them: the guess.
-export function railSize(items, { scale = 1 } = {}) {
+// no ask among them: the guess. shut: each estimated with the rail shut (askSize's; detailSpec says when, opensShut).
+export function railSize(items, { scale = 1, shut = false } = {}) {
   const asks = (Array.isArray(items) ? items : []).filter(isAsk);
   if (!asks.length) return askSize(null, { scale });
-  return { width: FRAME.width, height: Math.max(...asks.map((it) => askSize(it, { scale }).height)) };
+  return { width: FRAME.width, height: Math.max(...asks.map((it) => askSize(it, { scale, shut }).height)) };
 }
+
+// ── the rail shut or open (2026-12-09, Detail.md 18) ──────────────────────────────────────────────────────────────
+// The rail can be shut (the toggle at the left end of the ask's header; then it is not drawn and the ask takes the
+// dialog's whole width), and is shut by default when it lists one ask: it would say nothing the title does not. A
+// rail of more starts as the person last left a rail of more (the dialog's localStorage under RAIL_KEY, "shut" or
+// "open"; railPref reads it), open when nothing is kept. A click overrides the default for that dialog until it closes
+// (detail.js railShut); only a click on a rail of more is kept for the next one.
+export const RAIL_KEY = "detail.rail";
+// A kept choice as read back: "shut", "open", or null for anything else (nothing kept, a value of another build).
+export const railPref = (v) => (v === "shut" || v === "open" ? v : null);
+// Whether a rail of `of` asks starts shut, `kept` the choice kept from a rail of more: one ask (or none), shut, always;
+// more, shut only when the kept choice says so.
+export const railStartsShut = (of, kept = null) => !(Number(of) > 1) || railPref(kept) === "shut";
+// The rail the opener sizes the dialog for (detailSpec): shut when the rail it gives (the panel's railFor: the rail's
+// records, the shown ask among them) lists exactly one ask, as railStartsShut has it. Given no rail, the dialog works
+// its rail out itself and may list more; given more, the kept choice decides, which the opener cannot read (a dialog's
+// localStorage is its own copy's): both are sized for the open rail, the narrower ask and so the taller estimate, so
+// a rail shut there leaves room to spare rather than a body that scrolls.
+export const opensShut = (rail) => Array.isArray(rail) && new Set(rail.filter(isAsk).map((it) => it.id ?? it)).size === 1;
 
 // A rail entry is done when nothing is left to give it this turn: closed, its answer landed (answered), or an answer
 // typed or picked that the sheet would carry (a draft that is not blank; a candidate takes none).
