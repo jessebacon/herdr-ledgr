@@ -1908,7 +1908,8 @@ agent" are a tooltip or an accessible name; the stub's "(rec.)" is gone.
 ## 14. A checklist answered line by line (2026-12-08, chartr P-0008; `docs/design/Asks-UX.md` 3, "The body for a checklist")
 
 An ask with a checklist (`docs/design/Asks.md` 17: its lines on the store's item, `listing.js` `checklistOf`) is
-answered in place: a row per line with a field beside it (since section 16, 2026-12-09: under it, the row's full width),
+answered in place: a row per line with a field beside it (in section 16, 2026-12-09, under it at the row's full width;
+since section 17, the same day, beside it again, in a column of 40 % of the row),
 a tick once the field is filled, and under the title a bar of segments that fills as the rows do. It replaces the checklist body's stub of 10.5 (the numbered lines); the frame (9),
 the rest of the body (10), the cards (13) and the answer field are unchanged, and a checklist that also has choices
 keeps the stub's option chips after its rows. The answer stays one draft string (Asks.md 17.3): the rows own its head,
@@ -1930,16 +1931,19 @@ drawn.
 [/ Add to your answer                                          [+] [>] ]
 ```
 
-Since section 16 (2026-12-09) each field sits under its line at the row's full width and grows with its text, and the
-accent line marks the row whose field has the keyboard (the first empty one only while no row's field has it); 16.1
-draws it.
+Since section 16 (2026-12-09) each field grows with its text, and the accent line marks the row whose field has the
+keyboard (the first empty one only while no row's field has it); 16.1 draws it. Section 16 also put each field under
+its line at the row's full width; since section 17 it is beside its line again, as drawn above, and each row is a
+part of the body that scrolls (17.2).
 
 ### 14.1 The rows
 
 `body-checklist.js` `checklistBody(host, t, it, o)`: `dt-checklist-<id>`, one box with a 1 px line, radius 8 (role
 `list`, its name "2 of 4 answered"), holding a row per line, `dt-check-<id>-<i>` (role `list_item`, its name the line,
 then "Answered" or "Not answered yet": `words.js` `checkRowName`), with a 1 px line above every row but the first;
-padding 10 above and below and 14 at the sides, 16 px between its three parts:
+padding 10 above and below and 14 at the sides, 16 px between its three parts (since section 17 no element holds the
+rows: each is its own part of the scrolling body and they draw the box with their own lines and corners, so
+`dt-checklist-<id>`, its role and its name are gone; 17.2):
 
 - The mark (`-mark`, a 20 px column): the `done` icon in the done colour when the line is answered, else an 8 px ring
   (1 px, dim); its name and tooltip "Answered" or "Not answered yet" (`CHECK_WORDS`).
@@ -1949,14 +1953,16 @@ padding 10 above and below and 14 at the sides, 16 px between its three parts:
   raised, a 1 px line, radius 6, padding 10 at the sides; inside it an `Input` over the dialog's InputState for that
   line, the text at 14 px, with no placeholder. The next empty field (the first whose line is not answered) has its
   line in accent, while the rows take typing; all answered, none. Since section 16 (2026-12-09): the mark and the line
-  are one row (`-line`) and the field is under them at the row's full width (`CHECK_FIELD_W` is gone), a `Textarea`
-  over a TextareaState that grows from one row to six (16.2); the accent line marks the row whose field has the
-  keyboard, and the first empty one only while no row's field has it (16.1).
+  are one row (`-line`), the field a `Textarea` over a TextareaState that grows from one row to six (16.2); the accent
+  line marks the row whose field has the keyboard, and the first empty one only while no row's field has it (16.1).
+  Section 16 put the field under the line at the row's full width; since section 17 it is beside the line again, in a
+  column of 40 % of the row and never under 220 px (`CHECK_FIELD_W` stays gone: 17.1).
 
 The rows take typing when the answer field is drawn (an open, live ask whose session is known: `detail.js`
 `checkFields`). A candidate's, a closed ask's and an archived record's rows are drawn the same way with what their draft
 answers, the field holding that answer muted on one line (its tooltip the answer whole) in a plain element that takes
-no typing, and nothing outlined (since section 16 that field too is under its line, still one line, 30 px high). After the rows, when the ask also has choices (a confirm's Yes and No, or options of
+no typing, and nothing outlined (in section 16 that field too went under its line, still one line, 30 px high; since
+section 17 it is beside its line again, in the same column as a live field's). After the rows, when the ask also has choices (a confirm's Yes and No, or options of
 its own), today's option chips (`views.js` `optionChips`), as the stub drew them: a pick there writes the whole draft
 (the rows follow it, 14.3). No line: nothing.
 
@@ -2052,10 +2058,11 @@ between rows (`rowSep` 1), and each row its padding (`rowPad` 20) plus the talle
 line's text (`rowLine` 21 a line, `rowChars` 36 to a line beside the mark and the 220 px field); the segments under
 the title (`segs` 12); text heights at the text scale. With no explanation, two short lines open at the floor (430 px),
 four at 447 and eight at 651; eight lines that each wrap reach the ceiling (720), and the body scrolls. The answer field
-counts what it shows, the draft less the rows' head. Since section 16 a row is its line's text (`rowChars` 68 to a
+counts what it shows, the draft less the rows' head. In section 16 a row was its line's text (`rowChars` 68 to a
 line beside the mark), `rowGap`, then its field under it (`rowField` 36 at one row, `rowFieldRow` 21 each row more of
-the answer it holds, up to six), never the taller of the two: four short lines open at 598, five at 684, and six or
-more at the ceiling (16.4).
+the answer it holds, up to six), never the taller of the two: four short lines opened at 598, five at 684, and six or
+more at the ceiling (16.4). Since section 17 a row is again the taller of its line and its field beside it, the
+characters each holds from its share of the row (17.4).
 
 ### 14.6 Words on the surface
 
@@ -2201,6 +2208,10 @@ seen drawn.
 
 ### 16.2 A row's field: a textarea under its line
 
+(Since section 17 the field is beside its line again, in a column of its own; what follows about the textarea, its
+rows and its frame still holds, what it says of the field's place does not: 17.1.)
+
+
 - `detail.js` `makeRows`: one `TextareaState` a line (it was an `InputState`), made with its value, `rows: 1` and no
   placeholder, then `set_auto_grow(1, 6)` in a `try`, as `makeAnswer` does (`detailing.js` `CHECK_FIELD`
   `{minRows: 1, maxRows: 6}`): one row high when empty, growing with its text to six rows, then it scrolls. Soft wrap is
@@ -2244,6 +2255,10 @@ seen drawn.
 
 ### 16.4 Size
 
+(Since section 17 a row is the taller of its line and its field beside it again, and the characters come from the
+row's share: 17.4. The numbers below are section 16's.)
+
+
 `detailing.js` `askSize` counts a row as its padding (`rowPad` 20), its line's text (`rowLine` 21 a line, `rowChars` 68
 to a line beside the mark: the 220 px field is no longer beside it), `rowGap` (8), then its field (`rowField` 36 at one
 row, as the answer field's one row; for an ask that takes an answer, `rowFieldRow` 21 for each row more of the answer
@@ -2270,6 +2285,128 @@ scrolls; a row's answer of 150 characters adds two rows (42 px). `railSize` take
 - Whether the frame's 3 px padding and the textarea's own row make a one-row field about the answer field's 36 px, and
   whether `set_auto_grow` grows row by row as a long answer with no break wraps.
 - The read-only field stays one line, 30 px high, now under its line: the brief kept the plain-text rows as they were.
+  (Since section 17 beside its line again.)
+
+## 17. A checklist's field beside its line again, and the body following the keyboard (2026-12-09)
+
+The owner used the build of section 16 and answered a checklist with it. The outline fix (16.1) is right and stays.
+Two things were not: the field under its line at the row's full width changed the look he had approved (the line at the
+left, its field in a column at the right), and the body did not follow the keyboard: Tab to a row below the visible part
+left the body where it was, the row out of sight, and typing in a field (a row's, or the answer field at the bottom)
+until its text wrapped grew the field past the body's bottom edge, the caret's line hidden behind the footer, and the
+body did not scroll. Both are fixed with checks. Unchanged: the outline rule, the head's grammar and the seam
+(`draftParts`, `draftJoin`), a line break in a row becoming a space at once, ⌘Enter, the refusal past the limit,
+`withCaret` as the only place a field's text is set, the segments under the title, and everything outside the
+checklist body and the body's scrolling. Built: `BUILD-NOTES-detail.md` 32. Nothing of it is seen drawn.
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│ ✓  The oven's top temperature           [ 250 °C                 ]  │
+├─────────────────────────────────────────────────────────────────────┤
+│ ✓  The flour brand on the bag           [ Rye 1150 from the mill ]  │  (its field has the keyboard: an
+│                                         [ on the corner, the blue]  │   accent line; the field grows, the
+│                                         [ bag|                   ]  │   line stays at the top beside it)
+├─────────────────────────────────────────────────────────────────────┤
+│ ○  Gas or electric                      [                        ]  │
+└─────────────────────────────────────────────────────────────────────┘
+   (each row its own part of the scrolling body; the field's column 40 % of the row, never under 220 px)
+```
+
+### 17.1 The field beside its line
+
+- `body-checklist.js` `row`: a row (`h_flex`), 14 px at the sides and 10 above and below as before, the line and the
+  field 16 px apart, both at the top (`items_start`). The line (`-line`, `flex_1`, `min_w(0)`): the mark in its 20 px
+  column, 16 px, the text, in a band `CHECK_FIELD.band` (30) px high at the text scale with the mark and the text centred
+  in it, `CHECK_FIELD.inset` (4) px down beside a field that takes typing (the field's 1 px line and 3 px padding, as the
+  answer field's icons sit in 30 px slots under its 3 px padding: `views.js` `answerBox`). So a one-line line stands by
+  the field's first row, as section 14 drew it, and stays at the top as the field grows; a line of several lines grows
+  its band and the mark centres on it.
+- The field (`-field`) in a column of its own: `flex_none`, `w("40%")` (`CHECK_FIELD.share`) and `min_w(220)`
+  (`CHECK_FIELD.minWidth`): 40 % of the row inside its 14 px padding (a percentage resolves against the row's content
+  box) and never under 220 px. At the board's 860 px beside the 248 px rail it is at its least, 220 px, as in section
+  14, and it widens when the dialog does. No width of the dialog is written in it; layout px, kept at any text scale.
+- A field that takes typing is section 16's (the answer field's frame, a `Textarea`, one row to six, then it scrolls),
+  in its column. A field that takes no typing (a candidate's, a closed ask's, an archived record's) is section 14's (30
+  px high, the answer muted on one line, its tooltip the answer whole), in the same column.
+- Section 16's `CHECK_ROW_GAP` and `FRAME.rowGap` are gone with the field under the line.
+
+### 17.2 Each row a part of the body
+
+- Why: Herdr's `ScrollHandle` reveals a direct child of the scrolling element (`scroll_to_item(index)`: "the zero-based
+  direct child with the smallest scroll needed … already visible children stay put", consumed once after layout) and
+  reads where the area is (`offset`, `viewport_size`, `content_size`); nothing sets an offset. A row inside one box
+  element cannot be addressed, and the box as a whole cannot be revealed row by row. So each row is its own part of the
+  body (`dt-left`): `checklistBody` returns the rows, then the option chips, not one box.
+- The box is drawn by the rows: each a 1 px line at its sides and above it (the box's top over the first, the line
+  between two rows over the rest), the last one below it too, the first rounded at its top (8), the last at its bottom
+  (8). The body puts `LEFT_GAP` (12) between its parts; each row after the first takes it back with a negative top
+  margin (`mt(-12)`; `askParts` passes `gap: LEFT_GAP`), so the rows touch as one box. The chips after the rows keep the
+  gap. (Herdr's own `agents` and `sheet-side` mods draw with a negative margin.)
+- With no element holding the rows, the box's role `list` and its name ("2 of 4 answered") are gone: each row is still
+  a list item named by its line and whether it is answered, and the count stays the segments' name under the title.
+  The id `dt-checklist-<id>` is gone; `dt-check-<id>-<i>` and its parts' ids are as before.
+
+### 17.3 The body keeps the field that has the keyboard in view
+
+- When: a field of the ask's body (a checklist's row, the answer field) takes the keyboard, as Herdr reports its focus:
+  Tab and Shift-Tab (`tabField` focuses the next field), a click, the dialog opening (`focusFirst`); and the field that
+  has the keyboard grows: its part (the row, or the answer field's part with the images under it) measured taller than
+  last time (`on_size_change`) while its field holds the keyboard: its text wrapped onto another row, an image's chip
+  appeared under the answer field. Nothing else scrolls the body: not a draw, not a field's text set by the dialog, not
+  a growth while the keyboard is elsewhere or a part's first size or a shrink, not the person's own scrolling.
+- How: the focus (`track` with `reveal`, for a row's state and the answer field's; the note and the Conclude text are
+  not in the ask's body) or the growth (`fieldGrew`, by the part's element id, `dt-check-<id>-<i>` or `dt-answer-<id>`;
+  a part's first size only noted, more than half a pixel counted as growth) names the field (`reveal`) and draws the
+  dialog again; render takes it once (`revealField`): `askParts` gives the index of the part that holds it in this
+  frame's parts (`revealIndex`: where the rows begin plus the row's place, or the answer field's part), and
+  `leftScroll.scroll_to_item(index)`. Done in render, by this frame's index, so a part added above the field between the
+  event and the draw (the ask's text in the body when the title is cut, the reply opened) cannot point it at another
+  part. The marked passage's one scroll, when the reply is opened in the same frame, goes first and the reveal is
+  dropped. A move along the rail (`retarget`) drops a reveal not drawn yet and forgets the measured sizes; the next ask's
+  body opens at its top as before.
+- What it does, as the typings describe `scroll_to_item`: a part already in view stays where it is; one out of view is
+  revealed with the smallest scroll: a row below the visible part comes up to the body's bottom edge, one above it down
+  to the top edge; a field that grew past the bottom edge brings its part's bottom edge (the row's, or the answer
+  field's with the images under it) up to the body's bottom edge, so the caret's line is above the footer.
+- On open this reveals the field the keyboard goes to (a checklist's first empty row, or the answer field): an ask
+  taller than the dialog now opens scrolled as far as that field needs, where it opened at its top before.
+- The answer field's focus draws the dialog once (to reveal it; in 16.1 it drew nothing); its blur still draws nothing.
+
+### 17.4 Size
+
+`detailing.js` `askSize` counts each row as its padding (`rowPad` 20) plus the taller of its line and its field beside
+it, as 14.5 did: the line `rowLine` (21) a text line, at `checkChars(scale).line` characters to a line, and
+`CHECK_FIELD.inset` (4) more when the field takes typing; the field `rowField` (36) at one row and, for an ask that takes
+an answer, `rowFieldRow` (21) each row more of the answer it holds, at `checkChars(scale).field` characters to a row, up
+to six; `rowSep` (1) above every row but the first. `checkChars(s)` (pure, exported): the row is `FRAME.width` less
+`FRAME.rail` less `rowSides` (78: the body's 24 px a side, the box's line, the row's 14 px a side); the field
+`CHECK_FIELD.share` of it and at least `minWidth`; the line what is left less `rowMark` (52: the mark's 20 px and two
+gaps of 16); a field's row the field less `rowFieldPad` (22: its line and 10 px a side); at `rowCharPx` (7.3) a
+character of 14 px text, times the text scale. At 860 and 248: the field 220 px, the line 36 characters (section 14's
+count), a field's row 27. With no explanation two or three short lines open at the floor (430 px), four at 482, five
+at 539 and eight at 710 (in section 16 six or more reached the ceiling); a line of 37 characters (two text lines,
+4 + 42 px, against the field's 36) makes its row 10 px taller.
+`rowChars`, `rowGap` and `rowFieldChars` are gone; `railSize` is as before.
+
+### 17.5 Not settled
+
+- Not seen drawn: everything above. `herdr-app check` built the dialog on scratch copies whose main view is it on a
+  demo ask given a checklist of eight lines (`BUILD-NOTES-detail.md` 32.4): a method no element has, put on a row's
+  `Textarea`, on a row's or the answer field's size watch, or on the read-only field, fails the cases that draw it; a
+  method no `ScrollHandle` has, called where the reveal scrolls, did not fail the check, though the line is reached (an
+  error thrown there fails it).
+- That `scroll_to_item` treats "already visible" as wholly in view: if a part partly in view counts as visible, a field
+  growing past the bottom edge would not be followed (the row Tab reaches below the fold would still be, being out of
+  view). `herdr-app check`'s handle answers it and reports offset and sizes of zero; nothing offline can tell.
+- Which edge a part taller than the body's visible height is revealed by (a long line beside a six-row field at a large
+  text scale in a short dialog).
+- That a click into a field reaches the dialog as its focus (Tab's ring relies on the same events), and whether Herdr
+  reports a focus again when the window becomes active, which would bring the field back after the person scrolled away
+  and switched apps.
+- That `on_size_change` reports the part when the textarea inside it grows by a row; that the 4 px inset lines a short
+  line up with the field's first row at every text scale; that a negative top margin with the column's gap leaves the
+  rows touching, their corners and lines as one box.
+- The box's `list` role and its count are gone (17.2); what VoiceOver reads for rows that are list items with no list.
 
 ## 18. The rail shut, and the dialog a little wider (2026-12-09)
 
