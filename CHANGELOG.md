@@ -4,7 +4,36 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### A checklist's rows: the outline stays put, and a field for a long answer (2026-12-09)
+### The dialog wider, its rail shut on request, the rows' fields beside their lines, the body following the keyboard (2026-12-09)
+
+- The owner's second checklist, answered in the build of 757d2ef. Right: the outline stays on the row typed in. Not
+  wanted: the field under its line at full width ("It really muddies the UI we had established ... maybe keep the
+  original but let those text boxes grow?"). And asked for, having "been using this interface" and liking it: a
+  slightly wider dialog, a body that scrolls as he tabs to rows below its edge and as a field he types in grows past
+  it (his screenshot: the last line of the answer field behind the footer), and a rail that can be shut, shut by
+  default for a single ask.
+- a9405dc (`docs/design/Detail.md` 17, `BUILD-NOTES-detail.md` 32): a row's field is beside its line again, in a
+  column 40 % of the row and at least 220 px, still a textarea growing from one row to six. Each row is its own child
+  of the scrolling body, drawing its share of the box, so the body can reveal it; the body reveals the field that
+  takes the keyboard (Tab, Shift-Tab, a click, the dialog opening) and the one that grows while it has it
+  (`revealField`, `fieldGrew`), and scrolls at no other time. An ask taller than the dialog so opens at its first
+  empty row or its answer field, where it opened at its top.
+- 5911d3f (`Detail.md` 18, `BUILD-NOTES-detail.md` 33): the dialog is 940 px wide (860), the rail's 248 unchanged. A
+  toggle at the left of the header (`icons/sidebar.svg`) shuts and opens the rail: shut by default for a rail of one
+  ask, open for more, a click holding until the dialog closes and, for rails of more than one, remembered for the
+  next. Shut, the ask takes the whole width and the primary button stands at the right of the footer; it is always in
+  exactly one place. Line lengths in the size estimate are worked out from the ask's width (`askWidth`, `lineChars`).
+- ca42a23, the two joined by a third builder: the checklist rows' estimate takes the ask's real width in both rail
+  states (`checkChars(s, width)`), with the numbers of the affected checks worked out again from the constants.
+- Runs on the joined tree: detail 4,169 checks (3,797), the checklist's own 130, list 965, no keystrokes 1,220,
+  `herdr-app check` of the mod and of scratch copies with the rail shut and open. Installed the same day (the
+  installer's suite and the three mod checks passing, the installed mod identical to the repository).
+- Not known until seen: whether Herdr's `scroll_to_item` follows a field that is only partly out of view (if it counts
+  such a field as visible, typing past the bottom edge is still not followed, though Tab to a hidden row is); the rows
+  touching as one box; the toggle beside the tile; the footer's button sized to its content; the remembered choice
+  across dialogs. Not pushed, on his word ("not yet").
+
+### 747d6e1: a checklist's rows: the outline stays put, and a field for a long answer
 
 - The first checklist ask anyone answered, the owner's, in the installed build. Seen by him: Tab and Shift-Tab move
   between the rows' fields; the fields look right, with no second frame inside; what he typed was still there after
