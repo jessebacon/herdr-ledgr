@@ -2708,7 +2708,8 @@ The owner answered a checklist ask for the first time, in the installed build: T
 field's look, his answers kept across a close and reopen, and the numbered lines arriving all worked. Two faults: the
 accent outline jumped to the next row at the first character typed, and a row's one-line field, 220 px wide beside its
 line, could not show a long answer. Two fixes, each with its checks (the spec as built: `Detail.md` 16); nothing of it
-is seen drawn.
+is seen drawn. (Since section 32 the field is beside its line again, in a column of its own; what follows of the field
+under the line, `CHECK_ROW_GAP` and the estimate under the line is this section's, not today's.)
 
 ### 31.1 Where it lives
 
@@ -2847,6 +2848,172 @@ before); whether a frame between a blur and the next focus flashes the first emp
 Enter in a row's textarea puts a break in, and whether it also reaches `submit`; that ⌘Enter puts a break in at all, and
 in which order with the paste; that Tab and Shift-Tab reach `mod:ledgr` from a textarea as from an `Input`. `tests/run-all.sh`
 was not run (the lead runs it after the merge).
+
+## 32. A checklist's field beside its line again, and the body following the keyboard (2026-12-09; branch `rows-beside-and-scroll`)
+
+The owner used section 31's build and answered a checklist with it. The outline fix stays. Two things did not: the
+field under its line at the row's full width changed the look he had approved (the line at the left, its field in a
+column at the right), and the body did not follow the keyboard (Tab to a row below the visible part left it out of
+sight; a field growing as its text wrapped went past the body's bottom edge, the caret's line behind the footer). Two
+changes, each with its checks (the spec as built: `Detail.md` 17); nothing of it is seen drawn. Another builder was
+widening the dialog and making its rail collapsible at the same time: nothing here writes the dialog's width, and
+`FRAME.width`, `FRAME.rail`, the rail and the footer are untouched.
+
+### 32.1 Where it lives
+
+- `body-checklist.js`: `checklistBody` returns a row per line (then the option chips), each its own element, with
+  `o.gap` (the body's gap) and `host.fieldGrew`; `row` is a row again: the line (`-line`: the mark beside the text, in a
+  band `CHECK_FIELD.band` high, `CHECK_FIELD.inset` down beside a field that takes typing) and the field in its column
+  (`FIELD_W`, "40%" from `CHECK_FIELD.share`, `min_w(CHECK_FIELD.minWidth)`, `flex_none`), `items_start`; the box's
+  lines and corners on the rows (`border_x`, `border_t`, the first `rounded_t(8)`, the last `border_b(1)` and
+  `rounded_b(8)`), each row after the first `mt(-gap)`; a row whose field takes typing tells its size to
+  `host.fieldGrew(rowId, its state, size, cx)` (`on_size_change`). `CHECK_ROW_GAP` and `v_flex` are gone from it.
+- `detailing.js`: `CHECK_FIELD` gains `share` (0.4), `minWidth` (220), `band` (30), `inset` (4); `checkChars(s)` (new,
+  exported, pure); `FRAME`'s row numbers: `rowChars`, `rowGap` and `rowFieldChars` gone, `rowSides` (78), `rowMark`
+  (52), `rowFieldPad` (22) and `rowCharPx` (7.3) new; `askSize`'s rows: the taller of the line (at `checkChars`, the
+  inset beside a live field) and the field beside it.
+- `detail.js`: `reveal` and `fieldH` (the constructor, beside `rowTyped`); `track` takes `reveal` (a focus names the
+  field and draws again); `makeAnswer` tracks the answer field with `{ reveal: true }`, `makeRows` each row with
+  `{ redraw: true, reveal: true }`; `fieldGrew`, `revealIndex`, `revealField` (new, after `track`); `askParts` records
+  `rowsAt` and `answerAt`, passes `gap: LEFT_GAP` to the body and returns `revealAt`; `answerSection` watches the answer
+  field's part (`on_size_change` on what `answerBox` returns); render's ask branch names the passage's condition
+  (`passage`) and calls `revealField(body.revealAt, passage)` after it; `retarget` clears `reveal` and `fieldH`.
+  Touched in the frame, as the brief allowed only for the scroll handle: nothing in `askFrame`, `railView`, `askHead`
+  or the footer; the body keeps its one handle, `leftScroll`, made in the constructor as before.
+
+### 32.2 UI methods
+
+Element methods new to the mod, on each row (`body-checklist.js` `row`), all in `export interface NativeElement` at 615
+of `gpui-kit.d.ts` (`declare module "gpui-kit"` at 29):
+- `border_x` (1382, `border_x<Self extends Element>(this: Self, value: AbsoluteLength): Self;`, "Sets the border width on
+  the left and right."),
+- `rounded_t` (1468, `rounded_t<Self extends Element>(this: Self, value: AbsoluteLength): Self;`, "Sets the corner radius
+  on the two top corners."),
+- `rounded_b` (1458, `rounded_b<Self extends Element>(this: Self, value: AbsoluteLength): Self;`, "Sets the corner radius
+  on the two bottom corners.").
+
+Already in use, with values new to them: `mt` with a negative number (1432, `mt<Self extends Element>(this: Self, value:
+Length): Self;`; `Length` is `number | LengthString | "auto"`, 36; Herdr's `agents` and `sheet-side` mods pass `-4`);
+`w` with a percentage (1484, `w<Self extends Element>(this: Self, value: Length): Self;`, `LengthString` at 22123
+allows `${number}%`; `views.js` already draws `w(`${pct}%`)`). `on_size_change` (748) and `min_h`, `min_w`,
+`items_start`, `flex_none` were in use. `ScrollHandle.scroll_to_item(index)` (21407, in `export interface ScrollHandle`
+at 21402, `declare module "gpui-base"` at 20681) is the one the mod already calls (`retarget`, the passage, the rail);
+nothing else of the handle is used (`offset`, `viewport_size`, `content_size` only read where an area is: none sets one).
+
+### 32.3 Decisions (the brief left them open, or the code made them)
+
+- Restructure, not compute: the handle has no setter, so an offset computed from measured sizes could not be applied,
+  and `on_size_change` reports sizes, not positions. Each row became its own part of the body; the box is drawn by the
+  rows. Rejected: an absolutely placed marker child at a computed offset (no positions to compute it from, and how
+  Herdr counts an absolute child among the handle's children is not stated); revealing the box as a whole (a tall box
+  shows its bottom, not the row); nested scroll areas (two scrollbars).
+- The rows touch over the body's gap by a negative top margin (`mt(-gap)`), the gap passed in by `askParts`
+  (`gap: LEFT_GAP`; `body-checklist.js` cannot import `detail.js`), rather than taking the gap out of `askFrame`'s body
+  and giving every other part a margin: that would have touched the frame for more than the scroll handle, and the
+  other builder's work there. A row with no gap given (a host that passes none) is not moved.
+- The box's role `list` and its name had no element left to sit on; the rows stay list items, the count stays the
+  segments' name. Not put on the first row or an empty element (a list holding nothing, or a row named as a count).
+- The reveal is done in render, by the index of the part in that frame (`revealIndex` from `askParts`), not in the
+  focus or size handler by the last frame's index: a part can be added above the rows between the two (the title
+  measured as cut adds the ask's text to the body; the check holds the shifted index). Once per request; the request is
+  only ever made by a focus or a growth, so the person's own scrolling is never undone by a later draw.
+- A growth counts only while the field it holds has the keyboard (`fieldOn`), only past half a pixel, never on a part's
+  first size, keyed by the part's element id (so a field remade with the same row keeps the row's last size).
+- The answer field's part is measured whole (`dt-answer-<id>`: the frame and the images under it), so an image attached
+  while the field has the keyboard brings its chip into view too. The `on_size_change` is chained in `answerSection`
+  onto what `views.js` `answerBox` returns; `views.js` is unchanged.
+- The passage's scroll and a reveal in one frame: the passage goes first and the reveal is dropped (the reply was
+  opened on purpose, by a click or `open: "whole"`, which can come with the focus at open).
+- The dialog opening is one of the brief's events, so on open the field the keyboard goes to is revealed: a tall ask
+  opens scrolled as far as its first empty row or its answer field needs, where it opened at its top (the frame's
+  review fix 1 still holds for a move along the rail, which leaves the keyboard on the dialog itself).
+- The answer field's focus draws again (to reveal it); `test_detail.mjs`'s "the answer field's focus draws nothing new"
+  is changed for it (32.4).
+- The column: "40 % of the row" read as 40 % of the row inside its 14 px padding, which is what a percentage width
+  resolves against; at the board's width the 220 px floor governs either way.
+- The line's band (30 px at the text scale, 4 px down beside a live field) follows the answer field's own slots (30 px
+  under its 3 px padding) so a one-line line sits by the field's first row; "aligned at their tops" read as both at the
+  row's top (`items_start`), the line not centred on a grown field.
+- The estimate scales the characters with the text scale (`checkChars(s)`), as no other term of `askSize` does: at 1.6
+  a line holds 22 characters, not 36. Its widths come from `FRAME.width` and `FRAME.rail`, so the other builder's width
+  flows into it; the tests pin the numbers at 860 and 248 by setting `FRAME` for the check and putting it back.
+- `CHECK_FIELD` carries the column and the band (one constant for the row's field), not a new constant; `FRAME`'s
+  second and third row-number lines changed (`rowChars` out of the second), the first line (width, rail) not.
+
+### 32.4 Tests
+
+`bash tests/test-detail.sh`: list 965, detail 3869 (was 3797), settings 966, links 476, clip 38, body-choice 127,
+body-checklist 130 (was 118), 0 failures. `python3 -I -B tests/test_no_keystrokes.py`: 1220, unchanged, no rule changed.
+`herdr-app check` of the mod from the worktree passes (the scheduler warning as before). Scratch copies (outside the repo
+and Herdr's home; `main.js` constructing the dialog, `detail.js`'s props fixed to a demo ask found by its handle, given
+eight lines of 63 characters and the draft `1. a\n2. b`): A6 (live) passes; A6 with the reveal forced in the constructor
+(the eighth row's field), so render runs `revealField` and `scroll_to_item(8)`, passes; the candidate A13 passes. A method
+no element has, put on a row's `Textarea`, fails A6 and passes A13 (whose fields take no typing); put on a row's size
+watch (`on_size_change`'s chain in `row`), fails A6; put on the answer field's size watch (`answerSection`), fails A6;
+put on the read-only field, fails A13. A method no `ScrollHandle` has, called in `revealField` after its guards with
+the reveal forced, did not fail the check: the line is reached (an `Error` thrown there fails it, "the reveal's scroll
+reached at 8", and `typeof` of the wrong name there is `undefined`), but the check passed it, even inside a `try` whose
+`catch` throws; so the check does not show a wrong handle method, and the call there is the one the mod already makes.
+
+New checks. `test_body_checklist.mjs`: each row its own element, no box element; the row a row (`h_flex`), its line
+then its field, 16 px apart, `items_start`; the line `flex_1`, `min_w(0)`, `min_h(30)`, `items_center`, not moved beside
+a field that takes no typing and 4 px down beside one that takes typing; each field `w("40%")`, `min_w(220)`,
+`flex_none`, not `w_full`, live or not; the box's lines and corners per row; no `mt` without a gap, `mt(-12)` on every row
+after the first with `o.gap` 12; one row the whole box; a row's size told to `fieldGrew` with its id and its own state,
+none for a candidate's or without `fieldGrew`; the chips after the last row not pulled up; `CHECK_FIELD`'s share and
+least width; no `CHECK_ROW_GAP`, no `FRAME.rowGap`. `test_detail.mjs`: `checkChars` at 860 and 248 (36 and 27), at 1.6
+(22 and 17), at 1200 (65 and 45), with no rail (57 and 40), and a 50-character line wrapping at 860 and not at 1200;
+`FRAME`'s new row numbers and the three gone; a short row 56; two short lines summed; a third; a line at its share (one
+line), one more (10 px), two more; beside a field that takes no typing; five against four; eight as four plus four rows;
+a field's row at its share, one more, two more, six; a two-line line beside a two-row field counted once; a candidate's,
+a closed ask's, an archived record's long answers; scale 1.6; a checklist on the rail now of four lines (three open at
+the floor). The dialog: the rows as parts of the body in order, each pulled over the gap, each and the answer field's part
+watched, nothing scrolled on open and draw; a row's focus (one redraw, the reveal named, nothing scrolled from the
+handler, the render's `scroll_to_item` of that row's index, taken once); Tab and Shift-Tab with Herdr's focus (the
+eighth row, the answer field, back), a click into the first row; a row's first size, a growth while another field has
+the keyboard, a growth while its own has it (revealed), the same size, smaller, under a pixel; the answer field's part
+the same, and a growth with the keyboard gone; the index past a part added above (the title cut: 7, not 6); a move
+dropping a reveal (only retarget's top asked), and a stale field revealing nothing; the source (three
+`this.leftScroll.scroll_to_item(` in `detail.js`, `revealField`'s body, one caller right after the passage's, two places
+naming a reveal); A15: its answer field revealed on focus, and with the reply opened in the same frame one scroll, the
+passage's, the reveal dropped; live, reopened: the first empty row's focus as Herdr reports it after `focusFirst`, that
+row revealed once.
+
+Checks changed, each because the field moved beside its line or the rows became parts of the body:
+- `test_body_checklist.mjs`: "no field width of its own" is now "no fixed field width"; "8 px between a row's line and
+  its field" and "the size estimate's rowGap the same number" are now their absence; "one element (no choices)" and the
+  box's id, outline, list role and name are now the rows as elements, no box, and no list role; "a row: its line, then
+  its field under it" keeps its ids; "the row a column" is now a row; the gaps are now 16 and 16; "each field the row's
+  full width" is now its column; "a line above each row but the first" is now every row's lines and the corners; the
+  count "2 of 4 answered" and "4 of 8 answered" are now read from the segments; "eight rows" counts elements; the chips'
+  index after the rows (and a confirm's Yes and No) moved from 1 to 2; a closed ask's elements are three; the wiring's
+  regular expression takes `gap: LEFT_GAP`.
+- `test_detail.mjs`: "the rows' numbers" holds the new ones (and the gone ones' absence); `CHECK_FIELD`'s value; `ROW1`
+  and the sums are the taller of line and field; the line and field characters come from `checkChars` (not 68 and 70);
+  "a line that wraps to two" is now 10 px, not a text line; "eight rows reach the ceiling" is now four plus four rows
+  (710); the rail's checklist is of four lines and its long answer grows by the rows `checkChars` gives; the body's order
+  lists each row where `dt-checklist-<id>` stood; the five "no textarea" checks look at the rows, not the box; "each
+  under its line" is now "each beside its line" with the column; the `track(inp, { redraw: true })` match takes
+  `reveal: true`, and the answer field's `track` is matched too; "the answer field's focus draws nothing new (as
+  before)" is now "draws once", its blur nothing.
+Nothing was removed without a replacement.
+
+The checks were shown to reach the change on scratch copies of the mod, one part of it taken back at a time: the field
+under its line again, the rows not pulled over the gap, `revealField` not called, the index of the last frame's rows
+in place of this frame's, a growth naming no reveal, a growth counted with the keyboard elsewhere, a focus naming no
+reveal, the passage not going first, the estimate summing the line and the field, and fixed characters (68 and 70) in
+place of `checkChars`: each fails `test_detail.mjs`, and the first two `test_body_checklist.mjs` too.
+
+### 32.5 Not verified
+
+Nothing is seen drawn: the field beside its line, the line's band against the field's first row, the rows touching as one
+box over the negative margin, their corners. Not tried live: that Herdr's `scroll_to_item` leaves a part wholly in view
+where it is and reveals a partly hidden one wholly (if it treats a part partly in view as visible, a field growing past
+the bottom edge would not be followed); which edge a part taller than the visible body is revealed by; that a click into
+a field reaches the dialog as its focus; whether a window becoming active reports a focus again (a reveal then); that
+`on_size_change` reports the part when its textarea grows by a row; what VoiceOver reads for list items with no list.
+`herdr-app check` cannot show a wrong `ScrollHandle` method (32.4). `tests/run-all.sh` was not run (the lead runs it
+after the merge).
 
 ## 33. The rail shut, and the dialog a little wider (2026-12-09; branch `rail-shut-and-wider`)
 
