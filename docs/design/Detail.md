@@ -2371,6 +2371,10 @@ checklist body and the body's scrolling. Built: `BUILD-NOTES-detail.md` 32. Noth
   field's with the images under it) up to the body's bottom edge, so the caret's line is above the footer.
 - On open this reveals the field the keyboard goes to (a checklist's first empty row, or the answer field): an ask
   taller than the dialog now opens scrolled as far as that field needs, where it opened at its top before.
+  Changed the same day, on the owner's word after using it ("always open at the top please"): the focus the dialog
+  gives itself on opening reveals nothing, so an ask opens at its top again, the keyboard still in that field
+  (`focusFirst` marks the field it focuses, `quietFocus`; `track` lets that one focus pass without a reveal, within
+  `QUIET_FOCUS_MS`); any later focus of the same field, a Tab back or a click, reveals it as before.
 - The answer field's focus draws the dialog once (to reveal it; in 16.1 it drew nothing); its blur still draws nothing.
 
 ### 17.4 Size

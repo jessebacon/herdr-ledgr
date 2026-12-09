@@ -1997,8 +1997,10 @@ try {
   // scroll goes first, and the reveal is dropped; a free ask's answer field revealed alone otherwise.
   { const id = ids.A15, { d, cx } = await open(id, { width: 900 }); draw(d, cx);
     d.answer._on.focus({}, cx); draw(d, cx);
+    A.deepEqual(d.leftScroll._to, [], "A15: the opening's own focus of its answer field reveals nothing (the ask opens at its top)");
+    d.answer._on.blur({}, cx); d.answer._on.focus({}, cx); draw(d, cx);
     const ans = ids_(UI().ids.get("dt-left")).indexOf(`dt-answer-${id}`);
-    A.deepEqual(d.leftScroll._to, [ans], "A15: its answer field takes the keyboard: its part revealed");
+    A.deepEqual(d.leftScroll._to, [ans], "A15: its answer field takes the keyboard again: its part revealed");
     d.answer._on.blur({}, cx); d.answer._on.focus({}, cx); click(`dt-reply-${id}`, cx); draw(d, cx);
     const hit = d.leftScroll._to.at(-1), msgAt = ids_(UI().ids.get("dt-left")).indexOf(`dt-answer-${id}`);
     A.equal(d.leftScroll._to.length, 2, "a focus and the reply opened in one frame: one scroll"); A.notEqual(hit, msgAt, "...the passage's, not the answer field's");
@@ -2036,10 +2038,15 @@ try {
     A.deepEqual([again.d.checkRows.fields.map((f) => f.value()), again.d.answer.value()], [["250 °C", "", "Gas", ""], "and a stone"], "reopened: the rows hold their answers, the field the words");
     A.ok(again.d.checkRows.fields[1]._focused > 0, "...the keyboard in the first empty row");
     draw(again.d, again.cx); A.equal(UI().ids.get(`dt-check-bar-${id}`)._label, "2 of 4 answered", "...the segments as the rows");
-    // The dialog opening (Detail.md 17): Herdr reports the focus focusFirst gave; the render reveals that row's part.
+    // The dialog opening (Detail.md 17, changed the same day on the owner's word, "always open at the top please"):
+    // Herdr reports the focus focusFirst gave, and nothing is revealed; the ask stays at its top.
     A.deepEqual(again.d.leftScroll._to, [], "(nothing scrolled before Herdr reports the focus)");
     again.d.checkRows.fields[1]._on.focus({}, again.cx); draw(again.d, again.cx);
-    A.deepEqual(again.d.leftScroll._to, [ids_(UI().ids.get("dt-left")).indexOf(`dt-check-${id}-1`)], "...reported: the second row (the first empty) revealed, once");
+    A.deepEqual(again.d.leftScroll._to, [], "...reported: the opening's own focus reveals nothing, the ask stays at its top");
+    A.equal(again.d.fieldOn, again.d.checkRows.fields[1], "...the keyboard is still in the first empty row");
+    // A later focus of the same row (Tab away and back, a click) reveals it, as any other does.
+    again.d.checkRows.fields[1]._on.blur({}, again.cx); again.d.checkRows.fields[1]._on.focus({}, again.cx); draw(again.d, again.cx);
+    A.deepEqual(again.d.leftScroll._to, [ids_(UI().ids.get("dt-left")).indexOf(`dt-check-${id}-1`)], "...a later focus of that row: revealed, once");
     again.d.close(); await again.d.release();
     A.equal(H().writes.filter(([p, t]) => p.includes("-act-") && JSON.parse(t).action === "draft").length, 0, "...and nothing rewritten by opening it");
     fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText); }
