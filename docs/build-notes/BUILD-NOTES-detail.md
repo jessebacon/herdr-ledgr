@@ -2927,6 +2927,9 @@ nothing else of the handle is used (`offset`, `viewport_size`, `content_size` on
 - The dialog opening is one of the brief's events, so on open the field the keyboard goes to is revealed: a tall ask
   opens scrolled as far as its first empty row or its answer field needs, where it opened at its top (the frame's
   review fix 1 still holds for a move along the rail, which leaves the keyboard on the dialog itself).
+  Taken back the same day by the lead on the owner's word ("always open at the top please"): the opening's own focus
+  reveals nothing (`quietFocus`, `QUIET_FOCUS_MS` in `detail.js`); two checks in `test_detail.mjs` that expected a
+  reveal from the first focus after an open now expect none, then a reveal from the next focus of that field.
 - The answer field's focus draws again (to reveal it); `test_detail.mjs`'s "the answer field's focus draws nothing new"
   is changed for it (32.4).
 - The column: "40 % of the row" read as 40 % of the row inside its 14 px padding, which is what a percentage width

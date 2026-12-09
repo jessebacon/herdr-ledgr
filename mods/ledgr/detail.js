@@ -124,6 +124,8 @@ const ANSWER_CUT = `Answer cut at ${String(LIMITS.answer).replace(/\B(?=(\d{3})+
 const ANSWER_CUT_IMAGE = `${ANSWER_CUT.slice(0, -1)}; the image line it reached was taken out whole (the file stays in ledgr-data/attachments/).`;
 // How close to a ⌘Enter a one-line-break change counts as that keypress's own (unbreak, unbreakRow).
 const STRAY_MS = 300;
+// How long after focusFirst a field's focus counts as the opening's own (it then reveals nothing: track).
+const QUIET_FOCUS_MS = 1500;
 // A line break in a checklist row's text (CR, LF, U+2028, U+2029: the breaks detailing.js checkAnswer makes a space).
 const BREAK = /[\r\n\u2028\u2029]/;
 // How long a source taken in by one route (a drop on the frame, its path pasted or dropped into the text) is not
@@ -931,7 +933,15 @@ export class Detail extends Reader {
   // view when it takes the keyboard (Tab, Shift-Tab, a click, the dialog opening: each reaches here as its focus), so its
   // focus draws again too (once); its blur draws nothing for it.
   track(state, o = {}) {
-    state.on("focus", (_e, cx) => { this.fieldOn = state; if (o.reveal) this.reveal = state; if (o.redraw || o.reveal) cx?.notify?.(); });
+    state.on("focus", (_e, cx) => {
+      this.fieldOn = state;
+      // The focus the dialog gave itself on opening reveals nothing: an ask opens at its top (the owner, 2026-12-09:
+      // "always open at the top please"). Any later focus of the same field does.
+      const q = this.quietFocus; this.quietFocus = null;
+      const quiet = Boolean(q) && q.state === state && Date.now() - q.at < QUIET_FOCUS_MS;
+      if (o.reveal && !quiet) this.reveal = state;
+      if (o.redraw || (o.reveal && !quiet)) cx?.notify?.();
+    });
     state.on("blur", (_e, cx) => { if (this.fieldOn !== state) return; this.fieldOn = null; if (o.redraw) cx?.notify?.(); });
   }
 
@@ -1037,6 +1047,7 @@ export class Detail extends Reader {
       if (late && (this.fieldOn || this.keys.is_focused())) return;
       const st = this.viewStore(), r = this.resolve(st);
       const field = this.note?.input ?? this.conclude?.input ?? (r?.kind === "ask" && answerable(r.x) && this.answerFor === r.x.id ? this.nextRow(r.x) ?? this.answer : null);
+      if (field) this.quietFocus = { state: field, at: Date.now() };   // the opening's own focus: no reveal (track)
       try { (field ?? this.keys).focus(); } catch { /* clicks still work */ }
     };
     cx.timer.after(0, () => pick(false));

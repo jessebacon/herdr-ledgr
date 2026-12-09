@@ -4,7 +4,21 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The dialog wider, its rail shut on request, the rows' fields beside their lines, the body following the keyboard (2026-12-09)
+### An ask opens at its top again; the owner's look at the reworked dialog (2026-12-09)
+
+- The owner answered a seven-line checklist in the build of ca42a23, line by line: the field beside its line, "YES!
+  It looks great!"; a few sentences in one row with the rail shut and then open, "this is excellent!!"; Tab scrolling
+  to the later rows, "YES it does"; the rail's toggle and Paste's place, "YES!"; the width, "it's great!". So seen
+  live by him: the rows' fields growing beside their lines, the body following Tab, the rail shut and opened, the
+  footer's Paste, the dialog at 940 px.
+- One change he asked for: "always open at the top please". The body had opened scrolled to the field the keyboard
+  goes to. Now the focus the dialog gives itself on opening reveals nothing (`detail.js` `quietFocus`), and any later
+  focus of that field reveals it as before. Detail 4,172 checks (4,169); two checks that expected a reveal from the
+  first focus after an open now expect none.
+- Not reported on: whether the body follows a field that grows past the bottom edge while he types.
+- Pushed with the commits before it, on his word ("yes!").
+
+### 7ec50ac: the dialog wider, its rail shut on request, the rows' fields beside their lines, the body following the keyboard
 
 - The owner's second checklist, answered in the build of 757d2ef. Right: the outline stays on the row typed in. Not
   wanted: the field under its line at full width ("It really muddies the UI we had established ... maybe keep the
