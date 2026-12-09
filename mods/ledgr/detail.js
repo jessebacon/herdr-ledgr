@@ -29,8 +29,10 @@
 // button (primaryOf: Paste N, the turn's answers as ⌘Enter; Promote on a candidate; Reopen on a closed or archived
 // one); the ask's header (askHead: a tile whose colour is the level and glyph the kind, the text as the title cut at
 // two lines, close); the body (askParts, below); the footer (askFoot: Done, Defer, Not needed, Ask about this and
-// More as icons, previous and next). No word on its surface but the primary button's: every icon's word is its
-// tooltip and accessible name (words.js FRAME_WORDS). Questions, pins and branches keep the header, the two columns
+// More as icons, previous and next). Since 2026-12-09 (Detail.md 18) the rail can be shut by the toggle before the
+// tile (toggleRail), and is shut by default when it lists one ask; shut, the ask takes the dialog's whole width and
+// the primary button moves to the footer's right end. No word on its surface but the primary button's: every icon's
+// word is its tooltip and accessible name (words.js FRAME_WORDS). Questions, pins and branches keep the header, the two columns
 // and the footer described above.
 // An ask's body (2026-12-08, chartr P-0006; Detail.md 10), with no section label: the agent's explanation (its
 // `summary`, whole), its quote in one line whose chevron opens the whole reply under it (the passage marked, Go to
@@ -94,13 +96,13 @@ import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, s
   copiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
   restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
   unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords, FRAME_WORDS, FRAME_KEYS, frameTip, COPY_TEXT, tileWords,
-  railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE, BODY_WORDS, pickNoRoom, checkNoRoom } from "./words.js";
+  railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE, BODY_WORDS, pickNoRoom, checkNoRoom, railToggleWords } from "./words.js";
 import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine, checklistOf } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
   ACTION_STATES, strayBreak, RESTORE_WAIT_MS, railOf, sheetCount, tileOf, bodyOf, fieldRows, draftParts, draftJoin, checklistHead, checklistValues,
-  checkAnswer, CHECK_FIELD, outlinedRow } from "./detailing.js";
+  checkAnswer, CHECK_FIELD, outlinedRow, RAIL_KEY, railPref, railStartsShut } from "./detailing.js";
 import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, answerBox, confirmBox,
-  branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail, quoteLine } from "./views.js";
+  branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail, quoteLine, primaryButton } from "./views.js";
 import { choiceBody } from "./body-choice.js";
 import { checklistBody, checklistSegments } from "./body-checklist.js";
 import { parseLink, resolvePath, isRelative, shownPath, editorOf, openerArgv } from "./links.js";
@@ -228,6 +230,12 @@ export class Detail extends Reader {
     this.msgScroll = ScrollHandle.new();
     this.railScroll = ScrollHandle.new();   // the ask's rail (views.js askRail): brought to the shown ask once per target (railScrolledTo)
     this.railScrolledTo = null;
+    // The rail shut or open (2026-12-09, Detail.md 18): railShut is null while the default holds (detailing.js
+    // railStartsShut: shut for a rail of one ask, else as the person last left a rail of more, railKept, read once here
+    // from this copy's localStorage), else the person's click (true: shut), which holds for this dialog until it closes,
+    // whatever it shows next.
+    this.railShut = null;
+    this.railKept = this.readRailKept();
     this.width = 900;              // from on_size_change; two columns from 760 px (questions, pins, branches)
     this.answer = null;            // the ask's answer TextareaState (made in start or retarget, never in render)
     this.answerFor = null;
@@ -2061,22 +2069,51 @@ export class Detail extends Reader {
   // footer (askFoot: the status line, then Done, Defer, Not needed, Ask about this and More as icons, previous and
   // next at the right). The surface carries no word of its own but the primary button's: every icon's word is its
   // tooltip and accessible name (words.js). Questions, pins and branches keep their dialog.
+  // The rail can be shut (2026-12-09, Detail.md 18; railIsShut, toggleRail): shut, it is not drawn (nor its bar) and
+  // the ask takes the frame's whole width, and the one primary button (primaryOf, the same model) is drawn at the
+  // right end of the footer, before the chevrons; open, the rail draws it and the footer has none. Never both, never
+  // neither. The toggle is the header's first icon, in both states.
   askFrame(t, st, r, parts, busy_) {
-    const rail = this.railView(st, r);
+    const rail = this.railView(st, r), shut = this.railIsShut(rail), primary = this.primaryOf(st, r);
     // The rail follows the shown ask (the frame's review fix 5): its entry revealed once per target, with the smallest
-    // scroll (an entry already in sight stays put), so a long rail opened far down shows where it stands.
+    // scroll (an entry already in sight stays put), so a long rail opened far down shows where it stands. Shut, nothing
+    // is asked of it; opened again, the shown entry is revealed then (toggleRail).
     const at = rail.entries.findIndex((e) => e.current);
-    if (at >= 0 && this.railScrolledTo !== r.x.id) { this.railScrolledTo = r.x.id; try { this.railScroll.scroll_to_item(at); } catch { /* it stays at its top */ } }
+    if (!shut && at >= 0 && this.railScrolledTo !== r.x.id) { this.railScrolledTo = r.x.id; try { this.railScroll.scroll_to_item(at); } catch { /* it stays at its top */ } }
     const body = v_flex().id("dt-left").flex_1().min_h(0).w_full().overflow_y_scrollbar().track_scroll(this.leftScroll).px(24).py(LEFT_PY).gap(LEFT_GAP)
       .when(busy_, (el) => el.opacity(0.55))
       .children(parts);
     // dt-ask takes the frame's height by h_full as well as items_stretch (fix 6), as the dialog's columns before it did.
     return h_flex().id("dt-frame").flex_1().min_h(0).w_full().items_stretch()
-      .child(askRail(this, t, rail, this.primaryOf(st, r)))
+      .when(!shut, (el) => el.child(askRail(this, t, rail, primary)))
       .child(v_flex().id("dt-ask").flex_1().min_w(0).min_h(0).h_full()
-        .child(this.askHead(t, st, r))
+        .child(this.askHead(t, st, r, rail, shut))
         .child(body)
-        .child(this.askFoot(t, st, r, busy_, rail)));
+        .child(this.askFoot(t, st, r, busy_, rail, shut ? primary : null)));
+  }
+
+  // Whether the rail is shut (2026-12-09, Detail.md 18): the person's click in this dialog (railShut), else the default
+  // for a rail of rail.of asks (detailing.js railStartsShut: one, shut; more, as the person last left a rail of more).
+  railIsShut(rail) { return this.railShut ?? railStartsShut(rail?.of, this.railKept); }
+
+  // The rail's toggle (the first icon of the ask's header): shuts the rail or opens it, for this dialog until it closes,
+  // whatever it shows next. A click on a rail of more than one ask is also kept (localStorage RAIL_KEY, as the Conclude
+  // text is kept) as the next dialog's default for a rail of more; a rail of one always starts shut, so a click there is
+  // this dialog's alone. Opened, the shown entry is revealed again. true when it changed.
+  toggleRail(cx) {
+    const st = this.viewStore(), r = this.resolve(st);
+    if (r?.kind !== "ask") return false;
+    const rail = this.railModel(st, r), shut = !this.railIsShut(rail);
+    this.railShut = shut;
+    if (rail.of > 1) { this.railKept = shut ? "shut" : "open"; try { localStorage.setItem(RAIL_KEY, this.railKept); } catch { /* this dialog only */ } }
+    if (!shut) this.railScrolledTo = null;
+    cx.notify();
+    return true;
+  }
+
+  // The choice kept from the last click on a rail of more ("shut", "open"), or null.
+  readRailKept() {
+    try { return railPref(localStorage.getItem(RAIL_KEY)); } catch { return null; }
   }
 
   // The rail as drawn (railModel, then each entry's words): its first line, and its tooltip and name, the ask whole
@@ -2116,8 +2153,11 @@ export class Detail extends Reader {
   // title (markdown, selectable, its links opening as the old TEXT section's did; at most two lines: the box is cut at
   // two of its lines and, when the text is taller, a "…" covers the end of the second and the box's tooltip is the text
   // whole: noteTitle), and close. Under the title, what the body draws there (BODY_HEADS: a checklist's segments,
-  // 2026-12-08, Detail.md 14): the title and it in one column, 8 px apart; any other ask's header is as before.
-  askHead(t, st, r) {
+  // 2026-12-08, Detail.md 14): the title and it in one column, 8 px apart; any other ask's header is as before. First,
+  // before the tile, the rail's toggle (2026-12-09, Detail.md 18; toggleRail): a bare icon like close, its name and
+  // tooltip what a click does (words.js railToggleWords: "Show this turn's asks", "Hide this turn's asks", a fold's by
+  // its name). rail: railView's; shut: whether the rail is shut now (railIsShut).
+  askHead(t, st, r, rail = null, shut = false) {
     const it = r.x, id = it.id, L = t.ts(24), level = shownLevel(it);
     const waiting = !r.archived && !isClosed(it) && !isUnconfirmed(it) && !isSuggestion(it, st.threshold);
     const tip = tileWords({ level, kind: it.kind, handle: it.handle, turn: it.anchor?.turn, origin: it.origin });
@@ -2133,7 +2173,9 @@ export class Detail extends Reader {
       .when(cut, (el) => el.child(div().id(`dt-title-more-${id}`).absolute().right(0).bottom(0).h(L).pl(12).bg(t.popover).text_size(t.ts(18)).child("…")));
     // A 1 px line under the header (2026-12-08, chartr P-0015; Detail.md 15), 12 px of room above it, the body's own
     // 12 px of padding below it: the body (dt-left) scrolls under the line, never under the title. FRAME.head counts it.
+    const toggle = rail ? iconButton(t, "dt-rail-toggle", "sidebar", (_e, cx) => this.toggleRail(cx), { bare: true, word: railToggleWords(rail.lane, shut) }) : null;
     return h_flex().id("dt-head").flex_none().w_full().pt(20).pb(12).px(24).gap(12).items_start().border_b(1).border_color(t.border)
+      .when(Boolean(toggle), (el) => el.child(toggle))
       .child(askTile(t, `dt-tile-${id}`, tileOf({ kind: it.kind, level, waiting }), tip))
       .child(under ? v_flex().id(`dt-title-col-${id}`).flex_1().min_w(0).gap(8).child(title).child(under) : title)
       .child(iconButton(t, "dt-esc", "close", () => { this.closedBy = "esc"; this.close(); }, { bare: true, word: FRAME_WORDS.close, tip: frameTip("close") }));
@@ -2152,8 +2194,10 @@ export class Detail extends Reader {
   titleCut(id) { const f = this.titleFit; return Boolean(f && f.id === id && f.box > 0 && f.text > f.box + 1); }
 
   // The ask's footer: the status line (withStatus), then the icons at the left (askIcons, and More) and the previous
-  // and next ask at the right (the rail's neighbours; off at either end).
-  askFoot(t, st, r, busy_, rail) {
+  // and next ask at the right (the rail's neighbours; off at either end). primary (2026-12-09, Detail.md 18): the
+  // rail's one primary button while the rail is shut (primaryOf's model, drawn by views.js primaryButton as the rail
+  // draws it, its width its own), at the right end before the chevrons; null while the rail draws it.
+  askFoot(t, st, r, busy_, rail, primary = null) {
     const it = r.x, s = st.d.sessions[it.anchor?.sessionId] ?? null;
     const icons = r.archived || !s ? [] : this.askIcons(t, s, it);
     const nav = (id, name, to, d, k) => iconButton(t, id, name, (_e, cx) => { this.step(d, cx); cx.notify(); }, { word: FRAME_WORDS[k], tip: frameTip(k), disabled: !to });
@@ -2161,6 +2205,7 @@ export class Detail extends Reader {
       .child(h_flex().id("dt-foot-row").w_full().gap(8).items_center()
         .child(h_flex().id("dt-acts").flex_1().min_w(0).gap(8).items_center().when(busy_, (el) => el.opacity(0.55))
           .children([...icons, this.moreMenu(t, st, s, r)].filter(Boolean)))
+        .when(Boolean(primary), (el) => el.child(primaryButton(t, primary).w_auto()))
         .child(nav("dt-prev", "chevron-left", rail.prev, -1, "prev"))
         .child(nav("dt-next", "chevron-right", rail.next, 1, "next")));
   }

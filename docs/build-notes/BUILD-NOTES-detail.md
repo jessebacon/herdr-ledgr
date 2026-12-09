@@ -2847,3 +2847,151 @@ before); whether a frame between a blur and the next focus flashes the first emp
 Enter in a row's textarea puts a break in, and whether it also reaches `submit`; that ⌘Enter puts a break in at all, and
 in which order with the paste; that Tab and Shift-Tab reach `mod:ledgr` from a textarea as from an `Input`. `tests/run-all.sh`
 was not run (the lead runs it after the merge).
+
+## 33. The rail shut, and the dialog a little wider (2026-12-09; branch `rail-shut-and-wider`)
+
+After a day's use of the installed dialog the owner asked for two things: a wider dialog (he types longer answers than
+the frame was drawn for), and a rail that can be shut and is shut by default when it lists one ask. Both are built, each
+with its checks (the spec as built: `Detail.md` 18); nothing of it is seen drawn. Built beside another builder who is
+changing the checklist's rows and the body's scrolling (sections 17 and 32), so nothing inside the body is touched.
+
+### 33.1 Where it lives
+
+- `detailing.js` (still importing nothing): `FRAME.width` 940 (was 860; `rail` 248 kept); `FRAME` loses `titleChars`,
+  `explainChars`, `fieldChars`, `cardLabelChars` and `cardLineChars`; new `askWidth(shut)`, `MEASURE` (per text: share,
+  inset, px a character) and `lineChars(width)`; `askSize(it, {scale, shut})` and `cardsHeight(it, s, C)` take their counts
+  from `lineChars(askWidth(shut))`; `railSize(items, {scale, shut})`; `detailSpec` passes `shut: opensShut(p.rail)`; the
+  rail's state: `RAIL_KEY` ("detail.rail"), `railPref`, `railStartsShut(of, kept)`, `opensShut(rail)`.
+- `detail.js`: the constructor's `railShut` (null: the default holds) and `railKept` (`readRailKept`, once); `askFrame`
+  draws the rail only when it is not shut and passes the primary to the footer when it is; `railIsShut(rail)`,
+  `toggleRail(cx)`, `readRailKept()`; `askHead(t, st, r, rail, shut)` draws the toggle first; `askFoot(t, st, r, busy_,
+  rail, primary)` draws `primaryButton(t, primary).w_auto()` before the chevrons when given one. `retarget` is unchanged:
+  the click is the dialog's, not the record's.
+- `words.js`, after the frame's words: `RAIL_TOGGLE_WORDS`, `railToggleWords(lane, shut)`.
+- `icons/sidebar.svg`: 16 × 16 in the set's style, a rounded rectangle (`<rect x="2" y="3" width="12" height="10"
+  rx="2"/>`) and a vertical line a third of the way in (`<path d="M6 3v10"/>`).
+- `views.js`: unchanged. The footer draws the rail's button through `primaryButton`, whose lines `test_list.mjs` holds
+  equal to `askRail`'s own, so the two places draw the same button from one model.
+
+### 33.2 UI methods
+
+One element method the mod did not call before: `w_auto`, `~/.config/herdr-app/gpui-kit.d.ts` line 20021 (Herdr 0.1.21),
+`w_auto<Self extends Element>(this: Self): Self;` ("Sets the width of the element … Auto"), on the footer's primary
+button, after `primaryButton`'s own `w_full`, so the button takes its content's width beside the chevrons instead of the
+row's. Everything else was in use: `iconButton` (`size`, `role`, `accessibility_label`, `tooltip`, `on_click`), `svg`,
+`when`, `child`. `localStorage` `getItem` and `setItem` were the Conclude text's (`gpui-kit.d.ts` 20641 and 20643 in the
+`Storage` interface; the global at 22382); BUILD-NOTES-mod.md 6 records that an overlay's storage is a file of its own,
+apart from the panel's, and persists across opens.
+
+`herdr-app check` reached it: scratch copies of the mod (outside the repo and Herdr's home), `main.js` constructing the
+dialog and its props fixed to a demo ask, for turn 12's A3 (a rail of one: shut, the footer's primary drawn), turn 17's
+A15 (a rail of several, open) and A15 with the kept choice "shut". Each passed clean. A method no element has
+(`not_a_method_xyz`), put on the toggle, failed all three; put after the footer's `w_auto`, it failed A3 and the kept-shut
+A15 and passed the open A15, where the footer draws no primary. So the check built `w_auto` on that path (an unknown
+method fails the check, 23.2) and reached both new elements. It builds; it does not lay out or paint.
+
+### 33.3 Decisions (the brief left them open, or the code made them)
+
+- The line lengths: each derived count is `floor((width × share − inset) / px)`, with the inset read from the code that
+  draws the text and the px calibrated so that 612 px give the old count (the title 52 with the old 124 px inset, the
+  explanation 76, the field 70, a card's 24 and 36), rather than one average character width for every text. The old
+  counts were not consistent with one width a character (the field's 70 and the explanation's 76 are both 14 px text), and
+  calibrating each keeps every estimate's own judgement and changes it only by the room. So at 692 px: 56, 86, 82, 28, 41;
+  at 940 px: 83, 120, 121, 44, 60. The text scale is still not counted in them, as before.
+- The title's inset counts the toggle (24 px and its 12 px gap), so the toggle takes its room from the title: at 612 px
+  the title would hold 48, not 52.
+- Not derived, named for the lead: a checklist's rows' `FRAME.rowChars` (68) and `rowFieldChars` (70), hard numbers in the
+  checklist rows' term of `askSize`, left as they are because that term is the other builder's; and `chipsPerRow` (4),
+  a count of chips whose labels are of any length, not a line length. With the dialog wider, and more so with the rail
+  shut, a row holds more than those counts say, so their part of the estimate errs tall (room to spare, never a body
+  cut shorter than estimated).
+- `explainChars: 76` was taken out of the `FRAME` line that also holds `rowChars`; the lead may meet that line in the
+  merge.
+- The toggle is bare (24 px, no line), as close is, not one of the footer's 30 px outlined icons: it sits in the header's
+  row with the tile and close. It is never drawn pressed: the rail's presence shows the state and its name says what a
+  click does. Its icon file is `sidebar.svg`, named for the mark, as `chevron-down` and `quote` are.
+- The toggle's words go through `railNameWords`, its first letter lowered ("Show this turn's asks", "Hide closed asks").
+- The click holds for the dialog until it closes, whatever it shows next (a step, a rail entry, a sub-row's retarget, a
+  Promote that makes a rail of one a rail of two), as the brief says; `retarget` leaves `railShut` alone. Without a click,
+  the default is worked out at each draw from the rail shown, so a candidate's rail that grows from one to two (another
+  candidate) opens by itself.
+- A click on a rail of more writes the kept choice at once (`toggleRail`), also into `railKept`, so this dialog's own
+  default agrees with what it kept; a click on a rail of one keeps nothing. A value of any other shape reads as nothing
+  kept (`railPref`), and a storage that throws keeps the default and the click for this dialog alone.
+- The demo keeps the choice too: unlike the Conclude text (the ledger's content, not kept in the demo), it is a view's
+  preference, and the demo is where the owner tries the dialog.
+- The primary in the footer: drawn by `primaryButton` (the panel's paste block's, held line for line to `askRail`'s),
+  not by a third copy, with `w_auto` after its `w_full`; `askRail` still draws its own and is unchanged, so
+  `test_list.mjs`'s pin holds. Its id is the rail's (`dt-sheet-`, `dt-promote-`, `dt-reopen-`, `dt-restore-`), so the
+  scripts and checks that name it find it in either place. It is not dimmed while a paste is pending, as the rail's is
+  not.
+- The size before opening: `opensShut(p.rail)` is true only when the rail the opener gives lists exactly one ask
+  (counted by id, a question never counting). No rail given (an opener that passes only the item) is estimated open, as
+  the brief's "more" is: the dialog works its rail out itself and may list more. The kept choice is not read there: the
+  panel's copy cannot read the dialog's storage (BUILD-NOTES-mod.md 6), so a rail of more is estimated open, the narrower
+  and taller case, and a rail shut by the kept choice opens with room to spare. What the panel passes is unchanged, so
+  `test_list.mjs`'s pin of the call holds.
+
+### 33.4 Tests
+
+`bash tests/test-detail.sh`: list 965, detail 4075 (was 3797), settings 966, links 476, clip 38, body-choice 127,
+body-checklist 118, 0 failures. `python3 -I -B tests/test_no_keystrokes.py`: 1220, unchanged, no rule changed.
+`herdr-app check "$PWD/mods/ledgr"` from the worktree passes (the scheduler warning as before), and so do the scratch
+copies of 33.2.
+
+New checks in `test_detail.mjs`, beside the frame's:
+- the pure half (after `railSize`'s): `askWidth` (692 open, 940 shut, the difference the rail's width); `MEASURE`'s keys,
+  frozen, no hard line length left in `FRAME` for them; the calibration (the old counts at 612 px, the title's with the old
+  inset) and each inset's sum from the drawing's numbers; `lineChars` at 692 and 940, growing with the width, at least
+  one, a width that is not a number; `askSize` shut (the same width, an explanation of 800 and a title of 70 shorter by
+  their lines exactly, only `true` shuts it, never taller over four shapes, a card's label and consequence that wrap only
+  open, the answer field's rows); `railSize` shut; `detailSpec` over eight rails (one, the same ask twice, by id, two,
+  empty, none, not a list, an ask and a question); `opensShut`; `RAIL_KEY`; `railPref`; `railStartsShut` over ten cases;
+- the words and the icon: `railToggleWords` for every lane, shut and open; `RAIL_TOGGLE_WORDS`; `sidebar.svg` in the set's
+  style, a rounded rectangle and a line a third of the way in, top to bottom, nothing filled;
+- the dialog (a section of its own after the frame's second round): a rail of one (A3) shut by default, no bar, the ask
+  alone in the frame; the toggle first in the header, its name and tooltip, its icon, bare at 24 px, a button; the primary
+  in the footer, at the right end before the chevrons, off at 0 with the rail's words and tooltip, its width `w_auto`
+  after `w_full`, then with an answer its model's words, keycap, name, tooltip and click (the turn's answers); nothing asked
+  of the rail's scroll while shut; the toggle opening it (the primary back in the rail, the footer as before, "Hide", the
+  shown entry revealed, nothing kept) and shutting it again; a rail of more (A15) open by default with the primary in the
+  rail, shut by the toggle and kept, then the footer's chevrons, ⌘↓ / ⌘↑, `detail:next` / `detail:prev`, `railTo`,
+  `whole:A15`, `pick:A15:1` and `copy-answer:A15` all working while shut, the rail staying shut across the moves, opened
+  again with its entry revealed and "open" kept; the kept choice as the next dialog's default (shut, then open), a rail of
+  one shut whatever is kept and its clicks keeping nothing, a click holding across a retarget to a rail of more against the
+  kept choice, a value of no known shape, a storage that throws; never both, never neither, open and shut, for A15
+  (Paste), A3, the candidate A13 (Promote), the lapsed A14 (Reopen), the deferred A4 and the archived A16 (the archive's
+  Reopen), the bar with the rail;
+- the panel (the frame's review fix 2's block): A3 alone on its rail sized shut; given a long explanation, shorter shut
+  than open, and the panel's dialog for it 940 wide at the shut height; a rail of more at the open estimate.
+
+The checks were shown to reach the change on scratch copies of the mod, one mutation at a time: the footer never
+drawing the primary, the rail drawn while shut, no toggle in the header, a rail of one starting open, the choice never
+kept, the click reset by `retarget`, `detailSpec` ignoring a rail of one, `askSize` ignoring `shut`, the width back at
+860, and the field's count a hard 70 again: each fails `test_detail.mjs`.
+
+Checks changed, each because the frame is wider or the rail can be shut:
+- the widths: `FRAME.width` and every size check's 860 are 940 (`askSize(null)`, `detailSpec` for an ask and with no
+  item, `railSize` four times, the panel's two dialogs, the archived ask's dialog), "the board's width" now "the dialog's";
+- the cards' numbers no longer list `cardLabelChars` and `cardLineChars` (a check of `lineChars`' 28 and 41 instead); a
+  consequence that wraps to three lines is 100 characters at 41 to a line (was 80 at 36); a label of 60 is "28 to a
+  line" (still two lines more);
+- the explanation of 800 characters is ten lines with the rail open (86 to a line), not eleven: the words of two checks,
+  and the checklist's "two short lines" sum's `21 * 11` is `21 * 10` (the other builder's check; only that term moved);
+- every demo case: an ask has the frame and the toggle; its rail is drawn when it lists more than one ask (was: always);
+- the header's order (the frame's and the checklist's) starts with `dt-rail-toggle`;
+- A3's rail of one: shut, then opened by its toggle for its one entry (was: the list read directly);
+- the candidate A13 (a rail of one): its rail entry and Promote read from the rail of two once A12 is made a candidate;
+  before that, the rail shut and Promote in the footer; its rail's name read after its toggle opens it (and the toggle's
+  name, "Show unconfirmed asks", first);
+- the panel's A3 dialog: its height `askSize(…, {shut: true})`.
+Nothing was removed without a replacement.
+
+### 33.5 Not verified
+
+Nothing is seen drawn: the toggle beside the tile, the rail gone and the ask at 940 px, the footer's button at its
+content's width (`w_auto` after `w_full`) before the chevrons, the dialog at 940 px in the owner's windows, how near the
+calibrated counts come to the drawn lines at 692 and 940 px. Not tried live: that the dialog copy's `localStorage` keeps
+`detail.rail` across opens (BUILD-NOTES-mod.md 6 says an overlay's does; not tried for this key), whether the toggle's
+tooltip shows over a dialog. `tests/run-all.sh` was not run (the lead runs it after the merge); `node tests/test_list.mjs`
+ran inside `test-detail.sh` (what the panel passes is unchanged).
