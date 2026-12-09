@@ -22,3 +22,6 @@ ledgr-data/
 docs/history/
 
 .DS_Store
+
+# Claude Code's own folder: agents' worktrees and local settings
+.claude/
