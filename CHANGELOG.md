@@ -4,7 +4,25 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The chartr record leaves the repository (2026-12-09)
+### Published (2026-12-09)
+
+- No code changed. The owner: "Push; leave chartr's record as it is". `main` is pushed to
+  `github.com/jessebacon/herdr-ledgr` as a fast-forward, 66 commits: asks declared first with its three outside
+  reviews, the setting for asks below the threshold, plain words and the checklist rule, the option's consequence, the
+  checklist's lines, a confirm's yes or no, the ask's dialog (the frame, the body, the cards, the checklist's rows, the
+  first look's fixes), the list's card and lines, the paste block and the quiet line, and these documents.
+- Before it: the outside audit of the unpublished range (the entry of 2026-12-08), the chartr record taken out of the
+  unpublished history (the entry below), and a rescan of the rebuilt commits, 8,686 added lines, with no link, path,
+  id or address that is not an invented one.
+- Only `main` went up. The local branches (each piece's, and the two `backup/` ones) stay local.
+- chartr's record of this work stays on the maintainer's disk as it is; chartr's own check wants its documents
+  committed on the home branch and so no longer reads it. How chartr keeps a public repository's record is open, and
+  is a question for chartr.
+- Still to do: `preview.png` and `docs/preview-list.png` show the dialog and the list as they were; the retake
+  (`docs/preview-recipe.md`) needs the maintainer's window. Not reported on by eye yet: the rail with several asks, a
+  checklist's rows, the list's new rows, the paste block and the quiet line, cmd-Enter in the list.
+
+### 665a14f: the chartr record leaves the repository
 
 - No code changed. The audit's first open point was that a push would publish `chartr/`, the work's plan, briefs and
   log. Asked, the owner chose "Take chartr/ out first": "for a public repo like this, I would like to gitignore
