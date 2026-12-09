@@ -2325,6 +2325,7 @@ checklist body and the body's scrolling. Built: `BUILD-NOTES-detail.md` 32. Noth
   (`CHECK_FIELD.minWidth`): 40 % of the row inside its 14 px padding (a percentage resolves against the row's content
   box) and never under 220 px. At the board's 860 px beside the 248 px rail it is at its least, 220 px, as in section
   14, and it widens when the dialog does. No width of the dialog is written in it; layout px, kept at any text scale.
+  (At the merge with section 18 the dialog is 940 px: the field about 246 px beside the open rail, 345 px with it shut.)
 - A field that takes typing is section 16's (the answer field's frame, a `Textarea`, one row to six, then it scrolls),
   in its column. A field that takes no typing (a candidate's, a closed ask's, an archived record's) is section 14's (30
   px high, the answer muted on one line, its tooltip the answer whole), in the same column.
@@ -2375,17 +2376,21 @@ checklist body and the body's scrolling. Built: `BUILD-NOTES-detail.md` 32. Noth
 ### 17.4 Size
 
 `detailing.js` `askSize` counts each row as its padding (`rowPad` 20) plus the taller of its line and its field beside
-it, as 14.5 did: the line `rowLine` (21) a text line, at `checkChars(scale).line` characters to a line, and
+it, as 14.5 did: the line `rowLine` (21) a text line, at `checkChars(scale, width).line` characters to a line, and
 `CHECK_FIELD.inset` (4) more when the field takes typing; the field `rowField` (36) at one row and, for an ask that takes
-an answer, `rowFieldRow` (21) each row more of the answer it holds, at `checkChars(scale).field` characters to a row, up
-to six; `rowSep` (1) above every row but the first. `checkChars(s)` (pure, exported): the row is `FRAME.width` less
-`FRAME.rail` less `rowSides` (78: the body's 24 px a side, the box's line, the row's 14 px a side); the field
+an answer, `rowFieldRow` (21) each row more of the answer it holds, at `checkChars(scale, width).field` characters to a
+row, up to six; `rowSep` (1) above every row but the first. `checkChars(s, width)` (pure, exported): the row is the
+ask's width (`askSize` gives `askWidth(shut)`, section 18; the open rail's when none is given) less `rowSides` (78: the
+body's 24 px a side, the box's line, the row's 14 px a side); the field
 `CHECK_FIELD.share` of it and at least `minWidth`; the line what is left less `rowMark` (52: the mark's 20 px and two
 gaps of 16); a field's row the field less `rowFieldPad` (22: its line and 10 px a side); at `rowCharPx` (7.3) a
 character of 14 px text, times the text scale. At 860 and 248: the field 220 px, the line 36 characters (section 14's
-count), a field's row 27. With no explanation two or three short lines open at the floor (430 px), four at 482, five
-at 539 and eight at 710 (in section 16 six or more reached the ceiling); a line of 37 characters (two text lines,
-4 + 42 px, against the field's 36) makes its row 10 px taller.
+count), a field's row 27; at 940 beside the open rail (692 px) the field about 246 px, the line 43, a field's row 31;
+with the rail shut (940 px) about 345 px, 64 and 44. With no explanation two or three short lines open at the floor
+(430 px), four at 482, five at 539 and eight at 710, the rail open or shut (in section 16 six or more reached the
+ceiling); a line of 44 characters beside the open rail (65 with it shut; 37 at 860) takes two text lines, 4 + 42 px
+against the field's 36, and makes its row 10 px taller. (Corrected at the merge with section 18: `checkChars` read
+`FRAME.width` less `FRAME.rail`, which a shut rail does not change; it now takes the ask's width.)
 `rowChars`, `rowGap` and `rowFieldChars` are gone; `railSize` is as before.
 
 ### 17.5 Not settled
@@ -2450,9 +2455,11 @@ Each px is calibrated so that 612 px give the old count; the text scale is not c
 | a card's label (15 px semibold) | ½, 109: half the body's padding and the 12 px between cards (30), the card's padding and line (30), the star 16 and the tick 18 with three gaps of 5 | 8.2 | 24 | 28 | 44 |
 | a card's consequence (13 px) | ½, 60: the card's inner width | 6.83 | 36 | 41 | 60 |
 
-Left as they are: a checklist's rows' counts (`FRAME.rowChars` 68, `rowFieldChars` 70), which another piece is changing
-with the rows, and the option chips' `chipsPerRow` (4), a count of chips whose labels are of any length, not a line
-length.
+A checklist's rows are measured from the same width by `checkChars(scale, width)` (17.4): 43 characters a line and 31 a
+field's row beside the open rail, 64 and 44 with it shut, at text scale 1. Left as it is: the option chips'
+`chipsPerRow` (4), a count of chips whose labels are of any length, not a line length. (Corrected at the merge with
+section 17: the rows' counts this left, `FRAME.rowChars` 68 and `rowFieldChars` 70, are gone with the field beside its
+line.)
 
 ### 18.3 The toggle
 

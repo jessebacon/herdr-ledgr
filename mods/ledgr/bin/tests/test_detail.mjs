@@ -65,11 +65,13 @@
 //     on the rail, TEXT back when the title is cut, a question's steps over a mixed fold's asks, the rail following the
 //     shown ask, h_full, withAlpha, the rail's and the tile's words;
 //   the rail shut and the dialog wider (2026-12-09, Detail.md 18): FRAME.width 940, askWidth, MEASURE and lineChars (the
-//     old counts back at 612 px, the new ones at 692 and 940), askSize and railSize shut, detailSpec's estimate by the
+//     old counts back at 612 px, the new ones at 692 and 940), askSize and railSize shut, a checklist's rows at the ask's
+//     width too (checkChars given askWidth(shut): 43 and 31 open, 64 and 44 shut), detailSpec's estimate by the
 //     rail it is given (opensShut), railPref and railStartsShut, the toggle's words and icon; in the dialog the toggle first
 //     in the header, a rail of one shut by default, one of more open, shut by a click and kept in localStorage for the next
 //     dialog, the primary button in the footer while shut and in the rail while open (never both, never neither: Paste,
-//     Promote, Reopen, the archive's Reopen), previous, next and the commands the same either way;
+//     Promote, Reopen, the archive's Reopen), previous, next and the commands the same either way; the body's reveal
+//     (Detail.md 17) by the same index with the rail shut, the title cut or not;
 //   links (2026-11-10): the message's paths linked and every markdown TextView taking the click, a question's
 //     verbatim text taking none; a web link to cx.open_url; a path found in the session's folder, then the
 //     repository's top (git's answer), opened with links.editor (open, zed) through a recording exec; a
@@ -624,7 +626,8 @@ try {
     // segments under the title. Since 2026-12-09 (Detail.md 17, as in 14; in 16 the field was under the line) a row is
     // the taller of its line's text and its field beside it: one row (rowField) for an answer that fits a row,
     // rowFieldRow each row more of a longer one up to CHECK_FIELD's six. How many characters a line and a field's row
-    // hold comes from the share of the row each has (checkChars), so from FRAME's width and rail, never a fixed count.
+    // hold comes from the share of the row each has (checkChars), so from the ask's width (askWidth: FRAME's width less
+    // the rail while it is open, since Detail.md 18 the whole width when it is shut), never a fixed count.
     A.deepEqual([F.segs, F.rowBox, F.rowSep, F.rowPad, F.rowLine, F.rowField, F.rowFieldRow, F.rowSides, F.rowMark, F.rowFieldPad, F.rowCharPx],
       [12, 2, 1, 20, 21, 36, 21, 78, 52, 22, 7.3], "the rows' numbers");
     A.deepEqual([F.rowChars, F.rowGap, F.rowFieldChars], [undefined, undefined, undefined], "...no fixed characters to a line or a field's row, no gap under the line (section 16's)");
@@ -632,9 +635,10 @@ try {
       "a row's field: one row when empty, to six, then it scrolls; its column 40 % of the row, at least 220 px; the line's band 30 px, 4 px down beside a field that takes typing");
     A.equal(F.rowField, F.field, "a row's field at one row: the answer field's one row (the same frame: its padding and line)");
     A.equal(F.rowFieldRow, F.fieldRow, "...and each row more, the answer field's");
-    // checkChars: the row is the body beside the rail less rowSides (the body's 24 px a side, the box's line, the row's
-    // 14 px a side); the field 40 % of it, at least 220; the line what is left less the mark and two gaps (52); at the
-    // board's 860 and 248 the field is its least and the line 262 px, 36 characters, a field's row 198 px, 27.
+    // checkChars: the row is the ask's width less rowSides (the body's 24 px a side, the box's line, the row's 14 px a
+    // side); the field 40 % of it, at least 220; the line what is left less the mark and two gaps (52); at the board's
+    // 860 and 248 the field is its least and the line 262 px, 36 characters, a field's row 198 px, 27. Given no width it
+    // takes the open rail's ask (askWidth()), so a FRAME of another width and rail moves it as below.
     { const at = (o, fn) => { const was = { width: F.width, rail: F.rail }; Object.assign(F, o); try { return fn(); } finally { Object.assign(F, was); } };
       const hm2 = (o) => h({ summary: "x".repeat(300), ...o });
       A.equal(F.rowSides, 2 * 24 + 2 * 1 + 2 * 14, "rowSides: the body's padding, the box's line, the row's padding");
@@ -645,11 +649,25 @@ try {
       A.deepEqual(at({ width: 1200, rail: 248 }, () => D.checkChars(1)), { line: 65, field: 45 }, "a wider dialog: the field 40 % of the row (350 px), the line wider too");
       A.deepEqual(at({ width: 860, rail: 0 }, () => D.checkChars(1)), { line: 57, field: 40 }, "...the rail's width given back (a rail folded away): the same rule");
       A.ok(at({ width: 1200, rail: 248 }, () => hm2({ checklist: ["a", "x".repeat(50)] })) < at({ width: 860, rail: 248 }, () => hm2({ checklist: ["a", "x".repeat(50)] })),
-        "a line of 50 characters wraps at 860 and not at 1200: the estimate follows the dialog's width"); }
+        "a line of 50 characters wraps at 860 and not at 1200: the estimate follows the dialog's width");
+      // Since the rail can be shut (2026-12-09, Detail.md 18) the rows have the ask's width, askWidth(shut), which the
+      // caller gives (askSize gives its own); given a width, FRAME's width and rail are not read.
+      A.deepEqual([D.checkChars(1, 612), D.checkChars(1.6, 612), D.checkChars(1, 952), D.checkChars(1, 860)],
+        [{ line: 36, field: 27 }, { line: 22, field: 17 }, { line: 65, field: 45 }, { line: 57, field: 40 }], "...the same counts given the ask's width (612, 952 and 860 px)");
+      A.deepEqual(at({ width: 2000, rail: 0 }, () => D.checkChars(1, 612)), { line: 36, field: 27 }, "...whatever FRAME holds: checkChars is pure in a width given");
+      A.deepEqual(D.checkChars(1), D.checkChars(1, D.askWidth()), "checkChars with no width: the open rail's ask");
+      A.deepEqual(D.checkChars(1, D.askWidth()), { line: 43, field: 31 },
+        "the rail open (692 px): the row 614 px, the field 40 % of it (245.6 px), the line 316.4 px, 43 characters; a field's row 223.6 px, 31");
+      A.deepEqual(D.checkChars(1, D.askWidth(true)), { line: 64, field: 44 },
+        "the rail shut (940 px): the row 862 px, the field 344.8 px, the line 465.2 px, 64 characters; a field's row 322.8 px, 44");
+      A.deepEqual([D.checkChars(1.6, D.askWidth()), D.checkChars(1.6, D.askWidth(true))], [{ line: 27, field: 19 }, { line: 40, field: 28 }],
+        "...at text scale 1.6 (11.68 px a character): 27 and 19 open, 40 and 28 shut");
+      A.deepEqual(D.checkChars(1, "x"), D.checkChars(1), "a width that is not a number: the open rail's");
+      A.deepEqual(D.checkChars(1, 100), { line: 1, field: 27 }, "a width too narrow for the line: one character, the field at its least (220 px, 27)"); }
     // The header's room (2026-12-08, chartr P-0015): 34 before it took a line under it (1 px) and 12 px above that line
     // where it had 2; the drawn header is held to the same numbers in the frame's checks.
     A.equal(F.head, 34 + (12 - 2) + 1, "FRAME.head counts the header's line and the room above it");
-    const ROW1 = F.rowPad + Math.max(D.CHECK_FIELD.inset + F.rowLine, F.rowField), LC = D.checkChars(1).line, FC = D.checkChars(1).field;
+    const ROW1 = F.rowPad + Math.max(D.CHECK_FIELD.inset + F.rowLine, F.rowField), LC = D.checkChars(1, D.askWidth()).line, FC = D.checkChars(1, D.askWidth()).field;
     A.equal(ROW1, 20 + 36, "a short row: its padding and the taller of its line (4 + 21) and its field at one row (36)");
     A.equal(hl({ checklist: ["a", "b"] }), 45 + 24 + 12 + 24 + (21 * 10 + 32 + (2 + 1 + 2 * (20 + 36)) + 36) + 12 * 3 + 56,
       "two short lines: the header and its segments, the explanation (ten lines with the rail open), the quote line, the box of two rows (padding and the field beside the line each), the field at one row, the gaps, the footer");
@@ -746,7 +764,7 @@ try {
       // A checklist on the rail (2026-12-09, Detail.md 16; since 17 each field beside its line again): its rows, and a
       // row's field grown by a long answer, count in the frame's height as the shown ask's would.
       const ck = ask({ id: "rq_c", checklist: ["Oven model", "Flour brand", "Proofing time", "Gas or electric"] }), ckLong = { ...ck, draft: `1. ${"w".repeat(150)}` };
-      const grown = Math.min(D.CHECK_FIELD.maxRows, Math.ceil(150 / D.checkChars(1).field)) - 1;
+      const grown = Math.min(D.CHECK_FIELD.maxRows, Math.ceil(150 / D.checkChars(1, D.askWidth()).field)) - 1;
       A.ok(D.askSize(ck).height > hs, `a checklist of four short lines: taller than a bare ask (${D.askSize(ck).height} over ${hs}; three short rows beside their fields now open at the floor)`);
       A.equal(D.askSize(ckLong).height - D.askSize(ck).height, grown * F.rowFieldRow, `...its first row's field grown by 150 characters: ${grown} rows taller`);
       A.deepEqual(D.railSize([short, ckLong, ck]), { width: 940, height: D.askSize(ckLong).height }, "railSize: the checklist with the long answer governs"); }
@@ -766,6 +784,24 @@ try {
       const dec = ask({ kind: "decide", options: ["Rye", "x".repeat(40)], leadsTo: ["y".repeat(50), ""], summary: "x".repeat(800) });
       A.ok(D.askSize(dec).height - D.askSize(dec, { shut: true }).height > F.explain * (Math.ceil(800 / C0.explain) - Math.ceil(800 / C1.explain)),
         "...a card's label of 40 and a consequence of 50 wrap with the rail open, not shut: more than the explanation's lines");
+      // A checklist's rows at the ask's width too (checkChars of askWidth(shut); the reconciliation of Detail.md 17 and
+      // 18): a line, or a row's answer, that wraps with the rail open and not with it shut.
+      { const K0 = D.checkChars(1, D.askWidth()), K1 = D.checkChars(1, D.askWidth(true)), two = D.CHECK_FIELD.inset + 2 * F.rowLine - F.rowField;
+        const ckh = (o, shut) => D.askSize(ask({ summary: "x".repeat(300), checklist: ["a", "b"], ...o }), { shut }).height;
+        const dh = (o, shut) => ckh(o, shut) - ckh({}, shut);
+        A.equal(two, 10, "a row whose line takes two text lines: 4 + 2 × 21 beside the field's 36, 10 px taller");
+        A.equal(dh({ checklist: ["a", "x".repeat(K0.line + 1)] }, false), two, `a line of ${K0.line + 1} characters: two text lines with the rail open`);
+        A.equal(dh({ checklist: ["a", "x".repeat(K0.line + 1)] }, true), 0, "...one with the rail shut, no taller");
+        A.equal(dh({ checklist: ["a", "x".repeat(K1.line + 1)] }, true), two, `...one of ${K1.line + 1}: two shut as well`);
+        A.equal(dh({ draft: `1. ${"w".repeat(K0.field + 1)}` }, false), F.rowFieldRow, `an answer of ${K0.field + 1} characters in a row: its field two rows with the rail open`);
+        A.equal(dh({ draft: `1. ${"w".repeat(K0.field + 1)}` }, true), 0, "...one row with the rail shut");
+        A.equal(dh({ draft: `1. ${"w".repeat(K1.field + 1)}` }, true), F.rowFieldRow, `...one of ${K1.field + 1}: two rows shut as well`);
+        const ck4 = ask({ id: "rq_c4", checklist: Array(4).fill("y".repeat(50)) });
+        A.deepEqual([D.askSize(ck4).height, D.askSize(ck4, { shut: true }).height],
+          [45 + 24 + 12 + 24 + 32 + (2 + 3 + 4 * (20 + 4 + 2 * 21)) + 36 + 12 * 2 + 56, 45 + 24 + 12 + 24 + 32 + (2 + 3 + 4 * (20 + 36)) + 36 + 12 * 2 + 56],
+          "four lines of 50 characters: two text lines each beside the open rail (522), one beside the shut (482)");
+        A.equal(D.detailSpec({ kind: "ask", id: "rq_c4", item: ck4, rail: [ck4] }).height, D.askSize(ck4, { shut: true }).height, "detailSpec, a rail of one checklist: its rows at the shut rail's width");
+        A.equal(D.detailSpec({ kind: "ask", id: "rq_c4", item: ck4, rail: [ck4, short] }).height, D.askSize(ck4).height, "...a rail of two: at the open rail's"); }
       const typed = ask({ summary: "a\n".repeat(8), draft: "z".repeat(400) });
       A.equal(D.askSize(typed).height - D.askSize(typed, { shut: true }).height, F.fieldRow * (Math.ceil(400 / C0.field) - Math.ceil(400 / C1.field)), "...the answer field's 400 characters: fewer rows shut");
       A.equal(D.railSize([long, short], { shut: true }).height, D.askSize(long, { shut: true }).height, "railSize: shut, each estimated shut");
@@ -1936,6 +1972,14 @@ try {
       A.ok(UI().ids.has(`dt-sec-text-${id}`), "(the title cut: the text whole is the body's first part)");
       A.equal(to().at(-1), at(`dt-check-${id}-5`), "the row revealed by its index in the frame that draws it, past the added part"); A.equal(at(`dt-check-${id}-5`), 7);
       d.titleFit = null; rows()[5]._on.blur({}, cx); }
+    // The rail shut (Detail.md 18; checked at the merge of 17 and 18): the rail and its toggle are outside the body (the
+    // frame's first child, the header's first), so the index is the same as with the rail open, the title cut or not.
+    { d.railShut = true; focus(rows()[5]); draw(d, cx);
+      A.ok(!UI().ids.has("dt-rail") && UI().ids.has("dt-rail-toggle"), "(the rail shut, as a click leaves it: not drawn, its toggle in the header)");
+      A.deepEqual([to().at(-1), at(`dt-check-${id}-5`)], [6, 6], "the rail shut: the row revealed by the same index as open (6: the quote line, then the rows)");
+      rows()[5]._on.blur({}, cx); focus(rows()[5]); d.titleFit = { id, box: 48, text: 72 }; draw(d, cx);
+      A.deepEqual([to().at(-1), at(`dt-check-${id}-5`)], [7, 7], "...and with the title cut (the text whole the body's first part): 7");
+      d.titleFit = null; rows()[5]._on.blur({}, cx); d.railShut = null; draw(d, cx); A.ok(UI().ids.has("dt-rail"), "(the rail open again: its default for a rail of more)"); }
     // A move along the rail drops a reveal not yet drawn (the body opens at its top, as before); a field that is not this
     // ask's reveals nothing.
     { focus(rows()[2]); A.equal(d.reveal, rows()[2]); const n0 = to().length;
@@ -4181,7 +4225,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill), the first look's fixes (the header's line and its room, the caret kept where it was through withCaret: caretAfter's cases, an image appended and in a path's place, a pick, the cut, the stray break, a row, UTF-16), a checklist's rows after the owner's first use (the outline on the row whose field has the keyboard: outlinedRow, focus and blur, Tab; a textarea in each row, one row to six; a line break shown as the space it is stored as; ⌘Enter's stray break in a row; the rows' size), the field beside its line again and the body keeping the field that has the keyboard in view (each row a part of the body; its focus, Tab, Shift-Tab, the dialog opening and its growth revealed once by this frame's index; the reply's passage first; nothing else scrolled; checkChars and the rows' size beside their fields), the rail shut and the dialog wider (the line lengths from the ask's width, the size by the rail given, the toggle, the primary in the footer while shut, the kept choice)${DTS ?"; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill), the first look's fixes (the header's line and its room, the caret kept where it was through withCaret: caretAfter's cases, an image appended and in a path's place, a pick, the cut, the stray break, a row, UTF-16), a checklist's rows after the owner's first use (the outline on the row whose field has the keyboard: outlinedRow, focus and blur, Tab; a textarea in each row, one row to six; a line break shown as the space it is stored as; ⌘Enter's stray break in a row; the rows' size), the field beside its line again and the body keeping the field that has the keyboard in view (each row a part of the body; its focus, Tab, Shift-Tab, the dialog opening and its growth revealed once by this frame's index; the reply's passage first; nothing else scrolled; checkChars and the rows' size beside their fields), the rail shut and the dialog wider (the line lengths from the ask's width, a checklist's rows at it too, the size by the rail given, the toggle, the primary in the footer while shut, the kept choice)${DTS ?"; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);

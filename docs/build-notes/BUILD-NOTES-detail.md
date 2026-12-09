@@ -2869,9 +2869,9 @@ widening the dialog and making its rail collapsible at the same time: nothing he
   `rounded_b(8)`), each row after the first `mt(-gap)`; a row whose field takes typing tells its size to
   `host.fieldGrew(rowId, its state, size, cx)` (`on_size_change`). `CHECK_ROW_GAP` and `v_flex` are gone from it.
 - `detailing.js`: `CHECK_FIELD` gains `share` (0.4), `minWidth` (220), `band` (30), `inset` (4); `checkChars(s)` (new,
-  exported, pure); `FRAME`'s row numbers: `rowChars`, `rowGap` and `rowFieldChars` gone, `rowSides` (78), `rowMark`
-  (52), `rowFieldPad` (22) and `rowCharPx` (7.3) new; `askSize`'s rows: the taller of the line (at `checkChars`, the
-  inset beside a live field) and the field beside it.
+  exported, pure; `checkChars(s, width)` since the merge with section 33); `FRAME`'s row numbers: `rowChars`, `rowGap`
+  and `rowFieldChars` gone, `rowSides` (78), `rowMark` (52), `rowFieldPad` (22) and `rowCharPx` (7.3) new; `askSize`'s
+  rows: the taller of the line (at `checkChars`, the inset beside a live field) and the field beside it.
 - `detail.js`: `reveal` and `fieldH` (the constructor, beside `rowTyped`); `track` takes `reveal` (a focus names the
   field and draws again); `makeAnswer` tracks the answer field with `{ reveal: true }`, `makeRows` each row with
   `{ redraw: true, reveal: true }`; `fieldGrew`, `revealIndex`, `revealField` (new, after `track`); `askParts` records
@@ -2930,13 +2930,16 @@ nothing else of the handle is used (`offset`, `viewport_size`, `content_size` on
 - The answer field's focus draws again (to reveal it); `test_detail.mjs`'s "the answer field's focus draws nothing new"
   is changed for it (32.4).
 - The column: "40 % of the row" read as 40 % of the row inside its 14 px padding, which is what a percentage width
-  resolves against; at the board's width the 220 px floor governs either way.
+  resolves against; at the board's width the 220 px floor governs either way. (At the merge with section 33's 940 px
+  the 40 % governs: about 246 px beside the open rail, 345 shut.)
 - The line's band (30 px at the text scale, 4 px down beside a live field) follows the answer field's own slots (30 px
   under its 3 px padding) so a one-line line sits by the field's first row; "aligned at their tops" read as both at the
   row's top (`items_start`), the line not centred on a grown field.
 - The estimate scales the characters with the text scale (`checkChars(s)`), as no other term of `askSize` does: at 1.6
-  a line holds 22 characters, not 36. Its widths come from `FRAME.width` and `FRAME.rail`, so the other builder's width
-  flows into it; the tests pin the numbers at 860 and 248 by setting `FRAME` for the check and putting it back.
+  a line holds 22 characters, not 36. Its width is the ask's, given by the caller (`askSize` gives `askWidth(shut)`),
+  else the open rail's from `FRAME`, so the other builder's width flows into it; the tests pin the numbers at 860 and 248
+  by setting `FRAME` for the check and putting it back, and at widths given. (Corrected at the merge with section 33: it
+  read `FRAME.width` less `FRAME.rail` itself, which a shut rail does not change.)
 - `CHECK_FIELD` carries the column and the band (one constant for the row's field), not a new constant; `FRAME`'s
   second and third row-number lines changed (`rowChars` out of the second), the first line (width, rail) not.
 
@@ -3027,7 +3030,8 @@ changing the checklist's rows and the body's scrolling (sections 17 and 32), so 
 - `detailing.js` (still importing nothing): `FRAME.width` 940 (was 860; `rail` 248 kept); `FRAME` loses `titleChars`,
   `explainChars`, `fieldChars`, `cardLabelChars` and `cardLineChars`; new `askWidth(shut)`, `MEASURE` (per text: share,
   inset, px a character) and `lineChars(width)`; `askSize(it, {scale, shut})` and `cardsHeight(it, s, C)` take their counts
-  from `lineChars(askWidth(shut))`; `railSize(items, {scale, shut})`; `detailSpec` passes `shut: opensShut(p.rail)`; the
+  from `lineChars(askWidth(shut))` (and, since the merge with section 32, a checklist's rows from `checkChars(scale,
+  askWidth(shut))`); `railSize(items, {scale, shut})`; `detailSpec` passes `shut: opensShut(p.rail)`; the
   rail's state: `RAIL_KEY` ("detail.rail"), `railPref`, `railStartsShut(of, kept)`, `opensShut(rail)`.
 - `detail.js`: the constructor's `railShut` (null: the default holds) and `railKept` (`readRailKept`, once); `askFrame`
   draws the rail only when it is not shut and passes the primary to the footer when it is; `railIsShut(rail)`,
@@ -3071,7 +3075,8 @@ method fails the check, 23.2) and reached both new elements. It builds; it does 
   checklist rows' term of `askSize`, left as they are because that term is the other builder's; and `chipsPerRow` (4),
   a count of chips whose labels are of any length, not a line length. With the dialog wider, and more so with the rail
   shut, a row holds more than those counts say, so their part of the estimate errs tall (room to spare, never a body
-  cut shorter than estimated).
+  cut shorter than estimated). (At the merge with section 32 those two are gone: the rows' term takes `checkChars(scale,
+  askWidth(shut))`, 43 and 31 open, 64 and 44 shut, so it no longer errs tall; `chipsPerRow` stands.)
 - `explainChars: 76` was taken out of the `FRAME` line that also holds `rowChars`; the lead may meet that line in the
   merge.
 - The toggle is bare (24 px, no line), as close is, not one of the footer's 30 px outlined icons: it sits in the header's
