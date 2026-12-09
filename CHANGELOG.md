@@ -4,7 +4,22 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Seen live: the dialog and its three fixes (2026-12-08)
+### The audit before a push, and what it found (2026-12-08)
+
+- No code changed. A reader that built none of it went over all 78 unpublished commits for anything private or
+  secret, by term lists derived from the machine (never printed), by overlap with the ledger's recorded text, and by
+  reading the additions. Verdict: fit to push as a fast-forward of `main`, nothing that needs history rewritten.
+- Closed here: `README.md`'s and `CLAUDE.md`'s rows that still said not installed or not seen drawn; the body of work's
+  and the sidebar stage's "done when", which still said a yes or no is answered in the list; the last piece's pointer
+  to reports that do not exist; `.claude/` (agents' worktrees) now in `.gitignore`.
+- Left to the owner, asked of him: this push is the first public mention of `chartr/` (the plan, each piece's brief,
+  and a log of assignments with times, agent labels and model names); and the corpus's earliest fixtures are
+  paraphrases of the one real session they came from, the domain replaced and no name, id or path kept, with runs of
+  at most nine ordinary words in common.
+- Noted, not in this range: ten commits already public carry an author address on another domain.
+- Still to do after a push: the preview images, which show the dialog and list as they were.
+
+### 26adc44: seen live: the dialog and its three fixes
 
 - No code changed. The owner, on the installed build: of the dialog, "this is looking good"; of the three fixes, once
   reinstalled, "All three are right" and "well done". So seen by him on his screen: an ask's dialog opening in its
