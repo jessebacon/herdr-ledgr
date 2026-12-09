@@ -4,6 +4,15 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
+### The owner's tab bar drops its Quota button (2026-12-09)
+
+- The owner's quota mod left the right-hand panel stack for a chip in his status row, so the overlay's `my-tabs`
+  no longer draws a Quota panel button, no longer handles `toggle-quota`, and no longer counts `quota` among the
+  panels that stay across spaces; a per-space choice recorded as `quota` before this is dropped at start
+  (`RETIRED_PANELS`). The button had been removed from the installed copy only, and the install of 12:44 brought it
+  back from this file, so the change is made here. Installed by copying this one file; `herdr-app check
+  mods/my-tabs` passes. ledgr's own code is unchanged.
+
 ### An ask opens at its top again; the owner's look at the reworked dialog (2026-12-09)
 
 - The owner answered a seven-line checklist in the build of ca42a23, line by line: the field beside its line, "YES!

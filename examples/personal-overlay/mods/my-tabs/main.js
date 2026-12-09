@@ -19,7 +19,10 @@ function find(node, id) {
 }
 
 // Panels that follow the focused agent across spaces: never recorded or replaced per space.
-const GLOBAL_PANELS = ["quota", "ledgr"];
+const GLOBAL_PANELS = ["ledgr"];
+// Quota left the panel stack for a chip in the status row (2026-12-09): a per-space choice
+// recorded as "quota" before that is dropped at start.
+const RETIRED_PANELS = ["quota"];
 
 export default class Tabs extends View {
   init(_props, cx) {
@@ -38,8 +41,8 @@ export default class Tabs extends View {
     });
     cx.timer.every(60000, (cx) => { try { this.ledgr?.tick(cx); } catch { /* ledgr only */ } });
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-    // Quota and ledgr are global, never a per-space choice: drop any recorded from before.
-    for (const k of Object.keys(this.panels)) if (GLOBAL_PANELS.includes(this.panels[k])) delete this.panels[k];
+    // ledgr is global, never a per-space choice, and quota is no panel now: drop any recorded from before.
+    for (const k of Object.keys(this.panels)) if (GLOBAL_PANELS.includes(this.panels[k]) || RETIRED_PANELS.includes(this.panels[k])) delete this.panels[k];
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -54,7 +57,7 @@ export default class Tabs extends View {
           continue;
         }
         // toggle-ledgr (keys.json cmd-shift-j); toggle-ledger is accepted as the spec's spelling.
-        const child = c === "toggle-quota" ? "quota" : c === "toggle-ledgr" || c === "toggle-ledger" ? "ledgr" : null;
+        const child = c === "toggle-ledgr" || c === "toggle-ledger" ? "ledgr" : null;
         if (!child) continue;
         const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
         const on = panel && !panel.hidden && body?.active === child;
@@ -70,9 +73,8 @@ export default class Tabs extends View {
   syncPanel(space, panel, body, enabled) {
     if (!space || !panel) return;
     const now = panel.hidden ? null : body?.active ?? null;
-    // Quota tracks every account and ledgr follows the focused agent, so while either is the
-    // shown panel it stays across spaces and is neither recorded for a space nor replaced by
-    // that space's Files/Changes choice.
+    // ledgr follows the focused agent, so while it is the shown panel it stays across spaces and
+    // is neither recorded for a space nor replaced by that space's Files/Changes choice.
     if (GLOBAL_PANELS.includes(now)) {
       if (space.id !== this.space) { this.space = space.id; this.pending = null; }
       return;
@@ -133,7 +135,7 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = [...new Set([...(shared("workspace.panels") ?? ["files", "changes"]), "quota", "ledgr"])];
+    const enabled = [...new Set([...(shared("workspace.panels") ?? ["files", "changes"]), "ledgr"])];
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
@@ -152,7 +154,6 @@ export default class Tabs extends View {
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-      .when(enabled.includes("quota"), el => el.child(panelButton("quota", "Quota", "mods/quota/quota.svg")))
       .when(enabled.includes("ledgr"), el => el.child(panelButton("ledgr", "ledgr", "mods/workspace-chrome/file-text.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/my-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/my-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
