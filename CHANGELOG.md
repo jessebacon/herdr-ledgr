@@ -4,7 +4,29 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The preview images retaken (2026-12-09)
+### A checklist's rows: the outline stays put, and a field for a long answer (2026-12-09)
+
+- The first checklist ask anyone answered, the owner's, in the installed build. Seen by him: Tab and Shift-Tab move
+  between the rows' fields; the fields look right, with no second frame inside; what he typed was still there after
+  closing and reopening; and his answer came back through the sheet as the numbered lines of `Asks.md` 17. Of a
+  checklist in a window of its own, which Herdr's overlay kind `window` would allow (read in its typings, not tried):
+  "probably only when you ask for it", the dialog having been "actually pretty good" for it. Not built.
+- Two faults he named, fixed in 757d2ef (`docs/design/Detail.md` 16, `BUILD-NOTES-detail.md` 31). The accent outline
+  jumped to the next row at the first character typed, because it marked the first empty row: it now marks the row
+  whose field has the keyboard, and the first empty one only when none has (`detailing.js` `outlinedRow`; a row's
+  focus and blur now redraw). And a row's field was one line in a 220 px column, hard for a long answer: it is a
+  textarea under its line at the row's full width, one row growing to six (`makeRows`, `CHECK_FIELD`).
+- The stored answer stays one line a row, as the head's grammar needs. Enter could not be made to move to the next
+  row (the typings give a textarea no way to keep its break out), so a line break typed or pasted into a row is set
+  at once to the space it becomes: what is shown is what is stored.
+- The builder's runs: detail 3,797 checks (3,730), the checklist's own 118 (103), no keystrokes 1,220, `herdr-app
+  check` of the mod and of five scratch copies, and eight mutations each shown to fail a check. Installed the same
+  day (the installer's suite and the three mod checks passing, the installed mod identical to the repository). Not
+  seen drawn before that install; not tried live: Tab from a textarea row, Enter and cmd-Enter in one.
+- The lead sent that checklist ask, and the one that checks these fixes, through a fresh run of the installed server
+  for its own session, its session's server process being older than the `checklist` field.
+
+### d9f3bef: the preview images retaken
 
 - No code changed. `preview.png` (the gallery's image) and `docs/preview-list.png` now show the ask's dialog and the
   list as rebuilt: the dialog open on a decision, with the rail of the turn's three asks, the cards and what each leads
