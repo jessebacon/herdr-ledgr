@@ -4,7 +4,26 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Installed: the new dialog and list (2026-12-08)
+### The first look's fixes: a line under the title, cards of one width, the caret kept (2026-12-08)
+
+- The owner's first look at the installed dialog: "this is looking good", with three faults, two shown in screenshots.
+  e32997f (`chartr/B-01/P-0015`, `docs/design/Detail.md` 15, `BUILD-NOTES-detail.md` 30) fixes the three.
+- No division between the title and the scrolling body ("text on text"): the ask's header gets a 1 px line under it
+  with room above and below (`detail.js` `askHead`; `FRAME.head` 34 to 45).
+- Cards of different widths: a card alone in its row was about 15 px wider than the two above it, because a card had
+  its padding and border on top of its half of the row and the empty cell beside it had neither. Every cell of a row
+  now has one box, the filler included (`body-choice.js` `cell`), and a long label wraps inside its card.
+- The caret jumped to the start of the answer field when an image became an attachment: the field's text was set
+  again and nothing put the caret back. `detail.js` `withCaret` now sets text and caret together at every place the
+  dialog rewrites a field (`caretAfter`, pure: a caret before the change stays, one after it moves by the change's
+  length, one at an insertion passes it, and after an attachment line it stands behind the line's break).
+- The builder's runs: detail 3,730 checks (3,642), the cards 127 (86), no keystrokes 1,220, `herdr-app check` of the
+  mod and of two scratch copies, with a wrong call planted in the header and in the filler shown to fail. Installed
+  the same evening: 5 files written, the installer's suite and the three mod checks passing, the installed mod
+  identical to the repository. Not seen drawn before that install; whether Herdr's `set_value` moves the caret as
+  assumed is taken from the owner's report.
+
+### 8cfd517: installed: the new dialog and list
 
 - No code changed. From 3a957c3, on the owner's word ("when this is done - install and notify me"; back at his desk,
   "install when complete"), with the maintainer's answers file: 53 files written to `mods/ledgr` (the two body files
