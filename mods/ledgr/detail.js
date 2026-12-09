@@ -37,7 +37,9 @@
 // anchor and the Copy actions there), the body detailing.js bodyOf names (a choice's cards, body-choice.js; a
 // checklist's rows, body-checklist.js: a field a line, kept here, makeRows, each change the draft's numbered head,
 // the segments under the title, Tab through the rows to the answer field; Detail.md 14; since Detail.md 16 each field a
-// textarea under its line that grows with its text, the outline on the row whose field has the keyboard), and the answer field ("Add
+// textarea that grows with its text, the outline on the row whose field has the keyboard; since Detail.md 17 the field
+// beside its line again, in a column at the right of the row, and each row one part of the body, so the body brings the
+// field that has the keyboard into view when it takes the keyboard or grows: track's reveal, fieldGrew, revealField), and the answer field ("Add
 // to your answer": today's answer box, growing with
 // its text from one row, three for a free ask, to eight; its note icon's tooltip says what the hint under the box
 // said). An image in the answer (2026-11-23, attach.js): a file dropped on the field (dropOnAnswer: copied into
@@ -243,6 +245,12 @@ export class Detail extends Reader {
     // A row's latest change that only inserted one line break, made a space: {rows, i, was, at} (unbreakRow: ⌘Enter's
     // own break, taken back before the sheet is made, as the answer field's is).
     this.rowTyped = null;
+    // The field that has the keyboard, kept in view in the ask's body (2026-12-09, Detail.md 17): `reveal`, the field
+    // (a row's TextareaState or the answer's) the next render brings into view, set by its focus (track) or its growth
+    // (fieldGrew) and taken once (revealField); `fieldH`, each such field's part as last measured (its element id ->
+    // its height), what growth is told by.
+    this.reveal = null;
+    this.fieldH = new Map();
     // The ask's whole reply, opened under its quote line (2026-12-08, Detail.md 10.3): closed on open and on every
     // move to another record (retarget).
     this.replyOpen = false;
@@ -454,7 +462,7 @@ export class Detail extends Reader {
     inp.on("submit", (e, cx) => { if (e?.secondary) this.pasteSheet(id, cx); });
     // ⌘V with no text on the clipboard (gpui-kit.d.ts: a paste that found no text): its image, if it holds one.
     inp.on("paste_other", (_e, cx) => this.pasteImage(id, cx));
-    this.track(inp);
+    this.track(inp, { reveal: true });
     this.answer = inp;
     this.answerFor = id;
     this.fieldHead = parts.head;
@@ -476,7 +484,9 @@ export class Detail extends Reader {
   // textarea from putting the break in (Detail.md 16.3). ⌘Enter's own break, should the textarea put one in: arriving
   // after the paste it goes back as it arrives, and arriving before it unbreakRow takes it back before the sheet is made
   // (the answer field's rule, STRAY_MS). ⌘ with Enter in a row pastes the turn's answers, as the answer field's own
-  // submit does; a plain Enter's submit, if one comes, does nothing.
+  // submit does; a plain Enter's submit, if one comes, does nothing. A row whose field takes the keyboard, or grows while
+  // it has it, is brought into view in the body (2026-12-09, Detail.md 17: track's reveal; body-checklist.js tells
+  // fieldGrew the row's size).
   makeRows(it) {
     this.checkRows = null;
     const lines = checklistOf(it);
@@ -504,7 +514,7 @@ export class Detail extends Reader {
         if (!this.setHead(cur, head, cx)) { const back = checklistValues(made, this.fieldHead)[i] ?? ""; rows.shown[i] = back; withCaret(inp).set_value(back); }
       });
       inp.on("submit", (e, cx) => { if (e?.secondary) this.pasteSheet(id, cx); });
-      this.track(inp, { redraw: true });
+      this.track(inp, { redraw: true, reveal: true });
       return inp;
     });
     this.checkRows = rows;
@@ -909,9 +919,48 @@ export class Detail extends Reader {
   // Which of the dialog's fields has the keyboard (Tab moves from it). o.redraw: a field whose focus the drawing shows
   // (a checklist's row: the accent outline marks the row whose field has the keyboard, detailing.js outlinedRow;
   // 2026-12-09, Detail.md 16), so its focus and its blur draw again (cx.notify, as the changes mod's commit field does).
+  // o.reveal: a field of the ask's body (a checklist's row, the answer field; 2026-12-09, Detail.md 17) brought into
+  // view when it takes the keyboard (Tab, Shift-Tab, a click, the dialog opening: each reaches here as its focus), so its
+  // focus draws again too (once); its blur draws nothing for it.
   track(state, o = {}) {
-    state.on("focus", (_e, cx) => { this.fieldOn = state; if (o.redraw) cx?.notify?.(); });
+    state.on("focus", (_e, cx) => { this.fieldOn = state; if (o.reveal) this.reveal = state; if (o.redraw || o.reveal) cx?.notify?.(); });
     state.on("blur", (_e, cx) => { if (this.fieldOn !== state) return; this.fieldOn = null; if (o.redraw) cx?.notify?.(); });
+  }
+
+  // A part of the ask's body that holds a field measured (on_size_change: a checklist's row, the answer field's part;
+  // 2026-12-09, Detail.md 17): key, the part's element id; state, its field. When it grew while its field has the
+  // keyboard (the field's text wrapped onto another row, an image's chip under the answer field), the next render brings
+  // it into view. Its first size, a shrink, or a growth while the keyboard is elsewhere: noted, nothing scrolled.
+  fieldGrew(key, state, size, cx) {
+    const h = Number(size?.height);
+    if (!key || !state || !Number.isFinite(h) || this.released) return;
+    const was = this.fieldH.get(key);
+    this.fieldH.set(key, h);
+    if (was === undefined || h <= was + 0.5 || this.fieldOn !== state) return;
+    this.reveal = state;
+    cx?.notify?.();
+  }
+
+  // The index of the body's part to bring into view for the field `reveal` names (askParts: rowsAt, where a checklist's
+  // rows begin among the parts, a row each; answerAt, the answer field's part, -1 when none is drawn), or -1.
+  revealIndex(it, rowsAt, answerAt) {
+    const f = this.reveal;
+    if (!f || !it) return -1;
+    if (f === this.answer) return this.answerFor === it.id ? answerAt : -1;
+    const i = bodyOf(it) === "checklist" ? (this.checkFields(it) ?? []).indexOf(f) : -1;
+    return i >= 0 && rowsAt >= 0 ? rowsAt + i : -1;
+  }
+
+  // The field that has the keyboard brought into view (2026-12-09, Detail.md 17), from render, once per request (a
+  // focus or a growth: track, fieldGrew): at, its part's index among this frame's parts of the body (revealIndex), so a
+  // part added or taken away above it since the request (the title's text, the reply opened) cannot point it elsewhere.
+  // ScrollHandle.scroll_to_item reveals that part with the smallest scroll and leaves one already wholly in view where
+  // it is. The marked passage's own scroll in the same frame (the reply opened) goes first: the request is dropped.
+  revealField(at, passage) {
+    if (!this.reveal) return;
+    this.reveal = null;
+    if (passage || !(at >= 0)) return;
+    try { this.leftScroll.scroll_to_item(at); } catch { /* it stays where it is */ }
   }
 
   // shared("ledgr.detail").open names this dialog and its target; the closed record already there stays
@@ -1185,6 +1234,7 @@ export class Detail extends Reader {
     this.target = { kind, id, session: session ?? this.target?.session ?? null, archived: archived ?? null };
     this.answer = null; this.answerFor = null; this.fieldHead = ""; this.checkRows = null; this.rowTyped = null; this.typed = null; this.note = null; this.confirm = null; this.conclude = null; this.closeAsk = null;
     this.pinDel = null; this.whole = false; this.replyOpen = false; this.dd = null; this.scrolledTo = null; this.fieldOn = null; this.linkHit = null; this.reopening = null;
+    this.reveal = null; this.fieldH.clear();   // no field of the last record is brought into view (Detail.md 17)
     if (archived && this.arch?.sid !== this.target.session) this.archiveFor(this.target.session, cx, true);
     // An ask's body opens at its top (the frame's review fix 1, 2026-12-08): the body keeps one scroll handle, so the
     // offset the last ask was read at would otherwise hide the next one's summary and answer box. Its first part
@@ -1924,7 +1974,10 @@ export class Detail extends Reader {
       // Its reply opened under the quote line: the marked passage scrolled into view once per open view (toggleReply
       // clears the mark); closed, the body opens at its top (the frame's review fix 1), scrolled to nothing.
       const view = `${r.x.id}:reply:${this.whole}:${body.size}`;
-      if (this.replyOpen && body.hitAt >= 0 && body.size && this.scrolledTo !== view) { this.scrolledTo = view; try { this.leftScroll.scroll_to_item(body.hitAt); } catch { /* stays where it is */ } }
+      const passage = Boolean(this.replyOpen && body.hitAt >= 0 && body.size && this.scrolledTo !== view);
+      if (passage) { this.scrolledTo = view; try { this.leftScroll.scroll_to_item(body.hitAt); } catch { /* stays where it is */ } }
+      // The field that has the keyboard, when its focus or its growth asked for it (Detail.md 17): its part revealed.
+      this.revealField(body.revealAt, passage);
       return root.child(this.askFrame(t, st, r, body.parts, busy_));
     }
     const two = twoColumns(this.width);
@@ -2297,7 +2350,8 @@ export class Detail extends Reader {
   // bodyOf names (a choice's options, body-choice.js; a checklist's lines, body-checklist.js; a free ask, none);
   // the answer field (answerSection: an open, live ask whose session is known), or "Promote it to answer it" on a
   // candidate; then what became of it (resultLines), the person's questions about it (sub-rows) and Resume's lines.
-  // {parts, hitAt (the marked passage's index among the parts, -1: none or closed), size (the message's length)}.
+  // {parts, hitAt (the marked passage's index among the parts, -1: none or closed), size (the message's length),
+  // revealAt (the part that holds the field to bring into view, -1: none; revealIndex, Detail.md 17)}.
   askParts(t, st, r) {
     const it = r.x, id = it.id, here = this.target.session ?? it.anchor?.sessionId, ctx = rowCtx(this, st, here);
     const s = st.d.sessions[it.anchor?.sessionId] ?? null;
@@ -2325,26 +2379,32 @@ export class Detail extends Reader {
       size = msg.size;
       parts.push(...msg.parts);
     }
+    // The body's own elements: a checklist's rows, each one part (body-checklist.js, Detail.md 17: the rows pulled over
+    // the body's gap, LEFT_GAP, into one box), so the field that has the keyboard can be brought into view (revealField).
     const make = BODIES[bodyOf(it)];
-    if (make) parts.push(...make(this, t, it, { onLink: this.linkFn }));
+    const rowsAt = parts.length;
+    if (make) parts.push(...make(this, t, it, { onLink: this.linkFn, gap: LEFT_GAP }));
+    let answerAt = -1;
     if (guess) parts.push(div().id(`dt-unc-noanswer-${id}`).text_size(t.ts(11.5)).text_color(t.dim).child(PROMOTE_TO_ANSWER));
-    else if (!closed && !archived && s) parts.push(this.answerSection(t, st, s, it));
+    else if (!closed && !archived && s) { answerAt = parts.length; parts.push(this.answerSection(t, st, s, it)); }
     const res = this.resultLines(t, st, s, it, ctx);
     if (res.length) parts.push(v_flex().id(`dt-sec-res-${id}`).w_full().gap(5).children(res));
     const kids = st.itemsOf(it.anchor?.sessionId).filter((c) => c.parentId === id && isHuman(c));
     if (kids.length) parts.push(v_flex().id(`dt-sec-kids-${id}`).w_full().gap(2)
       .children(kids.map((c) => subRow(t, rowModel("question", c, ctx), (cx) => this.retarget("question", c.id, here, cx)))));
     parts.push(...this.resumeLines(t, st, s, it, archived));
-    return { parts, hitAt, size };
+    return { parts, hitAt, size, revealAt: this.revealIndex(it, rowsAt, answerAt) };
   }
 
   // The answer field of an open ask (views.js answerBox, Detail.md 10.4): the textarea, the attach control and the
   // attached images (attachRow, called here alone), a drop on the frame going to dropOnAnswer, a click on it to the
-  // textarea. It sizes itself by its text (makeAnswer); nothing measures it.
+  // textarea. It sizes itself by its text (makeAnswer); its size is only watched (2026-12-09, Detail.md 17: fieldGrew),
+  // so that when it grows while it has the keyboard the body brings it into view.
   answerSection(t, st, s, it) {
-    const id = it.id, att = attachRow(this, t, it, this.attachRowFor(it), { busy: this.attachBusy() });
+    const id = it.id, inp = this.answer, att = attachRow(this, t, it, this.attachRowFor(it), { busy: this.attachBusy() });
     return answerBox(this, t, st, s, it, { attach: att.attach, chips: att.chips, onFrame: () => this.focusAnswer(id),
-      onDrop: (ev, cx) => this.dropOnAnswer(id, ev, cx) });
+      onDrop: (ev, cx) => this.dropOnAnswer(id, ev, cx) })
+      .when(Boolean(inp), (el) => el.on_size_change((size, cx) => this.fieldGrew(`dt-answer-${id}`, inp, size, cx)));
   }
 
   // A question's about lines: when it was parked and anchors, what it is about, its turn's fate.

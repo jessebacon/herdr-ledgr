@@ -1,11 +1,14 @@
 // ledgr's ask dialog, the body of a checklist (body-checklist.js; docs/design/Detail.md 14, since 2026-12-08, chartr
 // P-0008: the rows and their fields), under Node, self-contained: it copies the mod's .js files into a scratch folder
 // with stub `herdr`, `gpui-kit` and `gpui-base` modules (an element method gpui-kit.d.ts does not declare throws, when
-// the typings are found) and checks checklistBody(host, t, it, o): one outlined box of rows, a row per line
-// (listing.js checklistOf: trimmed, the blank and the non-strings left out), each a mark (a tick in the done colour
-// when its line is answered, else a ring) beside the line whole (markdown, selectable, its links going to o.onLink),
-// and under them a field at the row's full width (since 2026-12-09, Detail.md 16): a Textarea over the dialog's
-// TextareaState when the rows take typing (host.checkFields), else the answer drawn in a field that takes none; no
+// the typings are found) and checks checklistBody(host, t, it, o): a row per line (listing.js checklistOf: trimmed, the
+// blank and the non-strings left out), each its own element (since 2026-12-09, Detail.md 17: so the dialog's body can
+// bring one into view), drawn as one outlined box by their own lines and corners, each after the first pulled up over
+// the body's gap (o.gap); each a mark (a tick in the done colour when its line is answered, else a ring) beside the
+// line whole (markdown, selectable, its links going to o.onLink), and beside them, in a column at the right of the row
+// (40 % of it, never under 220 px; Detail.md 17, as in 14: section 16 had put it under the line), a field: a Textarea
+// over the dialog's TextareaState when the rows take typing (host.checkFields), else the answer drawn in a field that
+// takes none; the line and the field at the top; a row's size told to host.fieldGrew while its field takes typing; no
 // placeholder; the accent outline on the row whose field has the keyboard (host.fieldOn), else on the first empty one;
 // the answers read from the head the dialog holds (host.answerHead) or from the draft; no number and no label on the surface; the option chips after
 // the rows when the ask also has choices; eight rows; nothing for an ask with no line. checklistSegments: one segment
@@ -115,33 +118,48 @@ try {
 
   A.equal(typeof B.checklistBody, "function", "body-checklist.js exports checklistBody"); A.equal(B.checklistBody.length, 3, "checklistBody(host, t, it, o)");
   A.equal(typeof B.checklistSegments, "function", "...and checklistSegments, for the title");
-  // Since 2026-12-09 (Detail.md 16) the field is under its line at the row's full width: no 220 px column beside it.
-  A.equal(B.CHECK_FIELD_W, undefined, "no field width of its own (the 220 px column beside the line is gone)");
-  A.equal(B.CHECK_ROW_GAP, 8, "8 px between a row's line and its field"); A.equal(D.FRAME.rowGap, B.CHECK_ROW_GAP, "...the size estimate's rowGap the same number");
+  // Since 2026-12-09 (Detail.md 17) the field is beside its line again, in a column of its own at the right of the row:
+  // 40 % of the row and never under 220 px (detailing.js CHECK_FIELD), so it widens with the dialog; no gap under a
+  // line (section 16's CHECK_ROW_GAP and FRAME.rowGap are gone with the field under it).
+  A.equal(B.CHECK_FIELD_W, undefined, "no fixed field width (the column is a share of the row)");
+  A.equal(B.CHECK_ROW_GAP, undefined, "no gap under a row's line (the field is beside it)"); A.equal(D.FRAME.rowGap, undefined, "...nor in the size estimate");
+  A.deepEqual([D.CHECK_FIELD.share, D.CHECK_FIELD.minWidth], [0.4, 220], "the field's column: 40 % of the row, never under 220 px");
 
-  // The rows: one outlined box, a row per line that holds words, in order; each a mark, the line whole, a field.
+  // The rows: a row per line that holds words, in order, each its own element (the body's part); each a mark, the line
+  // whole, a field beside them.
   { const it = ask({ checklist: LINES }), out = draw(it);
     A.equal(D.bodyOf(it), "checklist", "detailing.js bodyOf: a checklist");
-    A.equal(out.length, 1, "one element (no choices)"); A.equal(out[0]._id, "dt-checklist-rq_c1");
-    A.equal(out[0]._border, colorOf("border"), "the box outlined, the line's colour");
-    A.deepEqual(kidIds(out[0]), ["dt-check-rq_c1-0", "dt-check-rq_c1-1", "dt-check-rq_c1-2"], "a row per line that holds words, in order");
-    // A row (2026-12-09, Detail.md 16): its line (the mark beside the text), then under it its field.
-    A.deepEqual(kidIds(row(0)), ["dt-check-rq_c1-0-line", "dt-check-rq_c1-0-field"], "a row: its line, then its field under it");
+    A.deepEqual(out.map((x) => x._id), ["dt-check-rq_c1-0", "dt-check-rq_c1-1", "dt-check-rq_c1-2"], "a row per line that holds words, in order, each one element (no choices)");
+    A.equal(UI().ids.has("dt-checklist-rq_c1"), false, "no box element holding them (a row must be a part of the body to be brought into view)");
+    // A row (2026-12-09, Detail.md 17): its line (the mark beside the text), then beside it, at the right, its field.
+    A.deepEqual(kidIds(row(0)), ["dt-check-rq_c1-0-line", "dt-check-rq_c1-0-field"], "a row: its line, then its field");
     A.deepEqual(kidIds(lineOf(0)), ["dt-check-rq_c1-0-mark", null], "...the line: the mark at the left, beside the text (in a box of its own)");
     A.equal(holdsId(lineOf(0), "dt-check-text-rq_c1-0-box"), true, "...the line's text beside the mark");
-    A.deepEqual([row(0)._kind, lineOf(0)._kind], ["v_flex", "h_flex"], "the row a column (the line, then the field); the line a row (the mark, the text)");
-    A.deepEqual([called(row(0), "gap"), called(lineOf(0), "gap"), called(row(0), "px"), called(row(0), "py")], [[[B.CHECK_ROW_GAP]], [[16]], [[14]], [[10]]],
-      "8 px between the line and the field, 16 between the mark and the text; the row's padding as before (14 at the sides, 10 above and below)");
-    A.ok([0, 1, 2].every((i) => calls(field(i)).some(([m]) => m === "w_full") && field(i)._wpx === undefined && !called(field(i), "flex_none").length),
-      "each field the row's full width: w_full, no width of its own, nothing keeping it narrow");
+    A.deepEqual([row(0)._kind, lineOf(0)._kind], ["h_flex", "h_flex"], "the row a row (the line, then the field beside it); the line a row (the mark, the text)");
+    A.deepEqual([called(row(0), "gap"), called(lineOf(0), "gap"), called(row(0), "px"), called(row(0), "py")], [[[16]], [[16]], [[14]], [[10]]],
+      "16 px between the line and the field and between the mark and the text; the row's padding as before (14 at the sides, 10 above and below)");
+    A.ok([0, 1, 2].every((i) => called(row(i), "items_start").length === 1 && !called(row(i), "items_center").length),
+      "the line and the field at the row's top (a short line stays by a grown field's first row)");
+    A.ok([0, 1, 2].every((i) => called(lineOf(i), "flex_1").length === 1 && JSON.stringify(called(lineOf(i), "min_w")) === "[[0]]"
+      && JSON.stringify(called(lineOf(i), "min_h")) === JSON.stringify([[D.CHECK_FIELD.band]]) && called(lineOf(i), "items_center").length === 1),
+      "the line takes what the field leaves (flex_1, min_w(0)), in a band as high as the field's first row (30 px), its mark and text centred in it");
+    A.ok([0, 1, 2].every((i) => !called(lineOf(i), "mt").length), "...beside a field that takes no typing, not moved down");
+    A.ok([0, 1, 2].every((i) => field(i)._wpx === "40%" && JSON.stringify(called(field(i), "min_w")) === "[[220]]" && called(field(i), "flex_none").length === 1
+      && !calls(field(i)).some(([m]) => m === "w_full")), "each field a column of its own: 40 % of the row (w), never under 220 px (min_w), not grown or shrunk (flex_none), not the row's full width");
     A.deepEqual([0, 1].map((i) => UI().md.get(`dt-check-text-rq_c1-${i}`)), ["Oven model", "The flour brand on the bag"], "each line whole, trimmed");
     A.ok(UI().md.get("dt-check-text-rq_c1-2").includes(`](${LK.linkFor({ path: "docs/proofing.md" })})`), "a path in a line is a link (links.js linkify)");
-    A.deepEqual([row(0)._border, row(1)._border, row(2)._border], [undefined, colorOf("border"), colorOf("border")], "a line above each row but the first");
+    // The box, drawn by the rows: a line at the sides of each, above each (the box's top, then the line between two rows),
+    // below the last; the first rounded at its top, the last at its bottom; no gap given (o.gap), no row moved.
+    A.ok([0, 1, 2].every((i) => row(i)._border === colorOf("border") && JSON.stringify(called(row(i), "border_x")) === "[[1]]" && JSON.stringify(called(row(i), "border_t")) === "[[1]]"),
+      "each row: a line at its sides and above it, the line's colour");
+    A.deepEqual([0, 1, 2].map((i) => [called(row(i), "rounded_t"), called(row(i), "border_b"), called(row(i), "rounded_b")]),
+      [[[[8]], [], []], [[], [], []], [[], [[1]], [[8]]]], "the first rounded at its top (8), the last with the box's line below it, rounded at its bottom");
+    A.ok([0, 1, 2].every((i) => !called(row(i), "mt").length), "no gap given: no row moved");
     A.deepEqual([0, 1, 2].map((i) => row(i)._role), ["list_item", "list_item", "list_item"], "each row a list item");
-    A.equal(out[0]._role, "list", "the box a list"); A.equal(out[0]._label, "0 of 3 answered", "...its name: how many are answered");
+    A.ok(!out.some((x) => x._role === "list"), "no list element around them (the count is the segments' name under the title)");
     A.equal(cutAnywhere(UI().ids.get("dt-check-text-rq_c1-0-box")), false, "a line is never cut (the summary need not repeat the lines)");
-    A.ok(!texts(out[0]).some((w) => /^\d+\.$/.test(w)), "no number on the surface");
-    for (const label of ["WHAT TO DO", "CHECKLIST", "OPTIONS", "Answer", "1 of 3"]) A.ok(!texts(out[0]).includes(label), `no ${label}`);
+    A.ok(!out.flatMap((x) => texts(x)).some((w) => /^\d+\.$/.test(w)), "no number on the surface");
+    for (const label of ["WHAT TO DO", "CHECKLIST", "OPTIONS", "Answer", "1 of 3"]) A.ok(!out.flatMap((x) => texts(x)).includes(label), `no ${label}`);
     // Markdown, selectable; a click goes to the dialog's handler.
     const tv = UI().ids.get("dt-check-text-rq_c1-2-box")._kids[0];
     A.equal(tv._selectable, true, "selectable");
@@ -168,7 +186,7 @@ try {
     A.equal(field(0)._tip, "Bakewell 60", "a field that takes no typing: its tooltip the answer whole"); A.equal(field(1)._tip, undefined, "...none on an empty one");
     A.equal(field(0)._kids[0]._color, colorOf("muted"), "...the answer muted"); A.equal(cutAnywhere(field(0)), true, "...cut to one line");
     A.equal(row(0)._label, "Oven model. Answered");
-    A.equal(UI().ids.get("dt-checklist-rq_c1")._label, "2 of 4 answered");
+    A.equal(B.checklistSegments(mkHost(), T(), it)._label, "2 of 4 answered", "how many are answered: the segments' name (no list element carries it now)");
     draw(it, 1, { onLink }, mkHost({ head: "2. Rye 1150" }));
     A.deepEqual([0, 1, 2, 3].map((i) => texts(field(i)).join("")), ["", "Rye 1150", "", ""], "with answerHead: the dialog's head, not the draft"); }
 
@@ -184,6 +202,10 @@ try {
     A.ok([0, 1, 2, 3].every((i) => field(i)._hpx === undefined && JSON.stringify(called(field(i), "py")) === "[[3]]" && called(field(i), "items_start").length === 1),
       "...its frame with no height of its own (one row when empty, growing with its text: the state's rows), its padding the answer field's (py 3), the text from the top");
     A.ok(areas.every((x) => called(x, "flex_1").length === 1 && called(x, "min_w").some(([v]) => v === 0)), "...the textarea taking the frame's width (flex_1, min_w(0)), so long text wraps inside it");
+    A.ok([0, 1, 2, 3].every((i) => field(i)._wpx === "40%" && JSON.stringify(called(field(i), "min_w")) === "[[220]]"), "...in its column beside the line (40 %, at least 220 px), as a field that takes none");
+    A.ok([0, 1, 2, 3].every((i) => JSON.stringify(called(lineOf(i), "mt")) === JSON.stringify([[D.CHECK_FIELD.inset]])),
+      "the line beside a field that takes typing: 4 px down (the field's line and padding), so its band stands by the field's first row");
+    A.ok([0, 1, 2, 3].every((i) => row(i)._h.on_size_change === undefined), "a host with no fieldGrew: no row measured");
     A.deepEqual(outlined(), [false, true, false, false], "no field has the keyboard: the first empty field (the second) outlined in accent, the rest the line's colour");
     A.ok(![0, 1, 2, 3].some((i) => field(i)._tip), "a field that takes typing has no tooltip");
     // The row whose field has the keyboard is the one outlined, answered or not (it does not jump away while typed in).
@@ -206,23 +228,42 @@ try {
   { fresh(); const fs2 = [state(), state()];
     B.checklistBody({ ...mkHost({ head: "1. a" }), fieldOn: fs2[0] }, T(), ask({ checklist: ["One", "Two"], status: "unconfirmed" }), { onLink });
     A.ok(![0, 1].some((i) => field(i)._border === colorOf("accent")), "no fields given (a candidate): nothing outlined"); }
+  // The body's gap taken back (o.gap, detail.js LEFT_GAP): each row after the first pulled up by it, so the rows, each a
+  // part of the body, touch as one box; a lone row is the whole box.
+  { const it = ask({ checklist: CL });
+    draw(it, 1, { onLink, gap: 12 });
+    A.deepEqual([0, 1, 2, 3].map((i) => called(row(i), "mt")), [[], [[-12]], [[-12]], [[-12]]], "o.gap 12: every row after the first 12 px up (mt(-12)), the first not");
+    draw(ask({ checklist: ["Only the oven"] }), 1, { onLink, gap: 12 });
+    A.deepEqual([called(row(0), "mt"), called(row(0), "rounded_t"), called(row(0), "border_b"), called(row(0), "rounded_b"), called(row(0), "border_x"), called(row(0), "border_t")],
+      [[], [[8]], [[1]], [[8]], [[1]], [[1]]], "one row: the whole box (its four lines, rounded above and below), not moved"); }
+  // Its size told to the dialog (host.fieldGrew: the key, the row's field, the size, cx), only for a row whose field
+  // takes typing: what lets the dialog bring a growing field into view (Detail.md 17).
+  { const it = ask({ checklist: CL }), fs4 = CL.map(() => state()), grown = [];
+    const host = { ...mkHost({ head: "", fields: fs4 }), fieldGrew: (...a) => grown.push(a) };
+    draw(it, 1, { onLink }, host);
+    A.ok([0, 1, 2, 3].every((i) => typeof row(i)._h.on_size_change === "function"), "a row whose field takes typing: its size watched (on_size_change)");
+    const cx = {}; row(2)._h.on_size_change({ width: 500, height: 77 }, cx);
+    A.deepEqual(grown, [["dt-check-rq_c1-2", fs4[2], { width: 500, height: 77 }, cx]], "...told to fieldGrew with the row's id and its own field");
+    draw(ask({ checklist: CL, status: "unconfirmed" }), 1, { onLink }, { ...mkHost({ head: "" }), fieldGrew: (...a) => grown.push(a) });
+    A.ok([0, 1, 2, 3].every((i) => row(i)._h.on_size_change === undefined), "a field that takes no typing (a candidate's): not watched"); }
   // Eight rows (LIMITS.checklist): each its own field, the fifth outlined when four are answered and none has the keyboard.
   { const eight = Array.from({ length: 8 }, (_, i) => `Line ${i + 1} of the bake`), fs8 = eight.map(() => state());
     const it = ask({ checklist: eight }), out = draw(it, 1, { onLink }, mkHost({ head: "1. a\n2. b\n3. c\n4. d", fields: fs8 }));
-    A.equal(kidIds(out[0]).length, 8, "eight rows");
+    A.equal(out.length, 8, "eight rows, eight elements");
     A.deepEqual(Array.from({ length: 8 }, (_, i) => field(i)._border === colorOf("accent")), [false, false, false, false, true, false, false, false], "...the fifth outlined");
-    A.equal(out[0]._label, "4 of 8 answered");
+    A.equal(B.checklistSegments(mkHost({ head: "1. a\n2. b\n3. c\n4. d" }), T(), it)._label, "4 of 8 answered");
     draw(it, 1, { onLink }, { ...mkHost({ head: "1. a\n2. b\n3. c\n4. d", fields: fs8 }), fieldOn: fs8[1] });
     A.deepEqual(Array.from({ length: 8 }, (_, i) => field(i)._border === colorOf("accent")), [false, true, false, false, false, false, false, false], "...the second, answered, while its field has the keyboard"); }
 
   // With choices too: the rows, then today's option chips (a pick there writes the whole draft, as before).
   { const it = ask({ checklist: ["Oven model", "Flour"], options: ["Send them now", "Later"], recommended: "Later" }), out = draw(it);
     A.equal(D.bodyOf(it), "checklist", "a checklist before options");
-    A.deepEqual(out.map((x) => x._id), ["dt-checklist-rq_c1", "dt-opts-rq_c1"], "its rows, then its chips");
-    A.deepEqual(texts(out[1]), ["Send them now", "Later (rec.)"]);
+    A.deepEqual(out.map((x) => x._id), ["dt-check-rq_c1-0", "dt-check-rq_c1-1", "dt-opts-rq_c1"], "its rows, then its chips");
+    A.deepEqual(texts(out[2]), ["Send them now", "Later (rec.)"]);
+    A.deepEqual([called(row(1), "border_b"), called(out[2], "mt")], [[[1]], []], "...the box closed by its last row, the chips at the body's gap (not pulled up)");
     UI().ids.get("dt-opt-rq_c1-0")._h.on_click({}, { stop_propagation() {} }); A.deepEqual(picks.at(-1), ["rq_c1", "Send them now"], "a chip still makes its option the draft");
     const cf = draw(ask({ kind: "confirm", checklist: ["Oven model", "Flour"] }));
-    A.deepEqual(texts(cf[1]), [...W.YES_NO], "a confirm with a checklist: Yes and No after the rows"); }
+    A.deepEqual(texts(cf[2]), [...W.YES_NO], "a confirm with a checklist: Yes and No after the rows"); }
   // No line: nothing.
   for (const it of [ask(), ask({ checklist: [] }), ask({ checklist: ["  ", 7] }), ask({ checklist: "Oven model" }), { id: "rq_q", direction: "human_to_agent", checklist: ["a"] }]) {
     A.deepEqual(draw(it), [], `no line, nothing: ${JSON.stringify(it.checklist ?? null)}`);
@@ -231,7 +272,7 @@ try {
   }
   // A closed ask's rows: drawn with its answers, no typing; its chips take no click.
   { const out = draw(ask({ status: "resolved", checklist: ["Oven model", "Flour"], options: ["A", "B"], draft: "2. Rye" }));
-    A.equal(out.length, 2); A.equal(UI().ids.get("dt-opt-rq_c1-0")._h.on_click, undefined, "a closed ask's chips: no click");
+    A.equal(out.length, 3, "two rows and the chips"); A.equal(UI().ids.get("dt-opt-rq_c1-0")._h.on_click, undefined, "a closed ask's chips: no click");
     A.deepEqual([texts(field(0)).join(""), texts(field(1)).join("")], ["", "Rye"], "...its rows show what its draft answers"); }
 
   // The segments under the title: one 28 × 4 px a line, 4 apart, the done colour where answered, else raised.
@@ -264,7 +305,7 @@ try {
   // Only detail.js draws it, by bodyOf, with the dialog's link handler; the segments under the title through BODY_HEADS.
   { const src = fs.readFileSync(path.join(MOD, "detail.js"), "utf8");
     A.match(src, /import \{ checklistBody, checklistSegments \} from "\.\/body-checklist\.js";/, "detail.js imports checklistBody and checklistSegments");
-    A.match(src, /if \(make\) parts\.push\(\.\.\.make\(this, t, it, \{ onLink: this\.linkFn \}\)\);/, "...drawing the body with the dialog's link handler");
+    A.match(src, /if \(make\) parts\.push\(\.\.\.make\(this, t, it, \{ onLink: this\.linkFn, gap: LEFT_GAP \}\)\);/, "...drawing the body with the dialog's link handler and the body's gap (the rows take it back)");
     A.match(src, /const BODY_HEADS = Object\.freeze\(\{ checklist: checklistSegments \}\);/, "...and the segments as what a checklist draws under the title");
     A.match(src, /const under = BODY_HEADS\[bodyOf\(it\)\]\?\.\(this, t, it\) \?\? null;/, "askHead asks the body for it"); }
 
@@ -289,7 +330,7 @@ try {
     A.deepEqual(D.checklistValues(it, D.draftParts(it, got[0].answers.A3).head), ["In the shared vault, named live", "hello@recipes.example or the team's", "", "Yes"],
       "what landed reads back into the same rows"); }
 
-  console.log(`OK: body-checklist, ${checks} checks (the rows: the box, a mark beside the line whole and linked, under them a field the row's full width, a textarea over the dialog's state or one that takes no typing, the outline on the row whose field has the keyboard, else the next empty, the answers from the dialog's head or the draft, eight rows, the chips after them, none without a line; the segments; the words; the scale; detail.js's wiring; the draft through the answer sheet and ledgr_landing.py), 0 failure(s)`);
+  console.log(`OK: body-checklist, ${checks} checks (the rows: each its own element, the box drawn by their lines and corners, the body's gap taken back, a mark beside the line whole and linked, beside them a field in a column of 40 % and at least 220 px, at the top, a textarea over the dialog's state or one that takes no typing, a row's size told to fieldGrew, the outline on the row whose field has the keyboard, else the next empty, the answers from the dialog's head or the draft, eight rows, the chips after them, none without a line; the segments; the words; the scale; detail.js's wiring; the draft through the answer sheet and ledgr_landing.py), 0 failure(s)`);
 } catch (e) {
   console.error(e);
   console.log(`FAIL: body-checklist, after ${checks} checks`);
