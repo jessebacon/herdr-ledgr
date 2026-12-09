@@ -25,3 +25,6 @@ docs/history/
 
 # Claude Code's own folder: agents' worktrees and local settings
 .claude/
+
+# The chartr work record (plan, briefs, log): the maintainer's, local only
+/chartr/

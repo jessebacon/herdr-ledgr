@@ -4,7 +4,26 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The audit before a push, and what it found (2026-12-08)
+### The chartr record leaves the repository (2026-12-09)
+
+- No code changed. The audit's first open point was that a push would publish `chartr/`, the work's plan, briefs and
+  log. Asked, the owner chose "Take chartr/ out first": "for a public repo like this, I would like to gitignore
+  /chartr assets". It had come into the repository on the lead's reading of his word "chartr" in "update all docs,
+  chartr, ledgr, etc", then his "breakdown ok" to the proposal the lead made.
+- So the 57 unpublished commits after edf07f3 were rebuilt without that folder, by a script that created new commits
+  and moved nothing until the result was checked: 42 commits kept with their authors, dates and messages, the 15 that
+  touched only `chartr/` dropped, and every commit hash the documents and messages cite carried over to the rebuilt
+  commit (a dropped commit's to its nearest kept ancestor, whose files are the same). Checked on the result: no
+  commit after edf07f3 holds a `chartr` path; the six documents that differ from before differ only in hashes, 51
+  lines; no hash of the old range is cited anywhere; all 38 citations of rebuilt commits are reachable from `main`;
+  what is already public is untouched and still an ancestor. The old line of commits is kept on a local branch,
+  `backup/pre-chartr-removal-20261209`, which is never pushed.
+- `/chartr/` is in `.gitignore`: the record stays on the maintainer's disk and chartr goes on reading it there. The
+  pieces' ids in this file (`chartr/B-01/P-0005` and the like) name that local record. Two sentences above that had
+  cited chartr-only commits no longer carry a hash.
+- The installed mod is unchanged by this (the six files are documents). Not pushed.
+
+### 1788690: the audit before a push, and what it found
 
 - No code changed. A reader that built none of it went over all 78 unpublished commits for anything private or
   secret, by term lists derived from the machine (never printed), by overlap with the ledger's recorded text, and by
@@ -289,7 +308,7 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
 - No builder's chartr report is in the repository: Claude Code refuses a subagent's write of a report file. Each
   builder returned its report as text. Asked how to record them, the owner first asked why a chartr file was being
   written at all ("that's for the chartr mod to manage"), then chose "Turn reports off in this repo": `chartr.toml`
-  `layers = []` (27ef26a), a piece closes on its merge, and the first two are closed (27ef26a). chartr's own skill
+  `layers = []`, a piece closes on its merge, and the first two are closed. chartr's own skill
   text has the builder write that file; a way for chartr to take a report itself would be a change in chartr.
 
 ### 3ec8135: a confirm that names no options is answered Yes or No
@@ -303,8 +322,8 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
 - Left as it was: the panel's own `pick:<handle>:<n>` with no dialog open still reads the stored options, so on such a
   confirm it says there is no option; the piece that puts answers in the row takes it up.
 - The builder's runs: list 737 checks (712), detail 1,898 (1,856), no keystrokes 1,200, `herdr-app check` passing.
-  Not seen drawn. Also in this range: the repository went onto the chartr contract (edf07f3, edf07f3, edf07f3) and
-  `CLAUDE.md` says so (382b180).
+  Not seen drawn. Also at this point the work went under chartr, the owner's work-tracking contract, and
+  `CLAUDE.md` says so (382b180); its record is local, see the entry of 2026-12-09.
 
 ### edf07f3: the turn's paste line no longer squeezes its words
 
