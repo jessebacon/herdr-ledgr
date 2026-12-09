@@ -4,7 +4,20 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The first look's fixes: a line under the title, cards of one width, the caret kept (2026-12-08)
+### Seen live: the dialog and its three fixes (2026-12-08)
+
+- No code changed. The owner, on the installed build: of the dialog, "this is looking good"; of the three fixes, once
+  reinstalled, "All three are right" and "well done". So seen by him on his screen: an ask's dialog opening in its
+  frame, the title on two lines, the answer cards and a pick, an image pasted into the answer field becoming an
+  attachment with the caret after it, the line under the title, three cards of one width.
+- Not reported on, so not known: the rail with several asks and a move along it, the footer's icons and their
+  tooltips, the quote line and the reply opened, a checklist's rows (no agent has declared a checklist yet), a
+  candidate's or an archived record's dialog, the list's card, lines, ticks, paste block and quiet line, cmd-Enter
+  in the list, what Herdr does with a dialog larger than the window.
+- The probe's second round is not run and its piece is closed (`chartr/B-01/P-0004`): a scratch dialog in his window
+  would now show less than the real one does.
+
+### 7eaceef: the first look's fixes: a line under the title, cards of one width, the caret kept
 
 - The owner's first look at the installed dialog: "this is looking good", with three faults, two shown in screenshots.
   e32997f (`chartr/B-01/P-0015`, `docs/design/Detail.md` 15, `BUILD-NOTES-detail.md` 30) fixes the three.
