@@ -1890,8 +1890,8 @@ agent" are a tooltip or an accessible name; the stub's "(rec.)" is gone.
 ## 14. A checklist answered line by line (2026-12-08, chartr P-0008; `docs/design/Asks-UX.md` 3, "The body for a checklist")
 
 An ask with a checklist (`docs/design/Asks.md` 17: its lines on the store's item, `listing.js` `checklistOf`) is
-answered in place: a row per line with a field beside it, a tick once the field is filled, and under the title a bar of
-segments that fills as the rows do. It replaces the checklist body's stub of 10.5 (the numbered lines); the frame (9),
+answered in place: a row per line with a field beside it (since section 16, 2026-12-09: under it, the row's full width),
+a tick once the field is filled, and under the title a bar of segments that fills as the rows do. It replaces the checklist body's stub of 10.5 (the numbered lines); the frame (9),
 the rest of the body (10), the cards (13) and the answer field are unchanged, and a checklist that also has choices
 keeps the stub's option chips after its rows. The answer stays one draft string (Asks.md 17.3): the rows own its head,
 the answer field shows the rest, through the seam of 13.2. Built: `BUILD-NOTES-detail.md` 29. Nothing of it is seen
@@ -1912,6 +1912,10 @@ drawn.
 [/ Add to your answer                                          [+] [>] ]
 ```
 
+Since section 16 (2026-12-09) each field sits under its line at the row's full width and grows with its text, and the
+accent line marks the row whose field has the keyboard (the first empty one only while no row's field has it); 16.1
+draws it.
+
 ### 14.1 The rows
 
 `body-checklist.js` `checklistBody(host, t, it, o)`: `dt-checklist-<id>`, one box with a 1 px line, radius 8 (role
@@ -1926,12 +1930,15 @@ padding 10 above and below and 14 at the sides, 16 px between its three parts:
 - The field (`-field`): 220 px wide (`CHECK_FIELD_W`, layout: it keeps its width at any text scale), `t.ts(30)` high,
   raised, a 1 px line, radius 6, padding 10 at the sides; inside it an `Input` over the dialog's InputState for that
   line, the text at 14 px, with no placeholder. The next empty field (the first whose line is not answered) has its
-  line in accent, while the rows take typing; all answered, none.
+  line in accent, while the rows take typing; all answered, none. Since section 16 (2026-12-09): the mark and the line
+  are one row (`-line`) and the field is under them at the row's full width (`CHECK_FIELD_W` is gone), a `Textarea`
+  over a TextareaState that grows from one row to six (16.2); the accent line marks the row whose field has the
+  keyboard, and the first empty one only while no row's field has it (16.1).
 
 The rows take typing when the answer field is drawn (an open, live ask whose session is known: `detail.js`
 `checkFields`). A candidate's, a closed ask's and an archived record's rows are drawn the same way with what their draft
 answers, the field holding that answer muted on one line (its tooltip the answer whole) in a plain element that takes
-no typing, and nothing outlined. After the rows, when the ask also has choices (a confirm's Yes and No, or options of
+no typing, and nothing outlined (since section 16 that field too is under its line, still one line, 30 px high). After the rows, when the ask also has choices (a confirm's Yes and No, or options of
 its own), today's option chips (`views.js` `optionChips`), as the stub drew them: a pick there writes the whole draft
 (the rows follow it, 14.3). No line: nothing.
 
@@ -1982,7 +1989,8 @@ draft cannot tell).
 
 - `checkRows`: `{id, key (the lines as made for), made (the ask's shape the rows compose against), fields (one
   InputState a line, made with its value from the head and no placeholder)}`; null for an ask with no checklist;
-  cleared by `retarget` with the answer field.
+  cleared by `retarget` with the answer field. Since section 16: one TextareaState a line, and `shown`, each field's
+  text as last seen (16.2, 16.3).
 - A row's change: when the rows take typing (`checkFields`), the head is composed from every row and, when it differs
   from `fieldHead`, written by `setHead` (the answer field's text kept after it, the whole draft posted by `typeDraft`
   as every answer is). A change that makes no new head writes nothing: a `set_value` of ours echoing back, a space at a
@@ -2001,6 +2009,8 @@ draft cannot tell).
 - Tab and Shift-Tab: `fieldsOf` puts the rows first, in order, then the answer field, the note, the Conclude text; the
   ring ends with the dialog itself, as before. `holdsKeys` counts a row, so ⌘Enter (the `btw` command) and ⌘↓ / ⌘↑
   work from one; a row's own submit with ⌘ pastes the turn's answers (`pasteSheet`), a plain Enter does nothing.
+  Since section 16 a plain Enter in a row's textarea puts a line break in, which the row shows at once as the space
+  the answer keeps it as (16.3); a plain submit still does nothing.
 - The keyboard on open (`focusFirst`): on a checklist that takes typing, the first empty row, the one outlined
   (`nextRow`); all answered, the answer field, as before. A step along the rail still leaves the keyboard on the dialog.
 - An ask counts as answered for the rail and the Paste buttons as before: when its draft is not blank.
@@ -2024,7 +2034,10 @@ between rows (`rowSep` 1), and each row its padding (`rowPad` 20) plus the talle
 line's text (`rowLine` 21 a line, `rowChars` 36 to a line beside the mark and the 220 px field); the segments under
 the title (`segs` 12); text heights at the text scale. With no explanation, two short lines open at the floor (430 px),
 four at 447 and eight at 651; eight lines that each wrap reach the ceiling (720), and the body scrolls. The answer field
-counts what it shows, the draft less the rows' head.
+counts what it shows, the draft less the rows' head. Since section 16 a row is its line's text (`rowChars` 68 to a
+line beside the mark), `rowGap`, then its field under it (`rowField` 36 at one row, `rowFieldRow` 21 each row more of
+the answer it holds, up to six), never the taller of the two: four short lines open at 598, five at 684, and six or
+more at the ceiling (16.4).
 
 ### 14.6 Words on the surface
 
@@ -2039,11 +2052,13 @@ cards'): `CHECK_WORDS` ("Answered", "Not answered yet"), `checkRowName`, `checkN
   record); a method no element has, put in the Input, the read-only field, a row or a segment, fails the cases that
   draw it, and only those, so the check reached each. That shows each call exists, not how it lays out or paints.
 - Whether Herdr's `Input` draws a frame of its own inside the row's field (the pin note and the capture box wrap one
-  the same way); whether its height fits the 30 px field at every text scale.
+  the same way); whether its height fits the 30 px field at every text scale. (Since section 16 the field is a
+  `Textarea` with no height of its own: 16.5.)
 - Whether a paste of several lines into a row's `Input` reaches the state with its line breaks (compose turns them into
-  spaces either way).
+  spaces either way). (Since section 16 the textarea keeps them, and the row shows them as spaces at once: 16.3.)
 - The keyboard on open goes to the first empty row (14.3), which the brief did not ask for; the outline says where to
-  type, and Shift-Tab from the answer field reaches the last row, not the outlined one.
+  type, and Shift-Tab from the answer field reaches the last row, not the outlined one. (Since section 16 the outline
+  follows the keyboard, so Shift-Tab's row is the outlined one.)
 - A line typed by hand in the answer field that reads as a head line, with no row answered, is the field's while the
   dialog is open and a row's once the field is made again (as a choice's label); the answer is the same.
 - The escape's blank line is in the stored draft; an older build's dialog shows it in its answer box.
@@ -2123,3 +2138,117 @@ So, in the answer field:
   when it does.
 - That an empty cell's line with no colour (`#00000000`) paints nothing in every theme.
 - An insertion exactly at the caret passes it: an empty row filled by a whole draft has its caret after the answer.
+
+## 16. A checklist's rows after the owner's first use (2026-12-09)
+
+The owner answered a checklist ask for the first time, in the installed build. What worked: Tab and Shift-Tab between
+the rows' fields, each field's look, what he typed still there after closing and reopening the dialog, and his answer
+arriving as the numbered lines. Two faults: the outline jumped away from the field he was typing in, and a row's field
+was one line 220 px wide, so a long answer could be neither read nor edited. Each is fixed with checks; the answer's
+grammar (14.2) and everything else in the dialog are unchanged. Built: `BUILD-NOTES-detail.md` 31. Nothing of it is
+seen drawn.
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│ ✓  The oven's top temperature                                       │
+│ [ 250 °C                                                          ] │
+├─────────────────────────────────────────────────────────────────────┤
+│ ✓  The flour brand on the bag                                       │  (its field has the keyboard:
+│ [ Rye 1150 from the mill on the corner, the blue bag, or any whole  ] │   an accent line, while typed in)
+│ [ rye that says 1150 on its side|                                 ] │
+├─────────────────────────────────────────────────────────────────────┤
+│ ○  Gas or electric                                                  │
+│ [                                                                 ] │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### 16.1 The outline marks the row being typed in
+
+- Before: the accent line marked "the next empty field", the first row whose line is not answered. The first
+  character typed into a row answered it, so the line moved to the following row while the caret stayed.
+- Now: `detailing.js` `outlinedRow(values, focused)` (pure): the row whose field has the keyboard, answered or not;
+  when no row's field has it (the keyboard in the answer field, on the dialog itself, in a pane), the first row not
+  answered, the invitation it was meant to be; all answered and none holding it, no row. `body-checklist.js` asks it
+  with the place of the dialog's `fieldOn` among the rows' states (`host.checkFields`), only while the rows take typing:
+  a candidate's, a closed ask's and an archived record's rows are never outlined, as before.
+- How the dialog knows which field has the keyboard: the wiring Tab already uses. Each field's state reports `focus` and
+  `blur` (`detail.js` `track`), and `fieldOn` is the one that reported focus last. Nothing drew on those events
+  before, so the outline could not have followed a click. A row's state is now tracked with `redraw`
+  (`track(inp, {redraw: true})`): its focus and its blur draw the dialog again (`cx.notify`, as the shipped changes
+  mod's commit field does). So the outline follows Tab and Shift-Tab (`tabField` focuses the next field, Herdr reports
+  it) and a click into a row, and stays on a row while it is typed in. The answer field's, the note's and the Conclude
+  text's states draw nothing on focus, as before.
+- The keyboard on open (`focusFirst`, `nextRow`): unchanged, the first empty row. Nothing has the keyboard yet, so it is
+  the outlined one (`outlinedRow` with none).
+
+### 16.2 A row's field: a textarea under its line
+
+- `detail.js` `makeRows`: one `TextareaState` a line (it was an `InputState`), made with its value, `rows: 1` and no
+  placeholder, then `set_auto_grow(1, 6)` in a `try`, as `makeAnswer` does (`detailing.js` `CHECK_FIELD`
+  `{minRows: 1, maxRows: 6}`): one row high when empty, growing with its text to six rows, then it scrolls. Soft wrap is
+  the textarea's default (on); the mod does not call `set_soft_wrap`. The states are made with the answer field, never in
+  render, and kept across redraws, as before.
+- `body-checklist.js` `row`: a column (`v_flex`, 14 px at the sides and 10 above and below, a line above every row but
+  the first, as before) holding the line (`dt-check-<id>-<i>-line`: the mark in its 20 px column, 16 px, the text, as
+  before) and, `CHECK_ROW_GAP` (8 px) under it, the field (`-field`) at the row's full width (`w_full`, `min_w(0)`;
+  `CHECK_FIELD_W` is gone). A field that takes typing is the answer field's frame (raised, a 1 px line, radius 6, 10 px
+  at the sides and 3 above and below, the text from the top) holding `Textarea.new(state)`, `flex_1`, `min_w(0)`, at
+  14 px, so a long answer wraps inside it and the frame takes the textarea's height. A field that takes no typing is as
+  before (30 px high, the answer muted on one line, its tooltip the answer whole), now under its line.
+- The stored answer stays one line: a row's answer is still read by `checkAnswer` and the head is still `<n>. <answer>`
+  lines (14.2). The wrapping is the field's, not the text's.
+
+### 16.3 Enter in a row
+
+- Whether the mod can take Enter: the typings say a `TextareaState` emits `submit` carrying the key's modifiers, and
+  nothing more about a plain Enter, neither that it reaches `submit` nor that a mod can keep the textarea from putting
+  its line break in. The dialog's own answer field, the precedent, treats Enter as a new line it does not control and
+  takes back ⌘Enter's possible break defensively (`unbreak`, unverified live). The one route that might take Enter
+  (`cx.bind_keys` for an action in a key context under the row, with `key_context` and `on_action`) rests on the
+  textarea's own key context and on how two bindings of one depth are ranked, neither stated in the typings, would
+  install an application-wide binding outside `keys.json`, and could be checked neither offline nor by `herdr-app check`.
+  So the mod does not take Enter.
+- So a typed break is kept as the space it becomes, and the field shows it at once. A row's change whose text holds a
+  line break (CR, LF, U+2028, U+2029: `detail.js` `BREAK`) sets the field to `checkAnswer(text)` (each break with the
+  whitespace around it one space, the ends trimmed) through `withCaret`, so what is shown is what is stored, the caret
+  where it was in the text. Enter at the end of the text: the break goes and nothing is stored for it. Enter inside the
+  text: a space, the caret after it. A paste of several lines: one line. A plain `submit`, should one come: nothing (no
+  paste, no move), as before.
+- ⌘Enter's own break, should the textarea put one in (the answer field's rule, `STRAY_MS` 300 ms): `checkRows.shown`
+  keeps each row's text as last seen, and a change that inserted exactly one line break is recorded (`rowTyped`).
+  Arriving after the paste (the command came first), the row's text goes back as it arrives; arriving before it,
+  `unbreakRow` (called by `pasteSheet` after `unbreak`) sets the row back and makes the head again before the sheet is
+  made. A break typed on purpose earlier stays the space it became. So ⌘Enter from a row pastes what the rows hold, as
+  from an `Input`.
+- A change whose text is what the row showed last is an echo of the dialog's own `set_value` and writes nothing.
+- Every place that sets a row's text still goes through `withCaret` (15.3): `syncRows`, a row refused at the limit, and
+  now a row's break made a space, ⌘Enter's break set back after the paste, and `unbreakRow`.
+
+### 16.4 Size
+
+`detailing.js` `askSize` counts a row as its padding (`rowPad` 20), its line's text (`rowLine` 21 a line, `rowChars` 68
+to a line beside the mark: the 220 px field is no longer beside it), `rowGap` (8), then its field (`rowField` 36 at one
+row, as the answer field's one row; for an ask that takes an answer, `rowFieldRow` 21 for each row more of the answer
+the row holds, `rowFieldChars` 70 to a row, up to `CHECK_FIELD.maxRows`; a field that takes no typing, one row), with
+`rowSep` (1) above every row but the first, never the taller of line and field as in 14.5. With no explanation, two
+short lines open at the floor (430 px), four at 598, five at 684, six or more at the ceiling (720), where the body
+scrolls; a row's answer of 150 characters adds two rows (42 px). `railSize` takes the tallest of the rail, as before.
+
+### 16.5 Not settled
+
+- Not seen drawn: everything above. `herdr-app check` built the dialog on scratch copies whose main view is it on a demo
+  ask given a checklist (none, some, and all answered with one long answer; a candidate; an archived record); a method no
+  element has, put on a row's `Textarea`, failed the three live cases and not the candidate or the archived one, and put
+  on the field that takes no typing, the reverse. That shows each call exists, not how it lays out or paints.
+- That Herdr reports a row textarea's focus and blur so the outline follows (Tab's ring relies on the same events and
+  works, but nothing was drawn from them before); whether a frame drawn between one row's blur and the next one's focus
+  shows the first empty row outlined for an instant while Tab moves.
+- That Enter in a row's textarea puts a line break in (gpui's multi-line input does), and whether a plain Enter also
+  reaches `submit`. If it does, Enter could move to the next row's field, taking its break back as `unbreakRow` does;
+  not built until that is seen.
+- That Tab and Shift-Tab still reach `mod:ledgr` from a textarea as they did from an `Input` (a multi-line input may keep
+  Tab for itself); the answer field, a textarea, takes Tab through the same binding, and whether that was seen is not
+  recorded.
+- Whether the frame's 3 px padding and the textarea's own row make a one-row field about the answer field's 36 px, and
+  whether `set_auto_grow` grows row by row as a long answer with no break wraps.
+- The read-only field stays one line, 30 px high, now under its line: the brief kept the plain-text rows as they were.

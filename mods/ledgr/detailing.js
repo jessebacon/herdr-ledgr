@@ -141,6 +141,20 @@ export function bodyOf(it) {
 // eight. fieldRows(it): {min, max} for that ask.
 export const ANSWER_FIELD = Object.freeze({ minRows: 1, freeRows: 3, maxRows: 8 });
 export const fieldRows = (it) => ({ min: bodyOf(it) === "free" ? ANSWER_FIELD.freeRows : ANSWER_FIELD.minRows, max: ANSWER_FIELD.maxRows });
+// A checklist row's field (2026-12-09, Detail.md 16): a textarea under its line, the row's full width, that wraps and
+// grows with its text from one row when empty to six, then scrolls (detail.js makeRows: set_auto_grow). The wrapping is
+// the field's: the answer it stores stays one line (checkAnswer).
+export const CHECK_FIELD = Object.freeze({ minRows: 1, maxRows: 6 });
+
+// The row the accent outline marks (2026-12-09, Detail.md 16; body-checklist.js, detail.js nextRow): the row whose
+// field has the keyboard (focused: its index, -1 when no row's field has it), else the first row not answered (the
+// invitation to type there), else none (-1). values: the rows' answers, "" for a line not answered. So the outline
+// stays on the row being typed in, whatever its text, and follows Tab, Shift-Tab and a click from row to row.
+export function outlinedRow(values, focused = -1) {
+  const v = Array.isArray(values) ? values : [];
+  if (Number.isInteger(focused) && focused >= 0 && focused < v.length) return focused;
+  return v.findIndex((x) => !x);
+}
 
 // ── the answer's draft, shared by a body and the field (2026-12-08, chartr P-0007; Detail.md 13) ─────────────────
 // An ask's answer stays one draft string (the store's `draft`: what the answer sheet pastes, what the rail counts as
@@ -269,9 +283,11 @@ export const draftJoin = (it, head, rest) => splitterOf(it).join(it, String(head
 // most, titleChars to a line); segs, a checklist's segments under the title and the gap above them (Detail.md 14);
 // foot, the footer; pad, the body's padding; gap, between the body's parts; explain, a line of the agent's explanation
 // (explainChars to a line); quote, the quote line; a checklist's rows (Detail.md 14) in their box (rowBox, its line
-// above and below), rowSep apart (the line between two rows), each rowPad (its padding, above and below) plus the
-// taller of its field (rowField) and its line's text (rowLine a line, rowChars to a line beside the mark and the
-// 220 px field); chips, a row of option chips (chipsPerRow to a row; a checklist's, after its rows); a
+// above and below), rowSep apart (the line between two rows), each rowPad (its padding, above and below), its line's
+// text (rowLine a line, rowChars to a line beside the mark), rowGap, then its field under the line at the row's full
+// width (2026-12-09, Detail.md 16: it was beside the line, 220 px wide, and the row the taller of the two): rowField at
+// one row (its padding and line), and for an ask that takes an answer rowFieldRow each row more of the answer it holds
+// (rowFieldChars to a row), up to CHECK_FIELD.maxRows; chips, a row of option chips (chipsPerRow to a row; a checklist's, after its rows); a
 // choice's cards (Detail.md 13), two to a row (cardsPerRow) cardsGap apart: a card's padding and border, both sides
 // told (cardPad), its label's lines (cardLabel, cardLabelChars to a line beside the star and the tick), then, when it
 // has a consequence, the gap under the label (cardGap) and the consequence's lines (cardLine, cardLineChars to a line),
@@ -279,7 +295,8 @@ export const draftJoin = (it, head, rest) => splitterOf(it).join(it, String(head
 // fieldRow, each row more (fieldChars to a row of what it shows: the draft less a picked card's line); result, what an
 // ask that takes no answer shows instead (an unconfirmed ask's words, a closed one's result, an archived one's).
 export const FRAME = { width: 860, rail: 248, floor: 430, ceil: 720, guess: 600, head: 45, title: 24, titleChars: 52, segs: 12, foot: 56,
-  pad: 24, gap: 12, explain: 21, explainChars: 76, quote: 32, rowBox: 2, rowSep: 1, rowPad: 20, rowField: 30, rowLine: 21, rowChars: 36,
+  pad: 24, gap: 12, explain: 21, explainChars: 76, quote: 32, rowBox: 2, rowSep: 1, rowPad: 20, rowLine: 21, rowChars: 68,
+  rowGap: 8, rowField: 36, rowFieldRow: 21, rowFieldChars: 70,
   chips: 30, chipsPerRow: 4,
   cardsPerRow: 2, cardsGap: 12, cardPad: 30, cardLabel: 20, cardLabelChars: 24, cardGap: 6, cardLine: 18, cardLineChars: 36,
   field: 36, fieldRow: 21, fieldChars: 70, result: 54 };
@@ -316,16 +333,22 @@ export function askSize(it, { scale = 1 } = {}) {
   const parts = [];
   if (summary) parts.push(px(F.explain) * linesOf(summary, F.explainChars));
   parts.push(px(F.quote));
-  // A checklist's rows (Detail.md 14): each as tall as the taller of its field and its line's text.
+  const takes = !it.archiveFile && (it.status === "open" || it.status === "answered" || it.status === "deferred" || it.status == null);
+  // A checklist's rows (Detail.md 14; since 2026-12-09, 16): each its line's text, then its field under it, one row
+  // high, or for an ask that takes an answer as many rows as the answer it holds takes, up to CHECK_FIELD.maxRows (a
+  // field that takes no typing shows its answer on one line).
   const rows = checkList(it);
-  if (rows.length) parts.push(F.rowBox + F.rowSep * (rows.length - 1)
-    + rows.reduce((h, l) => h + F.rowPad + Math.max(px(F.rowField), px(F.rowLine) * linesOf(l, F.rowChars)), 0));
+  if (rows.length) {
+    const answers = checklistValues(it, draftParts(it, typeof it.draft === "string" ? it.draft : "").head);
+    const fieldOf = (i) => (takes ? Math.min(CHECK_FIELD.maxRows, Math.max(CHECK_FIELD.minRows, linesOf(answers[i], F.rowFieldChars))) : CHECK_FIELD.minRows);
+    parts.push(F.rowBox + F.rowSep * (rows.length - 1) + rows.reduce((h, l, i) => h + F.rowPad + px(F.rowLine) * Math.max(1, linesOf(l, F.rowChars))
+      + F.rowGap + px(F.rowField) + (fieldOf(i) - 1) * px(F.rowFieldRow), 0));
+  }
   if (bodyOf(it) === "choice") parts.push(cardsHeight(it, s));
   else if (hasChoices(it)) {
     const n = Array.isArray(it.options) && it.options.length ? it.options.length : 2;
     parts.push(Math.ceil(n / F.chipsPerRow) * px(F.chips));
   }
-  const takes = !it.archiveFile && (it.status === "open" || it.status === "answered" || it.status === "deferred" || it.status == null);
   if (takes) {
     const rows = fieldRows(it), drafted = linesOf(draftParts(it, typeof it.draft === "string" ? it.draft : "").rest, F.fieldChars);
     parts.push(px(F.field) + (Math.min(rows.max, Math.max(rows.min, drafted)) - 1) * px(F.fieldRow));

@@ -83,6 +83,12 @@
 //     one in a path's place, a pick, an unpick, the cut, the stray break, an insertion after the caret and an emoji
 //     (UTF-16); in the dialog, every text it sets in the answer field or a row keeps the caret (withCaret, the only
 //     place such a text is set);
+//   a checklist's rows, the owner's first use (2026-12-09, Detail.md 16): outlinedRow, pure (the row whose field has the
+//     keyboard, else the first empty one); in the dialog the outline following a row's focus and blur (drawn again),
+//     never jumping away while that row is typed in, following Tab and Shift-Tab; each field a TextareaState under its
+//     line, one row to six; a line break typed or pasted shown as the space it is stored as, a plain Enter's submit
+//     doing nothing, ⌘Enter's stray break in a row taken back before and after the paste; askSize's rows (the line,
+//     then the field, grown by a long answer to six rows) and railSize with a checklist; withCaret's call sites counted;
 //   cold sessions (retention Phase 2, 2026-11-19): the demo's cold session (its stub, its counts, its file);
 //     parseCold and the words; pinsTarget takes a stub; Reader over real files in the scratch ledgr-data/cold/
 //     (read once, bounded, merged into the copy's own store with s.cold kept, merged again from the cache after
@@ -524,6 +530,20 @@ try {
       A.deepEqual(D.checklistValues(ck, h), vals.map(D.checkAnswer), `read back what compose made: ${JSON.stringify(vals)}`);
       A.equal(D.checklistHead(ck, D.checklistValues(ck, h)), h, "...and compose of that is the head again");
     }
+    // The row the outline marks (2026-12-09, Detail.md 16; detailing.js outlinedRow, pure): the row whose field has the
+    // keyboard, answered or not; with none, the first row not answered; all answered and none, no row (-1).
+    { const O = D.outlinedRow;
+      A.deepEqual([O(["", "", "", ""]), O(["250 °C", "", "", ""]), O(["250 °C", "60", "", "Rye"]), O(["a", "b", "c", "d"])], [0, 1, 2, -1],
+        "no row's field has the keyboard: the first empty row, none when all are answered");
+      A.deepEqual([O(["250 °C", "", "", ""], 0), O(["", "", "", ""], 0), O(["a", "b", "c", "d"], 2), O(["a", "", "", ""], 3)], [0, 0, 2, 3],
+        "a row's field has the keyboard: that row, answered or not (the outline does not jump to the next empty one)");
+      // Typing in the focused row: the first character makes it answered, and the outline stays.
+      let vals = ["", "", "", ""]; const seen = [];
+      for (const v of ["2", "25", "250", "250 °C"]) { vals = [v, "", "", ""]; seen.push(O(vals, 0)); }
+      A.deepEqual(seen, [0, 0, 0, 0], "a row typed in, character by character: the outline stays on it");
+      A.deepEqual([O(vals, 1), O(vals, 0), O(vals, 3), O(vals, -1)], [1, 0, 3, 1], "Tab, Shift-Tab, a click: it follows the field that has the keyboard; none, the first empty");
+      A.deepEqual([O(["a", ""], 2), O(["a", ""], 1.5), O(["a", ""], "0"), O(["a", ""], null), O(["a", ""])], [1, 1, 1, 1, 1], "a focused index out of range, not a whole number, or none: the first empty");
+      A.deepEqual([O([]), O(null), O(undefined, 0), O([], 0)], [-1, -1, -1, -1], "no rows: none"); }
     // A checklist that changed after its draft was written: fewer lines (a line answered past the new count goes to the
     // rest, nothing lost), more lines (the answers keep their numbers), each line a different text (the numbers stand).
     { const d = "1. 250 °C\n2. 60\n4. Rye 1150\nand a stone", fewer = ask({ checklist: CK.slice(0, 2) }), more = ask({ checklist: [...CK, "The proofing time", "The pan size"] });
@@ -569,21 +589,45 @@ try {
     A.ok(h({ summary: "x".repeat(1000) }) > hl({}), "a longer explanation: taller");
     A.ok(hl({ checklist: ["a", "b", "c", "d", "e", "f"] }) > hl({ checklist: ["a"] }), "more checklist lines: taller");
     A.ok(hl({ checklist: ["x".repeat(200)] }) > hl({ checklist: ["a"] }), "a checklist line that wraps: taller");
-    // A checklist's rows (2026-12-08, chartr P-0008, Detail.md 14): each the taller of its field and its line's text, in an
-    // outlined box, a line between two rows; the segments under the title.
-    A.deepEqual([F.segs, F.rowBox, F.rowSep, F.rowPad, F.rowField, F.rowLine, F.rowChars], [12, 2, 1, 20, 30, 21, 36], "the rows' numbers");
+    // A checklist's rows (2026-12-08, chartr P-0008, Detail.md 14), in an outlined box, a line between two rows; the
+    // segments under the title. Since 2026-12-09 (Detail.md 16) each row is its line's text (68 characters to a line
+    // beside the mark, the 220 px field no longer beside it), rowGap, then its field under it: one row (rowField) for an
+    // answer that fits a row, rowFieldRow each row more of a longer one (70 characters to a row) up to CHECK_FIELD's six.
+    A.deepEqual([F.segs, F.rowBox, F.rowSep, F.rowPad, F.rowLine, F.rowChars, F.rowGap, F.rowField, F.rowFieldRow, F.rowFieldChars],
+      [12, 2, 1, 20, 21, 68, 8, 36, 21, 70], "the rows' numbers");
+    A.deepEqual(D.CHECK_FIELD, { minRows: 1, maxRows: 6 }, "a row's field: one row when empty, to six, then it scrolls");
+    A.equal(F.rowField, F.field, "a row's field at one row: the answer field's one row (the same frame: its padding and line)");
+    A.equal(F.rowFieldRow, F.fieldRow, "...and each row more, the answer field's");
     // The header's room (2026-12-08, chartr P-0015): 34 before it took a line under it (1 px) and 12 px above that line
     // where it had 2; the drawn header is held to the same numbers in the frame's checks.
     A.equal(F.head, 34 + (12 - 2) + 1, "FRAME.head counts the header's line and the room above it");
-    A.equal(hl({ checklist: ["a", "b"] }), 45 + 24 + 12 + 24 + (21 * 11 + 32 + (2 + 1 + 2 * (20 + 30)) + 36) + 12 * 3 + 56,
-      "two short lines: the header and its segments, the explanation, the quote line, the box of two rows (padding and field each), the field at one row, the gaps, the footer");
-    A.equal(hl({ checklist: ["a", "b", "c"] }) - hl({ checklist: ["a", "b"] }), F.rowSep + F.rowPad + F.rowField, "a third short line: one row, its padding and its field, and a line above it");
-    A.equal(hl({ checklist: ["a", "x".repeat(30)] }), hl({ checklist: ["a", "b"] }), "a line of one text line (30 characters, 36 to a line) beside its 30 px field: no taller");
-    A.equal(hl({ checklist: ["a", "x".repeat(40)] }) - hl({ checklist: ["a", "b"] }), 2 * F.rowLine - F.rowField, "a line that wraps to two: its text taller than the field");
-    A.equal(h({ checklist: Array(8).fill("l") }) - h({ checklist: Array(4).fill("l") }), 4 * (F.rowSep + F.rowPad + F.rowField), "eight rows (no explanation): four more than four");
-    A.ok(h({ checklist: Array(8).fill("l") }) < F.ceil, `...under the ceiling (${h({ checklist: Array(8).fill("l") })})`);
-    A.equal(hl({ checklist: ["a", "b"], draft: "1. x\n2. y" }), hl({ checklist: ["a", "b"] }), "the rows' answers are the rows', not the field's: the field stays at one row");
-    A.ok(hl({ checklist: ["a", "b"], draft: "1. x\nfirst\nsecond" }) > hl({ checklist: ["a", "b"] }), "...words typed are the field's");
+    const ROW1 = F.rowPad + F.rowLine + F.rowGap + F.rowField;
+    A.equal(ROW1, 20 + 21 + 8 + 36, "a short row: its padding, one line of text, the gap, its field at one row");
+    A.equal(hl({ checklist: ["a", "b"] }), 45 + 24 + 12 + 24 + (21 * 11 + 32 + (2 + 1 + 2 * (20 + 21 + 8 + 36)) + 36) + 12 * 3 + 56,
+      "two short lines: the header and its segments, the explanation, the quote line, the box of two rows (padding, line, gap and field each), the field at one row, the gaps, the footer");
+    // The differences on an explanation of four lines (hm), so three rows stay under the ceiling.
+    const hm = (o, s) => h({ summary: "x".repeat(300), ...o }, s);
+    A.equal(hm({ checklist: ["a", "b", "c"] }) - hm({ checklist: ["a", "b"] }), F.rowSep + ROW1, "a third short line: one row (its padding, its line, the gap, its field), and a line above it");
+    A.equal(hm({ checklist: ["a", "x".repeat(60)] }), hm({ checklist: ["a", "b"] }), "a line of 60 characters (68 to a line beside the mark): one line, no taller");
+    A.equal(hm({ checklist: ["a", "x".repeat(80)] }) - hm({ checklist: ["a", "b"] }), F.rowLine, "a line that wraps to two: one text line taller (the field under it, never beside)");
+    A.equal(h({ checklist: Array(5).fill("l") }) - h({ checklist: Array(4).fill("l") }), F.rowSep + ROW1, "five rows (no explanation): one more than four");
+    A.ok(h({ checklist: Array(5).fill("l") }) < F.ceil, `...five under the ceiling (${h({ checklist: Array(5).fill("l") })})`);
+    A.equal(h({ checklist: Array(8).fill("l") }), F.ceil, "eight rows reach the ceiling: the body scrolls (each row now holds its field under its line)");
+    A.equal(hm({ checklist: ["a", "b"], draft: "1. x\n2. y" }), hm({ checklist: ["a", "b"] }), "short answers in the rows: each row's field at one row, the answer field too");
+    A.ok(hm({ checklist: ["a", "b"], draft: "1. x\nfirst\nsecond" }) > hm({ checklist: ["a", "b"] }), "...words typed are the answer field's");
+    // A row's field grows with the answer it holds (the rows' own, never the answer field's), to six rows.
+    { const two = hm({ checklist: ["a", "b"] }), long = (n) => `1. ${"w".repeat(n)}`;
+      A.equal(hm({ checklist: ["a", "b"], draft: long(70) }), two, "an answer of 70 characters: one row");
+      A.equal(hm({ checklist: ["a", "b"], draft: long(71) }) - two, F.rowFieldRow, "71: its field two rows");
+      A.equal(hm({ checklist: ["a", "b"], draft: long(150) }) - two, 2 * F.rowFieldRow, "150: three rows");
+      A.equal(hm({ checklist: ["a", "b"], draft: long(5000).slice(0, 3000) }) - two, (D.CHECK_FIELD.maxRows - 1) * F.rowFieldRow, "a very long answer: six rows, no more (then the field scrolls)");
+      A.equal(hm({ checklist: ["a", "b"], draft: `${long(150)}\n2. ${"v".repeat(150)}` }) - two, 4 * F.rowFieldRow, "two long answers: each row its own");
+      A.equal(hm({ checklist: ["a", "b"], draft: long(150), status: "unconfirmed" }), hm({ checklist: ["a", "b"], status: "unconfirmed" }),
+        "a candidate (its fields take no typing, the answer on one line): no taller for a long answer");
+      A.equal(hm({ checklist: ["a", "b"], draft: long(150), status: "resolved" }), hm({ checklist: ["a", "b"], status: "resolved" }), "...a closed ask: the same");
+      A.equal(D.askSize(ask({ summary: "x".repeat(300), checklist: ["a", "b"], draft: long(150), archiveFile: "items-1-aaaaaa.jsonl" })).height,
+        D.askSize(ask({ summary: "x".repeat(300), checklist: ["a", "b"], archiveFile: "items-1-aaaaaa.jsonl" })).height, "...an archived record: the same");
+      A.ok(Math.abs((h({ checklist: ["a", "b"], draft: long(150) }, 1.6) - h({ checklist: ["a", "b"] }, 1.6)) - 1.6 * 2 * F.rowFieldRow) <= 1, "at text scale 1.6 the field's rows are scaled (to the px)"); }
     A.ok(hl({ checklist: ["a", "b"] }, 1.2) > hl({ checklist: ["a", "b"] }), "the text scale: taller");
     A.ok(hl({ kind: "decide", options: ["1", "2", "3", "4", "5"] }) > hl({ kind: "decide", options: ["1", "2"] }), "a second row of choices: taller");
     // A choice's cards (2026-12-08, chartr P-0007; Detail.md 13): two to a row, a row as tall as its tallest card (its
@@ -640,7 +684,13 @@ try {
       const sp2 = D.detailSpec({ session: "s1", kind: "ask", id: "rq_s", item: short, rail: [tall, short] });
       A.deepEqual([sp2.width, sp2.height], [860, ht], "detailSpec: the shown ask short, its rail's tallest governs");
       A.ok(!("rail" in sp2.props), "...the rail stays out of the props");
-      A.equal(D.detailSpec({ kind: "ask", id: "rq_s", item: short, rail: "not a list" }).height, hs, "a rail that is not a list: the ask's own size"); }
+      A.equal(D.detailSpec({ kind: "ask", id: "rq_s", item: short, rail: "not a list" }).height, hs, "a rail that is not a list: the ask's own size");
+      // A checklist on the rail (2026-12-09, Detail.md 16): its rows, each with its field under its line, and a row's
+      // field grown by a long answer, count in the frame's height as the shown ask's would.
+      const ck = ask({ id: "rq_c", checklist: ["Oven model", "Flour brand", "Proofing time"] }), ckLong = { ...ck, draft: `1. ${"w".repeat(150)}` };
+      A.ok(D.askSize(ck).height > hs, `a checklist of three short lines: taller than a bare ask (${D.askSize(ck).height} over ${hs})`);
+      A.equal(D.askSize(ckLong).height - D.askSize(ck).height, 2 * F.rowFieldRow, "...its first row's field at three rows: two rows taller");
+      A.deepEqual(D.railSize([short, ckLong, ck]), { width: 860, height: D.askSize(ckLong).height }, "railSize: the checklist with the long answer governs"); }
     // railOf: the lane's asks in its order (a question out), only the shown ask's turn in the asks lane; the current, done
     // and open; the bar's share; the shown ask always on it; no wrap.
     const recs = new Map(), put = (o) => { const it = ask(o); recs.set(it.id, it); return it.id; };
@@ -1498,9 +1548,19 @@ try {
       const others = rest.filter((l) => !/withCaret\([^]*?\)\.set_value\(/.test(l));
       A.deepEqual(others.map((l) => l.match(/[\w.]+\.set_value\(/)?.[0]), ["k.input.set_value(", "k.input.set_value("], "every other set_value in detail.js is the Conclude editor's");
       A.ok(!rest.some((l) => /(?:\binp|\bf|this\.answer|\.fields\[\w+\])\.set_value\(/.test(l)), "...no answer field or row set but through withCaret");
-      for (const [where, call] of [["the cut", "withCaret(inp).set_value(field)"], ["the stray break", "withCaret(inp).set_value(was)"], ["a row refused", "withCaret(inp).set_value(checklistValues("],
-        ["syncRows", "withCaret(f).set_value(v)"], ["unbreak", "withCaret(this.answer).set_value(was)"], ["setDraft", "withCaret(this.answer, o.line ? lineSpan(sp.rest, o.line) : null).set_value(sp.rest)"]])
+      for (const [where, call] of [["the cut", "withCaret(inp).set_value(field)"], ["the stray break", "withCaret(inp).set_value(was)"], ["a row refused", "withCaret(inp).set_value(back)"],
+        ["syncRows", "withCaret(f).set_value(v)"], ["unbreak", "withCaret(this.answer).set_value(was)"], ["setDraft", "withCaret(this.answer, o.line ? lineSpan(sp.rest, o.line) : null).set_value(sp.rest)"],
+        // 2026-12-09 (Detail.md 16): a row's line break shown as the space it becomes; ⌘Enter's stray break in a row, after
+        // the paste (set back as it arrives) and before it (unbreakRow).
+        ["a row's line break, a space", "withCaret(inp).set_value(shown)"], ["a row's stray break after the paste", "withCaret(inp).set_value(before)"],
+        ["unbreakRow", "withCaret(f).set_value(k.was)"]])
         A.ok(src.includes(call), `${where}: through withCaret`);
+      // Each function that sets a row's text, and how many times (so a new call site has to be named here).
+      const bodyOf_ = (name) => new RegExp(`^  ${name}\\([^)]*\\) \\{$[\\s\\S]*?^  \\}$`, "m").exec(src)?.[0] ?? "";
+      A.deepEqual(["makeAnswer", "makeRows", "syncRows", "unbreakRow", "unbreak", "setDraft"].map((n) => (bodyOf_(n).match(/withCaret\(/g) ?? []).length), [2, 3, 1, 1, 1, 1],
+        "withCaret's callers: makeAnswer two (the cut, the stray break), makeRows three (a line break, the stray break after the paste, a row refused), syncRows, unbreakRow, unbreak and setDraft one each");
+      A.equal(src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n").match(/withCaret\(/g)?.length, 1 + 2 + 3 + 1 + 1 + 1 + 1,
+        "...and no other in the code (its definition the one more)");
       A.match(src, /this\.setDraft\(it, next, cx, \{ line: attachLine\(path\) \}\);/, "attachWritten names its line, so the caret never lands inside it"); } }
   // Close and reopen (live): the whole draft posted and handed to the panel; reopened, the field holds the rest and the
   // card its line.
@@ -1535,7 +1595,7 @@ try {
     A.deepEqual([D.bodyOf(it()), d.checkRows], ["free", null], "A6: a free ask, no rows");
     it().checklist = [...CKL]; d.setDraft(it(), "", cx);
     draw(d, cx);
-    A.ok(UI().ids.has(`dt-checklist-${id}`) && !kinds(UI().ids.get(`dt-checklist-${id}`)).includes("input"), "a checklist arriving while open: its rows drawn, not typed in yet");
+    A.ok(UI().ids.has(`dt-checklist-${id}`) && !kinds(UI().ids.get(`dt-checklist-${id}`)).includes("textarea"), "a checklist arriving while open: its rows drawn, not typed in yet");
     await drain(cx);
     A.equal(d.checkRows?.fields?.length, 4, "...then the rows made, from a timer (rowsStale, makeAnswer): one field a line");
     const rows = () => d.checkRows.fields;
@@ -1546,9 +1606,18 @@ try {
       return { segs: [0, 1, 2, 3].map((i) => UI().ids.get(`dt-check-seg-${id}-${i}`)._bg === COLOR("done")), outlined: [0, 1, 2, 3].map((i) => f(i)._border === COLOR("accent")),
         ticks: [0, 1, 2, 3].map((i) => svgsIn(UI().ids.get(`dt-check-${id}-${i}-mark`)).length === 1), bar: UI().ids.get(`dt-check-bar-${id}`)._label }; };
     draw(d, cx);
-    const inputs = [0, 1, 2, 3].map((i) => UI().ids.get(`dt-check-${id}-${i}-field`)._kids.find((k) => k?._kind === "input"));
-    A.deepEqual(inputs.map((x) => x?._state), rows(), "each field an Input over its row's own state");
-    A.match(fs.readFileSync(path.join(MOD, "detail.js"), "utf8"), /const inp = InputState\.new\(\{ value: values\[i\] \?\? "" \}\);/, "...made with its value and no placeholder");
+    // Each field a Textarea under its line (2026-12-09, Detail.md 16; it was a one-line Input beside the line).
+    const areas = [0, 1, 2, 3].map((i) => UI().ids.get(`dt-check-${id}-${i}-field`)._kids.find((k) => k?._kind === "textarea"));
+    A.deepEqual(areas.map((x) => x?._state), rows(), "each field a Textarea over its row's own state");
+    A.ok(![0, 1, 2, 3].some((i) => kinds(UI().ids.get(`dt-check-${id}-${i}-field`)).includes("input")), "...no Input left in a row");
+    A.deepEqual([0, 1, 2, 3].map((i) => ids_(UI().ids.get(`dt-check-${id}-${i}`))), [0, 1, 2, 3].map((i) => [`dt-check-${id}-${i}-line`, `dt-check-${id}-${i}-field`]), "...each under its line");
+    A.ok(rows().every((f) => f._textarea === true && f._opts.rows === 1 && f._opts.placeholder === undefined && JSON.stringify(f._grow) === "[1,6]"),
+      "...a TextareaState made with one row and no placeholder, growing with its text to six rows (set_auto_grow), then it scrolls");
+    { const src = fs.readFileSync(path.join(MOD, "detail.js"), "utf8");
+      A.match(src, /const inp = TextareaState\.new\(\{ value: values\[i\] \?\? "", rows: CHECK_FIELD\.minRows \}\);/, "...made with its value (detail.js makeRows)");
+      A.match(src, /try \{ inp\.set_auto_grow\(CHECK_FIELD\.minRows, CHECK_FIELD\.maxRows\); \} catch/, "...set_auto_grow as the answer field's, in a try");
+      A.ok(!src.includes("set_soft_wrap("), "...its soft wrap left on (Herdr's default): the wrapping is the field's");
+      A.match(src, /this\.track\(inp, \{ redraw: true \}\);/, "...its focus tracked with a redraw (the outline follows it)"); }
     A.ok(holds(UI().ids.get(`dt-title-col-${id}`), `dt-title-${id}`) && holds(UI().ids.get(`dt-title-col-${id}`), `dt-check-bar-${id}`), "under the title, in one column: the segments");
     A.deepEqual(ids_(UI().ids.get("dt-head")), [`dt-tile-${id}`, `dt-title-col-${id}`, "dt-esc"], "...the header otherwise as before");
     A.ok(holds(UI().ids.get("dt-head"), `dt-check-bar-${id}`) && (UI().ids.get("dt-head")._calls ?? []).some(([k, v]) => k === "border_b" && v === 1),
@@ -1556,6 +1625,28 @@ try {
     A.deepEqual(ids_(UI().ids.get("dt-left")).slice(0, 3), [`dt-quote-row-${id}`, `dt-checklist-${id}`, `dt-answer-${id}`], "the body: the quote line, the rows, the answer field");
     A.deepEqual([state(), look()], [["", "", "", ["", "", "", ""]], { segs: [false, false, false, false], outlined: [true, false, false, false], ticks: [false, false, false, false], bar: "0 of 4 answered" }],
       "none answered: an empty draft, no segment filled, the first field outlined");
+    // The outline (2026-12-09, Detail.md 16): on the row whose field has the keyboard (its focus, as Herdr reports it),
+    // never jumping away while that row is typed in; with no row's field holding the keyboard, the first empty row.
+    { const focusRow = (f) => { const n = cx.notified; f._on.focus({}, cx); return cx.notified - n; };
+      const blurRow = (f) => { const n = cx.notified; f._on.blur({}, cx); return cx.notified - n; };
+      A.equal(focusRow(rows()[0]), 1, "a row's field takes the keyboard: the dialog draws again"); A.equal(d.fieldOn, rows()[0], "...and knows it has it");
+      typeRow(0, "2"); A.deepEqual(look().outlined, [true, false, false, false], "its first character typed: the outline stays on it (it used to jump to the next empty row)");
+      typeRow(0, "250 °C"); A.deepEqual([look().outlined, look().ticks], [[true, false, false, false], [true, false, false, false]], "...and while the rest is typed; its tick shows it answered");
+      A.equal(blurRow(rows()[0]), 1, "it gives the keyboard up: drawn again"); A.equal(d.fieldOn, null);
+      A.deepEqual(look().outlined, [false, true, false, false], "no row's field has the keyboard: the first empty row, as the invitation");
+      focusRow(rows()[2]); A.deepEqual(look().outlined, [false, false, true, false], "a click into the third row (its focus): the third outlined");
+      blurRow(rows()[0]); A.deepEqual([d.fieldOn, look().outlined], [rows()[2], [false, false, true, false]], "a late blur from a row that no longer has it: nothing moves");
+      blurRow(rows()[2]); focusRow(d.answer); A.deepEqual(look().outlined, [false, true, false, false], "the keyboard in the answer field: the first empty row");
+      { const n = cx.notified; d.answer._on.focus({}, cx); d.answer._on.blur({}, cx); A.equal(cx.notified, n, "the answer field's focus draws nothing new (as before)"); }
+      // Tab and Shift-Tab move the keyboard (tabField: focus()); Herdr reports the blur and the focus; the outline follows.
+      const tabTo = async (from, dir) => { focusRow(from); const was = [...rows(), d.answer].map((f) => f._focused); d.command(dir, cx); await drain(cx);
+        const to = [...rows(), d.answer].find((f, k) => f._focused > was[k]) ?? null; blurRow(from); if (to) focusRow(to); return to; };
+      A.equal(await tabTo(rows()[0], "tab"), rows()[1], "Tab from the first row: the second"); A.deepEqual(look().outlined, [false, true, false, false], "...outlined (empty)");
+      A.equal(await tabTo(rows()[1], "tab"), rows()[2]); A.deepEqual(look().outlined, [false, false, true, false], "Tab again: the third");
+      A.equal(await tabTo(rows()[2], "backtab"), rows()[1]); A.deepEqual(look().outlined, [false, true, false, false], "Shift-Tab: back to the second");
+      A.equal(await tabTo(rows()[1], "backtab"), rows()[0]); A.deepEqual(look().outlined, [true, false, false, false], "Shift-Tab: the first, answered, outlined while its field has the keyboard");
+      blurRow(rows()[0]); d.fieldOn = null; d.setDraft(it(), "", cx);
+      A.deepEqual([state(), look().outlined], [["", "", "", ["", "", "", ""]], [true, false, false, false]], "(set back: no answer, no field holding the keyboard)"); }
     // Some rows, then words typed, then another row: each change one head, the field's text kept after it.
     typeRow(0, "250 °C");
     A.deepEqual(state(), ["1. 250 °C", "", "1. 250 °C", ["250 °C", "", "", ""]], "a row typed: its numbered line is the draft");
@@ -1568,6 +1659,7 @@ try {
     typeRow(0, ""); A.deepEqual(state().slice(0, 3), ["2. 60\n3. Gas\nand a pizza stone", "and a pizza stone", "2. 60\n3. Gas"], "a row emptied: its line out");
     A.deepEqual(look().outlined, [true, false, false, false], "...outlined again");
     typeRow(3, "Rye\n1150"); A.equal(it().draft, "2. 60\n3. Gas\n4. Rye 1150\nand a pizza stone", "a line break in a row: one space (the answer on its line)");
+    A.equal(rows()[3].value(), "Rye 1150", "...and the field shows that space (2026-12-09, Detail.md 16): what is shown is what is stored");
     // Words typed that would read as the head's next line: the escape, then read back where they were typed.
     typeRow(3, ""); type("4. Rye, as typed here");
     A.deepEqual(state().slice(0, 3), ["2. 60\n3. Gas\n\n4. Rye, as typed here", "4. Rye, as typed here", "2. 60\n3. Gas"], "\"4. …\" typed in the field: one blank line keeps it the field's");
@@ -1599,7 +1691,38 @@ try {
       d.setDraft(it(), "", cx); type("y".repeat(3990)); typeRowAt(0, "zzzzzz", 6); A.equal(it().draft, `1. zzzzzz\n${"y".repeat(3990)}`, "six fit");
       typeRowAt(0, "zzzQzzz", 4);
       A.deepEqual([rows()[0].value(), rows()[0].selected_range(), d.flash], ["zzzzzz", at(3), W.checkNoRoom("4,000")], "a row refused at the limit: set back, its caret before the refused character");
-      d.setDraft(it(), "", cx); }
+      d.setDraft(it(), "", cx);
+      // Enter in a row (2026-12-09, Detail.md 16): the textarea puts a line break in, which the answer keeps as one space
+      // (checkAnswer); the field is set to that at once, through withCaret, so what is shown is what is stored.
+      typeRowAt(0, "250", 3); typeRowAt(0, "250\n", 4);
+      A.deepEqual([rows()[0].value(), rows()[0].selected_range(), it().draft, rows()[0]._log.slice(-2).map(([k]) => k)], ["250", at(3), "1. 250", ["value", "sel"]],
+        "Enter at the end of a row's text: the break goes (the answer had none to keep), the caret at the end");
+      typeRowAt(0, "25\n0", 3);
+      A.deepEqual([rows()[0].value(), rows()[0].selected_range(), it().draft], ["25 0", at(3), "1. 25 0"], "Enter inside it: the space it becomes, shown and stored, the caret after it");
+      { const f0 = [...rows(), d.answer].map((f) => f._focused), k0 = d.keys._f; cx.clip = null; d.sheetAt = 0; rows()[0]._on.submit({}, cx); await drain(cx);
+        A.deepEqual([cx.clip, [...rows(), d.answer].map((f) => f._focused), d.keys._f, rows()[0].value()], [null, f0, k0, "25 0"],
+          "a plain Enter's submit, should one come: nothing (no paste, no move: the mod cannot take Enter from a textarea, Detail.md 16.3)"); }
+      typeRowAt(1, "In the shared vault\nnamed live\n", 31);
+      A.deepEqual([rows()[1].value(), rows()[1].selected_range(), it().draft], ["In the shared vault named live", at(30), "1. 25 0\n2. In the shared vault named live"],
+        "a paste of several lines into a row: one line, its breaks spaces, the last one gone, the caret at the end");
+      typeRowAt(2, `Gas${String.fromCharCode(0x2028)}or electric`, 3);
+      A.deepEqual([rows()[2].value(), it().draft.split("\n")[2]], ["Gas or electric", "3. Gas or electric"], "a U+2028 line separator: a space too");
+      A.equal(d.rowTyped, null, "(neither change was one line break typed: nothing for ⌘Enter to take back)");
+      // An Enter typed on purpose (over STRAY_MS before a ⌘Enter) stays the space it became.
+      typeRowAt(0, "250", 2); typeRowAt(0, "25\n0", 3); A.equal(d.rowTyped?.was, "250", "(one line break typed in the first row)");
+      d.rowTyped.at -= 1000; d.fieldOn = rows()[0]; d.sheetAt = 0; cx.clip = null; d.command("btw", cx);
+      A.ok(String(cx.clip).includes("\nA6: 1. 25 0\n") && rows()[0].value() === "25 0", "an Enter typed earlier, then ⌘Enter: the space it became stays, in the row and in the sheet");
+      // ⌘Enter's own line break in a row, should the textarea put one in (the answer field's rule, STRAY_MS): before the
+      // paste, the row's text before it goes back and the head is made again before the sheet is made (unbreakRow) ...
+      d.sheetAt = 0; d.setDraft(it(), "", cx); typeRowAt(0, "250", 2); typeRowAt(0, "25\n0", 3);
+      A.deepEqual([rows()[0].value(), it().draft], ["25 0", "1. 25 0"], "(the break arrives first: a space for now)");
+      d.fieldOn = rows()[0]; d.sheetAt = 0; cx.clip = null; d.command("btw", cx);
+      A.deepEqual([rows()[0].value(), rows()[0].selected_range(), it().draft, d.rowTyped], ["250", at(2), "1. 250", null], "⌘Enter's break before its paste: taken back, the caret where it was");
+      A.ok(String(cx.clip).includes("\nA6: 1. 250\n") && !String(cx.clip).includes("25 0"), "...the sheet carries the row as it was typed");
+      // ... and after the paste (the command came first), it goes back as it arrives.
+      typeRowAt(0, "25\n0", 3);
+      A.deepEqual([rows()[0].value(), rows()[0].selected_range(), it().draft], ["250", at(2), "1. 250"], "⌘Enter's break after its paste: put back as it arrives, nothing written");
+      d.sheetAt = 0; d.rowTyped = null; d.fieldOn = null; d.setDraft(it(), "", cx); }
     // The limit: a row that would take the draft past LIMITS.answer is refused, said, and goes back.
     d.setDraft(it(), "", cx); type("y".repeat(3990)); d.flash = "";
     typeRow(0, "z".repeat(20));
@@ -1627,7 +1750,7 @@ try {
     // The checklist changed while open: the rows take no typing until made anew, and nothing answered is lost.
     d.setDraft(it(), "", cx); typeRow(0, "250 °C"); typeRow(1, "60"); typeRow(3, "Rye 1150"); type("words");
     it().checklist = CKL.slice(0, 2);
-    draw(d, cx); A.ok(!kinds(UI().ids.get(`dt-checklist-${id}`)).includes("input"), "two lines now: the rows drawn, not typed in");
+    draw(d, cx); A.ok(!kinds(UI().ids.get(`dt-checklist-${id}`)).includes("textarea"), "two lines now: the rows drawn, not typed in");
     A.equal(d.fieldsOf(d.resolve(d.viewStore())).length, 1, "...and out of Tab's ring (the answer field alone)");
     typeRow(1, "61"); A.equal(it().draft, "1. 250 °C\n2. 60\n4. Rye 1150\nwords", "a change meanwhile (not drawn as a field): nothing written, nothing lost");
     await drain(cx);
@@ -1637,13 +1760,13 @@ try {
     A.deepEqual(state(), ["1. 250 °C\n2. 61\n4. Rye 1150\nwords", "words", "1. 250 °C\n2. 61\n4. Rye 1150", ["250 °C", "61", "", "Rye 1150"]], "four again: the draft read anew, line 4 back in its row");
     // A closed ask's rows: drawn, no typing, nothing outlined, out of Tab's ring.
     it().status = "resolved"; it().resolvedBy = "agent"; draw(d, cx);
-    A.ok(!kinds(UI().ids.get(`dt-checklist-${id}`)).includes("input") && !look().outlined.some(Boolean), "a closed ask: its rows drawn with no typing, nothing outlined");
+    A.ok(!kinds(UI().ids.get(`dt-checklist-${id}`)).includes("textarea") && !look().outlined.some(Boolean), "a closed ask: its rows drawn with no typing, nothing outlined");
     A.deepEqual(d.checkFields(it()), null); it().status = "open"; delete it().resolvedBy; draw(d, cx); }
   // A candidate's rows (A13): drawn, never typed in; its answer never written by them.
   { const id = ids.A13, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
     it().checklist = ["The oven's top temperature", "Gas or electric"]; draw(d, cx); await drain(cx);
     draw(d, cx);
-    A.ok(UI().ids.has(`dt-checklist-${id}`) && !kinds(UI().ids.get(`dt-checklist-${id}`)).includes("input"), "a candidate: its rows drawn, no field takes typing");
+    A.ok(UI().ids.has(`dt-checklist-${id}`) && !kinds(UI().ids.get(`dt-checklist-${id}`)).includes("textarea"), "a candidate: its rows drawn, no field takes typing");
     A.ok(UI().ids.has(`dt-check-bar-${id}`), "...its segments under the title");
     A.deepEqual([d.checkFields(it()), d.fieldsOf(d.resolve(d.viewStore()))], [null, []], "...out of Tab's ring");
     d.checkRows.fields[0].set_value("250 °C"); d.checkRows.fields[0]._on.change({}, cx); A.equal(it().draft, undefined, "nothing reaches its draft from a row"); }
@@ -3066,7 +3189,7 @@ try {
     { const rec = d.arch.list.find((x) => x.id === A16), had = { checklist: rec.checklist, draft: rec.draft };
       rec.checklist = ["Which replica", "How stale it may be"]; rec.draft = "2. An hour at most";
       draw(d, cx);
-      A.ok(UI().ids.has(`dt-checklist-${A16}`) && !kinds(UI().ids.get(`dt-checklist-${A16}`)).includes("input"), "an archived checklist: its rows drawn, no field takes typing");
+      A.ok(UI().ids.has(`dt-checklist-${A16}`) && !kinds(UI().ids.get(`dt-checklist-${A16}`)).includes("textarea"), "an archived checklist: its rows drawn, no field takes typing");
       A.deepEqual([texts(UI().ids.get(`dt-check-${A16}-0-field`)).join(""), texts(UI().ids.get(`dt-check-${A16}-1-field`)).join("")], ["", "An hour at most"], "...what its draft answers shown");
       A.equal(UI().ids.get(`dt-check-bar-${A16}`)?._label, "1 of 2 answered", "...its segments under the title");
       A.equal(d.checkFields(rec), null, "...no fields handed to it");
@@ -3721,7 +3844,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill), the first look's fixes (the header's line and its room, the caret kept where it was through withCaret: caretAfter's cases, an image appended and in a path's place, a pick, the cut, the stray break, a row, UTF-16)${DTS ?"; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, its turn's group); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill), the first look's fixes (the header's line and its room, the caret kept where it was through withCaret: caretAfter's cases, an image appended and in a path's place, a pick, the cut, the stray break, a row, UTF-16), a checklist's rows after the owner's first use (the outline on the row whose field has the keyboard: outlinedRow, focus and blur, Tab; a textarea under each line, one row to six; a line break shown as the space it is stored as; ⌘Enter's stray break in a row; the rows' size)${DTS ?"; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);

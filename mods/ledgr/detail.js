@@ -36,7 +36,8 @@
 // `summary`, whole), its quote in one line whose chevron opens the whole reply under it (the passage marked, Go to
 // anchor and the Copy actions there), the body detailing.js bodyOf names (a choice's cards, body-choice.js; a
 // checklist's rows, body-checklist.js: a field a line, kept here, makeRows, each change the draft's numbered head,
-// the segments under the title, Tab through the rows to the answer field; Detail.md 14), and the answer field ("Add
+// the segments under the title, Tab through the rows to the answer field; Detail.md 14; since Detail.md 16 each field a
+// textarea under its line that grows with its text, the outline on the row whose field has the keyboard), and the answer field ("Add
 // to your answer": today's answer box, growing with
 // its text from one row, three for a free ask, to eight; its note icon's tooltip says what the hint under the box
 // said). An image in the answer (2026-11-23, attach.js): a file dropped on the field (dropOnAnswer: copied into
@@ -97,7 +98,7 @@ import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, s
 import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine, checklistOf } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
   ACTION_STATES, strayBreak, RESTORE_WAIT_MS, railOf, sheetCount, tileOf, bodyOf, fieldRows, draftParts, draftJoin, checklistHead, checklistValues,
-  checkAnswer } from "./detailing.js";
+  checkAnswer, CHECK_FIELD, outlinedRow } from "./detailing.js";
 import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, answerBox, confirmBox,
   branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail, quoteLine } from "./views.js";
 import { choiceBody } from "./body-choice.js";
@@ -117,8 +118,10 @@ const ARM_MS = 4000;
 const ANSWER_CUT = `Answer cut at ${String(LIMITS.answer).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} characters.`;
 // The cut reached an image's line (attach.js cutDraft): that line went whole, never a part of its path.
 const ANSWER_CUT_IMAGE = `${ANSWER_CUT.slice(0, -1)}; the image line it reached was taken out whole (the file stays in ledgr-data/attachments/).`;
-// How close to a ⌘Enter a one-line-break change counts as that keypress's own (unbreak).
+// How close to a ⌘Enter a one-line-break change counts as that keypress's own (unbreak, unbreakRow).
 const STRAY_MS = 300;
+// A line break in a checklist row's text (CR, LF, U+2028, U+2029: the breaks detailing.js checkAnswer makes a space).
+const BREAK = /[\r\n\u2028\u2029]/;
 // How long a source taken in by one route (a drop on the frame, its path pasted or dropped into the text) is not
 // taken again by the other: one file, one attachment, whichever way Herdr delivers it, or both.
 const SAME_SOURCE_MS = 2000;
@@ -233,9 +236,13 @@ export class Detail extends Reader {
     // text); set with the field (makeAnswer), by a pick (setHead) and by a whole draft written (setDraft).
     this.fieldHead = "";
     // A checklist's rows (2026-12-08, chartr P-0008; Detail.md 14): {id, key (its lines as made for), made (the ask's
-    // shape the rows compose against), fields (one InputState a line)}, made with the answer field (makeRows), never in
+    // shape the rows compose against), fields (one TextareaState a line since 2026-12-09, Detail.md 16), shown (each
+    // field's text as last seen: what a stray line break is told from)}, made with the answer field (makeRows), never in
     // render; null for an ask with no checklist.
     this.checkRows = null;
+    // A row's latest change that only inserted one line break, made a space: {rows, i, was, at} (unbreakRow: ⌘Enter's
+    // own break, taken back before the sheet is made, as the answer field's is).
+    this.rowTyped = null;
     // The ask's whole reply, opened under its quote line (2026-12-08, Detail.md 10.3): closed on open and on every
     // move to another record (retarget).
     this.replyOpen = false;
@@ -456,37 +463,70 @@ export class Detail extends Reader {
   }
 
   // A checklist's rows (2026-12-08, chartr P-0008; body-checklist.js, Detail.md 14), made with the answer field (never
-  // in render): one InputState a line, with no placeholder, each holding that line's answer as the draft's head has it
-  // (detailing.js checklistValues of fieldHead). A change makes the head from every row (checklistHead) and writes it
-  // with setHead, the answer field's text kept after it; a head that would take the draft past LIMITS.answer is refused
-  // (the status line says so) and that row goes back to what the head holds. A change from a row a move or a remaking
-  // left behind, from rows that take no typing now (a candidate, a closed ask, a checklist declared again while the
-  // dialog is open: checkFields; render makes them anew, rowsStale), or one that changes no head (a set_value of ours
-  // echoing back, a space at a line's end), writes nothing. ⌘ with Enter in a row pastes the turn's answers, as the
-  // answer field's own submit does.
+  // in render): one TextareaState a line (since 2026-12-09, Detail.md 16: it wraps and grows with its text, one row when
+  // empty to six, then scrolls: CHECK_FIELD; it was a one-line InputState), with no placeholder, each holding that
+  // line's answer as the draft's head has it (detailing.js checklistValues of fieldHead). A change makes the head from
+  // every row (checklistHead) and writes it with setHead, the answer field's text kept after it; a head that would take
+  // the draft past LIMITS.answer is refused (the status line says so) and that row goes back to what the head holds. A
+  // change from a row a move or a remaking left behind, from rows that take no typing now (a candidate, a closed ask, a
+  // checklist declared again while the dialog is open: checkFields; render makes them anew, rowsStale), or one that
+  // changes no head (a set_value of ours echoing back, a space at a line's end), writes nothing.
+  // A line break in a row (Enter, or a paste of several lines): the answer keeps it as one space (checkAnswer), so the
+  // field is set to that at once (through withCaret), and what is shown is what is stored; the mod cannot keep the
+  // textarea from putting the break in (Detail.md 16.3). ⌘Enter's own break, should the textarea put one in: arriving
+  // after the paste it goes back as it arrives, and arriving before it unbreakRow takes it back before the sheet is made
+  // (the answer field's rule, STRAY_MS). ⌘ with Enter in a row pastes the turn's answers, as the answer field's own
+  // submit does; a plain Enter's submit, if one comes, does nothing.
   makeRows(it) {
     this.checkRows = null;
     const lines = checklistOf(it);
     if (bodyOf(it) !== "checklist" || !lines.length) return;
     const id = it.id, made = { direction: it.direction, checklist: [...lines] }, values = checklistValues(made, this.fieldHead);
-    const rows = { id, key: lines.join("\n"), made, fields: [] };
+    const rows = { id, key: lines.join("\n"), made, fields: [], shown: lines.map((_l, i) => values[i] ?? "") };
     rows.fields = lines.map((_l, i) => {
-      const inp = InputState.new({ value: values[i] ?? "" });
+      const inp = TextareaState.new({ value: values[i] ?? "", rows: CHECK_FIELD.minRows });
+      try { inp.set_auto_grow(CHECK_FIELD.minRows, CHECK_FIELD.maxRows); } catch { /* it keeps one row, and scrolls */ }
       inp.on("change", (_e, cx) => {
         const cur = this.viewStore().item(id) ?? it;
         if (this.checkRows !== rows || !this.checkFields(cur)) return;
+        const text = inp.value(), before = rows.shown[i] ?? "";
+        if (text === before) return;                  // nothing new (a set_value of ours echoing back)
+        const stray = strayBreak(before, text);
+        // ⌘Enter's line break arriving after its paste (the command came first): the text goes back.
+        if (stray && Date.now() - this.sheetAt < STRAY_MS) { withCaret(inp).set_value(before); return; }
+        this.rowTyped = stray ? { rows, i, was: before, at: Date.now() } : null;
+        // A line break (Enter, a paste of several lines): the space the answer keeps it as, shown at once.
+        const shown = BREAK.test(text) ? checkAnswer(text) : text;
+        rows.shown[i] = shown;
+        if (shown !== text) withCaret(inp).set_value(shown);
         const head = checklistHead(made, rows.fields.map((f) => f.value()));
         if (head === this.fieldHead) return;
-        if (!this.setHead(cur, head, cx)) withCaret(inp).set_value(checklistValues(made, this.fieldHead)[i] ?? "");
+        if (!this.setHead(cur, head, cx)) { const back = checklistValues(made, this.fieldHead)[i] ?? ""; rows.shown[i] = back; withCaret(inp).set_value(back); }
       });
       inp.on("submit", (e, cx) => { if (e?.secondary) this.pasteSheet(id, cx); });
-      this.track(inp);
+      this.track(inp, { redraw: true });
       return inp;
     });
     this.checkRows = rows;
   }
 
-  // The rows' InputStates for checklistBody when they take typing (the answer field is drawn: an open, live ask whose
+  // ⌘Enter's own line break in a row (makeRows; the answer field's is unbreak's): when a row's latest change, under
+  // STRAY_MS ago, did nothing but insert one "\n" (made a space then), the row's text before it goes back and the head is
+  // made again, before the sheet is made. A break typed on purpose earlier stays the space it became. true when it did.
+  unbreakRow(id, cx) {
+    const k = this.rowTyped, rows = this.checkRows;
+    if (!k || k.rows !== rows || rows?.id !== id || Date.now() - k.at > STRAY_MS) return false;
+    this.rowTyped = null;
+    const f = rows.fields[k.i], it = this.viewStore().item(id);
+    if (!f || !it) return false;
+    rows.shown[k.i] = k.was;
+    withCaret(f).set_value(k.was);
+    const head = checklistHead(rows.made, rows.fields.map((x) => x.value()));
+    if (head !== this.fieldHead) this.setHead(it, head, cx);
+    return true;
+  }
+
+  // The rows' TextareaStates for checklistBody when they take typing (the answer field is drawn: an open, live ask whose
   // session is known; not a candidate, a closed ask or an archived record) and were made for the lines the ask has
   // now; else null (the body draws the answers in fields that take no typing).
   checkFields(it) {
@@ -503,7 +543,7 @@ export class Detail extends Reader {
     const rows = this.checkRows;
     if (!rows || rows.id !== it?.id) return;
     const values = checklistValues(rows.made, this.fieldHead);
-    rows.fields.forEach((f, i) => { const v = values[i] ?? ""; if (checkAnswer(f.value()) !== v) withCaret(f).set_value(v); });
+    rows.fields.forEach((f, i) => { const v = values[i] ?? ""; if (checkAnswer(f.value()) !== v) { rows.shown[i] = v; withCaret(f).set_value(v); } });
   }
 
   // A checklist ask whose rows are missing or were made for other lines (the agent declared it again while the dialog
@@ -513,11 +553,12 @@ export class Detail extends Reader {
     return this.checkRows?.id !== it.id || this.checkRows.key !== checklistOf(it).join("\n");
   }
 
-  // The row to type in first (the one the body outlines): the first whose answer is empty, while the rows take typing.
+  // The row to type in first, on open (the one the body outlines while no row's field has the keyboard: detailing.js
+  // outlinedRow): the first whose answer is empty, while the rows take typing.
   nextRow(it) {
     const fields = this.checkFields(it);
     if (!fields) return null;
-    const i = checklistValues(it, this.fieldHead).findIndex((v) => !v);
+    const i = outlinedRow(checklistValues(it, this.fieldHead));
     return i >= 0 ? fields[i] ?? null : null;
   }
 
@@ -566,6 +607,7 @@ export class Detail extends Reader {
     if (!it || !s || !isAgentAsk(it) || !answerable(it)) { this.flash = isUnconfirmed(it) ? unconfirmedNoAnswerWords(it) : "⌘Enter pastes the answers of an open ask's turn: there is none here."; cx.notify(); return false; }
     this.sheetAt = now;
     this.unbreak(id, cx);
+    this.unbreakRow(id, cx);
     this.copyAnswers(s, it.anchor?.turn, cx, id);
     return true;
   }
@@ -864,10 +906,12 @@ export class Detail extends Reader {
     return null;
   }
 
-  // Which of the dialog's fields has the keyboard (Tab moves from it).
-  track(state) {
-    state.on("focus", () => { this.fieldOn = state; });
-    state.on("blur", () => { if (this.fieldOn === state) this.fieldOn = null; });
+  // Which of the dialog's fields has the keyboard (Tab moves from it). o.redraw: a field whose focus the drawing shows
+  // (a checklist's row: the accent outline marks the row whose field has the keyboard, detailing.js outlinedRow;
+  // 2026-12-09, Detail.md 16), so its focus and its blur draw again (cx.notify, as the changes mod's commit field does).
+  track(state, o = {}) {
+    state.on("focus", (_e, cx) => { this.fieldOn = state; if (o.redraw) cx?.notify?.(); });
+    state.on("blur", (_e, cx) => { if (this.fieldOn !== state) return; this.fieldOn = null; if (o.redraw) cx?.notify?.(); });
   }
 
   // shared("ledgr.detail").open names this dialog and its target; the closed record already there stays
@@ -1139,7 +1183,7 @@ export class Detail extends Reader {
     const was = this.resolve(this.viewStore());
     if (was?.kind === "pin") this.saveNote(was.x, cx);
     this.target = { kind, id, session: session ?? this.target?.session ?? null, archived: archived ?? null };
-    this.answer = null; this.answerFor = null; this.fieldHead = ""; this.checkRows = null; this.typed = null; this.note = null; this.confirm = null; this.conclude = null; this.closeAsk = null;
+    this.answer = null; this.answerFor = null; this.fieldHead = ""; this.checkRows = null; this.rowTyped = null; this.typed = null; this.note = null; this.confirm = null; this.conclude = null; this.closeAsk = null;
     this.pinDel = null; this.whole = false; this.replyOpen = false; this.dd = null; this.scrolledTo = null; this.fieldOn = null; this.linkHit = null; this.reopening = null;
     if (archived && this.arch?.sid !== this.target.session) this.archiveFor(this.target.session, cx, true);
     // An ask's body opens at its top (the frame's review fix 1, 2026-12-08): the body keeps one scroll handle, so the
