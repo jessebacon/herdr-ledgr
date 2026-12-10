@@ -12,7 +12,8 @@
 //                                      ledgr-data/archive/, read-only, its one action Reopen
 //   props { view: "settings", opener?, demo? }
 //                                      the settings dialog (the panel's gear, ledgr.settings; 0.5 × 0.7): text
-//                                      scale, threshold, closing list, the ui switches, branch depth, off
+//                                      scale, threshold, who checks a reply for undeclared asks and what the
+//                                      agent is told then, closing list, the ui switches, branch depth, off
 //                                      spaces, each written to ledgr-data/config.json at once (settings.js).
 //                                      Its own copy: reads config.json, writes it only through reader.js
 //                                      editConfig; one dialog at a time with the detail dialog
