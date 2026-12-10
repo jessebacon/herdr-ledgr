@@ -581,6 +581,9 @@ PY
 }
 # notex <line>...: the note the hook must print, lib/asks-note-unconfirmed.txt with its {items} line replaced by these
 notex() { $PYQ -I -c 'import sys; t=open(sys.argv[1]).read(); print(t.replace("{items}", "\n".join(sys.argv[2:]), 1), end="")' "$BIN/lib/asks-note-unconfirmed.txt" "$@"; }
+# lbx <line>...: the list-back the hook must print (Asks.md 18.3), lib/asks-note-open.txt with its {items} line replaced by these
+lbx() { $PYQ -I -c 'import sys; t=open(sys.argv[1]).read(); print(t.replace("{items}", "\n".join(sys.argv[2:]), 1), end="")' "$BIN/lib/asks-note-open.txt" "$@"; }
+LB90="- A90 (needed, turn 1): An open declared ask, never in the note"
 t "the note's text: lib/asks-note-unconfirmed.txt, two paragraphs around one {items} line, 95 words" bash -c 'test "$(grep -c "^{items}$" "$1")" = 1 && test "$(sed "/^{items}$/d" "$1" | wc -w | tr -d " ")" = 95 && grep -q "call declare_asks with repeat_of set to its handle" "$1" && grep -q "closed as not confirmed\.$" "$1"' _ "$BIN/lib/asks-note-unconfirmed.txt"
 RB=99999999-0000-0000-0000-0000000000b1; RM=99999999-0000-0000-0000-0000000000b2
 RN=99999999-0000-0000-0000-0000000000b3; RX=99999999-0000-0000-0000-0000000000b4; RC=99999999-0000-0000-0000-0000000000b5
@@ -638,7 +641,7 @@ rstart "$R" t75 $RC >/dev/null; rprompt "$R" t75 $RC c1 "go" >/dev/null
 rstop "$R" t75 $RC "I stopped here. I need the production database password (BLOCKER). Nothing else is left to do."; rwait "$R" $RC; flagwait "$R" $RC
 snapw "$R" $RC "A2:1:Give me the production database password."
 out=$(rstart "$R" t75 $RC compact)
-t "SessionStart (compact) with a mark: prints exactly the instruction and keeps the mark" test "$out" = "$INSTR" -a "$(flag "$R" $RC)" = 1
+t "SessionStart (compact) with a mark: prints exactly the instruction, then the list-back (Asks.md 18.4: the session's open A90), and keeps the mark" test "$out" = "$INSTR"$'\n'"$(lbx "$LB90")" -a "$(flag "$R" $RC)" = 1
 out=$(rprompt "$R" t75 $RC c2 "next")
 t "...so the next prompt prints the note" test "$out" = "$(notex "- A2: Give me the production database password.")" -a "$(flag "$R" $RC)" = none
 # candidates at a session's first real prompt (as the upgrade's migration leaves them): named once, newest first,
@@ -674,7 +677,7 @@ rm -f "$NO/snapshot.json"; setrec "$NO" $RW '.unconfirmed_pending = 3'
 out=$(rprompt "$NO" t70 $RW w4 "again"); t "no snapshot.json: nothing printed, the mark kept" test -z "$out" -a "$(flag "$NO" $RW)" = 3
 snapw "$NO" $RW "A5:4:Rotate the sandbox token"
 out=$(rprompt "$NO" t70 $RW w5 "and now")
-t "...the next prompt with a readable snapshot.json names the candidate and takes the mark" test "$out" = "$(notex "- A5: Rotate the sandbox token")" -a "$(flag "$NO" $RW)" = none
+t "...the next prompt with a readable snapshot.json names the candidate and takes the mark (then the list-back, due at turn 5: Asks.md 18.3)" test "$out" = "$(notex "- A5: Rotate the sandbox token")"$'\n'"$(lbx "$LB90")" -a "$(flag "$NO" $RW)" = none
 snapw "$NO" $RW; setrec "$NO" $RW '.unconfirmed_pending = 5'
 out=$(rprompt "$NO" t70 $RW w6 "once more")
 t "...a readable snapshot.json with no candidate of the session: nothing printed, the mark taken" test -z "$out" -a "$(flag "$NO" $RW)" = none
@@ -694,7 +697,7 @@ t "...one written before the mark that holds a candidate: the note names it, the
 snapw "$R" $RT "A3:1:Give me the production database password." "A4:1:Rotate the staging token."
 out=$(rprompt "$R" t69 $RT t4 "and now")
 t "...a snapshot.json written at or after the mark: the note, and the mark taken" test "$out" = "$(notex "- A4: Rotate the staging token." "- A3: Give me the production database password.")" -a "$(flag "$R" $RT)" = none
-out=$(rprompt "$R" t69 $RT t5 "go on"); t "...once: the prompt after prints nothing" test -z "$out"
+out=$(rprompt "$R" t69 $RT t5 "go on"); t "...once: the prompt after names no candidate (only the list-back, due at turn 5: Asks.md 18.3)" test "$out" = "$(lbx "$LB90")"
 setrec "$R" $RT '.unconfirmed_pending = true'; SNAP_AT=1 snapw "$R" $RT "A3:1:Give me the production database password."
 out=$(rprompt "$R" t69 $RT t6 "an old mark")
 t "an older build's mark (true, or a turn number) reads as made at time 0: any readable snapshot takes it" test "$out" = "$(notex "- A3: Give me the production database password.")" -a "$(flag "$R" $RT)" = none
@@ -1133,6 +1136,153 @@ if worst >= 100 and load > 8:
 sys.exit(0 if worst < 100 else 1)
 PY
 ok $? "median under 100 ms per hook (a warning instead when the load average is over 8)"
+
+echo "== the list-back (Asks.md 18: the agent's own open asks of earlier turns, at a prompt and at a session start)"
+LB="$ROOT/listback"; mkdir -p "$LB"; printf '{"instruct_block": true, "extract": {"mode": "block-only"}}\n' >"$LB/config.json"
+# lbsnap <data> <sid> <handle:turn:level:status:text>...: snapshot.json as the writer writes it, with these agent asks of
+# <sid> (level "-" for a candidate: status unconfirmed, a levelHint, no level) and another session's open ask (A99),
+# which no list-back names. No verdicts written: ledgr_extract.verdict computes them, as for an older snapshot.
+lbsnap() { local d="$1" s="$2"; shift 2; $PYQ -I - "$d" "$s" "$@" <<'PY'
+import json, sys, time
+d, s, specs = sys.argv[1], sys.argv[2], sys.argv[3:]
+def ask(h, turn, level, status, text, sid):
+    it = {"id": "rq_" + h + "_" + sid[-4:], "handle": h, "direction": "agent_to_human", "kind": "do", "text": text,
+          "status": status, "origin": "tool", "sessionId": sid, "createdTurn": turn,
+          "anchor": {"sessionId": sid, "turn": turn, "hash": "x"}}
+    if status == "unconfirmed":
+        it.update(levelHint="needed", origin="extract_model", unconfirmedAt=1)
+    elif level != "-":
+        it["level"] = level
+    return it
+items = [ask("A99", 1, "blocking", "open", "Another session's open ask, never listed here", "other-session-0000")]
+for sp in specs:
+    h, turn, level, status, text = sp.split(":", 4)
+    items.append(ask(h, int(turn), level, status, text, s))
+json.dump({"v": 1, "updatedAt": int(time.time() * 1000), "threshold": "needed", "items": items}, open(d + "/snapshot.json", "w"))
+PY
+}
+lbt() { jq -r '.listback_turn // "none"' "$1/sessions/$2.json"; }
+LA1="- A1 (needed, turn 2): Choose the cutover night for the spring menu"; LA2="- A2 (blocking, turn 4): Send the supplier's flour price list"
+LA3="- A3 (needed, turn 9): Read the launch email draft"
+LSPEC=("A1:2:needed:open:Choose the cutover night for the spring menu" "A2:4:blocking:open:Send the supplier's flour price list"
+       "A3:9:needed:open:Read the launch email draft" "A4:3:-:unconfirmed:Paste the starters' photo credits"
+       "A5:3:optional:open:Rename the dessert section" "A6:3:needed:deferred:Decide on the summer menu's date"
+       "A7:3:needed:answered:Pick the launch email's subject line" "A8:1:needed:dismissed:Approve the old banner"
+       "A9:3:needed:rejoin_pending:Give the go-ahead to merge the menu branch")
+LBW="call resolve_asks with those handles before declaring anything new. Do the same, with a note saying why, for an ask your own work has since made moot: you no longer need its answer. Never withdraw one because it is old. A second declare_asks call"
+t "both wordings (Asks.md 18.5): withdraw an ask your own work made moot, with a note saying why, never one because it is old, right after the resolve_asks line" bash -c 'w="$1"; shift; for f in "$@"; do tr "\n" " " <"$f" | grep -qF "$w" || exit 1; done' _ "$LBW" "$BIN/lib/asks-instruction-ledgr.txt" "$BIN/lib/asks-instruction-both.txt"
+t "the list-back's text: lib/asks-note-open.txt, its heading, one {items} line, the rule (61 words without the items)" bash -c 'test "$(sed -n 1p "$1")" = "ledgr: asks you made earlier in this session that the user has not answered:" && test "$(sed -n 2p "$1")" = "{items}" && test "$(sed -n 3p "$1")" = "If the user'"'"'s message answers or drops one, call resolve_asks with its handle before declaring anything new. If the work since means you no longer need one'"'"'s answer, withdraw it the same way and say why in note. Leave the rest, and do not mention this note." && test "$(wc -l <"$1" | tr -d " ")" = 3 && test "$(sed "/^{items}$/d" "$1" | wc -w | tr -d " ")" = 61' _ "$BIN/lib/asks-note-open.txt"
+L1=99999999-0000-0000-0000-0000000001b1; L2=99999999-0000-0000-0000-0000000001b2; L3=99999999-0000-0000-0000-0000000001b3
+L4=99999999-0000-0000-0000-0000000001b4; L5=99999999-0000-0000-0000-0000000001b5; L6=99999999-0000-0000-0000-0000000001b6
+L7=99999999-0000-0000-0000-0000000001b7; L8=99999999-0000-0000-0000-0000000001b8; L9=99999999-0000-0000-0000-0000000001b9
+# Due: never shown and no tool call, at turn 9 (9 - 0 >= 5).
+rstart "$LB" t30 $L1 >/dev/null; lbsnap "$LB" $L1 "${LSPEC[@]}"; setrec "$LB" $L1 '.turn = 8 | .asks_note = 1'
+out=$(rprompt "$LB" t30 $L1 p9 "go")
+t "due at turn 9 (never shown, no tool call): exactly the list-back, the open counted asks of earlier turns oldest first; not this turn's A3, the candidate, the suggestion, the deferred, answered, rejoining or closed ask, nor another session's" test "$out" = "$(lbx "$LA1" "$LA2")"
+t "...listback_turn 9; hook.log says it" test "$(lbt "$LB" $L1)" = 9 -a "$(grep -c "t30 listback $L1 turn=9 at prompt items=2" "$LB/log/hook.log")" = 1
+out=$(rprompt "$LB" t30 $L1 p10 "go on"); t "not due inside five turns: turn 10 prints nothing, listback_turn stays 9" test -z "$out" -a "$(lbt "$LB" $L1)" = 9
+setrec "$LB" $L1 '.turn = 12'; out=$(rprompt "$LB" t30 $L1 p13 "go on"); t "...nor turn 13 (4 turns since)" test -z "$out"
+out=$(rprompt "$LB" t30 $L1 p14 "go on"); t "...turn 14 (5 turns since): due again, A3 of turn 9 now among them" test "$out" = "$(lbx "$LA1" "$LA2" "$LA3")" -a "$(lbt "$LB" $L1)" = 14
+mkdir -p "$LB/mcp/$L1"; printf '{}' >"$LB/mcp/$L1/17.json"; printf '{}' >"$LB/mcp/$L1/3.json"; printf '{}' >"$LB/mcp/$L1/99.txt"
+setrec "$LB" $L1 '.turn = 20'; out=$(rprompt "$LB" t30 $L1 p21 "go on")
+t "not due within five turns of a ledgr tool call (turn 21, the newest turn file mcp/<sid>/17.json: its result carried the list)" test -z "$out" -a "$(lbt "$LB" $L1)" = 14
+out=$(rprompt "$LB" t30 $L1 p22 "go on"); t "...due at turn 22" test "$out" = "$(lbx "$LA1" "$LA2" "$LA3")" -a "$(lbt "$LB" $L1)" = 22
+setrec "$LB" $L1 '.turn = 30'; out=$(rprompt "$LB" t30 $L1 p31 "/btw what is still open")
+t "a local prompt (/btw) never prints it, though it is due" test -z "$out" -a "$(lbt "$LB" $L1)" = 22
+out=$(rprompt "$LB" t30 $L1 p31b "go on"); t "...the next real prompt does" test "$out" = "$(lbx "$LA1" "$LA2" "$LA3")" -a "$(lbt "$LB" $L1)" = 31
+# Both notes due: the candidates' note first, then the list-back; one read of snapshot.json serves both.
+rstart "$LB" t31 $L2 >/dev/null; lbsnap "$LB" $L2 "${LSPEC[@]}"; setrec "$LB" $L2 '.turn = 8'
+out=$(rprompt "$LB" t31 $L2 q9 "go")
+t "both notes due (the first real prompt's candidates' note, the list-back at turn 9): the candidates' note, then the list-back" test "$out" = "$(notex "- A4: Paste the starters' photo credits")"$'\n'"$(lbx "$LA1" "$LA2")" -a "$(lbt "$LB" $L2)" = 9 -a "$(anote "$LB" $L2)" = 1
+t "...the prompt event's noted and notes stay the candidates' alone" test "$(pev "$LB" $L2 q9)" = '[true,["A4"]]'
+# No open ask of an earlier turn: nothing printed, listback_turn set all the same (one read in five turns).
+rstart "$LB" t32 $L3 >/dev/null; lbsnap "$LB" $L3 "A3:9:needed:open:Read the launch email draft" "A4:3:-:unconfirmed:Paste the starters' photo credits"
+setrec "$LB" $L3 '.turn = 8 | .asks_note = 1'; out=$(rprompt "$LB" t32 $L3 r9 "go")
+t "no open ask of an earlier turn: nothing printed, listback_turn 9 all the same, hook.log items=0" test -z "$out" -a "$(lbt "$LB" $L3)" = 9 -a "$(grep -c "t32 listback $L3 turn=9 at prompt items=0" "$LB/log/hook.log")" = 1
+# More than eight: the oldest eight, then the count; a text squashed and cut at 100 characters.
+LONGL="Choose which of the three spring starters the launch email shows first, the pea soup, the asparagus tart or the radish salad"
+rstart "$LB" t33 $L4 >/dev/null
+lbsnap "$LB" $L4 "A1:1:needed:open:$LONGL" "A2:1:needed:open:Ask two" "A3:2:needed:open:Ask three" "A4:2:needed:open:Ask four" "A5:3:needed:open:Ask five" "A6:3:needed:open:Ask six" "A7:4:needed:open:Ask seven" "A8:4:needed:open:Ask eight" "A9:5:needed:open:Ask nine" "A10:5:needed:open:Ask ten"
+setrec "$LB" $L4 '.turn = 8 | .asks_note = 1'; out=$(rprompt "$LB" t33 $L4 s9 "go")
+t "ten open asks: the oldest eight (a long text cut at 100), then '- and 2 more: open_asks lists them'" test "$out" = "$(lbx "- A1 (needed, turn 1): ${LONGL:0:100}" "- A2 (needed, turn 1): Ask two" "- A3 (needed, turn 2): Ask three" "- A4 (needed, turn 2): Ask four" "- A5 (needed, turn 3): Ask five" "- A6 (needed, turn 3): Ask six" "- A7 (needed, turn 4): Ask seven" "- A8 (needed, turn 4): Ask eight" "- and 2 more: open_asks lists them")"
+# A session start: compact and resume print it after the instruction (asks of the record's turn included: compaction
+# can come mid-turn), and set listback_turn to the record's turn; startup and clear do not.
+rstart "$LB" t34 $L5 >/dev/null; lbsnap "$LB" $L5 "${LSPEC[@]}"; setrec "$LB" $L5 '.turn = 9 | .asks_note = 1'
+out=$(rstart "$LB" t34 $L5 compact)
+t "SessionStart compact: the instruction, then the list-back (A3 of the record's turn 9 included), listback_turn 9" test "$out" = "$INSTR"$'\n'"$(lbx "$LA1" "$LA2" "$LA3")" -a "$(lbt "$LB" $L5)" = 9
+out=$(rprompt "$LB" t34 $L5 u10 "go on"); t "...so the next prompt (turn 10) prints nothing" test -z "$out"
+setrec "$LB" $L5 'del(.listback_turn)'; out=$(rstart "$LB" t34 $L5 resume)
+t "SessionStart resume: the same, listback_turn the record's turn (10)" test "$out" = "$INSTR"$'\n'"$(lbx "$LA1" "$LA2" "$LA3")" -a "$(lbt "$LB" $L5)" = 10
+setrec "$LB" $L5 'del(.listback_turn)'; out=$(rstart "$LB" t34 $L5 startup); out2=$(rstart "$LB" t34 $L5 clear)
+t "SessionStart startup or clear: the instruction alone, nothing set" test "$out" = "$INSTR" -a "$out2" = "$INSTR" -a "$(lbt "$LB" $L5)" = none
+rstart "$LB" t35 $L6 >/dev/null; lbsnap "$LB" $L6 "A4:3:-:unconfirmed:Paste the starters' photo credits"; setrec "$LB" $L6 '.turn = 9'
+out=$(rstart "$LB" t35 $L6 compact); t "SessionStart compact, no open ask: the instruction alone, listback_turn 9" test "$out" = "$INSTR" -a "$(lbt "$LB" $L6)" = 9
+# snapshot.json unreadable or missing: nothing printed, nothing set, the hook goes on.
+LBU="$ROOT/listback-unreadable"; mkdir -p "$LBU"; cp "$LB/config.json" "$LBU/config.json"
+rstart "$LBU" t36 $L7 >/dev/null; printf '{broken' >"$LBU/snapshot.json"; setrec "$LBU" $L7 '.turn = 8 | .asks_note = 1'
+out=$(rprompt "$LBU" t36 $L7 v9 "go"); rc=$?
+t "an unreadable snapshot.json: nothing printed, nothing set, exit 0, no hook error; hook.log says so" test -z "$out" -a "$rc" = 0 -a "$(lbt "$LBU" $L7)" = none -a ! -s "$LBU/log/hook.err" -a "$(grep -c "t36 listback $L7 turn=9 at prompt: snapshot.json unreadable, nothing printed, nothing set" "$LBU/log/hook.log")" = 1
+out=$(rstart "$LBU" t36 $L7 compact); t "...at a SessionStart compact: the instruction alone, nothing set" test "$out" = "$INSTR" -a "$(lbt "$LBU" $L7)" = none
+rm -f "$LBU/snapshot.json"; out=$(rprompt "$LBU" t36 $L7 v10 "go")
+t "a missing snapshot.json: nothing printed, nothing set; hook.log says so" test -z "$out" -a "$(lbt "$LBU" $L7)" = none -a "$(grep -c "t36 listback $L7 turn=10: snapshot.json missing, nothing printed, nothing set" "$LBU/log/hook.log")" = 1
+setrec "$LBU" $L7 'del(.asks_note)'; printf '{broken' >"$LBU/snapshot.json"; out=$(rprompt "$LBU" t36 $L7 v11 "go")
+t "...the candidates' note due and its read failed: the list-back does not read again (nothing printed, nothing set)" test -z "$out" -a "$(lbt "$LBU" $L7)" = none -a "$(grep -c "t36 listback $L7 turn=11: snapshot.json missing or unreadable, nothing printed, nothing set" "$LBU/log/hook.log")" = 1
+# prose, an off space, the switch off: never.
+LBP="$ROOT/listback-prose"; mkdir -p "$LBP"; printf '{"instruct_block": true, "asks": {"handoff": "prose"}, "extract": {"mode": "block-only"}}\n' >"$LBP/config.json"
+rstart "$LBP" t37 $L8 >/dev/null; lbsnap "$LBP" $L8 "${LSPEC[@]}"; setrec "$LBP" $L8 '.turn = 8 | .asks_note = 1'
+out=$(rprompt "$LBP" t37 $L8 w9 "go"); out2=$(rstart "$LBP" t37 $L8 compact)
+t "prose: nothing at a due prompt or a compact, nothing set" test -z "$out" -a -z "$out2" -a "$(lbt "$LBP" $L8)" = none
+LBO="$ROOT/listback-off"; mkdir -p "$LBO"; SPL=spllllllllllllllllllllllllllllllll; hcl t38 "$SPL"
+printf '{"instruct_block": true, "extract": {"mode": "block-only"}, "spaces": {"disabled": ["%s"]}}\n' "$SPL" >"$LBO/config.json"
+rstart "$LBO" t38 $L9 >/dev/null; lbsnap "$LBO" $L9 "${LSPEC[@]}"; setrec "$LBO" $L9 '.turn = 8 | .asks_note = 1'
+out=$(rprompt "$LBO" t38 $L9 x9 "go"); out2=$(rstart "$LBO" t38 $L9 compact)
+t "an off space: nothing at a due prompt or a compact, nothing set" test -z "$out" -a -z "$out2" -a "$(lbt "$LBO" $L9)" = none
+LBS="$ROOT/listback-switch"; mkdir -p "$LBS"; printf '{"instruct_block": true, "asks": {"listBack": false}, "extract": {"mode": "block-only"}}\n' >"$LBS/config.json"
+rstart "$LBS" t39 $L1 >/dev/null; lbsnap "$LBS" $L1 "${LSPEC[@]}"; setrec "$LBS" $L1 '.turn = 8 | .asks_note = 1'
+out=$(rprompt "$LBS" t39 $L1 y9 "go"); out2=$(rstart "$LBS" t39 $L1 compact)
+t "asks.listBack false: nothing at a due prompt, the instruction alone at a compact, nothing set" test -z "$out" -a "$out2" = "$INSTR" -a "$(lbt "$LBS" $L1)" = none
+t "no hook errors in the list-back runs" test ! -s "$LB/log/hook.err" -a ! -s "$LBP/log/hook.err" -a ! -s "$LBO/log/hook.err" -a ! -s "$LBS/log/hook.err"
+# What a prompt reads and imports (the real entry in a process of its own each time, its reads counted): a prompt at
+# which no note is due reads no snapshot.json and imports no ledgr_extract, as before; the list-back due, one read.
+lbreads() { $PYQ -I -B - "$BIN" "$1" "$2" "$3" "$4" <<'PY'
+import io, json, os, sys
+bin_, data, turn, note, tool = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+os.environ["LEDGR_DATA"] = data
+sys.path[:0] = [os.path.join(bin_, "adapters", "claude"), os.path.join(bin_, "lib"), bin_]
+import ledgr_core as C  # noqa: E402
+import claude_hook as H  # noqa: E402
+sid = "99999999-0000-0000-0000-0000000001ba"
+os.makedirs(os.path.join(data, "sessions"), exist_ok=True)
+items = [{"id": "rq_a1", "handle": "A1", "direction": "agent_to_human", "kind": "do", "text": "Choose the cutover night",
+          "status": "open", "level": "needed", "sessionId": sid, "createdTurn": 1, "anchor": {"sessionId": sid, "turn": 1}}]
+json.dump({"v": 1, "updatedAt": 1, "threshold": "needed", "items": items}, open(os.path.join(data, "snapshot.json"), "w"))
+if tool != "-":
+    os.makedirs(os.path.join(data, "mcp", sid), exist_ok=True)
+    open(os.path.join(data, "mcp", sid, tool + ".json"), "w").write("{}")
+rec = {"v": 1, "session_id": sid, "turn": turn, "instruct_mode": "ledgr", "ledgr_off": False}
+if note == "noted":
+    rec["asks_note"] = 1
+json.dump(rec, open(os.path.join(data, "sessions", sid + ".json"), "w"))
+reads, real = [], C.read_json
+C.read_json = lambda p, *a, **k: (reads.append(os.path.basename(p)), real(p, *a, **k))[1]
+sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps({"session_id": sid, "cwd": "/tmp", "prompt_id": f"r{turn}", "prompt": "go"}).encode()))
+out, sys.stdout = sys.stdout, io.StringIO()
+try:
+    H.run("UserPromptSubmit", None)
+    printed = sys.stdout.getvalue()
+finally:
+    sys.stdout = out
+print(json.dumps([reads.count("snapshot.json"), "ledgr_extract" in sys.modules, "- A1 (needed, turn 1)" in printed]))
+PY
+}
+LR="$ROOT/listback-reads"
+for d in a b c d e; do mkdir -p "$LR-$d"; cp "$LB/config.json" "$LR-$d/config.json"; done
+cp "$LBS/config.json" "$LR-d/config.json"
+t "a prompt at which neither note is due (turn 4): no snapshot.json read, no ledgr_extract imported, nothing printed" test "$(lbreads "$LR-a" 3 noted -)" = '[0, false, false]'
+t "the list-back due (turn 9): one read, ledgr_extract imported, the list printed" test "$(lbreads "$LR-b" 8 noted -)" = '[1, true, true]'
+t "both notes due (turn 9, the first real prompt): still one read" test "$(lbreads "$LR-c" 8 first -)" = '[1, true, true]'
+t "asks.listBack false at turn 9: no read, no import" test "$(lbreads "$LR-d" 8 noted -)" = '[0, false, false]'
+t "a ledgr tool call at turn 6 (mcp/<sid>/6.json), turn 9: not due, no read, no import" test "$(lbreads "$LR-e" 8 noted 6)" = '[0, false, false]'
 
 for i in $(seq 60); do pgrep -f "$AD/claude_extract.py --input $ROOT" >/dev/null || break; sleep 0.25; done   # detached extractors
 echo

@@ -1,0 +1,148 @@
+{
+ "v": 1,
+ "name": "listback-declare",
+ "about": "Asks.md 18.2: the agent declares one new ask at turn 7. Its result lists the session's open asks of earlier turns (still_open: A1 of turn 3 and A2 of turn 5, oldest first, with their levels and how many turns ago), carries still_open_more 0 and the rule, and leaves out the ask it just made, a suggestion below the threshold (A3) and an ask the user answered (A4, which the turn's end then closes as answered, as before). Nothing else in the ledger changes but the new ask.",
+ "green_from": 16,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 6,
+  "next": {
+   "A": 5
+  },
+  "items": [
+   {
+    "handle": "A1",
+    "text": "Choose the cutover night for the spring menu",
+    "turn": 3,
+    "kind": "decide",
+    "summary": "Pick the night the site switches to the spring menu: Monday or Thursday. I recommend Monday: the kitchen restocks on Sunday.",
+    "options": [
+     "Monday",
+     "Thursday"
+    ],
+    "recommended": "Monday"
+   },
+   {
+    "handle": "A2",
+    "text": "Send the supplier's flour price list for the spring starters",
+    "turn": 5,
+    "level": "blocking",
+    "kind": "provide",
+    "summary": "Send the flour supplier's current price list (the PDF from their last email). The starters' prices on the menu wait on it."
+   },
+   {
+    "handle": "A3",
+    "text": "Rename the dessert section to Sweet things",
+    "turn": 4,
+    "level": "optional",
+    "summary": "Say whether the dessert section should be called Sweet things."
+   },
+   {
+    "handle": "A4",
+    "text": "Pick the launch email's subject line",
+    "turn": 5,
+    "kind": "decide",
+    "status": "answered",
+    "answer": "Spring is served",
+    "answered_turn": 6,
+    "summary": "Pick the subject line of the launch email from the three drafts above."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Draft the launch email for the spring menu and tell me when it is ready to read."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "review",
+     "text": "Read the spring menu launch email draft",
+     "summary": "Read the draft in the launch folder and say yes, or what to change. Nothing is sent before your yes."
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A5"
+    ],
+    "still_open": [
+     {
+      "handle": "A1",
+      "level": "needed",
+      "asked_turn": 3,
+      "turns_ago": 4,
+      "text": "Choose the cutover night for the spring menu"
+     },
+     {
+      "handle": "A2",
+      "level": "blocking",
+      "asked_turn": 5,
+      "turns_ago": 2,
+      "text": "Send the supplier's flour price list for the spring starters"
+     }
+    ],
+    "still_open_more": 0,
+    "still_open_rule": "Asks you made in earlier turns that the user has not answered. If the work since means you no longer need one's answer, withdraw it with resolve_asks and say why in note. Leave the rest: never withdraw an ask because it is old.",
+    "totals": {
+     "counted": 3,
+     "blocking": 1,
+     "unconfirmed": 0
+    }
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The launch email draft is in the launch folder, with the spring starters first and the cutover night left blank until it is chosen.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A2",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A3",
+    "state": "suggestion",
+    "counted": false
+   },
+   {
+    "handle": "A4",
+    "state": "closed",
+    "how": "answer",
+    "counted": false
+   },
+   {
+    "handle": "A5",
+    "state": "open",
+    "counted": true,
+    "created_turn": 7
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A1",
+    "A2",
+    "A5"
+   ],
+   "unconfirmed": []
+  },
+  "chip": {
+   "a": 3,
+   "b": 1
+  }
+ }
+}

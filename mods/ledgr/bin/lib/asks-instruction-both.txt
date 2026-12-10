@@ -37,7 +37,9 @@ they are for, and its checklist holds them, one short line each (in a block: a n
 summary). Keep asks separate only when they block different work or will be answered at different
 times.
 When the user's message answers or drops an open ask (open_asks lists them with handles such as
-A4), call resolve_asks with those handles before declaring anything new.
+A4), call resolve_asks with those handles before declaring anything new. Do the same, with a note
+saying why, for an ask your own work has since made moot: you no longer need its answer. Never
+withdraw one because it is old.
 A second declare_asks call in a reply adds to the first, and a handle stays open until you or the
 user closes it: repeat_of revises an item, resolve_asks withdraws it. What ledgr's extractor reads
 in your prose is kept unconfirmed, not counted. When ledgr names such items, declare each real one
