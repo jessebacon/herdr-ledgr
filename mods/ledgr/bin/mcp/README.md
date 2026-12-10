@@ -373,6 +373,23 @@ call, not a turn.
   this call confirmed is gone), at most 8, newest first, each `{handle, turn, origin: "extracted",
   text}`, and how many more. `totals: {counted, blocking, unconfirmed}`: the session's, as the chip
   counts them.
+- The list-back (Asks.md 18, 2026-12-10): `still_open`, the session's own open asks of earlier turns, so the agent
+  can withdraw one its work since made moot: every agent ask whose verdict is `open` (so counted: not a candidate,
+  a suggestion, a deferred, answered or rejoining ask) and whose `createdTurn` (which never moves, unlike the
+  anchor's turn) is below the call's turn, oldest first (`createdTurn`, then the handle's number), at most 8
+  (`ledgr_extract.STILL_OPEN_MAX`), each `{handle, level, asked_turn, turns_ago, text}` with the text squashed and cut
+  at 100 (`STILL_OPEN_TEXT`); `still_open_more`, the rest; and, only when `still_open` is not empty,
+  `still_open_rule`, the sentence "Asks you made in earlier turns that the user has not answered. If the work since
+  means you no longer need one's answer, withdraw it with resolve_asks and say why in note. Leave the rest: never
+  withdraw an ask because it is old." (`STILL_OPEN_RULE`). Read from what the call already read after its wait
+  (`still_open_data`), less every handle in `turn_declared`, this call's item rows and the asks they name
+  (`repeat_of`), and every entry of the turn file with the ask it names (`repeat_of_handle`), so an earlier ask
+  revised this turn is not listed while its handle is pending (`still_open_exclude`). `[]` when the session's
+  cold file cannot be read (the rows would be incomplete). The text: "Still open from earlier turns:", a line per
+  row ("- A12 (needed, turn 9): <text>", the lines the hooks' note prints, `ledgr_extract.still_open_lines`), "- and
+  N more: open_asks lists them", then the rule, before `do_next` and the pointer, which stays the last line. With
+  `config.json` `asks.listBack` exactly `false` no key of these names. `totals`, `notes`, `do_next` and
+  `turn_declared` are unchanged.
 
 The result:
 
@@ -488,7 +505,10 @@ The result:
 
 `writer_status`, `cold`, `unchecked` and `note` are added when they apply; `turn` is null on a synthetic
 session the store does not have yet. `turn_declared`, `unconfirmed` and `totals` are as `declare_asks`
-gives them, as they stand after the call. The text: "ledgr closed A12 as resolved by the agent (turn 14);
+gives them, as they stand after the call, and so are `still_open`, `still_open_more` and `still_open_rule` (Asks.md
+18.2), less the handles this call resolved, by name, since the snapshot may still show them open while the writer
+is behind; their lines end the text. A withdrawal of an ask the agent's own work made moot is an ordinary
+`resolve_asks` with the reason in `note` (`resolvedBy: "agent"`, the note kept as `resolvedNote`). The text: "ledgr closed A12 as resolved by the agent (turn 14);
 the user can reopen any of them in the panel.", then "Already closed: A9 (closed by the user), A5 (not
 confirmed, lapsed at turn 8)." and the other groups in R7's words.
 
@@ -574,6 +594,7 @@ says beyond the rows has a field:
 | `effect`, `closed`, `suggestion`, `repeat_result` | what each row's bracketed tail says |
 | `below_setting`, `setting` | on every `declare_asks` result (2026-12-07): the items the user's setting kept out, and `{threshold, below}` |
 | `text_hints`, `turn_hints` | `declare_asks` only, present only when there is one (2026-12-07, `declare_asks` above): a code list on an item's row, and on the result |
+| `still_open`, `still_open_more`, `still_open_rule` | `declare_asks` and `resolve_asks` (2026-12-10, Asks.md 18): the session's open asks of earlier turns, the count past the 8, and the rule (only when the list is not empty); none of the three with `asks.listBack` false |
 
 Kept for older callers: `handles`, `repeats`, `rejected`, `notes`, `pointer`, `handoff`, `writer`,
 `writer_status`, `call`, `event_id`, `replaces_turn` (always false), `items[].suggestion`; `resolved`,
@@ -682,10 +703,17 @@ also say to act on every warning a result carries. The `declare_asks` descriptio
 call adds and to end with the pointer line only when the call returns one; the `repeat_of` property
 names what it does to an open, an unconfirmed and a closed ask; the `resolve_asks` description names
 its results and that it withdraws a declared item or closes an unconfirmed one; the `open_asks`
-description names the states, who recorded each ask, the unconfirmed ones and the closed. Sizes: the `ledgr` wording 829 words, `both` 767 (`wc -w`; 828 and 766 before the checklist's lines got their own field, 757 and 695 before the checklist rule, 687 and 625 before the plain-words rule, 596 and 534 before 2026-12-07); the server's
-instructions 2,362 characters (443 words), inside the 4,096 Claude Code keeps and over the 2,048 it kept
-before v2.1.296, where its last sentences would be cut (`test_mcp.py` holds it under 4,096); the
-`declare_asks` description 1,368 characters (1,378 before the checklist's lines got their own field, 1,268 before the checklist sentence), `resolve_asks` 572, `open_asks` 397. A running session gets
+description names the states, who recorded each ask, the unconfirmed ones and the closed. Since 2026-12-10
+(Asks.md 18.5, the list-back) both instruction files say, after the `resolve_asks` line, "Do the same, with a note
+saying why, for an ask your own work has since made moot: you no longer need its answer. Never withdraw one because
+it is old."; the server's instructions say "Withdraw an ask your own work has since made moot the same way, with a
+note saying why: you no longer need its answer. Never withdraw one because it is old."; and the `resolve_asks`
+description's "Never close an ask the user has not addressed" goes on ", unless your own work since means you no
+longer need its answer: then withdraw it and say why in note". Sizes: the `ledgr` wording 860 words, `both` 798 (`wc -w`; 829 and 767 before the list-back's sentence, 828 and 766 before the checklist's lines got their own field, 757 and 695 before the checklist rule, 687 and 625 before the plain-words rule, 596 and 534 before 2026-12-07); the server's
+instructions 2,519 characters (474 words; 2,362 and 443 before the list-back's sentence), inside the 4,096 Claude
+Code keeps and over the 2,048 it kept before v2.1.296, where its last sentences would be cut (`test_mcp.py` holds
+it under 4,096); the
+`declare_asks` description 1,368 characters (1,378 before the checklist's lines got their own field, 1,268 before the checklist sentence), `resolve_asks` 674 (572 before the list-back; held under 700), `open_asks` 397. A running session gets
 the new wording at its next SessionStart (a new session, `/clear`, resume or compact), and the server's
 texts after `/mcp` or a resume; the hooks print a wording again only when the mode changes.
 
@@ -732,7 +760,7 @@ runtime first probes stdio servers for revision 2026-07-28, and the v1 runtime (
 
 ## Tests
 
-`tests/test_mcp.py` (363 checks, in `tests/run-all.sh`) spawns the server over real stdio with a
+`tests/test_mcp.py` (387 checks, in `tests/run-all.sh`) spawns the server over real stdio with a
 scratch `LEDGR_DATA` and covers the following:
 
 - both handshakes, `tools/list`, the error codes, a batch;
@@ -803,6 +831,14 @@ scratch `LEDGR_DATA` and covers the following:
   applied, a refusal, fold); and that every `declare_asks` result of the whole suite carries both fields; since
   6e47fcb `hold_threshold`, a block and the tool at a `config.json` threshold the snapshot lags in both
   directions, a block's revise exemption by the recorded ask's status, `repeat_of` and `resolve_asks` with `A021`;
+- the list-back (`list_back_section`, Asks.md 18, 2026-12-10): `still_open_rows` (which asks, `createdTurn` and not
+  the anchor's turn, the order, at threshold `blocking`), `still_open_of` (the rows, the exclusions, the cut at 100,
+  the 8 and the count of the rest), `still_open_lines`, `asked_turn`; both tools with a fake writer applying (an ask
+  of this call, one revised this turn, one resolved by the call and one asked this turn not listed; each row's keys;
+  `totals`, `notes` and `turn_declared` unchanged; the text's heading, lines and rule before `do_next` and the
+  pointer, the pointer last; `open_asks` with no such key) and with no writer (the handles pending: the revised ask
+  and the resolved one still left out); twelve open asks; none; a cold file that cannot be read; `asks.listBack`
+  false, and only exactly false; the instructions' and the `resolve_asks` description's words;
 - stdout purity, exit on EOF, no bytecode, the log.
 
 ```sh

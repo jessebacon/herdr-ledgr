@@ -1079,3 +1079,110 @@ corpus is invented. Python side only; nothing in the store, the writer or the pa
   ends "and its checklist holds them, one short line each (in a block: a numbered list in the summary)", the
   `declare_asks` description's sentence and `MANY_ASKS_NOTE` say "one line each in its checklist" (829 and 767 words,
   1,368 characters), and a block still takes a numbered list in its summary.
+
+## The list-back (2026-12-10)
+
+The contract is `docs/design/Asks.md` 18 (what was built against it is 18.8). Nothing showed the agent its own open
+asks: a tool result gave their count (`totals`), `open_asks` listed them only when called, and after a compaction the
+agent might not remember having asked, so an ask its later work made moot stayed until the person closed it. The
+list-back hands the agent its open asks of earlier turns at the moments it can act on them, with one rule: withdraw
+what you no longer need, with a note saying why, and never one because it is old. No model call anywhere; nothing new
+in the store (a withdrawal is an ordinary `resolve_asks`: `resolvedBy: "agent"`, the note as `resolvedNote`).
+Python side only: no JavaScript, no installer change.
+
+### Which asks (`bin/lib/ledgr_extract.py`)
+
+- `still_open_rows(sid, items, threshold, turn)`: the session's agent asks whose verdict (`verdict`) is `open`, so
+  counted, made in a turn below `turn`; `asked_turn(it)` is `createdTurn` (it never moves; `anchor.turn` moves on a
+  revision), else the anchor's turn for an item without one, else 0. Oldest first (`asked_turn`, then the handle's
+  number). Candidates, suggestions, deferred, answered, rejoining and closed asks are not among them.
+- `still_open_of(sid, items, threshold, turn, exclude)`: the first `STILL_OPEN_MAX` (8) as rows `{handle, level,
+  asked_turn, turns_ago, text}` (level the verdict's, the text squashed and cut at `STILL_OPEN_TEXT`, 100, with no
+  ellipsis, as the candidates' note cuts at 140), and the number past them.
+- `still_open_lines(entries, more)`: "- A12 (needed, turn 9): <text>" per row and "- and N more: open_asks lists
+  them". One function for the hooks' note and the tool results' text.
+- `listback_read(sid, turn, pre=None)` and `listback_text(entries, more)`: the note's read (the rows at `turn`; a cold
+  file that cannot be read gives none) and its text, `bin/lib/asks-note-open.txt` with `{items}` filled (61 words
+  around the items, three lines, as 18.3 gives them).
+- `note_read` returns three more keys when `snapshot.json` was readable, `items`, `threshold` (`threshold_of`) and
+  `cold`, so the list-back at the same prompt reuses that read; `extract()` is untouched.
+
+### At a prompt (`bin/adapters/claude/claude_hook.py`)
+
+- `prompt_turn`, in the branch of a space that was on and is on, after the landing, a handoff change, the
+  blocking-only text and the candidates' note: `listback_prompt`. Due (`listback_due`) when the mode is not `prose`,
+  `asks.listBack` is not false (`ledgr_config.list_back`), and the prompt's turn less the later of the record's
+  `listback_turn` and `last_tool_turn(sid)` is `LISTBACK_EVERY` (5) or more. `last_tool_turn` is one `os.listdir` of
+  `mcp/<safe sid>/` (the folder named by the same rule as `bin/mcp` `safe()` and `ledgr_extract.safe_name`, written
+  out here so the hook does not import `ledgr_extract` to name it), the highest `<n>.json`. No record value and no turn
+  file read as 0, so a session gets the list at its fifth turn, or at the first prompt of a long session after the
+  upgrade.
+- Due: when the candidates' note read `snapshot.json` at this prompt, that read is reused (one read serves both);
+  when it was due and its read failed, nothing is read again (nothing printed, nothing set, one `hook.log` line);
+  when no `snapshot.json` exists, nothing is imported or read (one line); else `ledgr_extract` is imported and the
+  file read once. Rows: printed, `listback_turn` set to the prompt's turn. None (or a cold file that cannot be read):
+  nothing printed, `listback_turn` set all the same. Unreadable: nothing printed, nothing set. `hook.log`:
+  `<t> listback <sid> turn=<n> at prompt items=<k>` (with `more=` when some were not named).
+- Not due: nothing more read or imported than before, which `test-hooks.sh` holds by counting the reads of a prompt
+  in a process of its own (`lbreads`).
+- The prompt event's `noted` and `notes` stay the candidates' alone; a local prompt never prints it.
+
+### At a session start
+
+`start_session`, the space on and the mode not `prose`, after the wording and the blocking-only text, at source
+`compact` or `resume` and with the switch on: `listback_start`. The rows are every open ask asked at the record's
+turn or before (`listback_read` at the record's turn plus one): compaction can come in the middle of a turn, and
+after a resume the next prompt is the next turn. `listback_turn` is set to the record's turn whenever the snapshot
+was read, rows or none, so the next prompt is not due. `startup`, `clear` and `fork` print nothing more.
+
+### In the tool results (`bin/mcp/ledgr_mcp.py`)
+
+- `still_open_data(sid, sa, turn, exclude, cfg, unreadable)`: `still_open`, `still_open_more` and, only when the list
+  is not empty, `still_open_rule` (`STILL_OPEN_RULE`, the contract's sentence), from the `session_asks` read each
+  tool makes after its wait. `{}` with `asks.listBack` false.
+- `still_open_exclude(st, rows, resolved, declared)`: what this call resolved (by name: the snapshot may lag), every
+  handle in `turn_declared`, this call's item rows and the asks they name (`repeat_of`), and every entry of the turn
+  file with the ask it names (`repeat_of_handle`). The last two go beyond 18.2's words: with the writer behind, a
+  revision of an earlier ask has no handle yet, so `turn_declared` and the rows' `handle` do not hold it, and the
+  earlier ask would be listed beside its own revision.
+- `[]` when `cold_broken(sa["cold"])` (the server's read failed or the writer's fault is set) or the call's event was
+  held (`kept`).
+- `render_declare` and `render_resolve` add `still_open_words(data)`: "Still open from earlier turns:", the lines,
+  the rule; in `declare_asks` before `do_next` and the pointer, which stays last; in `resolve_asks` at the end.
+- `totals`, `notes`, `do_next`, `turn_declared`, `open_asks` and an off space's result are unchanged.
+
+### Words
+
+- Both instruction files, after "call resolve_asks with those handles before declaring anything new.": "Do the same,
+  with a note saying why, for an ask your own work has since made moot: you no longer need its answer. Never withdraw
+  one because it is old." 829 to 860 words (`ledgr`), 767 to 798 (`both`).
+- `INSTRUCTIONS`, after the `resolve_asks` sentence: "Withdraw an ask your own work has since made moot the same
+  way, with a note saying why: you no longer need its answer. Never withdraw one because it is old." 2,362 to 2,519
+  characters (443 to 474 words), inside 4,096.
+- The `resolve_asks` description, as 18.5 gives it: 572 to 674 characters, under 700.
+
+### Tests
+
+- `test_mcp.py` 363 to 387: `list_back_section` (the library; both tools with the fake writer applying and with no
+  writer; the cap; none; an unreadable cold file; the switch off and only exactly false), and the two wording pins the
+  contract's words changed (the instructions' sentence, the `resolve_asks` description word for word).
+- `test-hooks.sh` 303 to 336: a section at the end (the note's file; due, not due inside five turns, not due after a
+  turn file, a local prompt, both notes due and their order, the prompt event unchanged, none, the cap and the cut,
+  `compact`, `resume`, `startup` and `clear`, an unreadable and a missing snapshot, the candidates' failed read not
+  repeated, `prose`, an off space, the switch off, the reads and imports of five prompts, both wordings). Three
+  earlier checks changed their expected output, since `snapw`'s snapshot holds an open declared ask of turn 1 (A90)
+  and the list-back now names it: the compact with a mark (the instruction, then the list-back), and two prompts at
+  turn 5 (the candidates' note, then the list-back; the list-back alone).
+- The corpus: `listback-declare` and `listback-resolve-moot`, green from 16 (`at.json` 16): both fail on the server of
+  cc83b3a and pass on this build; 55 of 55 at 16.
+
+### Limits
+
+- It rests on the agent doing as told: nothing checks that a withdrawal was right; the person's Reopen is the way
+  back.
+- "Five turns since a tool call" counts any ledgr tool's turn file (`parked_questions` and `open_asks` mark the turn
+  too), as 18.3 says, though `parked_questions`' result carries no list.
+- Where no `snapshot.json` exists (no writer has run), a due prompt writes one `hook.log` line at every prompt until
+  one does.
+- The off-to-on prompt prints the mode's wording and not the list-back; the next due prompt does.
+- Not seen live: the note in a real session, an agent's withdrawal under the rule, the tokens it costs.

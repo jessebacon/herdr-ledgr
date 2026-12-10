@@ -81,6 +81,15 @@ def handoff(cfg):
     return m if m in HANDOFF_MODES else "ledgr"
 
 
+def list_back(cfg):
+    """asks.listBack (docs/design/Asks.md 18.6): whether the agent is shown its own earlier open asks, in the
+    declare_asks and resolve_asks results (still_open), in a note at a prompt at most once in five turns
+    (lib/asks-note-open.txt) and at a SessionStart after a compact or a resume. On unless it is exactly false. Not
+    among the defaults written into a new config.json; no settings row."""
+    a = cfg.get("asks") if isinstance(cfg, dict) and isinstance(cfg.get("asks"), dict) else {}
+    return a.get("listBack") is not False
+
+
 LEVELS = ("optional", "needed", "blocking")     # lowest to highest (ledgr_asks.LEVELS, store.js LEVELS)
 BELOW_MODES = ("fold", "drop")
 

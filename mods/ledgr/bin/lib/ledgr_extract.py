@@ -44,6 +44,9 @@ session_asks(sid) is how they read a session's agent asks (Asks.md 5.5): its row
 asks map, else a cold session's file, else an older snapshot's dismissed rows) and its handle counter;
 lookup_handle(sid, handle, sa) looks one handle up in that order, then, below the counter, in the archive
 (archive_lookup, bounded); closed_how is store.js closedHow's mirror.
+The list-back (Asks.md 18): still_open_rows and still_open_of give a session's open, counted asks of earlier turns
+(the MCP server's still_open), listback_read and listback_text the note the hooks print at a prompt and at a
+SessionStart after a compact or a resume (lib/asks-note-open.txt), still_open_lines the lines both share.
 session_items(sid) is how every Python reader (this module, bin/mcp) reads a session's items:
 snapshot.json, or, for a session the writer moved out of store.json (retention Phase 2, "cold": idle for
 retention.coldDays), the file snapshot.json's `cold` map names, filtered as the snapshot is. Read-only.
@@ -86,6 +89,11 @@ SNAPSHOT_QUOTE = 200
 # The note at the next prompt (Asks.md 6): at most this many candidates named, newest first, each text cut here.
 NOTE_MAX = 8
 NOTE_TEXT = 140
+# The list-back (Asks.md 18): the agent's own open asks of earlier turns, shown to it in the declare_asks and
+# resolve_asks results, in a note at a prompt and at a SessionStart after a compact or a resume. At most this many,
+# oldest first, each text squashed and cut here.
+STILL_OPEN_MAX = 8
+STILL_OPEN_TEXT = 100
 
 
 def session_of(it):
@@ -491,14 +499,17 @@ def note_read(sid, snapshot_path=None, now_ms=None):
     """What the note at a prompt reads (Asks.md 6), from one read of snapshot.json (a cold session's items from its
     file, as session_items): {"readable": the file exists and parses as an object, "updated_at": its updatedAt (the
     writer's time of writing it; 0 when none), "rows": every unconfirmed ask of the session, newest first
-    (unconfirmed_rows; the note prints at most NOTE_MAX of them, the prompt event names them all)}. Read-only."""
+    (unconfirmed_rows; the note prints at most NOTE_MAX of them, the prompt event names them all)}. A readable one
+    also gives what the list-back at the same prompt reads instead of reading the file again (Asks.md 18.3):
+    "items" (the session's items, a cold session's from its file), "threshold" (threshold_of) and "cold"
+    (session_items'). Read-only."""
     path = snapshot_path or C.path("snapshot.json")
     snap = C.read_json(path)
     if not isinstance(snap, dict):
         return {"readable": False, "updated_at": 0, "rows": []}
-    items, _cold, used, _raw = _session_read(sid, path, now_ms, snap0=snap)
+    items, cold, used, _raw = _session_read(sid, path, now_ms, snap0=snap)
     return {"readable": True, "updated_at": int(_num((used or {}).get("updatedAt"))),
-            "rows": unconfirmed_rows(sid, items)}
+            "rows": unconfirmed_rows(sid, items), "items": items, "threshold": threshold_of(used), "cold": cold}
 
 
 def note_text(rows):
@@ -513,6 +524,87 @@ def note_text(rows):
     if len(rows) > NOTE_MAX:
         lines.append(f"- and {len(rows) - NOTE_MAX} more: open_asks lists them")
     return tpl.replace("{items}", "\n".join(lines), 1)
+
+
+# ---------- the list-back (docs/design/Asks.md 18) ----------
+
+def asked_turn(it):
+    """The turn an ask was made in: its createdTurn, which never moves (anchor.turn moves on a revision), else, for an
+    item without one, its anchor's turn, else 0."""
+    if it.get("createdTurn") is not None:
+        return int(_num(it.get("createdTurn")))
+    anc = it.get("anchor") if isinstance(it.get("anchor"), dict) else {}
+    return int(_num(anc.get("turn")))
+
+
+def still_open_rows(sid, items, threshold, turn):
+    """Asks.md 18.1, "still open": this session's agent asks among `items` (session_items' or session_asks' rows) whose
+    verdict (verdict(it, threshold)) is state open, so counted, the ones on the person's list, made in a turn below
+    `turn` (asked_turn). Not candidates, suggestions below the threshold, deferred, answered or rejoining asks, and no
+    closed one. Oldest first: asked_turn, then the handle's number. Each has a handle and a text. All of them; the
+    callers cut at STILL_OPEN_MAX."""
+    turn = int(_num(turn))
+    rows = [it for it in items or [] if isinstance(it, dict) and it.get("direction") == "agent_to_human"
+            and (not sid or session_of(it) == sid) and isinstance(it.get("handle"), str) and A.HANDLE.match(it["handle"])
+            and isinstance(it.get("text"), str) and asked_turn(it) < turn and verdict(it, threshold)["state"] == "open"]
+    rows.sort(key=lambda it: (asked_turn(it), _handle_num(it["handle"])))
+    return rows
+
+
+def still_open_of(sid, items, threshold, turn, exclude=()):
+    """(entries, more): still_open_rows less the handles in `exclude`, the first STILL_OPEN_MAX as Asks.md 18.2's
+    rows {handle, level, asked_turn, turns_ago, text} (level the verdict's; turns_ago = turn - asked_turn; the text
+    squashed and cut at STILL_OPEN_TEXT characters), and the number of rows past them."""
+    skip = {h for h in exclude or () if isinstance(h, str)}
+    rows = [it for it in still_open_rows(sid, items, threshold, turn) if it["handle"] not in skip]
+    out = []
+    for it in rows[:STILL_OPEN_MAX]:
+        at = asked_turn(it)
+        out.append({"handle": it["handle"], "level": verdict(it, threshold)["level"], "asked_turn": at,
+                    "turns_ago": int(_num(turn)) - at, "text": C.squash(it["text"])[:STILL_OPEN_TEXT]})
+    return out, max(0, len(rows) - STILL_OPEN_MAX)
+
+
+def still_open_lines(entries, more):
+    """One line per still_open entry, "- A12 (needed, turn 9): <text>", then "- and N more: open_asks lists them" when
+    there are more: the lines of the note at a prompt (lib/asks-note-open.txt) and of the declare_asks and
+    resolve_asks text (bin/mcp render_declare, render_resolve), one function for both."""
+    lines = [f"- {r.get('handle')} ({r.get('level')}, turn {r.get('asked_turn')}): {r.get('text')}" for r in entries or []]
+    if more:
+        lines.append(f"- and {more} more: open_asks lists them")
+    return lines
+
+
+def listback_read(sid, turn, snapshot_path=None, now_ms=None, pre=None):
+    """What the list-back at a prompt or a SessionStart reads (Asks.md 18.3, 18.4): {"readable": snapshot.json exists
+    and parses as an object, "rows": still_open_of's entries at `turn`, "more": the count past them, "cold": the
+    session's cold state when its file could not be read (the rows are incomplete then, so none are given), else
+    None}. `pre`: note_read's result at the same prompt; when it was readable its items are used and snapshot.json is
+    not read again. Read-only."""
+    if isinstance(pre, dict) and pre.get("readable") and isinstance(pre.get("items"), list):
+        items, threshold, cold = pre["items"], pre.get("threshold"), pre.get("cold")
+    else:
+        path = snapshot_path or C.path("snapshot.json")
+        snap = C.read_json(path)
+        if not isinstance(snap, dict):
+            return {"readable": False, "rows": [], "more": 0, "cold": None}
+        items, cold, used, _raw = _session_read(sid, path, now_ms, snap0=snap)
+        threshold = threshold_of(used)
+    if isinstance(cold, dict) and (cold.get("error") or cold.get("fault")):
+        return {"readable": True, "rows": [], "more": 0, "cold": cold}
+    rows, more = still_open_of(sid, items, threshold, turn)
+    return {"readable": True, "rows": rows, "more": more, "cold": None}
+
+
+def listback_text(entries, more):
+    """The list-back's note (Asks.md 18.3): lib/asks-note-open.txt with its {items} line filled by still_open_lines, or
+    "" when there is no entry or the template cannot be read."""
+    if not entries:
+        return ""
+    tpl = C.read_text(os.path.join(C.LIB, "asks-note-open.txt"))
+    if not tpl or "{items}" not in tpl:
+        return ""
+    return tpl.replace("{items}", "\n".join(still_open_lines(entries, more)), 1)
 
 
 def safe_name(name):

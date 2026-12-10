@@ -1,0 +1,113 @@
+{
+ "v": 1,
+ "name": "listback-resolve-moot",
+ "about": "Asks.md 18.2, 18.5: at turn 10 the agent's own work made an earlier ask moot (it found the support address already set in the site's settings), so it withdraws A5 with resolve_asks and says why in note. The result no longer lists A5; it lists the asks still open from earlier turns (A6 and A7, oldest first) with the rule. A5 is closed by the agent; nothing else changes.",
+ "green_from": 16,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 9,
+  "next": {
+   "A": 8
+  },
+  "items": [
+   {
+    "handle": "A5",
+    "text": "Send the support address for the launch emails",
+    "turn": 4,
+    "kind": "provide",
+    "summary": "Send the address replies to the launch emails should go to. Until then they reply to the old shop address."
+   },
+   {
+    "handle": "A6",
+    "text": "Choose the cutover night for the spring menu",
+    "turn": 6,
+    "kind": "decide",
+    "summary": "Pick the night the site switches to the spring menu: Monday or Thursday."
+   },
+   {
+    "handle": "A7",
+    "text": "Send the supplier's flour price list for the spring starters",
+    "turn": 8,
+    "level": "blocking",
+    "kind": "provide",
+    "summary": "Send the flour supplier's current price list; the starters' prices wait on it."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Finish the launch email settings."
+  },
+  {
+   "do": "resolve",
+   "handles": [
+    "A5"
+   ],
+   "note": "the support address is already set in the site's settings, so its answer is no longer needed",
+   "expect": {
+    "resolved": [
+     "A5"
+    ],
+    "still_open": [
+     {
+      "handle": "A6",
+      "level": "needed",
+      "asked_turn": 6,
+      "turns_ago": 4
+     },
+     {
+      "handle": "A7",
+      "level": "blocking",
+      "asked_turn": 8,
+      "turns_ago": 2
+     }
+    ],
+    "still_open_more": 0,
+    "still_open_rule": "Asks you made in earlier turns that the user has not answered. If the work since means you no longer need one's answer, withdraw it with resolve_asks and say why in note. Leave the rest: never withdraw an ask because it is old."
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The launch email settings are done. I found the support address already set in the site's settings, so I withdrew my ask for it. The cutover night and the flour price list are still open.",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A5",
+    "state": "closed",
+    "how": "agent",
+    "counted": false
+   },
+   {
+    "handle": "A6",
+    "state": "open",
+    "counted": true
+   },
+   {
+    "handle": "A7",
+    "state": "open",
+    "counted": true
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A6",
+    "A7"
+   ],
+   "unconfirmed": [],
+   "closed": [
+    "A5"
+   ]
+  },
+  "chip": {
+   "a": 2,
+   "b": 1
+  }
+ }
+}

@@ -1796,6 +1796,43 @@ session start. The sentence in the standing texts stays.
 - The corpus: cases with `green_from` 16 (`fixtures/corpus/at.json` raised to 16), through the real server: an
   earlier ask listed in a later declaration's result; a resolve that withdraws one and no longer lists it.
 
+### 18.8 As built
+
+Built on branch `asks-list-back` (Section 11, row 18), Python only; the notes are `docs/build-notes/BUILD-NOTES-hooks.md`,
+"The list-back".
+
+- 18.1: `ledgr_extract.still_open_rows`, `still_open_of` and `asked_turn` (`createdTurn`, else the anchor's turn for an
+  item without one, else 0); `STILL_OPEN_MAX` 8, `STILL_OPEN_TEXT` 100, the cut with no ellipsis, as the candidates'
+  note cuts.
+- 18.2: `ledgr_mcp.still_open_data`, `still_open_exclude`, `still_open_words`, `STILL_OPEN_RULE`, in `t_declare` and
+  `t_resolve` from the read each makes after its wait. Departures: the text's lines begin with "- " ("- A12 (needed,
+  turn 9): …", "- and N more: open_asks lists them"), the lines of 18.3's note, from one function
+  (`ledgr_extract.still_open_lines`); the exclusion also takes this call's items' `repeat_of` and every entry of the
+  turn file with its `repeat_of_handle`, because with the writer behind a revision of an earlier ask has no handle yet
+  and that ask would be listed beside its own revision; `[]` also when the writer's fault is set on the session's cold
+  file, or the call's event was held, not only when this server's read failed. In `resolve_asks` the lines end the
+  text.
+- 18.3: `claude_hook.listback_due`, `listback_prompt`, `last_tool_turn` (one listing of `mcp/<safe sid>/`, the
+  highest `<n>.json`), `LISTBACK_EVERY` 5, `bin/lib/asks-note-open.txt` word for word. A record with no
+  `listback_turn` and no turn file reads as 0. Departures where the contract was silent: it runs in the branch of a
+  space that was on and is on, so the prompt that finds a space on again prints the mode's wording and not the list
+  (the next due prompt does); a missing `snapshot.json` is seen before `ledgr_extract` is imported, so such a prompt
+  imports nothing; when the candidates' note was due and its read failed, the list-back does not read again; a cold
+  file that cannot be read counts as none found (nothing printed, `listback_turn` set), so a faulted session is not
+  read at every prompt. `note_read` returns the session's `items`, `threshold` and `cold` beside what it returned, for
+  the reuse.
+- 18.4: `listback_start`. The rows are those asked at the record's turn or before (the read at the record's turn plus
+  one), since compaction can come in the middle of a turn and a resume's next prompt is the next turn; `listback_turn`
+  is set to the record's turn whenever the snapshot was read, rows or none, as 18.3 sets it.
+- 18.5: as written. 860 and 798 words; `INSTRUCTIONS` 2,519 characters (its sentence: "Withdraw an ask your own work
+  has since made moot the same way, with a note saying why: you no longer need its answer. Never withdraw one because
+  it is old."); the `resolve_asks` description 674.
+- 18.6: `ledgr_config.list_back`.
+- 18.7: `test_mcp.py` 363 to 387, `test-hooks.sh` 303 to 336 (three earlier checks expect the list-back after what they
+  expected, since their snapshot holds an open declared ask of turn 1), the corpus's `listback-declare` and
+  `listback-resolve-moot` (failing on cc83b3a's server, passing here; 55 of 55 at 16).
+- Not seen live: the note in a real session, an agent withdrawing under the rule, the tokens it costs.
+
 ## 19. A turn's end checked by the agent: the hand-back, behind a setting
 
 Date: 2026-12-10 (Section 11, row 19). The owner asked what it would take to have the active agent manage the list

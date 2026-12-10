@@ -1878,6 +1878,216 @@ def checklist_section():
           and got["answers"]["A4"] == "Approved", got)
 
 
+def list_back_section():
+    """Asks.md 18: the list-back. declare_asks and resolve_asks results carry still_open (the session's open, counted
+    asks made in an earlier turn: createdTurn below the call's turn, oldest first, at most 8, each text squashed and
+    cut at 100), still_open_more and, only when still_open is not empty, still_open_rule; less what this call resolved
+    (by name), every handle in turn_declared and this turn's declarations with the asks they name, with the writer
+    applied and with it behind; [] when the session's cold file cannot be read; no such key with asks.listBack false.
+    The text: the heading, a line per row, the count of the rest, the rule, before do_next and the pointer, which stays
+    last. open_asks and the totals are unchanged."""
+    import ledgr_extract as X
+    print("== the list-back (Asks.md 18)")
+    snap_path, cfg_path = os.path.join(DATA, "snapshot.json"), os.path.join(DATA, "config.json")
+    saved, saved_cfg = rjson(snap_path), rjson(cfg_path)
+    S9 = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    now = int(time.time() * 1000)
+    RULE = ("Asks you made in earlier turns that the user has not answered. If the work since means you no longer need "
+            "one's answer, withdraw it with resolve_asks and say why in note. Leave the rest: never withdraw an ask "
+            "because it is old.")
+    LONG = ("Choose which of the three spring starters the launch email shows first,\n  the pea soup, the asparagus tart "
+            "or the radish salad, with the photo the kitchen sent")
+
+    def ask(h, text_, turn, status="open", level="needed", sid=S9, anchor_turn=None, **kw):
+        it = {"id": "rq_lb_" + h.lower() + sid[:2], "handle": h, "direction": "agent_to_human", "text": text_,
+              "status": status, "level": level, "kind": "do", "origin": "tool", "sessionId": sid, "createdTurn": turn,
+              "anchor": {"sessionId": sid, "turn": turn if anchor_turn is None else anchor_turn, "hash": "x"},
+              "createdAt": now - 3600e3, "updatedAt": now - 3600e3}
+        it.update(kw)
+        return it
+
+    base = [ask("A1", "Choose the cutover night for the spring menu", 2),
+            ask("A2", "Send the supplier's flour price list", 3, level="blocking"),
+            ask("A3", "Approve the spring menu's banner text", 4),
+            ask("A4", "Send the support address for the launch emails", 5),
+            ask("A5", "Paste the starters' photo credits", 4, status="unconfirmed", level=None, levelHint="needed",
+                origin="extract_model"),
+            ask("A6", "Rename the dessert section", 3, level="optional"),
+            ask("A7", "Decide on the summer menu's date", 3, status="deferred"),
+            ask("A8", "Pick the launch email's subject line", 3, status="answered", answer="Spring is served"),
+            ask("A9", "Confirm the price of the tasting menu", 9),
+            ask("A10", "Another session's open ask", 2, sid=OTHER),
+            ask("A11", "Give the go-ahead to merge the menu branch", 3, status="rejoin_pending"),
+            ask("A12", "Check the gluten notes on the flour page", 1, anchor_turn=8),
+            ask("A13", "Approve the old banner", 2, status="dismissed", resolvedAt=now - 3600e3)]
+    for it in base:
+        if it.get("level") is None:
+            it.pop("level")
+
+    # The library.
+    check("STILL_OPEN_MAX 8, STILL_OPEN_TEXT 100, the rule's words", (X.STILL_OPEN_MAX, X.STILL_OPEN_TEXT) == (8, 100)
+          and MCP.STILL_OPEN_RULE == RULE)
+    rows = X.still_open_rows(S9, base, "needed", 9)
+    check("still_open_rows (18.1): open and counted, made before the turn (createdTurn, not anchor.turn), oldest first; "
+          "not a candidate, a suggestion, a deferred, answered, rejoining or closed ask, this turn's or another session's",
+          [it["handle"] for it in rows] == ["A12", "A1", "A2", "A3", "A4"], [it["handle"] for it in rows])
+    check("...at threshold blocking only the blocking one is open (the others are suggestions)",
+          [it["handle"] for it in X.still_open_rows(S9, base, "blocking", 9)] == ["A2"])
+    ent, more = X.still_open_of(S9, base + [ask("A14", LONG, 2)], "needed", 9, exclude={"A3", None})
+    check("still_open_of: the rows {handle, level, asked_turn, turns_ago, text}, the excluded left out, the text squashed "
+          "and cut at 100, same-turn order by the handle's number",
+          [e["handle"] for e in ent] == ["A12", "A1", "A14", "A2", "A4"] and more == 0
+          and ent[0] == {"handle": "A12", "level": "needed", "asked_turn": 1, "turns_ago": 8,
+                         "text": "Check the gluten notes on the flour page"}
+          and ent[3]["level"] == "blocking" and ent[2]["text"] == C_squash(LONG)[:100] and len(ent[2]["text"]) == 100, ent)
+    many = [ask(f"A{20 + i}", f"Spring menu question number {i}", 2 + i % 3) for i in range(11)]
+    ent, more = X.still_open_of(S9, many, "needed", 9)
+    check("still_open_of: at most 8, oldest first, the count of the rest",
+          len(ent) == 8 and more == 3 and [e["asked_turn"] for e in ent] == [2, 2, 2, 2, 3, 3, 3, 3]
+          and [e["handle"] for e in ent][:4] == ["A20", "A23", "A26", "A29"], [ent, more])
+    check("still_open_lines: the note's and the text's lines, and the count of the rest",
+          X.still_open_lines(ent[:1], 3) == ["- A20 (needed, turn 2): Spring menu question number 0",
+                                             "- and 3 more: open_asks lists them"])
+    check("asked_turn: createdTurn, else the anchor's turn, else 0",
+          X.asked_turn({"createdTurn": 4, "anchor": {"turn": 7}}) == 4 and X.asked_turn({"anchor": {"turn": 7}}) == 7
+          and X.asked_turn({}) == 0)
+
+    # The server, the writer applied.
+    take_events()
+    wjson(cfg_path, {"extract": {"threshold": "needed"}, "asks": {"handoff": "ledgr"}})
+    wjson(snap_path, FakeWriter.judge({"v": 1, "updatedAt": now, "items": [dict(it) for it in base], "cold": {},
+                                       "asks": {S9: {"next": 14, "closed": []}}}))
+    fw = FakeWriter()
+    fw.start()
+    c = Client(wait_ms=3000)
+    c.init()
+    set_map("t99", S9, 9)
+    r = c.call("declare_asks", {"items": [
+        {"level": "needed", "kind": "decide", "text": "Choose the dessert for the spring launch dinner"},
+        {"level": "blocking", "kind": "do", "text": "Approve the spring menu's banner text", "repeat_of": "A3"}]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    so = [x.get("handle") for x in sc.get("still_open") or []]
+    check("declare_asks, the writer applied: still_open lists the session's open asks of earlier turns, oldest first; not "
+          "the ask this call made, not A3 (revised this turn), not A9 (asked this turn)",
+          sc.get("writer") == "applied" and so == ["A12", "A1", "A2", "A4"] and sc.get("still_open_more") == 0
+          and sc.get("still_open_rule") == RULE and sc.get("items", [{}, {}])[1].get("effect") == "revised", sc)
+    check("...each row {handle, level, asked_turn, turns_ago, text}",
+          (sc.get("still_open") or [{}])[0] == {"handle": "A12", "level": "needed", "asked_turn": 1, "turns_ago": 8,
+                                                 "text": "Check the gluten notes on the flour page"}, sc.get("still_open"))
+    check("...totals, notes and turn_declared as before (no list-back key in them)",
+          set(sc.get("totals") or {}) == {"counted", "blocking", "unconfirmed"} and sc.get("notes") == []
+          and all(set(x) == {"handle", "level", "state", "counted", "text"} for x in sc.get("turn_declared") or [{}]), sc)
+    lines = tx.splitlines()
+    i = lines.index("Still open from earlier turns:") if "Still open from earlier turns:" in lines else -1
+    check("...the text: the heading, a line per row, the rule, then do_next and the pointer, the pointer last",
+          i > 0 and lines[i + 1:i + 6] == ["- A12 (needed, turn 1): Check the gluten notes on the flour page",
+                                           "- A1 (needed, turn 2): Choose the cutover night for the spring menu",
+                                           "- A2 (blocking, turn 3): Send the supplier's flour price list",
+                                           "- A4 (needed, turn 5): Send the support address for the launch emails", RULE]
+          and lines[i + 6] == sc.get("do_next") and lines[-1] == sc.get("pointer") and tx == MCP.render("declare_asks", sc), tx)
+    r = c.call("resolve_asks", {"handles": ["A4"], "note": "the support address is on the launch page since"})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    check("resolve_asks, the writer applied: the ask it withdrew is not listed, nor this turn's declarations; the rule; "
+          "the text ends with the list-back",
+          sc.get("resolved") == ["A4"] and sc.get("writer") == "applied"
+          and [x["handle"] for x in sc.get("still_open") or []] == ["A12", "A1", "A2"] and sc.get("still_open_more") == 0
+          and sc.get("still_open_rule") == RULE and tx.splitlines()[-1] == RULE
+          and "- A2 (blocking, turn 3): Send the supplier's flour price list" in tx
+          and tx == MCP.render("resolve_asks", sc), [sc, tx])
+    check("...open_asks unchanged: no list-back key, notes and warnings empty",
+          not any(k.startswith("still_open") for k in (c.call("open_asks").get("structuredContent") or {})))
+    fw.stop = True
+    fw.join(2)
+    check("list-back server exits 0", c.close() == 0)
+    take_events()
+
+    # The writer behind (no writer: the events wait, the handles are pending, the snapshot still shows every ask open).
+    c = Client(wait_ms=300)
+    c.init()
+    wjson(snap_path, FakeWriter.judge({"v": 1, "updatedAt": now, "items": [dict(it) for it in base], "cold": {},
+                                       "asks": {S9: {"next": 14, "closed": []}}}))
+    set_map("t99", S9, 10)
+    r = c.call("declare_asks", {"items": [
+        {"level": "needed", "kind": "do", "text": "Approve the spring menu's banner text", "repeat_of": "A3"}]})
+    sc = r.get("structuredContent") or {}
+    check("declare_asks, the writer behind (handle pending): A3, revised by this call, is not listed; A9 of turn 9 now is",
+          sc.get("handles") == [None] and [x["handle"] for x in sc.get("still_open") or []] == ["A12", "A1", "A2", "A4", "A9"],
+          sc)
+    r = c.call("resolve_asks", {"handles": ["A4"]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    check("resolve_asks, the writer behind: A4 (resolved by this call, still open in the snapshot) is not listed, nor A3 "
+          "(revised earlier in this turn, its handle still pending)",
+          sc.get("resolved") == ["A4"] and sc.get("writer") != "applied"
+          and [x["handle"] for x in sc.get("still_open") or []] == ["A12", "A1", "A2", "A9"], [sc, tx])
+    take_events()
+
+    # The cap, and none.
+    wjson(snap_path, FakeWriter.judge({"v": 1, "updatedAt": now, "items": many + [ask("A40", LONG, 1)], "cold": {},
+                                       "asks": {S9: {"next": 41, "closed": []}}}))
+    r = c.call("resolve_asks", {"handles": ["A99"]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    check("twelve open asks: still_open the 8 oldest (the long text cut at 100), still_open_more 4, the text's count line",
+          len(sc.get("still_open") or []) == 8 and sc.get("still_open_more") == 4
+          and (sc.get("still_open") or [{}])[0] == {"handle": "A40", "level": "needed", "asked_turn": 1, "turns_ago": 9,
+                                                     "text": C_squash(LONG)[:100]}
+          and "- and 4 more: open_asks lists them" in tx, [sc, tx])
+    wjson(snap_path, FakeWriter.judge({"v": 1, "updatedAt": now, "items": [ask("A1", "Asked this turn", 10)], "cold": {},
+                                       "asks": {S9: {"next": 2, "closed": []}}}))
+    r = c.call("declare_asks", {"items": []})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    check("no open ask of an earlier turn: still_open [], still_open_more 0, no rule, no heading in the text",
+          sc.get("still_open") == [] and sc.get("still_open_more") == 0 and "still_open_rule" not in sc
+          and "Still open" not in tx, [sc, tx])
+    take_events()
+
+    # A cold file that cannot be read: the rows are incomplete, so none are listed.
+    lost = f"{X.safe_name(S9)}.{now - 9 * 86400_000}-lost01.json"
+    wjson(snap_path, {"v": 1, "updatedAt": now, "threshold": "needed", "items": [], "cold": {S9: {"file": lost, "fault": None}},
+                      "asks": {S9: {"next": 14}}})
+    for name, args in (("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Send the menu photos"}]}),
+                       ("resolve_asks", {"handles": ["A2"]})):
+        sc = c.call(name, args).get("structuredContent") or {}
+        check(f"{name}, the session's cold file cannot be read: still_open [], still_open_more 0, no rule",
+              sc.get("still_open") == [] and sc.get("still_open_more") == 0 and "still_open_rule" not in sc, sc)
+    take_events()
+
+    # The switch off: no key of any of these names.
+    wjson(cfg_path, {"extract": {"threshold": "needed"}, "asks": {"handoff": "ledgr", "listBack": False}})
+    wjson(snap_path, FakeWriter.judge({"v": 1, "updatedAt": now, "items": [dict(it) for it in base], "cold": {},
+                                       "asks": {S9: {"next": 14, "closed": []}}}))
+    out = []
+    for name, args in (("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Send the menu photos"}]}),
+                       ("resolve_asks", {"handles": ["A99"]})):
+        r = c.call(name, args)
+        out.append([name, sorted(k for k in (r.get("structuredContent") or {}) if k.startswith("still_open")),
+                    "Still open" in text(r)])
+    check("asks.listBack false: neither tool's result carries a still_open key, nor its text the list",
+          out == [["declare_asks", [], False], ["resolve_asks", [], False]], out)
+    wjson(cfg_path, {"extract": {"threshold": "needed"}, "asks": {"handoff": "ledgr", "listBack": "no"}})
+    sc = c.call("resolve_asks", {"handles": ["A99"]}).get("structuredContent") or {}
+    check("...only exactly false turns it off (a string is on)", "still_open" in sc, sc)
+    check("ledgr_config.list_back: on unless exactly false", [K_list_back(v) for v in (
+        {}, {"asks": {}}, {"asks": {"listBack": False}}, {"asks": {"listBack": 0}}, {"asks": "x"}, None)]
+          == [True, True, False, True, True, True])
+    check("list-back server (the writer behind) exits 0", c.close() == 0)
+    take_events()
+    for p_, v in ((snap_path, saved), (cfg_path, saved_cfg)):
+        if v is None:
+            if os.path.exists(p_):
+                os.unlink(p_)
+        else:
+            wjson(p_, v)
+
+
+def C_squash(s):
+    return re.sub(r"\s+", " ", s or "").strip()
+
+
+def K_list_back(cfg):
+    import ledgr_config as K
+    return K.list_back(cfg)
+
+
 def main():
     os.makedirs(os.path.join(DATA, "terminals"), exist_ok=True)
 
@@ -1912,11 +2122,13 @@ def main():
     # Claude Code cuts server instructions past 4,096 characters (2,048 before v2.1.296): Asks.md 8.3's text is
     # over 2,048, so an older Claude Code would cut its last sentences.
     check("instructions: under 4,096 characters (the cap Claude Code puts on them)", len(ins) < 4096, len(ins))
-    check("instructions (Asks.md 8.3): the pointer only from a call of this reply; a second call adds; unconfirmed items; "
-          "act on every warning",
+    check("instructions (Asks.md 8.3, 18.5): the pointer only from a call of this reply; withdraw an ask your own work "
+          "made moot, never one because it is old; a second call adds; unconfirmed items; act on every warning",
           "end the reply with the pointer line it returns (only a line a call returned in this reply), instead of a "
           "closing list" in ins
-          and "call resolve_asks with its handle before declaring anything new. A second declare_asks call adds to the "
+          and "call resolve_asks with its handle before declaring anything new. Withdraw an ask your own work has since "
+              "made moot the same way, with a note saying why: you no longer need its answer. Never withdraw one because "
+              "it is old. A second declare_asks call adds to the "
               "first: repeat_of revises an item, resolve_asks withdraws it. Items marked unconfirmed were read from your "
               "prose by ledgr's extractor and do not count: declare each real one with repeat_of set to its handle, and "
               "leave or resolve the rest. When a ledgr tool answers off: true" in ins
@@ -1985,11 +2197,13 @@ def main():
     check("repeat_of's description (Asks.md 8.3): revises, confirms or raises again",
           item["properties"]["repeat_of"]["description"] == "The handle (A7) of a recorded ask this item revises (an open "
           "one), confirms (an unconfirmed one) or raises again (a closed one).", item["properties"]["repeat_of"])
-    check("resolve_asks' and open_asks' descriptions, word for word (Asks.md 8.3)",
+    check("resolve_asks' and open_asks' descriptions, word for word (Asks.md 8.3; 18.5: a withdrawal of what your own "
+          "work made moot, with why in note)",
           tool["resolve_asks"]["description"] == (
               "Close asks the user has answered or made moot in their latest message, by handle (A4, as open_asks and "
               "declare_asks give them). Call it before declare_asks in the same reply. Never close an ask the user has "
-              "not addressed; the user can reopen one in the panel. It also withdraws an item you declared and closes an "
+              "not addressed, unless your own work since means you no longer need its answer: then withdraw it and say "
+              "why in note; the user can reopen one in the panel. It also withdraws an item you declared and closes an "
               "unconfirmed one that is not a real ask. note: one line on how it was settled, only if it helps. Each "
               "handle gets a result, never an error: resolved, already_closed (with how and the turn), not_recorded "
               "(issued once, no longer found) or unknown (never issued).")
@@ -2633,6 +2847,7 @@ def main():
     many_asks_section()
     leads_to_section()
     checklist_section()
+    list_back_section()
 
     print("== the writer not applying events (2026-11-19)")
     # The writer held a fresh claim and applied nothing for hours, and declare_asks still said the items
