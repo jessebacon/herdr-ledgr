@@ -398,24 +398,28 @@ export class Reader {
   // A paste into a prompt is still waiting for the focus (stageMessage's gate, at most PASTE.waitMs + 400).
   pastePending() { return Boolean(this.pasting) && Date.now() - this.pasting < PASTE.waitMs + 400; }
 
-  // The answer sheet of a turn: every open ask of it (those below the threshold too) with an answer. own:
-  // the id of one more ask of that turn to carry whatever its status (deferred, answered; never closed),
-  // the one whose answer box ⌘Enter was pressed in (Detail pasteSheet).
+  // The answer sheet: every answer waiting in the session, whatever its turn (2026-12-10, Detail.md 19: one paste for
+  // the list, as the asks are one list), every open ask with an answer (those below the threshold too), in the order
+  // they were asked (turn, then the message's order). own: the id of one more ask to carry whatever its status
+  // (deferred, answered; never closed), the one whose answer box ⌘Enter was pressed in (Detail pasteSheet). turn: the
+  // turn the paste was asked from (the dialog's ask's, null from the list); it picks nothing since the sheet carries
+  // every turn's answers, and stays in the call because test_no_keystrokes.py rule 7 pins pasteSheet's call to it.
   copyAnswers(s, turn, cx, own = null) {
     const st = this.viewStore();
-    const group = st.itemsOf(s.sessionId).filter((it) => isAgentAsk(it) && it.anchor?.turn === turn && (it.status === "open" || (it.id === own && !isClosed(it))))
-      .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-    this.stageAnswers(s, turn, group, cx);
+    const group = st.itemsOf(s.sessionId).filter((it) => isAgentAsk(it) && (it.status === "open" || (it.id === own && !isClosed(it))))
+      .sort((a, b) => (Number(a.anchor?.turn) || 0) - (Number(b.anchor?.turn) || 0) || (a.seq ?? 0) - (b.seq ?? 0));
+    this.stageAnswers(s, group, cx);
   }
 
   // One ask's answer as a sheet of its own: the same marker line, so the same landing.
-  copyAnswer(it, s, cx) { this.stageAnswers(s, it.anchor?.turn, [it], cx); }
+  copyAnswer(it, s, cx) { this.stageAnswers(s, [it], cx); }
 
-  // The answer sheet into the session's prompt (this.stage), and the lead-in hint (as for a confluence).
-  stageAnswers(s, turn, group, cx) {
+  // The answer sheet into the session's prompt (this.stage), and the lead-in hint (as for a confluence). Its second line
+  // names the turns of the answers it carries (confluence.js answersSheet): one marker, one sheet, however many turns.
+  stageAnswers(s, group, cx) {
     const items = group.filter((it) => this.answerOf(it));
-    const msg = answersSheet(s.sessionId, turn, items);
-    if (!msg) { this.flash = group.length === 1 ? `${H(group[0])} has no answer yet: type one or pick an option.` : `No answers typed or picked for turn ${turn}.`; cx.notify(); return; }
+    const msg = answersSheet(s.sessionId, items.map((it) => it.anchor?.turn), items);
+    if (!msg) { this.flash = group.length === 1 ? `${H(group[0])} has no answer yet: type one or pick an option.` : "No answers typed or picked in this session."; cx.notify(); return; }
     const hs = items.map((it) => it.handle), ws = items.map(H);   // hs: the lead-in's short forms
     const what = ws.length === 1 ? `Answer for ${ws[0]}` : `${ws.length} answers (${ws.join(", ")})`;
     // Over the most one message carries (confluence.js sheetOverCap, the pins message's cap): the hook

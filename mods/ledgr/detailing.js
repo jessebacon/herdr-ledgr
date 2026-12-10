@@ -100,7 +100,8 @@ export const twoColumns = (width) => Number(width) >= DETAIL.twoColumnsAt;
 export const leftWidth = (width) => Math.round(Math.max(DETAIL.minWidth, Number(width) || 0) * DETAIL.leftShare);
 
 // ── the ask's frame (2026-12-08, docs/design/Asks-UX.md 3; Detail.md 9) ─────────────────────────────────────
-// One dialog for every ask: a rail at the left listing the turn's asks, the ask's header (a tile, the request as its
+// One dialog for every ask: a rail at the left listing the asks of the list (every turn's since 2026-12-10, Detail.md
+// 19) or of a fold, the ask's header (a tile, the request as its
 // title, close), the body, and a footer of icons. What it is built from, pure, so the probe's second round
 // (BUILD-NOTES-detail.md 22.6) can change a rule here without touching the frame. This module imports nothing
 // (opener.js and attach.js load it, and their tests copy it alone), so it reads an item's fields itself, the way
@@ -454,20 +455,21 @@ export const railStartsShut = (of, kept = null) => !(Number(of) > 1) || railPref
 // a rail shut there leaves room to spare rather than a body that scrolls.
 export const opensShut = (rail) => Array.isArray(rail) && new Set(rail.filter(isAsk).map((it) => it.id ?? it)).size === 1;
 
-// A rail entry is done when nothing is left to give it this turn: closed, its answer landed (answered), or an answer
+// A rail entry is done when nothing is left to give it: closed, its answer landed (answered), or an answer
 // typed or picked that the sheet would carry (a draft that is not blank; a candidate takes none).
 export const railDone = (it) => isShut(it) || it?.status === "answered" || (it?.status !== "unconfirmed" && squashed(it?.draft) !== "");
 
 // The rail (the lead's rule, chartr P-0005): the asks of the lane the shown ask is drawn in, in the panel's order
-// (lane: listing.js laneOf's {lane, ids}, which the caller computes), questions left out; in the asks lane (ASKED OF
-// YOU) only those of the shown ask's turn: the panel's turn group. recordOf(id): the record (the store's item, or an
-// archived line). The shown ask is always on it, alone should the lane not hold it. {lane, turn, entries: [{id, done,
-// current}], at (from 1), of, prev, next (null at the ends: no wrap), done (how many), share (done of `of`, 0 to 1)}.
+// (lane: listing.js laneOf's {lane, ids}, which the caller computes), questions left out. In the asks lane (ASKED OF
+// YOU) that is the panel's one flat list, every turn's asks (2026-12-10, Detail.md 19; the shown ask's turn group
+// before), so paging walks every listed ask; a fold's lane is that fold's asks, whatever their turn. recordOf(id): the
+// record (the store's item, or an archived line). The shown ask is always on it, alone should the lane not hold it.
+// {lane, turn (the shown ask's), entries: [{id, done, current}], at (from 1), of, prev, next (null at the ends: no
+// wrap), done (how many), share (done of `of`, 0 to 1)}.
 export function railOf(lane, recordOf, current) {
   const get = typeof recordOf === "function" ? recordOf : () => null;
   const cur = get(current);
   let ids = (Array.isArray(lane?.ids) ? lane.ids : []).filter((id) => isAsk(get(id)));
-  if (lane?.lane === "asks") ids = ids.filter((id) => get(id)?.anchor?.turn === cur?.anchor?.turn);
   if (!ids.includes(current)) ids = cur ? [current] : [];
   const entries = ids.map((id) => ({ id, done: railDone(get(id)), current: id === current }));
   const i = ids.indexOf(current), done = entries.filter((e) => e.done).length;
@@ -475,11 +477,11 @@ export function railOf(lane, recordOf, current) {
     prev: i > 0 ? ids[i - 1] : null, next: i >= 0 && i < ids.length - 1 ? ids[i + 1] : null, done, share: ids.length ? done / ids.length : 0 };
 }
 
-// How many answers the turn's sheet carries (the rail's primary button: Reader copyAnswers' rule, with the shown ask
-// as its own): the agent asks of `items` (one session's) at `turn` that are open, or are `own` and not closed, with an
-// answer typed or picked.
-export function sheetCount(items, turn, own = null) {
-  return (Array.isArray(items) ? items : []).filter((it) => isAsk(it) && it.anchor?.turn === turn
+// How many answers the sheet carries (the rail's primary button: Reader copyAnswers' rule, with the shown ask as its
+// own): the agent asks of `items` (one session's), whatever their turn (2026-12-10, Detail.md 19: what the list's paste
+// block pastes), that are open, or are `own` and not closed, with an answer typed or picked.
+export function sheetCount(items, own = null) {
+  return (Array.isArray(items) ? items : []).filter((it) => isAsk(it)
     && (it.status === "open" || (it.id === own && !isShut(it))) && squashed(it.draft) !== "").length;
 }
 

@@ -365,11 +365,11 @@ print(json.dumps({sid: X.session_items(sid, now_ms=d["now"]) for sid in d["sids"
   A.ok(openIds.length > 0 && countedIds.length > 0 && countedIds.every((id) => placed(id) === "asks"), `each counted open ask in ASKED OF YOU, however old (${countedIds.length} of ${openIds.length})`);
   A.ok(oldIds.every((id) => L.placeOf(pn.live.item(id), { threshold: pn.live.threshold, now: 0 }) !== "older" && !pn.live.counts(pn.live.item(id))),
     `the fold holds only its old suggestions (${oldIds.length}), none counted`);
-  // Drawn in ASKED OF YOU under its turn: the turn's group is drawn (a group folds unless it is the newest or holds a
-  // blocker: store.js groupOpen), and an open group's counted rows are drawn.
-  const turnOf = (id) => pn.live.item(id).anchor?.turn;
-  const drawnInLane = () => countedIds.every((id) => UI().ids.has(`grp-${turnOf(id)}`)) && countedIds.some((id) => UI().ids.has(`row-${id}`));
-  A.ok(drawnInLane(), "each counted ask drawn in ASKED OF YOU under its turn's group, the open groups' rows drawn");
+  // Drawn in ASKED OF YOU: since 2026-12-10 (docs/design/Detail.md 19) one flat list, so every counted ask is drawn as
+  // its row, whatever its turn (until then the turn's group head was, and a group folded unless it was the newest or
+  // held a blocker).
+  const drawnInLane = () => countedIds.every((id) => UI().ids.has(`row-${id}`));
+  A.ok(drawnInLane(), "each counted ask drawn in ASKED OF YOU as its row, none folded by its turn");
   A.equal(storeOf().isCold(S), true, "showing it brought nothing back (store.json: still cold)");
   // The act: the panel's Done on its first open ask (Reader act: one spool event naming the cold session).
   const target = pn.live.itemsOf(S).find((it) => it.status === "open" && it.direction === "agent_to_human");
@@ -399,9 +399,8 @@ print(json.dumps({sid: X.session_items(sid, now_ms=d["now"]) for sid in d["sids"
   A.equal(pn.coldOf(S), null, "the panel: warm"); A.equal(pn.live.isMerged(S), false);
   A.deepEqual(pn.live.itemsOf(S).map((it) => [it.id, it.handle]), wasRows.map(([id, h]) => [id, h]), "the panel's items: the same ids and handles, in order");
   draw(pn, cx);
-  A.ok(countedIds.filter((id) => id !== target.id).every((id) => UI().ids.has(`grp-${turnOf(id)}`))
-    && countedIds.some((id) => id !== target.id && UI().ids.has(`row-${id}`)),
-    "the same rows (the one closed aside): its counted rows in their lanes after the thaw");
+  A.ok(countedIds.filter((id) => id !== target.id).every((id) => UI().ids.has(`row-${id}`)),
+    "the same rows (the one closed aside): every counted row in its lane after the thaw, none folded by its turn");
   A.ok(oldIds.filter((id) => id !== target.id).every((id) => placed(id) === "older"), "...and the fold holds its old suggestions");
   A.ok(!UI().ids.has("lg-older-pill"), "no older pill");
   pn.menu = true; draw(pn, cx);

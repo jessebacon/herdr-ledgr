@@ -17,16 +17,17 @@
 // Keys: Esc closes (Herdr's, and the root's on_key_down); Tab and Shift-Tab (mod:ledgr ledgr.tab /
 // ledgr.backtab) move between the dialog's own fields only while it holds the keyboard. ⌘Enter
 // (ledgr.btw, the capture box's /btw) means here, while the dialog holds the keyboard on an ask: paste
-// the answers of its turn (pasteSheet; 2026-11-11, since the answer box is a Textarea whose Enter is a new
-// line). ⌘↓ / ⌘↑ (ledgr.detail-next, ledgr.detail-prev, also only while it holds the keyboard) and the
+// every answer waiting, whatever its turn (pasteSheet; 2026-11-11, since the answer box is a Textarea whose Enter is
+// a new line; its turn's answers until 2026-12-10, Detail.md 19). ⌘↓ / ⌘↑ (ledgr.detail-next, ledgr.detail-prev, also only while it holds the keyboard) and the
 // header's next → / ← prev show the next or previous record of its lane in the panel's order, in place
 // (step; "3 of 19" beside them), the keyboard left on the dialog itself. ⌘S
 // (ledgr.pin) is the capture box's and is ignored here.
 // The ask's frame (2026-12-08, docs/design/Asks-UX.md 3, Detail.md 9): every ask (live, a candidate, lapsed,
-// archived) is drawn in one frame (askFrame): a rail at the left listing the asks of its turn's group (railModel:
-// detailing.js railOf over listing.js laneOf; a fold's asks for one outside the asks lane), the only pager (a click
+// archived) is drawn in one frame (askFrame): a rail at the left listing the asks of the panel's list, every turn's
+// (railModel: detailing.js railOf over listing.js laneOf, the one flat list since 2026-12-10, Detail.md 19; a fold's
+// asks for one outside the list), the only pager (a click
 // on an entry, railTo; ⌘↓ / ⌘↑ and the footer's chevrons, step), with a bar of the share answered and one primary
-// button (primaryOf: Paste N, the turn's answers as ⌘Enter; Promote on a candidate; Reopen on a closed or archived
+// button (primaryOf: Paste N, every answer waiting, as ⌘Enter; Promote on a candidate; Reopen on a closed or archived
 // one); the ask's header (askHead: a tile whose colour is the level and glyph the kind, the text as the title cut at
 // two lines, close); the body (askParts, below); the footer (askFoot: Done, Defer, Not needed, Ask about this and
 // More as icons, previous and next). Since 2026-12-09 (Detail.md 18) the rail can be shut by the toggle before the
@@ -271,7 +272,7 @@ export class Detail extends Reader {
     // A source taken in lately: path -> {at, route: "drop" | "text", path (its copy, once done), raw (the text
     // route's line, when it arrived while the drop was still copying)} (SAME_SOURCE_MS).
     this.recentSrc = new Map();
-    this.sheetAt = 0;              // the last ⌘Enter paste of a turn's answers (one per keypress: pasteSheet)
+    this.sheetAt = 0;              // the last ⌘Enter paste of the answers waiting (one per keypress: pasteSheet)
     this.typed = null;             // the answer box's latest change: {id, before, at} (unbreak)
     this.note = null;              // the pin note editor: {pinId, input}
     this.confirm = null;           // the Branch confirmation: {itemId, placement, isolate}
@@ -437,7 +438,7 @@ export class Detail extends Reader {
   // fieldRows: from one row beside a choice or a checklist, from three for a free ask, where it is the whole answer,
   // to eight). Each change is the draft (Reader typeDraft: posted 800 ms after the last one; flushPending on
   // close, sendDraft on a move), cut at LIMITS.answer with a word on the status line (the store keeps no
-  // more). Enter is a new line; ⌘Enter pastes the turn's answers: the mod:ledgr `btw` command (command),
+  // more). Enter is a new line; ⌘Enter pastes the answers waiting: the mod:ledgr `btw` command (command),
   // or the textarea's own submit when it carries ⌘ (secondary). pasteSheet takes the first of the two, so
   // one keypress is one paste. `typed` keeps the draft before the latest change and when it came, for
   // unbreak (a line break ⌘Enter itself may have put in).
@@ -493,7 +494,7 @@ export class Detail extends Reader {
   // field is set to that at once (through withCaret), and what is shown is what is stored; the mod cannot keep the
   // textarea from putting the break in (Detail.md 16.3). ⌘Enter's own break, should the textarea put one in: arriving
   // after the paste it goes back as it arrives, and arriving before it unbreakRow takes it back before the sheet is made
-  // (the answer field's rule, STRAY_MS). ⌘ with Enter in a row pastes the turn's answers, as the answer field's own
+  // (the answer field's rule, STRAY_MS). ⌘ with Enter in a row pastes the answers waiting, as the answer field's own
   // submit does; a plain Enter's submit, if one comes, does nothing. A row whose field takes the keyboard, or grows while
   // it has it, is brought into view in the body (2026-12-09, Detail.md 17: track's reveal; body-checklist.js tells
   // fieldGrew the row's size).
@@ -615,16 +616,16 @@ export class Detail extends Reader {
     return true;
   }
 
-  // ⌘Enter on an ask: the answer sheet of its turn (Reader copyAnswers: every open ask of that turn with
-  // an answer typed or picked, those below the threshold too, and this ask whatever its status, deferred
-  // or answered, when it has one: its box is what ⌘Enter was pressed in), staged like the sheet line's
-  // Paste N answers. The two signals one ⌘Enter may send (the command and the textarea's submit) make
+  // ⌘Enter on an ask: the answer sheet (Reader copyAnswers: every answer waiting, whatever its turn since 2026-12-10,
+  // Detail.md 19: every open ask with an answer typed or picked, those below the threshold too, and this ask whatever
+  // its status, deferred or answered, when it has one: its box is what ⌘Enter was pressed in), staged as the list's
+  // Paste N. The two signals one ⌘Enter may send (the command and the textarea's submit) make
   // one paste: a second within 500 ms is dropped. true when it staged.
   pasteSheet(id, cx) {
     const now = Date.now();
     if (now - this.sheetAt < 500) return false;
     const st = this.viewStore(), it = st.item(id), s = it ? st.d.sessions[it.anchor?.sessionId] ?? null : null;
-    if (!it || !s || !isAgentAsk(it) || !answerable(it)) { this.flash = isUnconfirmed(it) ? unconfirmedNoAnswerWords(it) : "⌘Enter pastes the answers of an open ask's turn: there is none here."; cx.notify(); return false; }
+    if (!it || !s || !isAgentAsk(it) || !answerable(it)) { this.flash = isUnconfirmed(it) ? unconfirmedNoAnswerWords(it) : "⌘Enter pastes the answers waiting from an open ask: there is none here."; cx.notify(); return false; }
     this.sheetAt = now;
     this.unbreak(id, cx);
     this.unbreakRow(id, cx);
@@ -1117,12 +1118,12 @@ export class Detail extends Reader {
       else if (c === "detail:done" || c.startsWith("detail:pick:") || c.startsWith("detail:answer:")) this.flash = ARCHIVED_READONLY;
       return;
     }
-    // ⌘Enter: the capture box's /btw, here the turn's answers, only while the dialog holds the keyboard
-    // (a capture box opened on top of it has it then, and its ⌘Enter is its own).
+    // ⌘Enter: the capture box's /btw, here every answer waiting (2026-12-10, Detail.md 19; the turn's before), only
+    // while the dialog holds the keyboard (a capture box opened on top of it has it then, and its ⌘Enter is its own).
     if (c === "btw") {
       if (!this.holdsKeys(st, r)) return;
       if (r.kind === "ask") this.pasteSheet(r.x.id, cx);
-      else this.flash = "⌘Enter pastes the answers of an ask's turn; this is not an ask.";
+      else this.flash = "⌘Enter pastes the answers waiting from an ask; this is not an ask.";
       return;
     }
     const x = r.x;
@@ -1282,7 +1283,7 @@ export class Detail extends Reader {
   }
 
   // An ask's rail (detailing.js railOf): the asks of the lane it is drawn in, in the panel's order (listing.js
-  // laneOf), only its turn's in ASKED OF YOU; an archived record's from the Closed fold's archived rows as read
+  // laneOf), in ASKED OF YOU the one flat list, every turn's (Detail.md 19); an archived record's from the Closed fold's archived rows as read
   // (the store's ids left out, as the panel lists them). Its `get` finds a record by id (the store, then the
   // archive as read). null for anything but an ask.
   railModel(st, r) {
@@ -2128,7 +2129,7 @@ export class Detail extends Reader {
 
   // ── the ask's frame (2026-12-08, docs/design/Asks-UX.md 3; Detail.md 9) ──────────────────────────────
   // Every ask (live, a candidate, lapsed, archived) in one frame: the rail at the left (askRail: the bar, an entry per
-  // ask of its turn, the primary button), then the ask: its header (askHead: the tile, the request as the title, at
+  // ask of the list or of its fold, the primary button), then the ask: its header (askHead: the tile, the request as the title, at
   // most two lines, close), the body (`dt-left`: askParts, Detail.md 10, one column opening at its top), and the
   // footer (askFoot: the status line, then Done, Defer, Not needed, Ask about this and More as icons, previous and
   // next at the right). The surface carries no word of its own but the primary button's: every icon's word is its
@@ -2181,19 +2182,21 @@ export class Detail extends Reader {
   }
 
   // The rail as drawn (railModel, then each entry's words): its first line, and its tooltip and name, the ask whole
-  // with its handle, level and state (words.js railEntryWords); the rail's name and the bar's words by what the rail
-  // holds, the turn's asks or a fold's (railNameWords, railBarWords: the frame's review fix 8).
+  // with its handle, its turn (2026-12-10, Detail.md 19: the rail lists every turn's asks), level and state (words.js
+  // railEntryWords); the rail's name and the bar's words by what the rail holds, the list's asks or a fold's
+  // (railNameWords, railBarWords: the frame's review fix 8).
   railView(st, r) {
     const m = this.railModel(st, r), ctx = rowCtx(this, st, this.target.session);
     return { ...m, name: railNameWords(m.lane), barTip: railBarWords(m.done, m.of, m.lane), entries: m.entries.map((e) => {
       const it = m.get(e.id);
       return { ...e, text: firstLine(it?.text) || H(it),
-        tip: railEntryWords(squash(it?.text) || H(it), { handle: it?.handle, level: shownLevel(it), state: stateOf("ask", it, ctx).word, current: e.current }) };
+        tip: railEntryWords(squash(it?.text) || H(it), { handle: it?.handle, turn: it?.anchor?.turn ?? null, level: shownLevel(it), state: stateOf("ask", it, ctx).word, current: e.current }) };
     }) };
   }
 
   // The rail's one primary button: Reopen on an archived record (the restore, as before), Promote on a candidate,
-  // Reopen on a closed ask (a lapsed one too), else the turn's answers pasted (pasteSheet: what ⌘Enter does), "Paste
+  // Reopen on a closed ask (a lapsed one too), else every answer waiting pasted (pasteSheet: what ⌘Enter does and what
+  // the list's paste block pastes, whatever its turn since 2026-12-10, Detail.md 19), "Paste
   // N" with N the answers the sheet carries (detailing.js sheetCount; "Copy N" with ui.pasteIntoPrompt off), a keycap
   // beside the words, at 0 drawn off. null when the ask's session is not known (nothing to paste into).
   primaryOf(st, r) {
@@ -2207,7 +2210,7 @@ export class Detail extends Reader {
     if (isClosed(it)) return { id: `dt-reopen-${id}`, label: "Reopen", onClick: (_e, cx) => this.act(id, "reopen", null, cx) };
     const s = st.d.sessions[it.anchor?.sessionId] ?? null;
     if (!s) return null;
-    const n = sheetCount(st.itemsOf(s.sessionId), it.anchor?.turn, id), paste = this.pasteOn(), L = stageLabels(paste);
+    const n = sheetCount(st.itemsOf(s.sessionId), id), paste = this.pasteOn(), L = stageLabels(paste);
     return { id: `dt-sheet-${id}`, label: primaryPasteWords(n, paste), icon: "paste", keycap: PRIMARY_KEYCAP, name: L.sheet(n), disabled: n === 0,
       tip: n ? `${L.sheet(n, s.terminal)} (${FRAME_KEYS.paste})` : NOTHING_TO_PASTE, onClick: (_e, cx) => this.pasteSheet(id, cx) };
   }
@@ -2219,7 +2222,7 @@ export class Detail extends Reader {
   // whole: noteTitle), and close. Under the title, what the body draws there (BODY_HEADS: a checklist's segments,
   // 2026-12-08, Detail.md 14): the title and it in one column, 8 px apart; any other ask's header is as before. First,
   // before the tile, the rail's toggle (2026-12-09, Detail.md 18; toggleRail): a bare icon like close, its name and
-  // tooltip what a click does (words.js railToggleWords: "Show this turn's asks", "Hide this turn's asks", a fold's by
+  // tooltip what a click does (words.js railToggleWords: "Show asks of you", "Hide asks of you", a fold's by
   // its name). rail: railView's; shut: whether the rail is shut now (railIsShut).
   askHead(t, st, r, rail = null, shut = false) {
     const it = r.x, id = it.id, L = t.ts(24), level = shownLevel(it);

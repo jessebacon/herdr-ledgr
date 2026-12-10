@@ -29,7 +29,7 @@ if (!dir) { console.error("usage: test_store.mjs <module folder>"); process.exit
     .filter((k) => have && !new RegExp(`export (const|function|async function) ${k}\\b`).test(have)).map((k) => `export const ${k} = () => null;`);
   if (add.length) fsm.appendFileSync(stub, `\n${add.join("\n")}\n`);
 }
-const { Store, passageHash, norm, levelOf, isSuggestion, isBlocking, groupOpen, thresholdOf, LEVELS, pinHaystack } = await import(`${dir}/store.js`);
+const { Store, passageHash, norm, levelOf, isSuggestion, isBlocking, thresholdOf, LEVELS, pinHaystack } = await import(`${dir}/store.js`);
 const B = await import(`${dir}/branch.js`);
 const CF = await import(`${dir}/confluence.js`);
 const CFG = await import(`${dir}/config.js`);
@@ -410,6 +410,13 @@ st.act(a1.id, "draft", "a, as you recommended."); st.act(a2.id, "draft", "  afte
 const sheet = CF.answersSheet(TR, 2, [a1, a2, a3]);
 A.equal(sheet, `ledgr answers ${TR}\nAnswers to your asks from turn 2:\nA1: a, as you recommended.\nA2: after the reboot`);
 A.equal(CF.answersSheet(TR, 2, [{ ...a3, draft: "" }]), "", "no typed answers: no sheet");
+// Answers of several turns in one sheet (2026-12-10, docs/design/Detail.md 19: the list's paste carries every answer
+// waiting): one marker, the line naming each turn once, in order; the A<n>: lines as given (the parser reads only them).
+A.equal(CF.answersSheet(TR, [5, 2, 5], [a1, a2]), `ledgr answers ${TR}\nAnswers to your asks from turns 2 and 5:\nA1: a, as you recommended.\nA2: after the reboot`, "two turns: named once each, in order");
+A.equal(CF.answersSheet(TR, [17, 9, 12], [a1]).split("\n")[1], "Answers to your asks from turns 9, 12 and 17:", "three turns");
+A.equal(CF.answersSheet(TR, [2], [a1]).split("\n")[1], "Answers to your asks from turn 2:", "a list of one: as a turn given alone");
+A.equal(CF.answersSheet(TR, [], [a1]).split("\n")[1], "Answers to your asks:", "no turn known: none named");
+A.equal(CF.answersSheet(TR, [null, undefined, "x"], [a1]).split("\n")[1], "Answers to your asks:", "...nothing that is a turn");
 fsm.writeFileSync(`${dir}/msg-answers.txt`, sheet);
 // Copy answer: one ask's sheet alone, under the lead-in the panel suggests
 const one = CF.answersSheet(TR, 2, [a2]);
@@ -436,7 +443,7 @@ const longSheet = CF.answersSheet(TR, 2, Array.from({ length: 6 }, (_, i) => ({ 
 A.ok(longSheet.length > 23000 && longSheet.length <= 24000, `the long sheet is just under the cap (${longSheet.length})`);
 A.equal(CF.sheetOverCap(longSheet.length), null, "under the cap: staged");
 A.equal(CF.sheetOverCap(24000), null, "at the cap: staged");
-A.equal(CF.sheetOverCap(25310), "the turn's answers are 25,310 characters, over the 24,000 one message carries: paste fewer at once", "over: the pins' wording");
+A.equal(CF.sheetOverCap(25310), "the answers are 25,310 characters, over the 24,000 one message carries: paste fewer at once", "over: the pins' wording (no turn: the sheet carries every answer waiting since 2026-12-10)");
 fsm.writeFileSync(`${dir}/msg-answers-long.txt`, longSheet);
 st.apply(tev("prompt", { turn: 5, prompt_id: "tp5", local: false, prompt_head: sheet, refs: [] }));
 A.equal(a1.status, "open", "the sheet has no [A1] refs: the prompt alone does not answer");
@@ -726,14 +733,12 @@ st.apply(gev("pending", { turn: 2 }));
 st.apply(gev("stop", { turn: 2, prompt_id: "gp2", text_path: null, text_head: "", passage_hash: "g2" }));
 st.apply(gev("asks", { turn: 2, source: "model", asks: [] }));
 gc = st.chips()[GT]; A.equal(gc.st, "blocking"); A.equal(gc.w, undefined, "idle: no w");
-// 2. the fold rule (panel.js groupOpen): newest open; a group holding an open blocking ask open too; the person's click wins
-A.equal(groupOpen({ newest: true }), true, "the newest group is open"); A.equal(groupOpen({}), false, "an older group folds");
-A.equal(groupOpen({ blocking: 1 }), true, "an older group with an open blocker stays open");
-A.equal(groupOpen({ blocking: 1, folded: true }), false, "the person's fold wins over a blocker");
-A.equal(groupOpen({ newest: true, folded: true }), false, "...and over the newest rule");
-A.equal(groupOpen({ unfolded: true }), true, "the person's unfold wins");
+// 2. the fold rule (panel.js groupOpen) went with the turn groups on 2026-12-10 (docs/design/Detail.md 19): ASKED OF YOU
+// is one flat list, nothing folds by turn, and an open blocking ask of an older turn is a card at the top of it
+// (listing.js askList; tests/test_list.mjs holds the order). The store keeps no fold rule.
+A.equal("groupOpen" in (await import(`${dir}/store.js`)), false, "store.js: groupOpen is gone");
 const blockersAt = (turn) => st.itemsOf(G).filter((it) => it.anchor?.turn === turn && it.status === "open" && isBlocking(it) && !isSuggestion(it, st.threshold)).length;
-A.equal(groupOpen({ newest: false, blocking: blockersAt(1) }), true, "turn 1 (not the newest group) holds the blocker: open");
+A.equal(blockersAt(1), 1, "turn 1 (not the newest) holds an open blocking ask: on the one list, a card");
 // 3. the agent's resolve_asks: act events with actor "agent" and a handle, one per handle
 A.equal(WORDS.resolvedByWords("agent"), "closed by the agent"); A.equal(WORDS.resolvedByWords("answer"), "answered by you");
 A.equal(WORDS.resolvedByWords("branch"), "resolved by its branch"); A.equal(WORDS.resolvedByWords(undefined), null, "the person's Done: no words");

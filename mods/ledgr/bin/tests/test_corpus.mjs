@@ -57,9 +57,11 @@
 //     open_asks  {counted, unconfirmed, closed}: handles. A row of `open` counts by its `counted`, else when its
 //                status is open and suggestion is false; closed is the handles of `closed` and of `dismissed`; an
 //                array the result lacks reads as empty
-//     panel      a lane name ("asks", "unconfirmed", "older", "closed", …): the handles of the session's items
-//                that listing.js laneOf puts there; count and blocking: the asks lane's items that store.counts,
-//                and the blocking ones among them (as panel.js draws the lane head and the turn groups)
+//     panel      a lane name ("asks", "below", "unconfirmed", "older", "closed", …): the handles of the session's items
+//                that listing.js laneOf puts there ("below" since 2026-12-10, docs/design/Detail.md 19: the asks
+//                below the threshold that placeOf keeps in ASKED OF YOU, drawn in one fold of their own, not on the
+//                list); count and blocking: the asks lane's items that store.counts, and the blocking ones among them
+//                (as panel.js draws the lane head and its cards)
 //     chip       store.chips(now) for the session's terminal (a, b, q; none: zero)
 //   From at 7 every case also asserts that the panel's counted handles, the chip and open_asks agree.
 import * as fs from "node:fs";

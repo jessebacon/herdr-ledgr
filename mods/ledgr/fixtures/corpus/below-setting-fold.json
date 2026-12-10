@@ -100,7 +100,9 @@
   },
   "panel": {
    "asks": [
-    "A3",
+    "A3"
+   ],
+   "below": [
     "A4"
    ],
    "unconfirmed": [],
