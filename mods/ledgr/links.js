@@ -21,17 +21,31 @@
 // - preceded by the start, a space or one of ( [ { " ' “ ‘ < > * = , ; |; trailing . , ; : ! ? _ - are not
 //   part of it, and as many leading _ as trailing ones (_src/it.js_ is emphasis; __init__.py keeps its own);
 //   no spaces inside (a path with spaces is not linked whole; src/a.js->src/b.js is two).
-// Skipped: fenced code, an indented code paragraph, existing links ([a](b), [a][b], <…> autolinks, HTML tags)
-// and URLs (scheme:// or www.). A code span that is exactly a path is linked with the code span as the label
-// (`src/app.js:12`); a code span holding more (a command) is left alone.
+// Skipped: fenced code (since 2026-12-10 a fence inside a block quote or indented under a list item too:
+// proseRanges), an indented code paragraph, existing links ([a](b), [a][b], <…> autolinks, HTML tags) and URLs
+// (scheme:// or www.). A code span that is exactly a path is linked with the code span as the label
+// (`src/app.js:12`); a code span holding more (a command) is a copy link since 2026-12-10 (below).
 // Cost: linear in the text (protectedSpans pairs brackets and backticks in one pass each), and linkify keeps
 // its last LINKIFY_CACHE results by text, since the dialog draws the same message on every render.
+//
+// Code that copies with a click (2026-12-10, Detail.md 20; the owner: "in the 'details' pane it often asks me to
+// 'run code' for something and since there isn't a right-click, we should add a 'copy' button to any code
+// snippet"). A code span that is not a path becomes a link under the same private host, COPY_BASE + the code
+// percent-encoded (copyLinkFor), its label the code span unchanged, so the text reads character for character as
+// before; parseLink gives it back as {kind: "copy", code}. Not linked: a code span inside a link, one holding a
+// line break (a fence's backticks paired across lines inside a container read as one), one that is blank or only
+// dots (a URL path of "." or ".." would be normalised away). A fenced block is not a link: splitFences cuts a
+// markdown text at its top-level fenced blocks so the dialog draws each block with a copy button (views.js
+// readable), whose click hands the dialog's handler copyLinkFor(the block's content). codeToCopy is what goes to
+// the clipboard: no final line break, and one leading "$ " dropped from a single line.
 
 // The private URL form: an https URL on the reserved .invalid domain, so a TextView draws it as a link and,
 // should the dialog's handler ever not take the click, it leads nowhere. Never fetched: on_link_click
 // consumes the click (detail.js openLink).
 export const LINK_HOST = "ledgr.invalid";
 export const LINK_BASE = `https://${LINK_HOST}/path/`;
+// A code span's or a fenced block's copy link (2026-12-10): https://ledgr.invalid/copy/<the code, percent-encoded>.
+export const COPY_BASE = `https://${LINK_HOST}/copy/`;
 
 // links.editor: "open" (the system's default app, the default), "zed", "code", or a command of your own with
 // {path}, {line} and {col} (a string split at spaces, quotes kept together, or an argv array).
@@ -128,6 +142,12 @@ function pathLike(p, code) {
 // Text normalized as the markdown is (\r\n and \r as \n): findPaths' offsets index this.
 const norm = (text) => String(text ?? "").replace(/\r\n?/g, "\n");
 
+// A line that opens or closes a fenced block wherever it stands: after any indentation and any block-quote markers
+// (2026-12-10: a fence inside a list item or a quote is a fenced block too, and a code span linked inside one would
+// show its link's markdown in the drawn code). Wider than markdown's top-level rule on purpose: what it reads as code
+// is only skipped, so reading too much costs a link, never the text.
+const FENCE_ANY = /^(?:[ \t]*>)*[ \t]*(`{3,}|~{3,})(.*)$/;
+
 // [start, end) of each paragraph that is prose: outside fenced code, between blank lines.
 function proseRanges(s) {
   const out = [];
@@ -136,8 +156,9 @@ function proseRanges(s) {
   for (const l of s.split("\n")) {
     const from = at;
     at += l.length + 1;
-    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l);
-    if (f) {
+    const f = FENCE_ANY.exec(l);
+    // A backtick line whose rest holds a backtick opens no fence (``` `a` ``` is inline code: splitFences' rule).
+    if (f && !(!fence && f[1][0] === "`" && f[2].includes("`"))) {
       close();
       if (!fence) fence = { ch: f[1][0], n: f[1].length };
       else if (f[1][0] === fence.ch && f[1].length >= fence.n && !f[2].trim()) fence = null;
@@ -235,6 +256,22 @@ function merged(spans) {
 // Every path in a text: [{start, end, raw, path, line, col, code}] in order, offsets into the text with its
 // line breaks normalized (\r\n as \n). code: the hit is a whole code span (raw keeps its backticks).
 export function findPaths(text) {
+  return scan(text, false);
+}
+
+// Every code span a click copies (2026-12-10): [{start, end, raw, copy}] in order, offsets as findPaths' (raw the
+// span with its backticks, copy its content as markdown shows it: one space each side dropped when both are there).
+// Not a path (findPaths links that one), not inside a link, no line break in it, not blank, not only dots.
+export function findCode(text) {
+  return scan(text, true).filter((h) => h.copy !== undefined);
+}
+
+// A code span's content as markdown shows it (CommonMark: one leading and one trailing space dropped when both are
+// there and it is not all spaces).
+const spanInner = (code) => (code.length > 2 && code.startsWith(" ") && code.endsWith(" ") && code.trim() ? code.slice(1, -1) : code);
+
+// findPaths' and findCode's one walk: the paths, and with copies the code spans that copy too.
+function scan(text, copies) {
   const s = norm(text), hits = [];
   for (const [a, b] of proseRanges(s)) {
     const para = s.slice(a, b);
@@ -247,10 +284,10 @@ export function findPaths(text) {
       if (sp.code === undefined) continue;
       while (li < links.length && links[li][1] <= sp.start) li++;
       if (li < links.length && sp.start >= links[li][0] && sp.end <= links[li][1]) continue;
-      const inner = sp.code.length > 2 && sp.code.startsWith(" ") && sp.code.endsWith(" ") && sp.code.trim() ? sp.code.slice(1, -1) : sp.code;
-      if (!TOKEN_WHOLE.test(inner)) continue;
-      const c = classify(inner, true);
+      const inner = spanInner(sp.code);
+      const c = TOKEN_WHOLE.test(inner) ? classify(inner, true) : null;
       if (c) hits.push({ start: a + sp.start, end: a + sp.end, raw: para.slice(sp.start, sp.end), ...c, code: true });
+      else if (copies && !/[\r\n]/.test(sp.code) && /[^.\s]/.test(inner)) hits.push({ start: a + sp.start, end: a + sp.end, raw: para.slice(sp.start, sp.end), copy: inner });
     }
     // Every protected range, merged; tokens come in order, so a cursor finds the one a token may overlap.
     const ranges = merged(spans);
@@ -275,14 +312,77 @@ export function findPaths(text) {
 }
 
 // ── the private URL ────────────────────────────────────────────────────────
-// encodeURIComponent leaves ( ) ' ! * as they are; a markdown link destination needs ( and ) escaped.
-const enc = (s) => encodeURIComponent(s).replace(/[()'!*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+// encodeURIComponent leaves ( ) ' ! * as they are; a markdown link destination needs ( and ) escaped. It throws on a
+// lone surrogate (a code span may hold one): that one is encoded as U+FFFD (wellFormed).
+const enc = (s) => {
+  let e;
+  try { e = encodeURIComponent(s); } catch { e = encodeURIComponent(wellFormed(s)); }
+  return e.replace(/[()'!*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+};
 const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+// s with every lone surrogate made U+FFFD.
+function wellFormed(s) {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      const d = s.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) { out += s[i] + s[i + 1]; i++; } else out += "�";
+    } else out += c >= 0xdc00 && c <= 0xdfff ? "�" : s[i];
+  }
+  return out;
+}
 
 // A path's link: https://ledgr.invalid/path/<the path, percent-encoded>[?line=N[&col=M]].
 export function linkFor({ path, line = null, col = null }) {
   const L = posInt(line), C = L ? posInt(col) : null;
   return `${LINK_BASE}${enc(String(path ?? ""))}${L ? `?line=${L}${C ? `&col=${C}` : ""}` : ""}`;
+}
+
+// Code's copy link (2026-12-10): https://ledgr.invalid/copy/<the code, percent-encoded> (every character but
+// A-Z a-z 0-9 - _ . ~ as %XX, UTF-8; a line break too). parseLink gives the code back exactly.
+export const copyLinkFor = (code) => `${COPY_BASE}${enc(String(code ?? ""))}`;
+
+// What a copy puts on the clipboard (2026-12-10): the code with its line breaks as \n, without the line break after
+// its last line (nor any blank line before it: a pasted command must not run by itself), and from a single line one
+// leading shell prompt "$ " dropped. Nothing else is changed.
+export function codeToCopy(code) {
+  const s = String(code ?? "").replace(/\r\n?/g, "\n").replace(/(?:\n[ \t]*)+$/, "");
+  return !s.includes("\n") && s.startsWith("$ ") ? s.slice(2) : s;
+}
+
+// ── fenced blocks (2026-12-10, Detail.md 20) ───────────────────────────────
+// A markdown text cut at its top-level fenced blocks, so the dialog can draw each block with a copy button (views.js
+// readable): [{kind: "text", md}, {kind: "code", md, code}] in order. A block's md is its lines as written, from its
+// opening fence to its closing one (to the text's end when it is not closed, as markdown reads it); its code the
+// lines between, the opening fence's indentation (at most three spaces) taken off each, joined by \n (the fence lines'
+// own breaks are not in it; codeToCopy takes off any blank line that trails, as an unclosed block's last can be). A
+// text part is the lines between blocks as written; one of blank lines only is left out.
+// Top-level, as markdown (CommonMark) reads a fence: an opening line of three or more backticks or tildes indented at
+// most three spaces (so not one inside a quote, nor one indented four or more under a list item: those stay in their
+// text part and get no button), a backtick fence's info string holding no backtick (``` `a` ``` is inline code);
+// a closing line of the same character, at least as long, indented at most three spaces, with only blanks after it.
+const OPEN_FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
+const CLOSE_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+export function splitFences(md) {
+  const out = [];
+  let text = [], block = null;
+  const flush = () => { if (text.some((l) => l.trim())) out.push({ kind: "text", md: text.join("\n") }); text = []; };
+  const end = (b) => out.push({ kind: "code", md: b.lines.join("\n"), code: b.body.map((l) => l.slice(Math.min(b.indent, /^ */.exec(l)[0].length))).join("\n") });
+  for (const l of norm(md).split("\n")) {
+    if (block) {
+      const c = CLOSE_FENCE.exec(l);
+      block.lines.push(l);
+      if (c && c[1][0] === block.ch && c[1].length >= block.n) { end(block); block = null; } else block.body.push(l);
+      continue;
+    }
+    const o = OPEN_FENCE.exec(l);
+    if (o && !(o[2][0] === "`" && o[3].includes("`"))) { flush(); block = { ch: o[2][0], n: o[2].length, indent: o[1].length, lines: [l], body: [] }; continue; }
+    text.push(l);
+  }
+  if (block) end(block);
+  flush();
+  return out;
 }
 
 // The ASCII punctuation markdown reads as syntax (detailing.js MD_SYNTAX): a prose path as a link label shows
@@ -291,21 +391,23 @@ const LABEL_ESC = /[\\`*_{}[\]()#+\-.!|<>~=&$^:@]/g;
 export const labelOf = (raw) => String(raw ?? "").replace(LABEL_ESC, "\\$&");
 
 // The text with every path a link under the private URL (findPaths): a prose path as [escaped path](url), a
-// code span as [`code`](url). Everything else is left as it is; line breaks normalized. The last
-// LINKIFY_CACHE results are kept by text (the dialog draws the same message on every render).
+// code span as [`code`](url); since 2026-12-10 every other code span a click copies (findCode) as [`code`](its
+// copy link), the code span itself the label, so it reads as before. Everything else is left as it is; line
+// breaks normalized. The last LINKIFY_CACHE results are kept by text (the dialog draws the same message on every
+// render).
 export const LINKIFY_CACHE = 32;
 const linkified = new Map();
 export function linkify(text) {
   const key = String(text ?? "");
   const hit = linkified.get(key);
   if (hit !== undefined) { linkified.delete(key); linkified.set(key, hit); return hit; }
-  const s = norm(key), hits = findPaths(s);
+  const s = norm(key), hits = scan(s, true);
   let out = s;
   if (hits.length) {
     let at = 0;
     out = "";
     for (const h of hits) {
-      out += s.slice(at, h.start) + `[${h.code ? h.raw : labelOf(h.raw)}](${linkFor(h)})`;
+      out += s.slice(at, h.start) + (h.copy !== undefined ? `[${h.raw}](${copyLinkFor(h.copy)})` : `[${h.code ? h.raw : labelOf(h.raw)}](${linkFor(h)})`);
       at = h.end;
     }
     out += s.slice(at);
@@ -317,11 +419,13 @@ export function linkify(text) {
 
 // A URL a TextView reports on a click: {kind: "web", url} (http, https), {kind: "path", path, line, col}
 // (the private form, a file:// URL, or a relative or absolute path as a markdown link wrote it: [the
-// spec](docs/design/Detail.md#L12)), {kind: "other", url, scheme} (mailto:, …: never opened) or
-// {kind: "none"}.
+// spec](docs/design/Detail.md#L12)), {kind: "copy", code} (a code span's or a block's copy link, 2026-12-10),
+// {kind: "other", url, scheme} (mailto:, …: never opened) or {kind: "none"}.
 export function parseLink(url) {
   const u = String(url ?? "").trim();
   if (!u) return { kind: "none" };
+  const cp = /^https?:\/\/ledgr\.invalid\/copy\/([^?#]*)/i.exec(u);
+  if (cp) { const code = dec(cp[1]); return code ? { kind: "copy", code } : { kind: "none" }; }
   const own = /^https?:\/\/ledgr\.invalid\/path\/([^?#]*)(?:\?([^#]*))?/i.exec(u);
   if (own) {
     const q = new Map((own[2] ?? "").split("&").filter(Boolean).map((kv) => kv.split("=")));
