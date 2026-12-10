@@ -447,20 +447,21 @@ def final_text(inp, tp, prompt_id):
 
 
 def claim_handback(sid, turn, why):
-    """Records the hand-back on the session record, `handback: {turn, at, why}`, under the session's lock, unless the
-    record is gone, is at another turn, or already holds a hand-back for this turn. True when recorded: only then is
-    the JSON printed, so a turn is handed back at most once (with stop_hook_active, the second of two guards)."""
+    """Records the hand-back on the session record, `handback: {turn, at, why}`, under the session's lock. Returns
+    None when recorded: only then is the JSON printed, so a turn is handed back at most once (with stop_hook_active,
+    the second of two guards). Else the refusal's word for the log: "again" when the record already holds a hand-back
+    for this turn (another Stop of the turn claimed it first), "stale" when the record is gone or at another turn."""
     with C.Lock("session-" + sid):
         sf = C.path("sessions", sid + ".json")
         rec = C.read_json(sf)
         if not isinstance(rec, dict) or int(rec.get("turn") or 0) != turn:
-            return False
+            return "stale"
         hb = rec.get("handback")
         if isinstance(hb, dict) and hb.get("turn") == turn:
-            return False
+            return "again"
         rec["handback"] = {"turn": turn, "at": C.now_ms(), "why": why}
         C.write_json(sf, rec)
-    return True
+    return None
 
 
 def handback(t, sid, inp, cfg, mode, cur, tp):
@@ -469,8 +470,9 @@ def handback(t, sid, inp, cfg, mode, cur, tp):
     holds no hand-back for this turn, no other agent owns the terminal, the final message (final_text) holds no
     ledgr-asks block at all, reads like a request (ledgr_handback.looks_like_ask, MIN_CHARS included), and the turn has
     no turn file (ledgr_extract.tool_declaration: no ledgr tool call marked it). Logs `handback <sid> turn=<n> fired=1
-    why=<need|question>`, or fired=0 why=<continuing|again|block|quiet|declared>. The cheap checks come first: the
-    extractor's module is imported only once the text test fired. True when handed back."""
+    why=<need|question>`, or fired=0 why=<continuing|again|block|quiet|declared|notext|stale> (stale: the claim found
+    the record gone or at another turn). The cheap checks come first: the extractor's module is imported only once
+    the text test fired. True when handed back."""
     if mode == "prose" or not cur:
         return False
     turn = int(cur.get("turn") or 0)
@@ -499,8 +501,9 @@ def handback(t, sid, inp, cfg, mode, cur, tp):
     if not body:
         return no("notext")
     out = handback_out(H.fill(body, r["sentence"]))
-    if not claim_handback(sid, turn, r["why"]):
-        return no("again")
+    refused = claim_handback(sid, turn, r["why"])
+    if refused:
+        return no(refused)
     try:
         sys.stdout.write(out)
         sys.stdout.flush()
@@ -555,12 +558,14 @@ def run(event, agent):
         fields["noted"] = [r["handle"] for r in pre["rows"]]
         if pre["notes"]:
             fields["notes"] = True
-    if event == "Stop" and not off and K.turn_end(cfg) == "agent":
+    if event == "Stop" and not off:
         # Asks.md 19.2: a reply that declared nothing but reads like a request is handed back to the agent once. Then
         # nothing of the turn is recorded here (no turn text, no pending, the state as it is) and stop.sh starts no
-        # detached part: the Stop that follows the agent's continuation makes the turn's records.
+        # detached part: the Stop that follows the agent's continuation makes the turn's records. The whole decision,
+        # the reading of extract.mode included, is inside the try: an exception anywhere in it is logged once and the
+        # Stop goes on as an ordinary one, whatever the mode.
         try:
-            if handback(t, sid, inp, cfg, mode, cur, tp):
+            if K.turn_end(cfg) == "agent" and handback(t, sid, inp, cfg, mode, cur, tp):
                 return False
         except Exception as ex:                     # the hand-back never fails a Stop: an ordinary one follows
             C.log(f"{t} handback {sid} failed: {ex!r}")

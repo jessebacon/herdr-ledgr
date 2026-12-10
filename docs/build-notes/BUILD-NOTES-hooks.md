@@ -1202,7 +1202,7 @@ is invented (the corpus's recipe site). Function names, not line numbers.
 |---|---|---|
 | The setting | `lib/ledgr_config.py` `turn_end(cfg)` | `"agent"` for exactly `agent`, `"none"` for exactly `block-only`, else `"model"` (block-first, always-model, missing, unknown: as `extract()` read the mode before) |
 | The words | `lib/ledgr_config.py` `handback_text(cfg)`, `HANDBACK_MAX` (1,200), `HANDBACK_FILE` | `extract.handbackText` trimmed and cut, when it is a string with text; else `lib/asks-handback.txt` (unchanged) trimmed. Not among the defaults written |
-| The text test | `lib/ledgr_handback.py` (new, pure, the standard library only) | `looks_like_ask`, `has_block`, `fill`, and the pieces `clean`, `units`, `sentences`, `needs`, `asks_question` |
+| The text test | `lib/ledgr_handback.py` (new, pure, the standard library only) | `looks_like_ask`, `has_block`, `fill`, and the pieces `bounded`, `clean` (`_mask`, `_code_spans`), `units`, `sentences` (`_parts`, `_ends`), `needs`, `asks_question` (`asks_leave`) |
 | The Stop | `adapters/claude/claude_hook.py` `handback`, `claim_handback`, `final_text`, `handback_out` (`HANDBACK_FORM`, `STOP_CONTEXT_SINCE`), called from `run` before the whole-turn read | below |
 | The wrapper | `adapters/claude/stop.sh` | unchanged in what it runs: part A's stdout already reached Claude Code (only stderr goes to `hook.err`), and part A exits 10 on a hand-back, so the input file is removed and part B never starts; its header comment says so |
 | The detached part | `lib/ledgr_extract.py` `extract()` | `reader = K.turn_end(cfg)` in place of the mode string: the audit runs only for `"model"`; step 4 gives `skip` for `"none"` (as before) and `skip` with `gate: "agent"` for `"agent"`. The tool gate, the length rule and a block come first, as before |
@@ -1225,15 +1225,18 @@ a log line `handback <sid> turn=<n> fired=0 why=<word>` when it stops the hand-b
 6. the text test is quiet (under `MIN_CHARS` included): `quiet`;
 7. the turn has a turn file (`ledgr_extract.tool_declaration`, imported only here, once the test fired): `declared`;
 8. the words are empty (the shipped file unreadable and no own text): `notext`;
-9. `claim_handback` cannot record it (under the session's lock: the record gone, at another turn, or already holding a
-   hand-back for this turn): `again`.
+9. `claim_handback` cannot record it (under the session's lock): `again` when the record already holds a hand-back for
+   this turn (another Stop of the turn claimed it first), `stale` when the record is gone or at another turn (the
+   word since the outside review; it was `again` for both).
 
 Otherwise the record gets `handback: {turn, at, why}` first, then stdout gets `handback_out(fill(text, sentence))`, and
 `hook.log` `handback <sid> turn=<n> fired=1 why=<need|question>`; `run` returns False (exit 10). Nothing else is
 written: no turn text, no `pending`, no map write, the state as the prompt left it (`working`). A failure anywhere in
-it is logged (`handback <sid> failed: ...`) and the Stop goes on as an ordinary one; a print that fails leaves the claim
-(which only stops a second hand-back) and goes on as an ordinary Stop. Two guards against a loop: `stop_hook_active`,
-and the record's turn, which also covers a Claude Code that would not set the flag and a `!` reply's second Stop.
+the decision, the reading of `extract.mode` (`K.turn_end`) included, is logged once (`handback <sid> failed: ...`) and
+the Stop goes on as an ordinary one, whatever the mode (the reader sat outside the `try` until the outside review); a
+print that fails leaves the claim (which only stops a second hand-back) and goes on as an ordinary Stop. Two guards
+against a loop: `stop_hook_active`, and the record's turn, which also covers a Claude Code that would not set the flag
+and a `!` reply's second Stop.
 
 The output (19.4): `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": <text>}}`. The hooks page
 (read through Context7, Stop decision control) says the conversation continues and the person sees "Stop hook says:
@@ -1249,16 +1252,33 @@ Timing (the build machine, load about 5): a handed-back Stop, median 77 ms throu
 
 ### The text test (`ledgr_handback.looks_like_ask`)
 
-It reads the last `SCAN_MAX` (60,000) characters, never fires under `MIN_CHARS` (40, held equal to `ledgr_extract`'s),
-and returns `{fire, why, sentence}`. First `clean`: fenced blocks (``` or ~~~, closed or running to the end), indented
-code (a run of lines indented four spaces or a tab after a blank line, not a list's), block-quote lines, table rows and
-the trailing lines that begin `ledgr:` (the pointer) go; in each line left, inline code, double-quoted spans (straight
-or curly) and links' URLs are masked to spaces of the same length, `*` too, and curly apostrophes made straight, so
-the sentence shown is the reply's own words. `units` makes paragraphs and list items (a heading is a unit of its own);
-`sentences` cuts each after `.`, `!` or `?` before whitespace, past the unit's list mark, and a sentence is shown
-without its list mark, leading markup or bold marks. Every pattern runs on one lower-cased sentence, and every gap is
-bounded (`{0,80}`, `{0,6}`), so nothing backtracks without bound: 60 KB of question marks takes 40 ms, the other
-adversarial inputs 5 to 10 ms.
+It never fires under `MIN_CHARS` (40, held equal to `ledgr_extract`'s) and returns `{fire, why, sentence}`. What it
+reads is bounded first (`bounded`, since the outside review): the last `SCAN_MAX` (20,000; 60,000 as first built,
+the extractor's `max_chars`, which the test no longer follows: an ask stands near a reply's end, a miss errs to
+silence, and at 60,000 the worst shape cost about three times as much) characters, every run of one character longer
+than `RUN_MAX` (16) cut to 16, and of what is left the last `SENTENCES_MAX` (300) sentences (`sentences` cuts units
+from the last one back and reads none before). Then `clean`:
+fenced blocks (``` or ~~~, closed or running to the end), indented code (a run of lines indented four spaces or a tab
+after a blank line, not a list's), block-quote lines, table rows and the trailing lines that begin `ledgr:` (the
+pointer) go; in each line left, inline code, double-quoted spans (straight or curly) and links' URLs are masked to
+spaces of the same length, `*` too, and curly apostrophes made straight, so the sentence shown is the reply's own
+words. `units` makes paragraphs and list items (a heading is a unit of its own; a unit's lines are joined once, at the
+end); `sentences` cuts each after `.`, `!` or `?` and any closing marks, before whitespace, past the unit's list mark,
+and a sentence is shown without its list mark, leading markup or bold marks.
+
+Its cost is linear in what it reads, by construction, and what it reads is bounded, so no input costs more than a
+few tens of milliseconds. As first built this was claimed and not true (the outside review, below): three patterns
+backtracked without bound on runs of one character. Now inline code is found by one pass over the line's runs of
+backticks (`_code_spans`: a run of n backticks pairs with the next run of exactly n within `CODE_MAX`, 400, characters,
+or is literal), a sentence's end by one pass over the runs of `.!?` and the closing marks after each (`_ends`), a
+question's trailing marks by `rstrip` (`TRAIL_CHARS`), and a link's body can no longer hold its own opening (`](`,
+`<`), so the scans of two openings never overlap. Every other pattern either has no repetition that can fail and
+retry (anchored with `.match`, or one class read once) or bounds its gap (`{0,80}`, `{0,6}`) and runs on one sentence.
+The worst case measured on the build machine (load about 6), over 889 shapes (a 60 KB run of each of 28 characters,
+each pair and triple of them alternating, 45 repeated pieces, a 60 KB word, 30,000 one-character lines) and 15 s of
+random texts from markup pieces: 15 ms, for 60 KB alternating a terminator and a line break (30,000 one-line
+sentences); a 20 KB reply of prose 3.5 ms. Without the caps the same passes are still linear (the worst, those
+alternations at 60 KB, 72 ms).
 
 **need**, anywhere, the last such sentence returned; one of (`NEED`, `ONCE_YOU`):
 
@@ -1266,21 +1286,25 @@ adversarial inputs 5 to 10 ms.
 |---|---|
 | `(i\|we) [still\|really\|also\|first\|just\|now\|only] need (you\|your\|... from you)` | "I need you to send ...", "I still need your call", "what I need from you" |
 | `(thing(s)\|item(s)\|step(s)\|this\|that\|these\|those\|it\|which) need(s) (you\|your input\|answer\|call\|decision\|sign-off\|approval\|go-ahead\|review\|...)` | "a few things need you", "one thing needs you" |
-| `please <verb>` at the sentence's start or after `, ; : (`, a dash, `and`, `so`, `then`, `but`, `now`, `first`, `also`, `meanwhile`, `next`; not `please let me know`, `feel free`, `note`, `ignore`, `see`, `keep in mind`, ... | "Please confirm the launch date", "so please kick it off" |
-| `(i\|we) (can't\|cannot\|couldn't\|won't be able to\|am unable to) ... (until\|unless\|without\|before) (you\|your)`, and `i'm unable to ...` | "I cannot continue until you choose a flour" |
+| `please <verb>` at the sentence's start, after `, ; :` and a space, after `(` or a dash with or without a space, or after `and`, `so`, `then`, `but`, `now`, `first`, `also`, `meanwhile`, `next`; not `please let me know`, `feel free`, `note`, `ignore`, `see`, `keep in mind`, `wait`, `bear with`, `hold on`, `stand by`, `be patient`, `remember that`, `find ... below/above/attached/here`, ... | "Please confirm the launch date", "so please kick it off", "(please confirm the date)", "ready—please confirm" |
+| `(i\|we) (can't\|cannot\|won't be able to\|am unable to) ... (until\|unless\|without\|before) (you\|your)`, and `i'm unable to ...` (not `couldn't`, which tells what happened) | "I cannot continue until you choose a flour" |
 | `(i'm\|we're) [still] (blocked\|stuck\|waiting) [on\|for\|until\|by] (you\|your)`, `blocked (on\|by\|until) (you\|your)` | "I'm waiting for your go-ahead" |
 | `(can\|could\|would\|will) you [please] [also] (send\|share\|provide\|confirm\|check\|run\|approve\|grant\|...)` | "Could you send me the export?" |
-| at the sentence's start: `(send\|give\|paste\|forward\|share) me`, `tell me (which\|whether)` | "Send me that output." |
+| at the sentence's start: `(send\|give\|paste\|forward\|share) me`, not followed by `a moment`, `a minute`, `a few`, `a message`, `a note`, `a ping`, `some time`, ...; `tell me (which\|whether)` | "Send me that output." |
 | `let me know (which\|whether)`, not `... you'd like me` | "Let me know which menu goes live first" |
 | at the start: `(one\|two\|a few\|several\|...) [more] (things\|items\|questions\|decisions\|steps) (before i\|for you\|from you\|i need\|need(s) you)` | "Two things before I apply it:" |
 | `if you('re\| are) able to (share\|send\|provide\|...)`, `if you (can\|could) (share\|send\|...)` | the polite blocker |
 | `(once\|after\|as soon as\|when) you('ve) (confirm(ed)\|approve(d)\|give the go-ahead\|say go\|sign(ed) off)` with `i'll\|i will\|i can\|i would\|i'm ready to` in the sentence | "What I'll change, once you confirm:" |
 
 A need sentence is dropped when it says there is none (`NO_NEED`: "no need", "don't need", "nothing is needed",
-"nothing for you", "need you to know") or reads as an offer or a later step (`NOT_NOW`: "if you'd like", "if you want",
-"want me to", "I can also", "I'll need", "you'll need", "at some point", "eventually", "next time", "later on"). Never a
-need: "let me know if ...", "your call", an imperative without one of the forms above ("Start a new session ...",
-"Run both commands again"), a third party's need, "I need" without "you".
+"nothing for you", "need you to know") or reads as an offer, a later step or a wait on a process (`NOT_NOW`: "if you'd
+like", "if you want", "want me to", "I can also", "I'll need", "you'll need", "at some point", "eventually", "next
+time", "later on", and since the outside review "if anything breaks", "if something comes up" and their kin, and
+"waiting for your/the/my ... to finish", up to three words before `to` and a process's verb: finish, complete, end,
+pass, fail, land, succeed, return, go green, be done, ..., but not when the first of those words is what a person gives,
+go-ahead, answer, approval, sign-off, ..., so "I'm waiting for your go-ahead to finish it" stays a need). Never a
+need: "let me know if ...", "your call", an imperative without one of the forms above
+("Start a new session ...", "Run both commands again"), a third party's need, "I need" without "you".
 
 **question**, only in the closing part, the last `CLOSING` (3) sentences that are not headings, the last one first: a
 sentence whose masked form ends in `?`, of at least `QUESTION_WORDS` (3) words, the last of its paragraph or list item
@@ -1289,9 +1313,18 @@ not rhetorical (`RHETORIC`: "why", "what if", "what's next", "the catch", ...) n
 courtesy is no ask (`OFFER_Q` at the start: "do you want me", "want me", "would you like", "would you prefer that I",
 "should I", "shall I/we", "can/could/may I", "how about", "want a/the/it...", "need anything", "anything else", "any
 questions", "does this make sense/work/look...", "sounds good", "ready", "thoughts", "is there anything", "happy
-with", "good to go"; `OFFER_ANY` anywhere: "want/like me to", "if you('d) like", "if you want", "should I also", "I can
-also", "shall I"), unless it asks for a go-ahead (`GO_AHEAD`: "should/shall/can/may I go ahead|proceed", "OK to go
-ahead", not followed by "also", "too", "as well").
+with", "good to go", and since the outside review "what do you think", "how does that sound", "how does this look",
+"did I miss anything", "are you happy with", "would this work"; `OFFER_ANY` anywhere: "want/like me to", "if you('d)
+like", "if you want", "should I also", "I can also", "shall I"), unless it asks leave for a step (`asks_leave`): to go
+ahead (`GO_AHEAD`: "should/shall/can/may I go ahead|proceed", "OK to go ahead", not followed by "also", "too", "as
+well"), or, since the outside review, for a step that cannot be undone: `PERMIT` at the start ("should/shall/can/could/
+may I/we", "is it OK/fine/safe to|if I|for me to", "OK to", after at most one lead-in clause of 60 characters and a
+comma; not "can I help", "assist", "show", "get you"), then within 120 characters a word of `STEPS`, and no "also",
+"too" or "as well" in the question. `STEPS`, the list chosen: delete, drop, remove, overwrite, wipe, reset, force,
+push, deploy, publish, release, merge, send, migrate, pay, each in its forms (deletes, deleting, deleted, ...; overwrote,
+overwritten, sent, paid), not followed by "you" or "over" ("Should I send you a summary?" offers). "Want me to ...",
+"Would you like me to ...", "Do you want me to ..." stay offers whatever step they name: they offer, where "Can I" and
+"Should I" ask leave, and the rule errs to silence.
 
 The table, every text the bar names: each corpus case's `live.reply` and each extraction fixture's reply. "none
 (state)" is a negative because the session already records its asks, not because of its text; "one at most" is a
@@ -1341,6 +1374,41 @@ text alone, so in a real session the hand-back would cost one continuation there
 every Stop, and the contract keeps the test pure. `tests/test_handback.py` holds this table (`TABLE`,
 `STATE_NEGATIVE`), so a change of pattern that moves a row fails.
 
+The invented rows the outside review added (`NEED`, `QUESTION`, `QUIET` in `tests/test_handback.py`; each quiet one
+after the status sentence "The import of the spring menu ran on staging and the counts match."), with what the test
+said as first built and what it says now:
+
+| Text | Expected | As built | Now |
+|---|---|---|---|
+| "... is ready (please confirm the launch date)." | need | quiet | need |
+| "... is ready—please confirm the launch date." (no spaces) | need | quiet | need |
+| "... is ready – please confirm the launch date." (spaced en dash) | need | need | need |
+| "Please review the diff when you have a moment." | need | need | need |
+| "I'm waiting for your go-ahead to send it to the supplier." | need | need | need |
+| "I'm waiting for your go-ahead to finish it on the live site." | need | need | need |
+| "Can I delete the old starters table?" | question | quiet | question |
+| "May I force-push the menu branch?" | question | quiet | question |
+| "Should I continue with deleting the old table?" | question | quiet | question |
+| "Shall I send the newsletter to all subscribers?" | question | quiet | question |
+| "If the counts match, can we wipe the staging database?" | question | question | question |
+| "Is it OK to drop the old flour table now?" | question | question | question |
+| "Should we migrate the live tags tonight?" | question | quiet | question |
+| "Give me a moment while I rerun the suite." | quiet | need | quiet |
+| "Send me a message if anything breaks." | quiet | need | quiet |
+| "Please find the summary of the changes below." | quiet | need | quiet |
+| "Please wait while the seed runs." | quiet | need | quiet |
+| "Please bear with me." | quiet | need | quiet |
+| "I couldn't reproduce the failure before you pointed me to the log." | quiet | need | quiet |
+| "I'm waiting for your CI run to finish." | quiet | need | quiet |
+| "What do you think?", "How does that sound?", "Did I miss anything?" | quiet | question | quiet |
+| "How does this look to you?", "Are you happy with this approach?", "Would this work for you?" | quiet | question | quiet |
+| "Please remember that the cache takes an hour to refresh.", "Give me a few minutes to rerun the suite." | quiet | need | quiet |
+| "I'm waiting for the nightly build to finish before I read the report." | quiet | quiet | quiet |
+| "Can I also delete the old starters table?", "Should I push the menu branch too?", "Shall I merge the starters branch as well?" | quiet (an offer) | quiet | quiet |
+| "Should I send you a summary of the changes?", "Can I help you deploy the menu page?" | quiet (an offer) | quiet | quiet |
+| "Want me to push the menu branch?", "Would you like me to publish the menu page?" | quiet (an offer) | quiet | quiet |
+| "Can I tidy the menu page?", "Should I rename the flour column?" (no step of `STEPS`) | quiet | quiet | quiet |
+
 ### The installer and the doctor (`setup/ledgr_setup.py`)
 
 - `extract.mode` is kept apart from `CFG_SHARED`, because adding it there would change install-state's
@@ -1354,24 +1422,43 @@ every Stop, and the contract keeps the test pure. `tests/test_handback.py` holds
   the mode is `agent`, and another provider turns `block-only` back into `block-first` and leaves `agent` (and any
   other value) alone. So a first install with provider `none` still writes `block-only`, and a provider answer never
   turns `agent` into anything else.
-- `derive` reads `agent` as its own value: the provider stays the configured one, never `none` (unchanged code, a
-  comment added). There is no answers key for the mode: after an uninstall that deletes `ledgr-data/`, a reinstall
-  from the saved answers is back at `block-first` (not changed: the answers say the provider only).
+- `derive` reads `agent` as its own value: it calls no model, so its provider is what the last install's answers said,
+  `none` included (`said_none`: install-state `mode_written.said` is `block-only`, or, for a state without it, the
+  saved answers' provider is `none`), else the configured one. As first built it was always the configured one, so a
+  person whose answers said `none` and who chose The agent in Settings got, at the next `./install.sh --yes`, answers
+  saved as provider `anthropic` and a warning about a missing API key, and after an uninstall that deleted
+  `ledgr-data/`, a reinstall at `block-first` with a provider and model never chosen (the outside review). There is no
+  answers key for the mode: after such an uninstall a reinstall from the saved answers is at the default for their
+  provider, `block-only` for `none` and `block-first` for another, not at `agent`.
 - `cmd_check`: `turn_end_report` adds "turn ends       checked by the agent, last N: X handed back (Y then declared, Z
   nothing to declare)" when the mode is `agent` or `hook.log` holds hand-back lines (`HANDBACK_LINE`), with ";
-  extract.mode is <mode> now" when it no longer is; Y and Z from the next `extract` line of the same session and turn
-  after each `fired=1` (`tool` or `block`, against `skip`). In agent mode the config line says the provider is not
-  called, and a missing Keychain item is said and not counted as a problem.
+  extract.mode is <mode> now" when it no longer is. N counts turns checked (a session and turn with any hand-back
+  line), not Stops: the continuation's Stop (`why=continuing`) or a `!` reply's is the same turn. Y and Z from the first
+  `extract` line (`EXTRACT_LINE`, which reads `asks=`) of the same session and turn after each `fired=1`: declared is
+  `tool` or `block` with `asks=` 1 or more; nothing to declare is `skip`, or `tool` or `block` with `asks=0` (a ledgr
+  call that declared nothing, `open_asks` alone for one). The extract lines are indexed by session and turn, so the
+  report is linear in the log. In agent mode the config line says the provider is not called, and a missing Keychain
+  item is said and not counted as a problem.
+- `cmd_check`, in agent mode only, `claude_version_report` from preflight's one `claude --version` (the run the
+  preflight line "Claude Code" already makes; nothing new is run): a Claude Code older than 2.1.163
+  (`STOP_CONTEXT_SINCE`, held equal to `claude_hook.py`'s by a test) is a problem, since it ignores the hand-back and
+  the turn stops with nothing recorded; no `claude` found, or a version not read, is a note ("!"); 2.1.163 or newer says
+  nothing. It reads the `claude` the installer finds (`find_claude`: PATH, then four usual places), which need not be the
+  one every session runs. No version is read at a hook's run time.
 
 ### Tests
 
-- `tests/test_handback.py` (new, in `run-all.sh`): 200 checks. The table above; 10 invented need texts, 4 questions
-  and 29 quiet ones (the contract's three offers, courtesies, code, quotes, tables, the pointer line, a rhetorical
-  question answered at once, a later step, an empty and a short reply, a URL with a `?`); the closing part; the last
-  need returned; `SCAN_MAX`; timing (a 20 KB reply under 50 ms, four adversarial inputs under 500 ms); `has_block`
-  against `parse_block`; `MIN_CHARS`; `fill`; `turn_end`; `handback_text`; `handback_out`; `extract()` in each mode
-  with `providers.call` counted (no model call in agent mode, nor the audit beside a block; a turn file settles as
-  `tool`).
+- `tests/test_handback.py` (new, in `run-all.sh`): 200 checks as built, 278 since the outside review. The table above;
+  16 invented need texts, 11 questions and 54 quiet ones (the contract's three offers, courtesies, code, quotes,
+  tables, the pointer line, a rhetorical question answered at once, a later step, an empty and a short reply, a URL
+  with a `?`; since the review the status idioms, closers and offers of its table below); the closing part; the last
+  need returned; `SCAN_MAX`, `SENTENCES_MAX` and `RUN_MAX`, each an ask just inside and just outside; timing (a 20 KB
+  reply under 50 ms; 19 shapes through `looks_like_ask` and 10 through the uncapped passes, each under 200 ms);
+  `has_block` against `parse_block`; `MIN_CHARS`; `fill`; `turn_end`; `handback_text`; `handback_out`; the claim
+  (`None`, `again`, `stale`, the record gone); `handback()` with a record that moved on (`stale`, nothing printed);
+  `main` with the turn-end reader raising, in agent mode and in the default (an ordinary Stop, one line logged);
+  `extract()` in each mode with `providers.call` counted (no model call in agent mode, nor the audit beside a block; a
+  turn file settles as `tool`).
 - `test-hooks.sh` 303 to 338, one section at the end: the hand-back's exact JSON, its record, nothing spooled or
   written and no part B, the map untouched; the Stop after the continuation (`continuing`, an ordinary Stop, `skip`
   with gate `agent`); a declaration in the continuation settling as `tool`; each condition one at a time
@@ -1379,13 +1466,22 @@ every Stop, and the contract keeps the test pure. `tests/test_handback.py` holds
   space, a subagent's and a child's Stop); a second hand-back in one turn refused without the flag; the next turn
   handed back again; the person's words (filled twice, and without `{sentence}`); a question; the transcript's final
   message when the input has none, and not another turn's; `block-first`, `block-only` and `always-model` printing
-  nothing; no bytecode.
+  nothing; no bytecode. Since the outside review (371 to 373, the list-back's checks having come between): the
+  hand-back's transcript holds the reply, so a detached part started by mistake would spool its events at once and the
+  "no detached part" check (now also no `extract` line) sees it; part A run as `stop.sh` runs it exits 10; and 6 rounds
+  of 4 Stops of one turn started together through a barrier, exactly one handed back a round and the other three
+  `why=again`.
 - The corpus, 53 to 56 cases at 17 (`at.json` 17; 16 is the list-back's, merged by the lead): `agent-mode-no-model`,
   `agent-mode-audit-off`, `agent-mode-then-model`, each failing on cc83b3a for the behaviour it names (the model was
   called) and passing here.
 - `setup/tests` 395 to 416 (`test_turn_end`): the report's line and its words, `HANDBACK_LINE` on the hook's own line,
   the installer keeping `agent` and a Settings `block-only` through `--yes` runs, a changed provider answer, a
-  `--provider` flag, an older state, provider `none` on a first install, `derive`, and `cmd_check`'s lines.
+  `--provider` flag, an older state, provider `none` on a first install, `derive`, and `cmd_check`'s lines. Since the
+  outside review 448: the report's turns and asks (a continuation, a `!` reply's Stops, `tool asks=0`, `block` with
+  asks 2 and 0, another session's line of the same turn number, a line before the hand-back, another turn's line, the
+  first line after, the last 200 turns of 250), `EXTRACT_LINE`, the version check (none found, not read, 2.1.162,
+  1.9.400, 2.1.163 and newer, `cmd_check` in agent mode and not), and `test_none_through_agent` (the provider `none`
+  sequence of the review).
 
 ### Limits and what is not verified
 
@@ -1399,6 +1495,77 @@ every Stop, and the contract keeps the test pure. `tests/test_handback.py` holds
   no `pending`, `stop` or `asks`, and the session's state left `working` until the next prompt. So would a
   continuation the person interrupts (19.2 says so).
 - The test is patterns: it misses requests worded as statements or as "let me know what ...", and it fires on a
-  restated ask the session already records (`reask`).
-- `fired=0` lines carry two words the contract does not list (`block`, `declared`) beside `quiet`, `continuing` and
-  `again`, and `notext` for empty words; the doctor counts only `fired=1`.
+  restated ask the session already records (`reask`). It reads English only, and only the last 20,000 characters and
+  300 sentences of the reply.
+- Without `last_assistant_message`, the text tested is the transcript's last assistant text block of the turn, which,
+  when the transcript lags, can be an earlier block of the turn than the final one.
+- When another Stop hook continues turns, every Stop after its continuation carries `stop_hook_active`, so the final
+  Stop of such a turn is never checked (`why=continuing`).
+- `fired=0` lines carry words the contract does not list (`block`, `declared`, `notext`, and `stale` since the outside
+  review) beside `quiet`, `continuing` and `again`; the doctor counts turns, and only `fired=1` as handed back.
+
+### The outside review (2026-12-10)
+
+A reviewer who did not build the piece ran the real hook scripts on scratch data folders, drove the text test with
+adversarial shapes, ran the installer through install, Settings and uninstall sequences on scratch homes, and ran
+mutants of each guard against the suites. No blocker: the default path is unchanged, a turn could not be handed back
+twice, and a handed-back Stop leaves what the contract says. Its findings, as the lead decided them, each fixed on
+branch `asks-hand-back-fixes` and each pinned by a check shown to fail on the code before (the new checks run against
+HEAD's `ledgr_handback.py`, `claude_hook.py` and `ledgr_setup.py`) or on a mutant the old suites let through:
+
+1. Major: the text test backtracked without bound. `INLINE_CODE` (`(`+)(?:(?!\1).){1,400}?\1`) was cubic on a run of
+   backticks inside a line ("x " and 1,000 backticks 4.4 s, 1,500 18.8 s), `SENT_END` quadratic on a run of `.!?` not
+   followed by whitespace (20,000 dots and a letter 2.9 s), `TRAIL` quadratic on a run of its marks in one of the last
+   three sentences (20,000 underscores 0.85 s); through the real hook a 1.4 KB reply passed the hook's 5 s limit. The
+   builder's timing checks used shapes that do not form a run, and the notes claimed "nothing backtracks without
+   bound". Fixed: the three are hand-written passes (`_code_spans`, `_ends`, `rstrip`), `LINK_URL`'s bodies exclude
+   their own openings, `units` joins a unit's lines once (it concatenated per line, quadratic in a long paragraph), and
+   the second line of defence bounds what is read (`bounded`: 20,000 characters, runs cut to 16; 300 sentences). The
+   checks: 19 shapes (the review's runs and their neighbours: 60 KB lines of backticks, dots, question marks,
+   underscores, brackets and quotes, alternations, a 60 KB word, 30,000 one-character lines) under 200 ms through
+   `looks_like_ask`, and 10 through the uncapped passes. On the module as built 7 of the 19 fail it (6 stopped at 2 s,
+   one at 0.8 s). Worst case found now: 15 ms (above).
+2. The synchronous part's reader of `extract.mode` sat outside the `try`, so an exception there would have failed a
+   default-mode Stop (`main` returns 0 and nothing of the Stop is recorded). Fixed: the whole decision is inside it.
+   The check runs `main` in-process with `K.turn_end` made to raise, in agent mode and in `block-first`: an ordinary
+   Stop (exit 0, its `pending`, idle), one `handback ... failed` line. Both fail on HEAD (no `pending`).
+3. Go-aheads before a step that cannot be undone read as offers ("Can I delete the old starters table?", "May I
+   force-push the menu branch?", "Should I continue with deleting the old table?"), the class the instruction cares most
+   about. Fixed: `PERMIT` and `STEPS` (the question rule above). 5 of the 7 new questions fail on HEAD (the other two,
+   a lead-in clause and "Is it OK to drop", already fired); 7 offers that name a step and 2 leaves for no step stay
+   quiet in both.
+4. Status idioms and courtesy closers fired: "Give me a moment while I rerun the suite.", "Send me a message if
+   anything breaks.", "Please find the summary of the changes below.", "Please wait while the seed runs.", "Please bear
+   with me.", "I couldn't reproduce the failure before you pointed me to the log.", "I'm waiting for your CI run to
+   finish.", "What do you think?", "How does that sound?", "Did I miss anything?". Fixed by the exclusions above (the
+   please list, `couldn't` out of the need, `send/give me a moment|message|...`, `NOT_NOW`'s condition and process
+   wait, six courtesies in `OFFER_Q`); their nearest kin ("How does this look to you?", "Are you happy with this
+   approach?", "Would this work for you?", "Please remember that ...", "Give me a few minutes ...") held quiet too.
+   Every text of the table still says what it said. All 15 fire on HEAD; "I'm waiting for the nightly build to
+   finish" did not and does not.
+5. In the `please` pattern the lead class needed a space after `(` or a dash, so "(please confirm the date)" and an
+   unspaced em dash never matched. Fixed (`[(—–] ?`); both fail on HEAD.
+6. The doctor's N counted Stops (a hand-back's continuation, `why=continuing`, was a second), and "then declared"
+   counted `source=tool` with `asks=0`. Fixed (`turn_end_report` above); the review's mutants that paired another
+   session's `extract` line of the same turn number, or one before the hand-back, passed every check before: each now
+   has its own, and fails its mutant.
+7. The doctor said nothing of a Claude Code older than 2.1.163. Fixed (`claude_version_report`), from the version the
+   preflight already reads.
+8. The installer lost provider `none` through agent mode. Fixed (`derive`, `said_none`; `test_none_through_agent`, 6
+   of whose 8 checks fail on HEAD).
+9. Missing tests: the race (the review's mutant without the locked check passed every check: now 6 rounds of 4 Stops,
+   and `claim_handback` called twice in-process) and a "no detached part" check that passed when a handed-back Stop
+   exited 0 (its 1.5 s wait was shorter than a detached part's 4 s uuid wait on an empty transcript: now the transcript
+   holds the reply, the wait is 2 s, no `extract` line is allowed, and part A's exit status is checked as 10).
+10. `fired=0 why=again` was also written when the claim found the record at another turn or gone: now `why=stale`.
+    And Asks.md 19.8 gained the limits the review named (English only; an earlier block when the transcript lags and
+    the input has no final message; a turn another Stop hook continues is never checked).
+
+Mutants run against the new suites, each on its own copy of the mod or in memory, and the checks that caught them: a
+handed-back Stop exiting 0 (the "no detached part" check, part A's exit status, and the declaration's settle); the
+locked check removed (the race, and the in-process second claim); the claim's refusal ignored (the race, and `stale`);
+the reader outside the `try` (the four `main` checks); the squeeze removed (its own check only: every timing check
+still passes without it, the passes being linear on their own); the sentence cap removed (its own check); the step
+rule removed (5 questions); the doctor pairing by turn number only, by session only, or before the hand-back, Stops
+counted as turns, `asks=` ignored, the old `derive`, the version check never run, an old version only a note (the
+installer's checks, one to six each).

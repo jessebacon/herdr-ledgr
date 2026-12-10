@@ -362,16 +362,65 @@ def test_turn_end():
     extract.mode as the settings dialog left it (agent, and block-only chosen there) while provider none still means
     block-only on a first install; derive reads agent as its own value, never as provider none. The whole cmd_install
     runs in a scratch home, as in test_keep_config_edits."""
-    ends = [("handback", "s1", "3", "1", "need"), ("extract", "s1", "2", "skip"), ("extract", "s1", "3", "tool"),
-            ("handback", "s2", "5", "1", "question"), ("handback", "s2", "5", "0", "continuing"), ("extract", "s2", "5", "skip"),
-            ("handback", "s3", "1", "0", "quiet"), ("extract", "s3", "1", "skip"), ("handback", "s4", "2", "1", "need")]
+    ends = [("handback", "s1", "3", "1", "need"), ("extract", "s1", "2", "skip", "0"), ("extract", "s1", "3", "tool", "1"),
+            ("handback", "s2", "5", "1", "question"), ("handback", "s2", "5", "0", "continuing"), ("extract", "s2", "5", "skip", "0"),
+            ("handback", "s3", "1", "0", "quiet"), ("extract", "s3", "1", "skip", "0"), ("handback", "s4", "2", "1", "need")]
     ok(L.turn_end_report("block-first", []) == [], "turn ends: no line when the mode is not agent and the log has no hand-back")
-    ok(L.turn_end_report("agent", ends) == ["  turn ends       checked by the agent, last 5: 3 handed back (1 then declared, 1 nothing to declare)"],
-       f"turn ends: handed back, then declared (tool) or nothing to declare (skip), by the same session and turn after it ({L.turn_end_report('agent', ends)})")
+    ok(L.turn_end_report("agent", ends) == ["  turn ends       checked by the agent, last 4: 3 handed back (1 then declared, 1 nothing to declare)"],
+       f"turn ends: four turns checked (s2's continuation is not a fifth), handed back, then declared (tool, asks 1) or nothing to "
+       f"declare (skip), by the same session and turn after it ({L.turn_end_report('agent', ends)})")
     ok(L.turn_end_report("agent", [])[0].endswith("last 0: 0 handed back (0 then declared, 0 nothing to declare)"), "turn ends: agent mode with no line yet")
     ok(L.turn_end_report("block-first", ends)[0].endswith("; extract.mode is block-first now"), "turn ends: lines from an earlier agent mode say the mode now")
     m = L.HANDBACK_LINE.search("1796935990323 t1 handback 11111111-2222-3333-4444-555555555555 turn=12 fired=1 why=need\n")
     ok(m and m.groups() == ("11111111-2222-3333-4444-555555555555", "12", "1", "need"), "turn ends: the hook's line, as the hook writes it")
+    m = L.EXTRACT_LINE.search("1796935990323 t1 extract 11111111-2222-3333-4444-555555555555 turn=12 source=tool asks=0 ms=3 uuid=no err=None\n")
+    ok(m and m.groups() == ("11111111-2222-3333-4444-555555555555", "12", "tool", "0"), "turn ends: the extract line, its asks read")
+
+    def te(ends):
+        line = L.turn_end_report("agent", ends)[0]
+        return line.split("checked by the agent, ", 1)[1]
+    # The outside review (Asks.md 19.9): N counts turns, not Stops; "then declared" needs an ask declared; the pairing is
+    # the same session and turn, after the hand-back.
+    hb = lambda s, n, fired, why: ("handback", s, n, fired, why)  # noqa: E731
+    ex = lambda s, n, src, asks: ("extract", s, n, src, asks)  # noqa: E731
+    ok(te([hb("s1", "1", "1", "need"), hb("s1", "1", "0", "continuing"), ex("s1", "1", "tool", "1")]) == "last 1: 1 handed back (1 then declared, 0 nothing to declare)",
+       "turn ends: a hand-back and its continuation's Stop (why=continuing) are one turn checked, not two")
+    ok(te([hb("s1", "2", "1", "need"), hb("s1", "2", "0", "again"), hb("s1", "2", "0", "continuing"), ex("s1", "2", "skip", "0"),
+           hb("s1", "3", "0", "quiet"), hb("s1", "3", "0", "quiet")]) == "last 2: 1 handed back (0 then declared, 1 nothing to declare)",
+       "turn ends: a `!` reply's Stop of the same turn (again, quiet twice) is not another turn")
+    ok(te([hb("s1", "1", "1", "need"), hb("s1", "1", "0", "continuing"), ex("s1", "1", "tool", "0")]) == "last 1: 1 handed back (0 then declared, 1 nothing to declare)",
+       "turn ends: source=tool asks=0 (a ledgr call that declared nothing) counts as nothing to declare")
+    ok(te([hb("s1", "1", "1", "need"), ex("s1", "1", "block", "2"), hb("s2", "1", "1", "need"), ex("s2", "1", "block", "0")])
+       == "last 2: 2 handed back (1 then declared, 1 nothing to declare)", "turn ends: source=block with asks 2 is declared, with asks 0 nothing")
+    ok(te([hb("s1", "4", "1", "need"), ex("s2", "4", "tool", "1")]) == "last 1: 1 handed back (0 then declared, 0 nothing to declare)",
+       "turn ends: another session's extract line of the same turn number is not this turn's")
+    ok(te([ex("s1", "4", "tool", "1"), hb("s1", "4", "1", "need")]) == "last 1: 1 handed back (0 then declared, 0 nothing to declare)",
+       "turn ends: an extract line before the hand-back is not its continuation's")
+    ok(te([hb("s1", "4", "1", "need"), ex("s1", "3", "tool", "1")]) == "last 1: 1 handed back (0 then declared, 0 nothing to declare)",
+       "turn ends: another turn's extract line of the same session is not this turn's")
+    ok(te([hb("s1", "5", "1", "need"), ex("s1", "5", "skip", "0"), ex("s1", "5", "tool", "1")]) == "last 1: 1 handed back (0 then declared, 1 nothing to declare)",
+       "turn ends: the first extract line after the hand-back is the one read")
+    many = [x for i in range(250) for x in (hb("s", str(i), "1", "need"), hb("s", str(i), "0", "continuing"), ex("s", str(i), "tool", "1"))]
+    ok(te(many) == "last 200: 200 handed back (200 then declared, 0 nothing to declare)", f"turn ends: the last 200 turns, not Stops ({te(many)})")
+    # The doctor's version check (Asks.md 19.8): a Stop hook's additionalContext needs Claude Code 2.1.163.
+    hook_src = read(os.path.join(L.REPO, "mods", "ledgr", "bin", "adapters", "claude", "claude_hook.py")).decode("utf-8")
+    m = re.search(r'^STOP_CONTEXT_SINCE = "(\d+)\.(\d+)\.(\d+)"', hook_src, re.M)
+    ok(m and tuple(int(x) for x in m.groups()) == L.STOP_CONTEXT_SINCE == (2, 1, 163), "version: STOP_CONTEXT_SINCE equals claude_hook.py's")
+    vr = lambda claude, v: L.claude_version_report({"claude": claude, "claude_version": v})  # noqa: E731
+    lines, problem = vr(None, None)
+    ok(len(lines) == 1 and "no claude was found" in lines[0] and "2.1.163" in lines[0] and problem is None, f"version: none found is a note ({lines})")
+    lines, problem = vr("/fake/claude", None)
+    ok(len(lines) == 1 and "could not be read" in lines[0] and problem is None, f"version: a version not read is a note ({lines})")
+    lines, problem = vr("/fake/claude", "Claude Code, a build")
+    ok(len(lines) == 1 and "could not be read" in lines[0] and problem is None, "version: a version with no number is a note")
+    lines, problem = vr("/fake/claude", "2.1.162 (Claude Code)")
+    ok(len(lines) == 1 and "2.1.162, older than 2.1.163" in lines[0] and problem and "older than 2.1.163" in problem,
+       f"version: 2.1.162 is a problem ({lines}, {problem})")
+    lines, problem = vr("/fake/claude", "1.9.400 (Claude Code)")
+    ok(problem is not None, "version: 1.9.400 is older")
+    for v in ("2.1.163 (Claude Code)", "2.1.332 (Claude Code)", "2.10.0", "3.0.0 (Claude Code)"):
+        lines, problem = vr("/fake/claude", v)
+        ok(lines == [] and problem is None, f"version: {v} says nothing")
     root, ctx, st = scratch()
     saved = (L.preflight, L.herdr_checks)
     try:
@@ -447,18 +496,34 @@ def test_turn_end():
               "1 t1 handback s1 turn=3 fired=1 why=need\n2 t1 handback s1 turn=3 fired=0 why=continuing\n"
               "3 t1 extract s1 turn=3 source=tool asks=1 ms=0 uuid=no err=None\n4 t1 handback s2 turn=1 fired=0 why=quiet\n"
               "5 t1 extract s2 turn=1 source=skip asks=0 ms=0 uuid=no err=None\n")
-        out = []
-        say = L.say
-        L.say = lambda m="": out.append(m)
-        try:
-            L.cmd_check(ctx, argparse.Namespace())
-        finally:
-            L.say = say
-        out = "\n".join(out)
-        ok("  turn ends       checked by the agent, last 3: 1 handed back (1 then declared, 0 nothing to declare)" in out,
-           "doctor: the turn-ends line in agent mode")
+        def check():
+            out = []
+            say = L.say
+            L.say = lambda m="": out.append(m)
+            try:
+                rc = L.cmd_check(ctx, argparse.Namespace())
+            finally:
+                L.say = say
+            return "\n".join(out), rc
+        out, _ = check()
+        ok("  turn ends       checked by the agent, last 2: 1 handed back (1 then declared, 0 nothing to declare)" in out,
+           f"doctor: the turn-ends line in agent mode, two turns checked ({[ln for ln in out.splitlines() if 'turn ends' in ln]})")
         ok("(not called: the agent checks turn ends, extract.mode agent)" in out and "not needed while the agent checks turn ends" in out
            and "no Keychain item for anthropic" not in out, "doctor: the provider not called, the missing key not a problem")
+        ok("no claude was found to read its version" in out, "doctor: agent mode and no claude found: said")
+        f.update(claude="/fake/claude", claude_version="2.1.100 (Claude Code)")
+        out, rc = check()
+        ok("is Claude Code 2.1.100, older than 2.1.163" in out and "X Claude Code 2.1.100 is older than 2.1.163" in out and rc == 1,
+           "doctor: agent mode with a Claude Code older than 2.1.163 is a problem")
+        f.update(claude_version="2.1.332 (Claude Code)")
+        out, _ = check()
+        ok("older than 2.1.163" not in out and "to read its version" not in out and "could not be read" not in out,
+           "doctor: agent mode with a Claude Code 2.1.163 or newer says nothing of it")
+        settings("block-first")
+        f.update(claude_version="2.1.100 (Claude Code)")
+        out, _ = check()
+        ok("older than 2.1.163" not in out, "doctor: not in agent mode, the version is not checked")
+        f.update(claude=None, claude_version=None)
     finally:
         L.preflight, L.herdr_checks = saved
         shutil.rmtree(root)
@@ -478,6 +543,83 @@ def test_turn_end():
         quiet(L.cmd_install, ctx, argparse.Namespace(answers=af, save_answers=None, no_tests=True), {})
         ok(json.loads(read(os.path.join(ctx.data, "config.json")))["extract"]["mode"] == "block-only",
            "mode: a first install with provider none writes block-only")
+    finally:
+        L.preflight, L.herdr_checks = saved
+        shutil.rmtree(root)
+
+
+def test_none_through_agent():
+    """The outside review of the hand-back (Asks.md 19.5): answers that say provider none keep saying it through
+    extract.mode agent. The sequence: a first install with provider none; The agent chosen in Settings; `./install.sh
+    --yes` with no answers file, twice; an uninstall that deletes ledgr-data; the reinstall from the answers it saved.
+    Before the fix derive read agent's configured provider (anthropic), so the run saved provider anthropic, warned
+    of a missing API key, and the reinstall wrote block-first with a provider the person never chose."""
+    root, ctx, st = scratch()
+    saved = (L.preflight, L.herdr_checks)
+    try:
+        write(os.path.join(ctx.home, "AGENTS.md"), "x\n")
+        write(os.path.join(ctx.home, "keys.json"), '{"global": {}}\n')
+        f = {"hard": [], "warn": [], "claude": None, "security": None, "layouts": [], "active": None, "claude_configs": [],
+             "repo_version": "0.1.0", "running": False, "shared": {}, "home_ok": True}
+        L.preflight = lambda ctx, quiet=False: json.loads(json.dumps(f))
+        L.herdr_checks = lambda ctx, mods: True
+        af = os.path.join(root, "answers.json")
+        cfgp = os.path.join(ctx.data, "config.json")
+
+        def run(fn, *a):
+            out = []
+            say = L.say
+            L.say = lambda m="": out.append(m)
+            try:
+                fn(ctx, *a)
+            finally:
+                L.say = say
+            return "\n".join(out)
+
+        def install(answers=None):
+            if answers is not None:
+                write(af, json.dumps(answers))
+            return run(L.cmd_install, argparse.Namespace(answers=af if answers is not None else None, save_answers=None, no_tests=True), {})
+
+        def mode():
+            return json.loads(read(cfgp))["extract"].get("mode")
+
+        def settings(m):
+            c = json.loads(read(cfgp))
+            c["extract"]["mode"] = m
+            write(cfgp, json.dumps(c, indent=2) + "\n")
+
+        def said():
+            return (json.loads(read(ctx.state_file)).get("answers") or {}).get("provider")
+
+        ans = {"provider": "none", "threshold": "needed", "asks_handoff": "ledgr", "animations": True, "fold_asks_while_working": False,
+               "mcp": False, "layout": {"name": None, "panel": "skip", "host": "none", "chip": "none"}}
+        install(ans)
+        ok(mode() == "block-only" and said() == "none", "none: a first install with provider none writes block-only")
+        settings("agent")
+        ok(L.derive(ctx, L.State(ctx), f).get("provider") == "none", "none: in agent mode derive keeps the answers' provider none")
+        out = install()
+        ok(mode() == "agent" and said() == "none" and "No API key" not in out,
+           f"none: --yes with no answers file keeps agent, saves provider none and warns of no API key ({[ln for ln in out.splitlines() if 'provider' in ln.lower()]})")
+        out = install()
+        ok(mode() == "agent" and said() == "none" and "No API key" not in out, "none: and at the next run")
+        last = os.path.join(root, "last-install.json")
+        run(L.cmd_uninstall, argparse.Namespace(answers_out=last, purge_data=True))
+        ok(not os.path.exists(cfgp) and json.loads(read(last)).get("provider") == "none",
+           "none: an uninstall that deletes ledgr-data saves answers that say provider none")
+        out = install(json.loads(read(last)))
+        ok(mode() == "block-only" and "No API key" not in out,
+           f"none: the reinstall from those answers writes block-only (no model), not block-first ({mode()})")
+        # An older install state (no mode_written): the saved answers' provider says none.
+        settings("agent")
+        sd = json.loads(read(ctx.state_file))
+        sd.pop("mode_written", None)
+        write(ctx.state_file, json.dumps(sd))
+        ok(L.derive(ctx, L.State(ctx), f).get("provider") == "none", "none: an older state, the saved answers say none: derive says none")
+        # Answers that named a provider keep it in agent mode (the rule before, unchanged).
+        install({**ans, "provider": "anthropic", "api_key": "skip"})
+        settings("agent")
+        ok(L.derive(ctx, L.State(ctx), f).get("provider") == "anthropic", "none: answers that said anthropic keep anthropic in agent mode")
     finally:
         L.preflight, L.herdr_checks = saved
         shutil.rmtree(root)
@@ -1782,7 +1924,7 @@ def test_layout_blocks():
 
 if __name__ == "__main__":
     for t in (test_dump, test_settings_write, test_mend_newline, test_restore_original, test_retire, test_settings_list, test_handoff,
-              test_keep_config_edits, test_turn_end, test_mcp, test_recipe, test_writer_report, test_retention_migration, test_retention_report,
+              test_keep_config_edits, test_turn_end, test_none_through_agent, test_mcp, test_recipe, test_writer_report, test_retention_migration, test_retention_report,
               test_cold_report, test_thaw_all, test_attachments_report, test_instruction_words, test_layout_panel, test_layout_host, test_host_width,
               test_layout_chip, test_layout_tree, test_layout_apply, test_clone_layout, test_install_new_layout,
               test_reinstall_after_uninstall, test_layout_blocks):
