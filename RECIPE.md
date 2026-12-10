@@ -64,31 +64,32 @@ beside it).
     short id as a dim pill, its live word. While open or deferred questions without a branch exist,
     the head carries a quiet "Clear 3" (10.5 px, dim).
   - ASKED OF YOU lane: folded or open only by your click; while the agent works the head says "agent
-    working" in working. Grouped by turn: the newest group and any group with an open blocking ask
-    are open, older ones one line ("turn 12 · 2 asks, 1 open"; a folded one still holding a blocker
-    adds "◆ 1 blocking" in blocked). An open ask shows its request alone, blocking first: a card
-    when it blocks (raised, radius 8, a blocked outline at 40 %, ◆, at most two 18 px lines, a drawn
-    "…" when cut), else a 26 px line (● accent, ◐ once its answer landed);
-    at the right a 14 px tick in done once it has an answer; a checklist ask, a 16 × 4 px segment
-    per line under it; its handle, kind and state are in its tooltip. Any other row: glyph, Ask 5,
-    one pill (its kind, or "blocking" in blocked), the text's first line, a state word (open, answer
-    ready, raised again in accent, answered, answered by you, closed by agent, done, not needed,
-    deferred, or "drafted" in dim when an answer is typed and not sent). Asks below the threshold
-    sit in one folded line at the bottom of their group, "below threshold (N)": dim rows with a
-    hollow glyph, their level as the pill and Promote; they never count; a counted ask never folds
+    working" in working. One list, never grouped or folded by turn: the cards first, then the rest,
+    the newest turn first in each. An open ask shows its request alone: a card when it blocks
+    (raised, radius 8, a blocked outline at 40 %, ◆, at most two 18 px lines, a drawn "…" when
+    cut), else a 26 px line (● accent, ◐ once its answer landed); at the right a 14 px tick in done
+    once it has an answer and, before it when the list holds asks of more than one turn, a dim 10.5
+    px tag "turn 17" (cut first on a narrow row); a checklist ask, a 16 × 4 px segment per line
+    under it; its handle, kind, state (and turn, when tagged) are in its tooltip. Any other row:
+    glyph, Ask 5, one pill (its kind, or "blocking" in blocked), the text's first line, a state
+    word (open, answer ready, raised again in accent, answered, answered by you, closed by agent,
+    done, not needed, deferred, or "drafted" in dim when an answer is typed and not sent). Asks
+    below the threshold sit in one fold behind the quiet line, "below threshold (N)": dim rows with
+    a hollow glyph, their level as the pill and Promote; they never count; a counted ask never folds
     by age. While extraction runs, a spinner and "extracting turn N" sit in the head; a failure
-    shows "asks not extracted for turn N: <error>" and Retry. Under a group's asks: a 4 px bar ("2
-    of 4 answered") and the dialog's 30 px solid button "Paste 2 ⌘↵", off at 0.
+    shows "asks not extracted for turn N: <error>" and Retry, atop the list. Under the last row: a 4
+    px bar ("2 of 4 answered") and the dialog's 30 px solid button "Paste 2 ⌘↵", every answer
+    waiting whatever its turn, off at 0.
   - Row buttons: Done on the hovered and the cursor row (a 24 px icon on a card or a line, else 18
     px, bordered); Promote below the threshold and on an unconfirmed row. A click elsewhere on a row
     opens its dialog, and that row is drawn raised. Once a click has given the list the keyboard,
     the cursor row is selected with a 2 px accent left edge.
   - Quiet line, last in ASKED OF YOU, 32 px, a 1 px line above: dim words naming what is folded,
-    with counts ("1 unconfirmed · 1 deferred · 4 closed · 3 archived"), and a chevron. Open, a line
-    per fold: "unconfirmed (N)" (the extractor's guesses: ?, Promote, Done; never counted), "older
-    than a day (n)", "deferred (n)", "closed (n)", which ends with "archived (N) · show": the
-    session's archived items, dim rows with the state word "archived" and no button; each opens in
-    the dialog read-only, its one action Reopen. Under the list, a status line with the last result.
+    with counts ("1 unconfirmed · 2 below threshold · 1 deferred · 4 closed"), and a chevron. Open,
+    a line per fold: "unconfirmed (N)" (the extractor's guesses: ?, Promote, Done; never counted),
+    "below threshold (N)", "older than a day (n)", "deferred (n)", "closed (n)", which ends with
+    "archived (N) · show": the session's archived items, dim rows with the state word "archived"
+    and no button; each opens in the dialog read-only, its one action Reopen. Under the list, a status line with the last result.
   - Off in this space: instead of the lanes, "ledgr is off in this space", a dim line (nothing is
     captured or extracted here; items are kept), a primary button "ledgr on in this space", and a
     line pointing at the session menu. A held session whose own space is off reads "ledgr is off in
@@ -106,8 +107,8 @@ beside it).
   buttons (a primary where the kind has one, Done, Defer ▾, the kind's own, ⋯ for the rest); the
   key hints. Reading text is selectable, the person's and pinned text exactly as stored, with Copy
   beside it; the dialog dims while a paste is pending.
-  An ask: 860 px wide, 430 to 720 high, for the tallest ask on its rail. The rail, 248 px: a 4 px
-  bar in done ("3 of 7 answered"), one entry per ask of its turn (or its fold), a tick or an 8 px
+  An ask: 940 px wide, 430 to 720 high, for the tallest ask on its rail; a toggle in its header shuts the rail (shut by default for one ask; the primary button then stands in the footer). The rail, 248 px: a 4 px
+  bar in done ("3 of 7 answered"), one entry per ask of the list (or its fold), a tick or an 8 px
   ring and its first line; at its foot one solid button, "Paste 3 ⌘↵" (or Promote, Reopen).
   Header: a 28 px tile (the kind's glyph; blocked or accent while it waits on you, else dim; the
   facts in its tooltip), the text at 18 px semibold cut at two lines, close. Body, one column, no
@@ -194,15 +195,15 @@ beside it).
 - **The list's keyboard.** A click gives the list the keyboard: Up and Down move one, PageUp and
   PageDown eight, Home and End to either end, over every row, lane head and fold line; Enter does
   what a click there does (a row opens its dialog); Space checks a pin; Esc clears the cursor;
-  cmd-Enter pastes the answers of the cursor's turn. Up and Down also work from the pins search
+  cmd-Enter pastes every answer waiting. Up and Down also work from the pins search
   box, where Enter opens the cursor's pin or the first result.
 - **The dialog.** One at a time (opening another closes the first; a line inside it opens in place).
   It takes the keyboard: Esc or a click outside closes it; Tab and Shift-Tab move between fields;
-  Enter in the answer box is a new line; cmd-Enter pastes the turn's answers (this ask's own too
+  Enter in the answer box is a new line; cmd-Enter pastes every answer waiting (this ask's own too
   when deferred or answered); Enter in a note saves it. cmd-Down and cmd-Up (or next → and ← prev;
   on an ask, its rail) show the next or previous item of its lane in place, in the panel's order
-  (an ask's turn, blocking first, below the threshold last, or its fold; questions; pins), posting
-  the typed answer first;
+  (the asks lane, cards first, or an ask's fold, such as below the threshold; questions; pins),
+  posting the typed answer first;
   the panel's cursor follows, and at either end nothing moves. A several-line answer is read back as
   one; the box holds 4,000 characters, and a sheet over 24,000 is refused. On close, a typed answer
   is posted, the cursor returns to the row, the dialog's last words show in the status line, and the
@@ -222,14 +223,14 @@ beside it).
   keys. Done, Not needed, Defer, Archive and Delete close it. A session whose terminal is gone
   offers Resume session… (claude --resume in a new pane). An archived pin's Delete reads "Delete Pin
   4? It cannot come back" in blocked for 4 s and needs a second click.
-- **Answering.** Paste N (a turn's, under its group, on the rail or by cmd-Enter) and Paste answer
-  (one ask's) build one message (a picked card is an answer's first line): a marker line naming
-  the session, "Answers to your asks from turn N:",
-  one "A5: …" line per answer. When that prompt is sent, the hook marks those asks answered, and
-  each closes when that turn's asks arrive unless the reply raised it again ("answered by you at
-  turn N"). Typing [A5] in a prompt marks Ask 5 answered; [Q3] marks Question 3 sent. With the MCP
-  server the agent closes the asks your message settled ("closed by the agent at turn N"). Done is
-  your override; Reopen undoes any of these.
+- **Answering.** Paste N (every answer waiting, whatever its turn: under the list, on the rail or
+  by cmd-Enter) and Paste answer (one ask's) build one message (a picked card is an answer's first
+  line): a marker line naming the session, "Answers to your asks from turns 12 and 17:" (one turn:
+  "from turn 17"), one "A5: …" line per answer, in the order asked. When that prompt is sent, the
+  hook marks those asks answered, and each closes when that turn's asks arrive unless the reply
+  raised it again ("answered by you at turn N"). Typing [A5] in a prompt marks Ask 5 answered; [Q3]
+  marks Question 3 sent. With the MCP server the agent closes the asks your message settled
+  ("closed by the agent at turn N"). Done is your override; Reopen undoes any of these.
 - **Retention.** A closed item stays in the list 3 days (Settings: Closed items stay in the list; one
   closed as not needed at least 7), then the writer moves it out of the store into an archive file;
   turn records past the newest 12 per session go the same way. Reopen on an archived row brings the
@@ -467,7 +468,7 @@ retention.coldDays    7                 0 (never) to 60  [Idle sessions move out
 ```
 
 - **`keys.json`** (the installer writes `mod:ledgr` from its `MOD_KEYS`; `ledgr.btw` is the box's
-  /btw and, in the dialog and the list, the turn's answers):
+  /btw and, in the dialog and the list, every answer waiting):
 
 ```json
 { "global": { "cmd-j": "mod.open:ledgr", "cmd-shift-j": "ledgr.toggle" },
@@ -683,14 +684,15 @@ What tripped the build up:
   `herdr-app do mod.open --name ledgr` over a working agent opens the box; Enter writes a `capture`
   event and the row appears in YOUR QUESTIONS, the chip showing `? 1 · 0`.
 - `herdr-app do ledgr.demo` draws the three lanes with every status: Pin 1 and Pin 2, Question 9
-  with "2 pins"; at the default threshold (needed), turn 17 with Ask 6 and Ask 15 first as cards (◆)
-  and its seven other asks as lines, then "2 of 9 answered" and "Paste 1", with no "below threshold"
-  line, and Ask 3, two days old, still in ASKED OF YOU under turn 12; below the groups a closed
-  quiet line; opened, "unconfirmed (1)" holds Ask 13, "unconfirmed" with Promote (Done on hover),
-  and CLOSED Ask 14, "not confirmed"; a card is at most two lines, every other row one, at 280 and
-  360 px. `ledgr.demo-detail` opens Ask 15's dialog with turn 17's rail, its summary and two cards,
-  the passage marked once the quote line opens, and `demo-detail:Q3`, `:P2`, `:br-q3-7c1e` draw
-  their sections, in two columns and, narrow, in one; Esc leaves the cursor on that row.
+  with "2 pins"; at the default threshold (needed), one list: Ask 6 and Ask 15 first as cards (◆),
+  turn 17's seven other asks as lines, then Ask 3, two days old, still in ASKED OF YOU, each row
+  tagged "turn 17" or "turn 12", then "2 of 10 answered" and "Paste 1"; below them a closed quiet
+  line with no "below threshold"; opened, "unconfirmed (1)" holds Ask 13, "unconfirmed" with
+  Promote (Done on hover), and CLOSED Ask 14, "not confirmed"; a card is at most two lines, every
+  other row one, at 280 and 360 px. `ledgr.demo-detail` opens Ask 15's dialog with the list's ten
+  asks on its rail, its summary and two cards, the passage marked once the quote line opens, and
+  `demo-detail:Q3`, `:P2`, `:br-q3-7c1e` draw their sections, in two columns and, narrow, in one;
+  Esc leaves the cursor on that row.
   `ledgr.demo-settings` shows two sample spaces and a stale id, and saves nothing. After
   `ledgr.archived`, CLOSED ends with "archived (3) · hide" and three dim rows; Enter on Ask 17 opens
   it read-only with the newer file's line, and Reopen restores it in the demo. The demo is left by
