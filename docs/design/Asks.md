@@ -1954,10 +1954,33 @@ Two rows under "Asks below the threshold" (`settings.js`, `words.js`, `config.js
 - "Who checks a reply for undeclared asks" (key `turnEnd`, path `extract.mode`), three chips as Threshold's: "A small
   model" (`block-first`), "The agent" (`agent`), "Nobody" (`block-only`), and under them the line for the value
   shown:
-  - "When a reply declares nothing, a small model reads it with your API key and keeps what it finds as unconfirmed."
+  - A small model's, one sentence that also says where the key is read from, by `extract.provider` as the hooks read
+    it (`bin/providers/__init__.py` `call`: the value as an exact name, or `anthropic` when it is missing or empty;
+    `settings.js` `providerKeyOf`, `words.js` `TURN_END_MODEL_LINES`, `turnEndModelLine`). Until 2026-12-10 it was one
+    line for every provider, "When a reply declares nothing, a small model reads it with your API key and keeps what
+    it finds as unconfirmed."; the owner, shown it: "does it tell them where to put a key for 'a small model'?"
+    - `anthropic` (the default): "When a reply declares nothing, a small model reads it and keeps what it finds as
+      unconfirmed, using your API key from the macOS Keychain (service ledgr, account anthropic)."
+    - `openai-compatible`: "When a reply declares nothing, a small model on your server (extract.base_url) reads it
+      and keeps what it finds as unconfirmed, using a key from the macOS Keychain (service ledgr, account
+      openai-compatible) if the server needs one."
+    - `cli`: "When a reply declares nothing, a small model reads it through the claude command on your Claude Code
+      subscription and keeps what it finds as unconfirmed; no API key is needed."
+    - any other value: "When a reply declares nothing, it goes to extract.provider “<the value, cut at 40>”, which
+      ledgr does not have (anthropic, openai-compatible or cli): nothing reads it, and the list shows an error for
+      that turn."
   - "When a reply declares nothing but reads like a request to you, the agent is sent back once to declare it or say
     it is none. No other model is called."
   - "Only what the agent declares is recorded."
+
+  Under a small model's line, only for a provider that reads a key (`anthropic`, which needs one, and
+  `openai-compatible`, which reads one when it is stored), the command that stores it, `security add-generic-password
+  -s ledgr -a <provider> -w` (README's and the doctor's; `-w` last, so `security` asks for the key), drawn as code the
+  person can select (`st-key-command`: a selectable `TextView` holding it as a code span, no link handler), its
+  tooltip "Run it in a terminal: security asks for the key and stores it. ./install.sh --check says whether one is
+  stored." No copy button: the settings dialog copies nothing to the clipboard (`test_no_keystrokes.py` rule 12), so
+  the person selects it. The dialog runs nothing and cannot see the Keychain, so nothing it draws says whether a key is
+  stored. `cli`, any other value, The agent and Nobody: no command. Nothing of this writes `config.json` or runs.
 - "What the agent is told" (key `handbackText`, path `extract.handbackText`), drawn only while the first row shows
   "The agent": a text field holding the person's words, or ledgr's when they have none (`words.js` `HANDBACK_TEXT`,
   held equal to `bin/lib/asks-handback.txt` by a test), growing with its text; an icon button that puts ledgr's

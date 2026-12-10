@@ -5,7 +5,9 @@
 // (words.js SETTING_WORDS): Text scale (ui.textScale, 80 % to 160 %), Threshold (extract.threshold), Asks below
 // the threshold (extract.belowThreshold, 2026-12-07: "fold", kept and shown folded, or "drop", not recorded:
 // only the Python side acts on it), Who checks a reply for undeclared asks (extract.mode, docs/design/Asks.md 19.6,
-// 2026-12-10: a small model, the agent or nobody; only the Python side acts on it) and, while that row shows the
+// 2026-12-10: a small model, the agent or nobody; only the Python side acts on it; while it shows a small model, its
+// line says where the key of the provider extract.provider names is read from, and for one that reads a key the
+// command that stores it is drawn under it as code to select: providerKeyOf, keyCommand) and, while that row shows the
 // agent, What the agent is told (extract.handbackText: the person's own words for the hand-back, else ledgr's, in a
 // field that grows with its text; written once typing pauses and when the dialog closes), Who owns the closing
 // list (asks.handoff, with instruct_block as the installer writes it), Paste into the prompt, Animations, Fold asks while the agent works (ui.*), Open the panel on new asks (surface.openPanelOnAsks),
@@ -32,7 +34,7 @@
 // settings:scale:<up|down|reset|0.8…1.6>. Demo (props demo): the defaults, fixtures.js DEMO_SPACES and
 // DEMO_OFF; a change stays in memory.
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, Input, InputState, Textarea, TextareaState } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, Input, InputState, Textarea, TextareaState, TextView } from "gpui-base";
 import { theme, props, shared, setShared, closeOverlay, spaces, focused, home } from "herdr";
 import { Reader } from "./reader.js";
 import { FORCE_DEMO, DEFAULTS, TEXT_SCALE, textScaleOf, stepScale, withScale, handoffOf, HANDOFF_MODES, disabledSpaces, withSpaceOff, configPath, liveHome,
@@ -44,7 +46,8 @@ import { settingsProps, mergeClosed, focusAfter } from "./detailing.js";
 import { DEMO_SPACES, DEMO_OFF } from "./fixtures.js";
 import { THRESHOLD_WORDS, BELOW_THRESHOLD_WORDS, BELOW_THRESHOLD_LINES, SETTING_WORDS, scaleWords, savedWords, handoffSavedWords, staleSpaceWords, droppedSpaceWords, NO_SPACES,
   settingsFootWords, SETTINGS_DEMO, EDITOR_PLACEHOLDER, EDITOR_CUSTOM_HINT, editorRefusedWords, daysWords, coldDaysWords,
-  TURN_END_WORDS, TURN_END_LINES, HANDBACK_TEXT, HANDBACK_EMPTY, HANDBACK_RESET, HANDBACK_RESET_OFF, handbackCutWords, handbackSavedWords } from "./words.js";
+  TURN_END_WORDS, TURN_END_LINES, turnEndModelLine, keyCommandWords, KEY_COMMAND_TIP, HANDBACK_TEXT, HANDBACK_EMPTY, HANDBACK_RESET, HANDBACK_RESET_OFF,
+  handbackCutWords, handbackSavedWords } from "./words.js";
 import { ICON, btn, pill, segment, keyHints, iconButton } from "./views.js";
 // The caret after a write of a field's text (Detail.md 15): the detail dialog's own reading, pure, kept in detail.js.
 import { caretAfter } from "./detail.js";
@@ -83,6 +86,27 @@ export const clampDepth = (n) => Math.min(DEPTH.max, Math.max(DEPTH.min, Math.fl
 // as the value of extract.mode its chip writes (a hand-written "always-model" or a word shows as A small model, as the
 // hooks read it).
 export const TURN_END_VALUE = Object.freeze({ model: "block-first", agent: "agent", none: "block-only" });
+
+// The small model's provider and its key (2026-12-10, the owner: "does it tell them where to put a key for 'a small
+// model'?"), read as the hooks read extract.provider (bin/providers/__init__.py call: the value as an exact name, or
+// "anthropic" when it is missing or empty, Python's `or`): {name, key, command}. key: "required" (anthropic: the
+// Keychain item, service ledgr, account anthropic, which ledgr_core read_key reads; without it the call fails with "no
+// credential"), "optional" (openai-compatible: the item for its account is read when it is stored, for a server that
+// needs one), "none" (cli: the claude command on the Claude Code subscription) or "unknown" (any other value: no provider
+// of ledgr's takes it; name is then that value as written). command: the command that stores the key (words.js
+// keyCommandWords) for a provider that reads one, else null. Whether a key is stored is not known here: the dialog runs
+// no process (bin/tests/test_no_keystrokes.py rule 12), so nothing it draws says.
+export const PROVIDER_KEYS = Object.freeze({ anthropic: "required", "openai-compatible": "optional", cli: "none" });
+export function providerKeyOf(cfg) {
+  const v = cfg?.extract?.provider;
+  const empty = v === undefined || v === null || v === "" || v === false || v === 0 || (typeof v === "object" && Object.keys(v).length === 0);
+  const name = empty ? "anthropic" : v;
+  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(PROVIDER_KEYS, name)) {
+    return { name: typeof name === "string" ? name : String(JSON.stringify(name)), key: "unknown", command: null };
+  }
+  const key = PROVIDER_KEYS[name];
+  return { name, key, command: key === "none" ? null : keyCommandWords(name) };
+}
 
 // What the agent is told (extract.handbackText, Asks.md 19.4 and 19.6). The field grows with its text between these row
 // counts, then scrolls; a change is handed to saveConfig once typing pauses this long (as an answer's draft is posted,
@@ -141,7 +165,9 @@ export function spaceRows(cfg, live) {
   return rows;
 }
 
-// The rows as shown, from the merged config and Herdr's spaces: {key, path, label, words, value}.
+// The rows as shown, from the merged config and Herdr's spaces: {key, path, label, words, value}; Who checks a reply
+// also carries `command`, the command that stores the small model's key while the row shows a small model and its
+// provider reads a key (providerKeyOf), else null.
 export function settingRows(cfg, live) {
   const value = {
     textScale: textScaleOf(cfg),
@@ -161,10 +187,14 @@ export function settingRows(cfg, live) {
     spaces: spaceRows(cfg, live),
   };
   // Asks below the threshold and Who checks a reply: each line says what the value it shows does (the other rows'
-  // lines are fixed). What the agent is told is a row only while Who checks a reply shows the agent.
-  const words = (key) => (key === "belowThreshold" ? BELOW_THRESHOLD_LINES[value.belowThreshold] : key === "turnEnd" ? TURN_END_LINES[value.turnEnd] : SETTING_WORDS[key][1]);
+  // lines are fixed); a small model's line, also where its provider's key is read from. What the agent is told is a
+  // row only while Who checks a reply shows the agent.
+  const model = value.turnEnd === "block-first", prov = providerKeyOf(cfg);
+  const words = (key) => (key === "belowThreshold" ? BELOW_THRESHOLD_LINES[value.belowThreshold]
+    : key === "turnEnd" ? (model ? turnEndModelLine(prov.name) : TURN_END_LINES[value.turnEnd]) : SETTING_WORDS[key][1]);
   return SETTING_KEYS.filter((key) => key !== "handbackText" || value.turnEnd === "agent")
-    .map((key) => ({ key, path: SETTING_PATHS[key], label: SETTING_WORDS[key][0], words: words(key), value: value[key] }));
+    .map((key) => ({ key, path: SETTING_PATHS[key], label: SETTING_WORDS[key][0], words: words(key), value: value[key],
+      ...(key === "turnEnd" ? { command: model ? prov.command : null } : {}) }));
 }
 
 // The change to config.json that gives one row a value (an `edit(d)` for editConfig), or null for a value
@@ -491,9 +521,20 @@ export class Settings extends Reader {
         .child(div().flex_1().min_w(160).font_semibold().text_size(t.ts(12.5)).child(r.label))
         .when(r.key !== "spaces", (x) => x.child(this.control(t, r))))
       .child(div().text_size(t.ts(11)).text_color(t.dim).child(r.words))
+      .when(Boolean(r.command), (x) => x.child(this.keyCommand(t, r.command)))
       .when(r.key === "editor", (x) => x.child(div().id("st-editor-hint").text_size(t.ts(10.5)).text_color(t.dim)
         .child(isPreset(r.value) ? EDITOR_CUSTOM_HINT : `Now your own: ${editorWords(r.value)}. ${EDITOR_CUSTOM_HINT}`)));
     return r.key === "spaces" ? el.child(this.spacesList(t, r.value)) : el;
+  }
+
+  // A small model's key (2026-12-10): under its line, the command that stores it (settingRows' `command`), as code the
+  // person can select, in a TextView as the detail dialog's reading text is (Herdr's own selection copies it); its
+  // tooltip says what it does and that ./install.sh --check says whether a key is stored. No copy button: this dialog
+  // copies nothing to the clipboard (bin/tests/test_no_keystrokes.py rule 12), and it cannot see the Keychain, so it never
+  // says whether a key is there. cmd is words.js keyCommandWords of a provider's name, never typed text.
+  keyCommand(t, cmd) {
+    return div().id("st-key-command").w_full().min_w(0).text_size(t.ts(11)).text_color(t.foreground).tooltip(KEY_COMMAND_TIP)
+      .child(TextView.markdown("st-key-command-md", `\`${cmd}\``).selectable(true));
   }
 
   // What the agent is told: its label; the field the row's width, outlined in the accent colour while it holds words of

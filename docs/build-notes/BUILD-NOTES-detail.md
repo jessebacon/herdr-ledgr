@@ -3507,6 +3507,69 @@ ledgr's, cut at 1,200). A check holding `handbackOwn` equal to `ledgr_config.han
 with the Python piece. Stale words outside this piece's files, left for the lead: `main.js` 14 to 16 (the settings
 dialog's rows).
 
+### 35.6 Where a small model's key goes (2026-12-10; branch `settings-key-hint`)
+
+The owner, shown the row: "does it tell them where to put a key for 'a small model'?" It did not. Now, while the row
+shows A small model, its line says where the key of the provider `extract.provider` names is read from, and for a
+provider that reads a key the command that stores it is drawn under the line. The spec as built: `Asks.md` 19.6.
+Nothing of it is seen drawn.
+
+- Which providers read a key, from the Python side (read, not run): `bin/providers/__init__.py` `call` takes
+  `ex.get("provider") or "anthropic"`, reads a key through `ledgr_core.read_key(name)` for every provider but `cli`
+  (`LEDGR_<NAME>_KEY` in the environment first, else the Keychain item, service `ledgr`, account the provider's name),
+  and fails with "no credential" only where `KEY_REQUIRED` says so: `anthropic`. `openai-compatible` sends the key when
+  one is stored and no `Authorization` header otherwise (a local server); `cli` runs `claude -p` on the subscription
+  and reads none; any other name is "unknown provider", the turn's error in the list. The installer never writes
+  provider `none` into `config.json` (it means `block-only`), so a person who installed with none and clicks A small
+  model has `anthropic`, and is shown its key.
+- `settings.js`: `PROVIDER_KEYS` (`required`, `optional`, `none`), `providerKeyOf(cfg)` (`{name, key, command}`: a
+  missing, null, empty, false, 0 or empty object or array value is `anthropic`, as Python's `or`; any other value that
+  is not exactly one of the three is `unknown`, shown as written), `settingRows`' turnEnd line by provider and its
+  `command` (that row only; null for The agent, Nobody, `cli` and an unknown value), `Settings.keyCommand(t, cmd)`
+  (`st-key-command`, a div with the tooltip, holding `TextView.markdown("st-key-command-md", md).selectable(true)`,
+  `md` the command as one code span, no link handler), drawn by `row` under the line.
+- `words.js`: `TURN_END_MODEL_LINES` (one per provider), `turnEndModelLine(provider)` (an unknown value's line, the
+  value cut at 40), `keyCommandWords(account)`, `KEY_COMMAND_TIP`; `TURN_END_LINES["block-first"]` is now the
+  `anthropic` line, so `SETTING_WORDS.turnEnd` carries the default's.
+- The copy button the brief asked for is not built: rule 12 of `test_no_keystrokes.py` bans `write_to_clipboard(` and
+  `copyText(` in `settings.js` ("nothing copied to or read from the clipboard"), and routing the write through
+  `views.js` would be a way round the rule, not a change to it. The command is selectable text; whether to open rule 12
+  for one copy of a fixed command is the lead's call. With it gone, the status line's words (`codeCopiedWords`) are not
+  used here.
+- The words: each line stays one sentence, what the value does first, where the key is read from after it; the
+  tooltip carries the rest (`security` asks for the key; `./install.sh --check` says whether one is stored), so the
+  dialog never says whether a key is there. The command is the one `README.md` and the doctor give; it does not carry
+  `-U`, so it adds a key and does not replace one (`security` refuses an item that exists).
+- Not on the surface, read and left: the environment variable `LEDGR_<PROVIDER>_KEY`, which wins over the Keychain;
+  `extract.cli_fallback`, with which `anthropic` uses `claude -p` when no key is stored (the line still says the key
+  is read from the Keychain, which is true); `extract.base_url` unset for `openai-compatible` (the line names it).
+
+UI methods new to `settings.js`, each in Herdr's `~/.config/herdr-app/gpui-kit.d.ts` as read 2026-12-10: `TextView`
+20795, `TextView.markdown` 20797, `selectable` 20786; on the div, already used in this file, `id` 1129, `w_full` 20027,
+`min_w` 1426, `text_size` 1480, `text_color` 1478, `tooltip` 989. `herdr-app check` reached it: a scratch copy of the mod
+(in the session's scratchpad, outside the repository and Herdr's home) whose `main.js` builds the settings dialog and
+whose `settings.js` takes as its props the demo (the defaults: A small model, `anthropic`) passed, and its
+`--print-spec` holds, in `st-row-turnEnd` after the three chips, the line naming the Keychain item, then the div
+`st-key-command` (`w_full`, `min_w 0`, `text_size 11`, its tooltip) holding the `TextView` `st-key-command-md`,
+`:selectable true`, whose markdown is the command `security add-generic-password -s ledgr -a anthropic -w` in one code
+span. The same copy with `.not_a_method_xyz()` on the
+div's chain failed ("unknown element method `not_a_method_xyz`", at `keyCommand` from `row` from `render`), and so did
+one with it on the `TextView`'s chain. It builds; it does not lay out or paint.
+
+Tests, before and after, each started from `mods/ledgr/bin`: `node tests/test_settings.mjs` 1186, 1342; `python3 -I -B
+tests/test_no_keystrokes.py` 1236, 1236, no rule changed. `herdr-app check "$PWD/mods/ledgr"` passes before and after
+(the scheduler warning as before). New checks: the providers and `KEY_REQUIRED` read from `bin/providers/__init__.py`,
+the Keychain read from `ledgr_core.py`, the three known to `settings.js` and `words.js`; `providerKeyOf` on each
+provider, the defaults, empty values, odd configs and names that are not providers (`Anthropic`, `constructor`,
+`__proto__`, a number, a list); each provider's line and command, none for The agent and Nobody whatever the provider;
+the command equal to README's; the tooltip naming the doctor and claiming nothing; each line one sentence; drawn: the
+line, the command under it in one selectable `TextView` with no link handler, its tooltip, not a button, no icon in the
+row, its size at 100 % and 160 %, nothing written, copied or run; per provider in config.json, its line and its
+command or none; Nobody then A small model clicked (the command at once, only `extract.mode` written); the provider
+edited by hand (followed); the demo. Changed: the check of `TURN_END_LINES` (its `block-first` line). Not seen drawn:
+the code span's look in the dialog, its wrapping in a narrow window, the tooltip over a selectable text, and whether
+Herdr's selection in a `TextView` copies with ⌘C there (the dialog relies on it and does not test it).
+
 ## 36. Code that copies with a click (2026-12-10; branch `copy-code`)
 
 The owner: "in the 'details' pane it often asks me to 'run code' for something and since there isn't a right-click, we
