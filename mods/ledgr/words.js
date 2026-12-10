@@ -387,6 +387,18 @@ export const PIN_MESSAGE_GONE = "That message is no longer saved; the pin keeps 
 // and that nothing was pasted. what: "The passage", "The quote", "The message"...
 export const copiedWords = (what, n) => `${what} copied (${n} character${n === 1 ? "" : "s"}); nothing was pasted.`;
 
+// Code that copies with a click (2026-12-10, Detail.md 20). CODE_WORDS.copy: a fenced block's copy button's word, its
+// tooltip and accessible name only (the button is an icon). codeCopiedWords: the status line after a copy (of a code
+// span or a block), code what went to the clipboard (links.js codeToCopy): one line, "Copied: " and the code cut at
+// CODE_CUT characters with "…"; several, "Copied N lines".
+export const CODE_WORDS = Object.freeze({ copy: "Copy" });
+export const CODE_CUT = 60;
+export function codeCopiedWords(code) {
+  const s = String(code ?? ""), n = s.split("\n").length;
+  if (n > 1) return `Copied ${n} lines`;
+  return `Copied: ${s.length > CODE_CUT ? `${s.slice(0, CODE_CUT - 1).trimEnd()}…` : s}`;
+}
+
 // The dialog closed (Esc, a click outside) while its paste waited for the focus: closing cancels the
 // paste, but the message is on the clipboard and its pane was focused (it may also have landed in the
 // last moment, hence "if it is not in the prompt"). staged: Reader `staged` ({what, where, lead}).

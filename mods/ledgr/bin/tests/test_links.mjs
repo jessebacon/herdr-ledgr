@@ -5,6 +5,9 @@
 //     the label; a command left alone), fenced and indented code skipped, existing links, autolinks, HTML
 //     and URLs untouched, and the false positives the policy keeps out (and/or, TCP/IP, 1.5, e.g., a.m.,
 //     Node.js, example.com, github.com/a/b, /btw, 24/7, 2026/11/10, @types/node, v0.1.0, …);
+//   code that copies (2026-12-10, Detail.md 20): a code span that is not a path a copy link, its label the span as
+//     written; the spans never linked (in a link, a fence, a quoted or list fence, across a line break, blank, dots);
+//     the code's round trip through its link; codeToCopy; splitFences (the top-level fenced blocks, their code);
 //   linkify: every hit a link whose label reads as the path and whose URL parses back to it; a text with no
 //     path unchanged; parseLink for the private form, web links, file://, a markdown link's relative path,
 //     other schemes; resolvePath's candidates and their order; shownPath; editorOf, editorValue;
@@ -143,6 +146,85 @@ try {
   A.deepEqual(L.parseLink("mailto:a@b.c"), { kind: "other", url: "mailto:a@b.c", scheme: "mailto" });
   A.equal(L.parseLink("javascript:alert(1)").kind, "other"); A.equal(L.parseLink("vscode://file/x").kind, "other");
   A.deepEqual(L.parseLink("#heading"), { kind: "none" }); A.deepEqual(L.parseLink(""), { kind: "none" }); A.deepEqual(L.parseLink(null), { kind: "none" });
+
+  // ── code that copies with a click (2026-12-10, Detail.md 20) ────────────
+  // A code span that is not a path: a copy link under the private host, the code span itself its label, so the text
+  // reads character for character as before; a path's code span stays a path link.
+  const cmd = "npm run seed -- --menu spring";
+  A.equal(L.COPY_BASE, "https://ledgr.invalid/copy/");
+  A.equal(L.linkify(`Run \`${cmd}\` and tell me what it prints.`), `Run [\`${cmd}\`](${L.copyLinkFor(cmd)}) and tell me what it prints.`, "an inline command: a copy link, the code span its label");
+  A.equal(L.copyLinkFor(cmd), "https://ledgr.invalid/copy/npm%20run%20seed%20--%20--menu%20spring");
+  A.equal(L.linkify("Sift `flour.txt` with `sift --fine` first."), `Sift [\`flour.txt\`](${L.linkFor({ path: "flour.txt" })}) with [\`sift --fine\`](${L.copyLinkFor("sift --fine")}) first.`,
+    "a path's code span opens the file (a path link), a command's copies");
+  A.deepEqual(L.findCode("Sift `flour.txt` with `sift --fine` first.").map((h) => [h.raw, h.copy]), [["`sift --fine`", "sift --fine"]], "findCode: the command alone, its raw span and its content");
+  A.deepEqual(L.findPaths("Sift `flour.txt` with `sift --fine` first.").map((h) => h.raw), ["`flour.txt`"], "findPaths: the path alone, as before");
+  A.deepEqual(L.findCode("A tick `` a`b `` and ` x ` too").map((h) => [h.raw, h.copy]), [["`` a`b ``", "a`b"], ["` x `", "x"]], "a double-backtick span with a backtick in it; one space each side dropped, as markdown shows it");
+  A.equal(L.linkify("A tick `` a`b `` here"), `A tick [\`\` a\`b \`\`](${L.copyLinkFor("a`b")}) here`, "...its label the span as written");
+  A.equal(L.linkify("`menu[0]` and `a](b`"), `[\`menu[0]\`](${L.copyLinkFor("menu[0]")}) and [\`a](b\`](${L.copyLinkFor("a](b")})`, "brackets inside a code span: the label kept whole (a code span binds before a link's brackets)");
+  for (const [text, why] of [
+    ["[`npm test`](https://example.com/flour) here", "a code span inside a link"],
+    ["see `a\nb` across a line break", "a code span holding a line break"],
+    ["blank ` ` and `  ` spans", "a blank code span"],
+    ["dots `.` and `..` and `...`", "a code span of dots alone (a URL path of . or .. is normalised away)"],
+    ["```\nnpm `run` seed\n```", "a top-level fenced block"],
+    ["~~~sh\necho `date`\n~~~", "a tilde fence"],
+    ["1. Seed the menu:\n\n    ~~~\n    echo `date`\n    ~~~", "a tilde fence indented under a list item"],
+    ["> ~~~\n> echo `date`\n> ~~~", "a fence inside a block quote"],
+    ["text\n\n    echo `date` here\n\nafter", "an indented code paragraph"],
+    ["<a title=\"`x`\">menu</a>", "backticks inside an HTML tag"],
+  ]) A.deepEqual(L.findCode(text).map((h) => h.raw), [], `no copy link: ${why}`);
+  A.equal(L.linkify("> ~~~\n> cat src/menu.js\n> ~~~"), "> ~~~\n> cat src/menu.js\n> ~~~", "a path inside a quoted fence is no longer linked either (the wider fence rule)");
+  A.equal(L.linkify("- a\n\n      ~~~\n      cat src/menu.js\n      ~~~"), "- a\n\n      ~~~\n      cat src/menu.js\n      ~~~", "...nor one inside a list item's fence");
+  A.deepEqual(L.findCode("```a``` inline and `b`").map((h) => h.copy), ["a", "b"], "a backtick line whose rest holds a backtick is inline code, not a fence");
+  // What a link's label shows is the text as it was: the copy links taken out again give the text back.
+  { const t = "Run `make starters` then `bake --at 220 \"loaf\"`, and check `reports/oven.md`.\n\n```\n`untouched`\n```\nlast `one`";
+    const back = L.linkify(t).replace(/\[(`+[^\n]*?`+)\]\(https:\/\/ledgr\.invalid\/(?:copy|path)\/[^)\s]*\)/g, "$1");
+    A.equal(back, t, "every link taken out: the text exactly as written"); }
+  // The round trip: the code comes back from its link exactly, whatever it holds; the link holds no character a
+  // markdown destination would end at.
+  for (const c of [cmd, "`backticks`", "\"double\" and 'single'", "100% #1 ?menu=spring&flour=rye", "a  two  spaces\ta tab", "pâte brisée · 粉 · 🍰", "line one\nline two\n", "crlf\r\nkept",
+    "(parens) [brackets] {braces} <angles> !*'", "%20 already encoded", "\\back\\slash", "$ npm run seed"]) {
+    const u = L.copyLinkFor(c);
+    A.deepEqual(L.parseLink(u), { kind: "copy", code: c }, `round trip: ${JSON.stringify(c)}`);
+    A.ok(/^https:\/\/ledgr\.invalid\/copy\/[A-Za-z0-9%._~-]*$/.test(u), `only unreserved characters and %XX in ${u}`);
+  }
+  A.deepEqual(L.parseLink(L.copyLinkFor("lone \ud800 surrogate")), { kind: "copy", code: "lone � surrogate" }, "a lone surrogate (encodeURIComponent throws on one) comes back as U+FFFD");
+  A.deepEqual(L.parseLink("HTTPS://LEDGR.INVALID/copy/a%20b"), { kind: "copy", code: "a b" }, "the scheme and host in any case");
+  A.deepEqual(L.parseLink("https://ledgr.invalid/copy/"), { kind: "none" }, "nothing to copy: none");
+  A.deepEqual(L.parseLink("https://ledgr.invalid/copy/%E0%A4%A"), { kind: "copy", code: "%E0%A4%A" }, "a broken escape: the text as it came");
+  A.equal(L.parseLink(L.linkFor({ path: "copy/x.md" })).kind, "path", "a path named copy/… is still a path");
+  // What a copy puts on the clipboard: no final line break, no trailing blank line; one "$ " off a single line.
+  A.equal(L.codeToCopy("npm run seed\n"), "npm run seed");
+  A.equal(L.codeToCopy("$ npm run seed -- --menu spring"), cmd, "a single line: one leading shell prompt dropped");
+  A.equal(L.codeToCopy("$ $ x"), "$ x", "...one");
+  A.equal(L.codeToCopy("$ make starters\n$ make mains\n\n  \n"), "$ make starters\n$ make mains", "several lines: prompts kept, the trailing blank lines dropped");
+  A.equal(L.codeToCopy("$flour"), "$flour", "no space after it: not a prompt");
+  A.equal(L.codeToCopy("  indented  "), "  indented  ", "spaces kept");
+  A.equal(L.codeToCopy("a\r\nb\r\n"), "a\nb", "line breaks as \\n");
+  A.equal(L.codeToCopy(null), "");
+  // splitFences: the text cut at its top-level fenced blocks.
+  { const md = "Seed the menu:\n\n```sh\n$ npm run seed -- --menu spring\n```\n\nThen bake:\n   ~~~\n   bake --at 220\n     --steam\n   ~~~\nDone.";
+    const parts = L.splitFences(md);
+    A.deepEqual(parts.map((p) => p.kind), ["text", "code", "text", "code", "text"]);
+    A.deepEqual(parts.map((p) => p.md).join("\n"), md, "the parts' lines, in order, are the text's lines");
+    A.equal(parts[1].md, "```sh\n$ npm run seed -- --menu spring\n```", "a block's md: its fence lines and content as written");
+    A.equal(parts[1].code, "$ npm run seed -- --menu spring", "its code: the content alone, no fence line, no final line break");
+    A.equal(parts[3].code, "bake --at 220\n  --steam", "a fence indented three spaces: three taken off each line, the rest kept");
+    A.equal(L.codeToCopy(parts[1].code), cmd); }
+  A.deepEqual(L.splitFences("no fence `here`\n"), [{ kind: "text", md: "no fence `here`\n" }], "no fence: one text part");
+  A.deepEqual(L.splitFences("```\nx\n```").map((p) => p.kind), ["code"], "a block alone");
+  A.deepEqual(L.splitFences("```\n\n```\n"), [{ kind: "code", md: "```\n\n```", code: "" }], "an empty block; the blank line after it left out");
+  A.deepEqual(L.splitFences("````\n```\nx\n````"), [{ kind: "code", md: "````\n```\nx\n````", code: "```\nx" }], "a shorter fence inside a longer one is content");
+  A.deepEqual(L.splitFences("~~~\n```\n~~~"), [{ kind: "code", md: "~~~\n```\n~~~", code: "```" }], "a backtick line closes no tilde fence");
+  A.deepEqual(L.splitFences("```\nunclosed\n").map((p) => [p.kind, p.code]), [["code", "unclosed\n"]], "an unclosed fence runs to the end, as markdown reads it");
+  A.equal(L.codeToCopy(L.splitFences("```\nunclosed\n")[0].code), "unclosed");
+  A.deepEqual(L.splitFences("```a``` inline\n```\nx\n```").map((p) => p.kind), ["text", "code"], "a backtick line whose info holds a backtick is not a fence");
+  A.deepEqual(L.splitFences("> ```\n> x\n> ```").map((p) => p.kind), ["text"], "a fence inside a block quote is not cut out (it keeps no button)");
+  A.deepEqual(L.splitFences("    ```\n    x\n    ```").map((p) => p.kind), ["text"], "...nor one indented four spaces");
+  A.deepEqual(L.splitFences("```sh\nx\n```   \nafter").map((p) => p.kind), ["code", "text"], "a closing fence with blanks after it");
+  A.deepEqual(L.splitFences("```\nx\n``` not a close\n```").map((p) => [p.kind, p.code]), [["code", "x\n``` not a close"]], "a closing line with words after it is content");
+  { const many = "x `a` [b](c) ".repeat(3000), t0 = performance.now(); const md = L.linkify(many); const ms = performance.now() - t0;
+    A.equal((md.match(/ledgr\.invalid\/copy\//g) ?? []).length, 3000); A.ok(ms < 300, `linkify with 3,000 copy links: ${ms.toFixed(1)} ms, under 300`); }
 
   // ── resolvePath, shownPath ─────────────────────────────────────────────
   const ctx = { cwd: "/r/sub", root: "/r", home: "/h" };
@@ -339,7 +421,7 @@ try {
   A.deepEqual([...os_.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]), ["herdr", "fs/promises", "./links.js", "./detailing.js"], "opener.js imports herdr, fs/promises, links.js, detailing.js (appRoot)");
   A.match(os_, /exec\("realpath", \[path\], \{ timeout: OPEN_TIMEOUT \}\)/, "opener.js: realpath(1) where fs has no realpath (Herdr), with the 5 s limit");
 
-  console.log(`OK: links, ${checks} checks (findPaths on ${YES.length} paths and ${NO.length} false positives, fences, indented code, code spans, links and URLs; linkify round trips; parseLink; resolvePath; links.editor; openerArgv per preset and custom, the open guards; opener.js with a recording exec, clipboardImage's pinned call, its refusals and answers), 0 failure(s)`);
+  console.log(`OK: links, ${checks} checks (findPaths on ${YES.length} paths and ${NO.length} false positives, fences, indented code, code spans, links and URLs; linkify round trips; parseLink; code that copies (copy links for code spans, their round trip, codeToCopy, splitFences); resolvePath; links.editor; openerArgv per preset and custom, the open guards; opener.js with a recording exec, clipboardImage's pinned call, its refusals and answers), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: links, after ${checks} checks`);
