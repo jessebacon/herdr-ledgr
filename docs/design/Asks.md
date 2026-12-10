@@ -830,6 +830,8 @@ outside `run-all.sh` until commit 7, with the count below.
 | 15 | Not planned: one ask per decision (Section 15, after 81fb33d: the rule in both instruction files and one sentence in the `declare_asks` description; `declare_asks`' `turn_hints`; its cases have `green_from` 13 and it raises `at.json` to 13) | `asks-instruction-ledgr.txt`, `-both.txt`, `ledgr_mcp.py`, 2 corpus cases | `test_mcp.py`, `test-hooks.sh` | 0 of 49 | — |
 | 16 | Not planned: an option can say what it leads to (Section 16, chartr B-01 P-0001: `{label, leads_to}` on `declare_asks`, `leads_to` beside the labels on the event, `leadsTo` on the item; its cases have `green_from` 14 and it raises `at.json` to 14) | `ledgr_asks.py`, `ledgr_mcp.py`, `ledgr_extract.py` (`tool_asks`, `snapshot_copy`), `store.js`, `config.js`, 2 corpus cases, `test_corpus.mjs` (a ledger row's `options`, `recommended`, `leads_to`) | `test_mcp.py`, `test_store.mjs` | 0 of 51 | — |
 | 17 | Not planned: a checklist as separate lines (Section 17, chartr B-01 P-0002: `checklist` on `declare_asks`, the event and the item; the checklist paragraph of both instruction files, the `declare_asks` description's sentence and `MANY_ASKS_NOTE` say where the lines go; its cases have `green_from` 15 and it raises `at.json` to 15) | `ledgr_asks.py`, `ledgr_mcp.py`, `ledgr_extract.py` (`tool_asks`, `snapshot_copy`), `store.js`, `config.js`, `asks-instruction-ledgr.txt`, `-both.txt`, 2 new corpus cases and the 2 of Section 15 (the note's words), `test_corpus.mjs` (a ledger row's `checklist`) | `test_mcp.py`, `test_store.mjs`, `test-hooks.sh` | 0 of 53 | — |
+| 18 | Not planned: the list-back (Section 18: the session's earlier open asks in the `declare_asks` and `resolve_asks` results, a note at a prompt every five turns and at a session start after a compaction or a resume, the rule to withdraw a moot ask in both instruction files and the server's texts, `asks.listBack`; its cases have `green_from` 16 and it raises `at.json` to 16) | `ledgr_mcp.py`, `ledgr_extract.py`, `claude_hook.py`, `ledgr_config.py`, `asks-note-open.txt`, the two instruction files | `test_mcp.py`, `test-hooks.sh`, corpus cases | 0 | 19 |
+| 19 | Not planned: the hand-back behind a setting (Section 19: `extract.mode` `"agent"`, the text test, the Stop hook's hand-back, the person's own wording, the doctor's line, the installer keeping the choice, the two settings rows; its cases have `green_from` 17 and it raises `at.json` to 17) | `ledgr_handback.py`, `asks-handback.txt`, `claude_hook.py`, `stop.sh`, `ledgr_extract.py`, `ledgr_config.py`, `setup/ledgr_setup.py`, `settings.js`, `words.js`, `config.js`, `adapters.js` | `test_handback.py`, `test-hooks.sh`, `setup/tests`, `test_settings.mjs`, corpus cases | 0 | 18 |
 
 - Only 2 and 3 share no file and can be built side by side; `at.json` is then raised once, by whoever
   integrates. Commit 8 touches nothing under `mods/` but two READMEs and can be drafted beside 7.
@@ -1690,3 +1692,259 @@ which is what changed. No live run: the extractor's prompt is unchanged.
 
 `test_no_keystrokes.py` stays at 1,200 checks; `herdr-app check "$PWD/mods/ledgr"` passes, with the same scheduler
 warning.
+
+## 18. The agent keeps its own list: the list-back
+
+Date: 2026-12-10 (Section 11, row 18). The owner asked how a superseded ask leaves the list. It did not: nothing
+showed the agent its own open asks. A tool result gave their count (`totals`), `open_asks` listed them only when
+called, and after a compaction the agent might not remember having asked. So an ask the agent's later work made moot
+stayed until the person closed it. His choice, asked through ledgr: "The list-back now, the hand-back behind a
+setting" (Section 19 is the hand-back). The list-back hands the agent its open asks at the moments it can act on
+them, with one rule: withdraw what you no longer need. No model call anywhere in it. This section is the contract
+the build follows; 18.8 will say what was built.
+
+### 18.1 Which asks
+
+"Still open" is: the session's agent asks whose verdict (`ledgr_extract.verdict`) is state `open`, so counted, the
+ones on the person's list, and made in an earlier turn (`createdTurn` below the current turn; `createdTurn` never
+moves, `anchor.turn` does). Not candidates, suggestions below the threshold, deferred, answered or rejoining asks:
+the first are named by their own note, and the person put the rest aside or is already acting on them. Oldest first
+(`createdTurn`, then the handle's number), at most `STILL_OPEN_MAX` (8), the count of the rest beside them; each
+text squashed and cut at `STILL_OPEN_TEXT` (100) characters.
+
+### 18.2 In the tool results
+
+`declare_asks` and `resolve_asks`. `open_asks` stays as it is: it lists every open ask already, with `created_turn`,
+and its `notes` and `warnings` are pinned empty.
+
+| Key | Value |
+|---|---|
+| `still_open` | `[{handle, level, asked_turn, turns_ago, text}]`: 18.1's rows, from the read the call already makes after its wait (`sa["rows"]`), less the handles this call resolved (every entry of `results` that is `resolved`) and less every handle in `turn_declared` or in this call's `items` (an earlier ask revised this turn is in `turn_declared`, not here). `[]` when none, and when the session's cold file could not be read (the rows are incomplete then). |
+| `still_open_more` | The number of rows past the first 8. |
+| `still_open_rule` | Only when `still_open` is not empty: the sentence below. The JSON carries the rule, since the model has been seen to receive `structuredContent` alone. |
+
+`STILL_OPEN_RULE`: "Asks you made in earlier turns that the user has not answered. If the work since means you no
+longer need one's answer, withdraw it with resolve_asks and say why in note. Leave the rest: never withdraw an ask
+because it is old."
+
+The text (`render_declare`, `render_resolve`): a heading "Still open from earlier turns:", one line per row
+("A12 (needed, turn 9): Choose the cutover night for the spring menu"), "and N more: open_asks lists them", then the
+rule; in `declare_asks` before `do_next` and the pointer, which stays the last line. `totals`, `notes`, `do_next`
+and `turn_declared` are unchanged (tests hold them exactly).
+
+Lag: a handle this call resolved is subtracted by name, because the snapshot may still show it open while the writer
+is behind. An ask the person closed a moment ago can still be listed while the snapshot is behind; the agent's
+`resolve_asks` on it answers `already_closed`, which costs nothing.
+
+### 18.3 At a prompt
+
+A second note, after the candidates' one when both are due (`claude_hook.py` `note_pre`, `prompt_turn`; one read of
+`snapshot.json` serves both). Its text is `bin/lib/asks-note-open.txt`, `{items}` filled with a line per row,
+"- A12 (needed, turn 9): <text>", then "- and N more: open_asks lists them":
+
+    ledgr: asks you made earlier in this session that the user has not answered:
+    {items}
+    If the user's message answers or drops one, call resolve_asks with its handle before declaring anything new. If the work since means you no longer need one's answer, withdraw it the same way and say why in note. Leave the rest, and do not mention this note.
+
+Due at a real prompt (not local, the space on, the mode not `prose`, the switch of 18.6 on) when the list has not
+been shown for `LISTBACK_EVERY` (5) turns: the prompt's turn, less the later of (a) `listback_turn` in the session
+record, the turn of the hooks' own last showing, and (b) the newest turn in which the session called a ledgr tool,
+read from the file names in `mcp/<safe sid>/` (a call's result carried the list), is 5 or more. Only then is the
+snapshot read, when the candidates' note did not already read it. Rows found: printed, and `listback_turn` set to
+the prompt's turn. None found: nothing printed and `listback_turn` set all the same, so a session with no open ask
+reads the snapshot once in five turns. `snapshot.json` missing or unreadable: nothing printed, nothing set. A prompt
+at which no note is due imports nothing it did not import before (`test-hooks.sh` holds that for `ledgr_extract`).
+`noted` and `notes` on the prompt event stay the candidates' alone.
+
+So while an ask is open the list is in the agent's recent context within any five turns, for about fifty tokens a
+turn at the cap, and a compaction is covered by 18.4.
+
+### 18.4 At a session start
+
+SessionStart with `source` `compact` or `resume` (the two that continue a session that may hold asks; `startup`,
+`clear` and `fork` begin a session with none), after the instruction and the blocking-only text: the same rows from
+`snapshot.json`, under the same switch and never in `prose` or an off space, printed with the same text file, and
+`listback_turn` set. No row, or no readable snapshot: nothing more printed than today.
+
+### 18.5 The rule in the standing texts
+
+- Both instruction files, after "call resolve_asks with those handles before declaring anything new.": "Do the same,
+  with a note saying why, for an ask your own work has since made moot: you no longer need its answer. Never
+  withdraw one because it is old."
+- The server's `INSTRUCTIONS` gains the same rule in its own words (inside 4,096 characters), and the `resolve_asks`
+  description's "Never close an ask the user has not addressed" becomes "Never close an ask the user has not
+  addressed, unless your own work since means you no longer need its answer: then withdraw it and say why in note"
+  (inside 700 characters; the test that pins the description changes with it).
+- Nothing new in the store: a withdrawal is a `resolve_asks` as before (`resolvedBy: "agent"`, the note in
+  `resolvedNote`, "closed by the agent at turn N" under CLOSED, Reopen the person's way back).
+
+### 18.6 The switch
+
+`config.json` `asks.listBack`: on unless it is exactly `false` (`ledgr_config.list_back(cfg)`); not written into a
+new `config.json`; no settings row. Off: no `still_open` key of any name in a result, no note, nothing more at a
+session start. The sentence in the standing texts stays.
+
+### 18.7 Tests
+
+- `test_mcp.py`: the three keys on both tools; an ask of this turn, one revised this turn and one this call resolved
+  are not listed, with the writer applied and with it behind; the cap and `still_open_more`; the cut; the order;
+  candidates, suggestions, deferred and answered asks left out; an unreadable cold file; the switch off; the
+  rendered text, with the pointer still last; the description's and the instructions' pins.
+- `test-hooks.sh`: the note at a prompt (due; not due inside five turns; not due after a tool call's turn file; both
+  notes due; no open ask; an unreadable snapshot; `prose`; an off space; the switch off; a local prompt), the
+  session start (`compact`, `resume`, `startup`), and that a prompt with no note due imports no more than before.
+- The corpus: cases with `green_from` 16 (`fixtures/corpus/at.json` raised to 16), through the real server: an
+  earlier ask listed in a later declaration's result; a resolve that withdraws one and no longer lists it.
+
+## 19. A turn's end checked by the agent: the hand-back, behind a setting
+
+Date: 2026-12-10 (Section 11, row 19). The owner asked what it would take to have the active agent manage the list
+in place of the extractor, and chose to try it behind a setting. Today a reply that declares nothing goes to a small
+model (R2's last case). With `extract.mode` `"agent"` it goes to no model: a cheap test of the reply's text decides
+whether it reads like a request to the user, and when it does, the Stop hook sends the agent back once, to declare
+it or to say it is none. The default does not change, and with any other value nothing in this section runs. This
+section is the contract the build follows; 19.9 will say what was built.
+
+Checked in Claude Code's hook documentation on 2026-12-10, not run: a Stop hook that prints
+`{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "<text>"}}` gives the agent that text and the
+conversation continues (the person sees "Stop hook says: <text>"); `{"decision": "block", "reason": "<text>"}` does
+the same as a refusal to stop; the hook's input carries `stop_hook_active`, true when the agent is already
+continuing because of a Stop hook, and `last_assistant_message`, the final reply's text.
+
+### 19.1 The setting
+
+`extract.mode` gains a value. Who checks a reply that declared nothing (no ledgr tool call in the turn and no
+block):
+
+| `extract.mode` | Who | What happens |
+|---|---|---|
+| `block-first` (the default; `always-model` and any unknown value read as it) | a small model | as today (Sections 2 and 4) |
+| `agent` | the agent itself | this section: no model call, no API key used |
+| `block-only` | nobody | as today: nothing is read |
+
+One reader on each side: `ledgr_config.turn_end(cfg)` and `config.js` `turnEndOf(cfg)`, each giving `"model"`,
+`"agent"` or `"none"`. An older build reads `agent` as `block-first`, so a rollback needs no step.
+
+### 19.2 The Stop, in `agent` mode
+
+The decision is made in the Stop hook's synchronous part (`claude_hook.py`, before `ledgr_map.handle` spools
+`pending`), because only that part's output reaches Claude Code. A Stop is handed back when all of these hold:
+
+1. the space is on, the mode is not `prose`, and the hook is not a subagent's or a child's (as today);
+2. `stop_hook_active` is not true;
+3. the session record shows no hand-back for this turn yet (`handback.turn`);
+4. the turn has no turn file (`ledgr_extract.tool_declaration`: no ledgr tool call marked it);
+5. the reply holds no block at all (one that parses, an empty array and one that does not parse all mean the agent
+   addressed ledgr);
+6. the reply is at least `MIN_CHARS` long and `ledgr_handback.looks_like_ask(text)` fires (19.3). The text is the
+   input's `last_assistant_message` when that is a non-empty string, else the transcript's final message as today.
+
+Handed back, the hook writes the session record's `handback: {turn, at, why}`, logs
+`handback <sid> turn=<n> fired=1 why=<rule>`, prints the JSON of 19.4 and nothing else, spools no event, writes no
+turn text, leaves the session's state as it is (the agent is still working) and starts no detached part. The turn's
+records are made by the Stop that follows the agent's continuation, which is an ordinary Stop: `stop_hook_active` is
+true there, so it is never handed back; a `declare_asks` in the continuation made the turn file, and the turn
+settles from it (`source: "tool"`); otherwise the detached part's `extract()` returns `source: "skip"`,
+`gate: "agent"`, with no model call and no audit, as `block-only` does. A Stop in `agent` mode that is checked and
+not handed back logs `handback <sid> turn=<n> fired=0 why=<quiet|continuing|again>` and goes on as an ordinary Stop.
+
+If the continuation never ends in a Stop (the person interrupts it), the turn has no `asks` event, as when a reply
+is interrupted today.
+
+### 19.3 The text test
+
+`bin/lib/ledgr_handback.py`, pure, no I/O, the standard library only: `looks_like_ask(text)` returns
+`{"fire": bool, "why": "need" | "question" | "", "sentence": str}`. Before testing, the text loses fenced blocks,
+indented code, block quotes, inline code and a closing pointer line. Two rules:
+
+- `need`: anywhere in what is left, a sentence that states a need of the user ("I need you to send the supplier's
+  price list", "Please confirm the launch date", "I cannot continue until you choose a flour").
+- `question`: in the reply's closing part, a sentence ending in a question mark that is put to the user and is not
+  an offer ("Want me to also add the tests?", "Would you like a summary?" and "Should I also tidy the menu page?"
+  are offers, and the instruction's rule is that an offer is not an ask).
+
+The exact patterns are the builder's, written down in its notes, to this bar: the test fires on no text the corpus
+and the extraction fixtures hold as a negative (every corpus case's `live.reply` that expects no ask, every fixture
+reply that expects none), and on as many of their positives as that allows; the table of every such text, with what
+was expected and what the test said, is part of the build notes, misses named. It errs to silence: a miss costs one
+undeclared ask that the person still reads in the reply; a false fire costs the main model's tokens, a later turn
+end and a line in the transcript, every time. It runs in a few milliseconds on a 20 KB reply and holds no pattern
+that can backtrack without bound.
+
+### 19.4 What the agent is told
+
+`{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": <text>}}`, the text from
+`bin/lib/asks-handback.txt` with `{sentence}` replaced by the sentence that fired (squashed, its double quotes made
+single, cut at 160 characters):
+
+    ledgr: your reply reads as if it asks the user for something you did not declare: "{sentence}"
+    If that is something only the user can give (a decision, a fact, an action, a go-ahead), call declare_asks now (without the tool: write the ledgr-asks block) and end with the pointer line. If it is an offer, a status, or a question you do not need answered, declare nothing and reply with only: ledgr: nothing to declare
+
+The person can put their own words in its place: `config.json` `extract.handbackText`, a string
+(`ledgr_config.handback_text(cfg)`: trimmed; empty, missing or not a string means the shipped text; cut at
+`HANDBACK_MAX`, 1,200 characters; `{sentence}` replaced wherever it stands, and a text without it used as it is).
+The settings dialog edits it (19.6). The owner's reason: "shouldn't we expose the prompt given to the agent so that
+a user can adjust if they want? like in the settings?" Only this text is adjustable: the instruction carries the
+block's grammar and the pointer line's rule, which the parser and the tests rely on.
+
+If the installed Claude Code does not act on a Stop hook's `additionalContext` (the builder checks the documentation
+for the version that introduced it against `claude --version`), the same text goes out as
+`{"decision": "block", "reason": <text>}`; one function chooses, `claude_hook.py` `handback_out(text)`.
+
+### 19.5 Records, the doctor, the installer
+
+- `hook.log`: the two `handback` lines of 19.2. The doctor (`setup/ledgr_setup.py` `cmd_check`) adds, when the mode
+  is `agent` or the log holds such lines: "turn ends: checked by the agent, last N: X handed back (Y then declared,
+  Z nothing to declare)", Y and Z from the `extract` line of the same session and turn that follows a `fired=1`
+  (`source=tool` or `block`, against `skip`).
+- The installer keeps the choice: `extract.mode` joins what an install leaves as the settings dialog set it
+  (`keep_config_edits`), so `agent`, and a `block-only` chosen in Settings, survive `./install.sh`; an answers file
+  with provider `none` still means `block-only` on a first install; `derive` reads `agent` as its own value, not as
+  a provider.
+- The adapter contract (`bin/adapters/README.md`): the hand-back is an adapter's job, as the instruction and the
+  turns are; an agent whose hooks cannot continue a turn has `block-first` and `block-only` only.
+
+### 19.6 The settings dialog
+
+Two rows under "Asks below the threshold" (`settings.js`, `words.js`, `config.js`):
+
+- "Who checks a reply for undeclared asks" (key `turnEnd`, path `extract.mode`), three chips as Threshold's: "A small
+  model" (`block-first`), "The agent" (`agent`), "Nobody" (`block-only`), and under them the line for the value
+  shown:
+  - "When a reply declares nothing, a small model reads it with your API key and keeps what it finds as unconfirmed."
+  - "When a reply declares nothing but reads like a request to you, the agent is sent back once to declare it or say
+    it is none. No other model is called."
+  - "Only what the agent declares is recorded."
+- "What the agent is told" (key `handbackText`, path `extract.handbackText`), drawn only while the first row shows
+  "The agent": a text field holding the person's words, or ledgr's when they have none (`words.js` `HANDBACK_TEXT`,
+  held equal to `bin/lib/asks-handback.txt` by a test), growing with its text; an icon button that puts ledgr's
+  words back, its word in its tooltip and accessible name; under it the line "{sentence} stands for the sentence
+  that read like a request." A change is written through `Reader.saveConfig` once typing pauses and when the dialog
+  closes; the key is removed, not written, when the field holds ledgr's words or nothing; at most 1,200 characters.
+  Every set of the field's text keeps the caret (`detailing.js` `withCaret`, the lesson of `Detail.md` 15).
+
+`adapters.js` counts the extractor as in use only for `"model"`.
+
+### 19.7 Tests
+
+- `tests/test_handback.py` (new, in `run-all.sh`): the test's table (19.3) and its edges (code, quotes, the pointer
+  line, an empty reply, a very long one).
+- `test-hooks.sh`: in `agent` mode a Stop handed back prints exactly the JSON, spools nothing and starts no detached
+  part; each of 19.2's six conditions, one at a time, stops it; the Stop after it is ordinary and makes the turn's
+  events, `source: "tool"` after a declaration and `skip` with gate `agent` without; the person's own text; a second
+  hand-back in one turn refused; and with `block-first` and `block-only` every existing check passes unchanged (a
+  Stop prints nothing).
+- The corpus: cases with `green_from` 17 (`at.json` 17) through the real Stop path: `agent` mode makes no model call
+  and records nothing for a reply that declared nothing.
+- `setup/tests`: the doctor's line; the installer keeping `agent`.
+- `test_settings.mjs`: the two rows, as the below-threshold row's checks; the field's writes; the two copies of the
+  text equal.
+
+### 19.8 Limits, said plainly
+
+- It rests on the agent doing as told. The small model was a second reader; the agent checking itself is not.
+- The test is patterns: it will miss asks worded as statements and fire on some questions that are none.
+- Where it fires, the turn ends later, the main model spends tokens, and the transcript shows the hook's line and
+  the agent's answer to it.
+- Claude Code only, and only a version whose Stop hook can continue a turn.
+- Nothing is seen live: not the hook's output taking effect, not how an agent answers it.
