@@ -12,7 +12,10 @@ region, and added WHAT TO DO and the attachments row: 2.2, 2.4, 2.5, 2.7 and 2.9
 are new, and 6.5 gains steps 12 to 14 (the live check of 2026-11-23 and the fix it led to). The ask's frame
 (2026-12-08, Section 9; built: `BUILD-NOTES-detail.md` 23) draws every ask in one frame, a rail of its turn's asks, a
 header with a tile and the request as its title, today's sections less TEXT in one column, and a footer of icons, in a
-dialog opened in pixels; questions, pins and branches keep the dialog sections 2 and 3 describe.
+dialog opened in pixels; questions, pins and branches keep the dialog sections 2 and 3 describe. ASKED OF YOU as one flat
+list (2026-12-10, Section 19; built: `BUILD-NOTES-detail.md` 34) drops the turn groups, tags each row with its turn
+when the list holds more than one, pastes every answer waiting from one block, and gives the rail the whole list;
+sections 9, 11, 12 and 18 say what it changed.
 
 The panel becomes a scan list: one line per item, driven by the pointer or by arrows and Enter.
 Clicking a row, or Enter on it, opens a centered dialog (`kind: "dialog"`, 0.6 × 0.75 of the
@@ -1243,6 +1246,10 @@ Since section 18 (2026-12-09): the dialog is 940 px wide, the rail still 248, so
 can be shut by a toggle at the left end of the ask's header and is shut by default when it lists one ask; shut, the ask
 takes the dialog's whole width and the primary button is at the footer's right end.
 
+Since section 19 (2026-12-10): for an ask of ASKED OF YOU the rail lists the panel's one flat list, every turn's asks,
+not the shown ask's turn group; its names say "Asks of you", an entry's tooltip names its turn, and the primary button
+and ⌘Enter paste every answer waiting, whatever its turn (19.5).
+
 ### 9.1 The rail
 
 - Its asks (`detailing.js` `railOf`, over `listing.js` `laneOf`): the asks of the lane the shown ask is drawn in, in the
@@ -1252,7 +1259,8 @@ takes the dialog's whole width and the primary button is at the footer's right e
   CLOSED's archived rows) has that fold's asks, whatever their turn; a fold's questions are left out (they open in their
   own dialog). The shown ask is always on it. Its accessible name says what it holds (`words.js` `railNameWords`):
   "This turn's asks" in ASKED OF YOU, else the fold's ("Unconfirmed asks", "Closed asks", "Archived asks", "Deferred
-  asks", "Asks older than a day").
+  asks", "Asks older than a day"). Since section 19 (2026-12-10): in ASKED OF YOU the rail is the whole flat list, every
+  turn's, named "Asks of you"; a suggestion's rail is the below-threshold fold's, "Asks below the threshold" (19.5).
 - Each kind walks its own (2026-12-08, the review's fix 4): in a fold that mixes asks and questions (CLOSED, its
   archived rows, OLDER THAN A DAY, DEFERRED), a question's next and previous (2.8's lane, `laneSpot`) step over the
   asks, as an ask's rail leaves the questions out; a step never crosses into the other kind's dialog.
@@ -1261,7 +1269,8 @@ takes the dialog's whole width and the primary button is at the footer's right e
 - It is the only pager: a click on an entry shows that ask in place (`railTo`, then `retarget` as a step does: the draft
   typed here posted first, the open record rewritten, so the panel's cursor follows); ⌘↓ / ⌘↑ and the footer's
   chevrons move along it (`step` over `laneSpot`, which for an ask is the rail). No wrap. For an ask in ASKED OF YOU this
-  is narrower than 2.8's lane: ⌘↓ stops at the turn's last ask instead of going on to the next turn's group.
+  is narrower than 2.8's lane: ⌘↓ stops at the turn's last ask instead of going on to the next turn's group. (Since
+  section 19, 2026-12-10, it walks every listed ask, across turns.)
 - An entry: a mark (a tick in the done colour when done, else an 8 px ring; the shown one raised, medium, its mark an
   accent disc when open), the ask's first line at 13 px, cut with an ellipsis. Done (`railDone`): closed, its answer
   landed (`answered`), or an answer typed or picked that the sheet would carry (a draft that is not blank; never a
@@ -1273,7 +1282,8 @@ takes the dialog's whole width and the primary button is at the footer's right e
 - The one primary button, at the bottom (`primaryOf`): Reopen on an archived record (the restore of 2.5, "Reopening…"
   while it waits); Promote on a candidate; Reopen on a closed ask, a lapsed one included; else "Paste N" (with
   `ui.pasteIntoPrompt` off "Copy N"), N the answers the turn's sheet carries (`sheetCount`, Reader `copyAnswers`' rule
-  with the shown ask as its own), with the paste icon and a keycap "⌘↵"; a click does what ⌘Enter does (`pasteSheet`).
+  with the shown ask as its own; since section 19 every answer waiting, whatever its turn, `sheetCount(items, own)`),
+  with the paste icon and a keycap "⌘↵"; a click does what ⌘Enter does (`pasteSheet`).
   At 0 it is drawn off, its tooltip "Type an answer or pick an option first". Its ids are those of the buttons it
   replaces (`dt-restore-`, `dt-promote-`, `dt-reopen-`), the paste's `dt-sheet-<id>`. Since section 18 (2026-12-09)
   this is where it lives while the rail is open; while the rail is shut the same button is at the footer's right end
@@ -1554,7 +1564,9 @@ nothing is answered in the list. Of the two redrawn boards he leaned to the one 
 (Asks-UX.md 4, "Sidebar variant: what blocks you first"); this section is that board as built, with the turn groups
 kept. It reverses section 0's "one line per item" for a blocking ask only: that ask is a card of up to two lines,
 because it is what he orients by first and its request is cut least; every other row stays one line. Built:
-`BUILD-NOTES-detail.md` 26.
+`BUILD-NOTES-detail.md` 26. Since section 19 (2026-12-10) the turn groups are gone: the cards and lines are one flat
+list, the cards first, then the rest, the newest turn first in each, and a row names its turn on a small dim tag when
+the list holds more than one turn (19.1, 19.2).
 
 ```
 ASKED OF YOU ▾                                        9 open
@@ -1586,7 +1598,8 @@ turn 17 · 9 asks                                           ▾
 | rejoining | `line` |
 
 Each of these is drawn in its turn's group under ASKED OF YOU, never in a fold (placeOf puts every agent ask in "asks"
-that is neither closed, deferred, a candidate nor an old suggestion). Everything else keeps the row of 1.2 to 1.4,
+that is neither closed, deferred, a candidate nor an old suggestion). (Since section 19: in the one flat list, no turn
+group; the below-threshold line is one fold behind the quiet line, 19.4.) Everything else keeps the row of 1.2 to 1.4,
 handle, pill and state word included: an ask below the threshold in its turn's "below threshold (N)" line, a candidate
 in `unconfirmed (N)`, a deferred, closed or lapsed ask, an archived record, OLDER THAN A DAY, a question, a pin, a
 branch. An answered ask is a line even when it blocked: the agent has its answer.
@@ -1676,7 +1689,9 @@ leaned to (`docs/design/Asks-UX.md` 4, "Sidebar variant: what blocks you first",
 no sentence beside it; everything quiet is one closed line at the bottom of ASKED OF YOU; the threshold menu leaves
 the panel for the settings dialog. Where a row is drawn stays `listing.js` `placeOf`'s alone: nothing moves between
 places and no count changes. It settles the bullet of 11.8 that left the paste line and the quiet line to the next
-piece and kept the threshold menu on the lane head until then. Built: `BUILD-NOTES-detail.md` 27.
+piece and kept the threshold menu on the lane head until then. Built: `BUILD-NOTES-detail.md` 27. Since section 19
+(2026-12-10) there is one paste block for the whole list, pasting every answer waiting whatever its turn (19.3), the
+below-threshold lines are one fold behind the quiet line (19.4), and ⌘Enter on the list pastes the same as the block.
 
 ```
 ASKED OF YOU ▾                                        9 open
@@ -1720,7 +1735,8 @@ between its two parts:
 No words stand beside the button, so the fault `ROW.sheetHowMinW` was added for (the words squeezed into a column a few
 characters wide on a narrow panel, edf07f3) cannot recur; the constant is gone. The block is one entry of the cursor,
 `sheet:<turn>` as the line was: Enter, a click on the button, or ⌘Enter (12.2) pastes. Under the cursor, the selected
-background.
+background. (Since section 19: one block under the whole list, its key `sheet`, its rows every listed ask, its button
+every answer waiting; ids `sheet`, `sheet-bar`, `copy-sheet`; 19.3.)
 
 | State | Bar (name and tooltip) | Button |
 |---|---|---|
@@ -1737,7 +1753,8 @@ The keycap is true in the list too: `keys.json`'s ⌘Enter (`mod:ledgr` `btw`, t
 (its focus handle, as the dialog's `holdsKeys`), so the capture box's and the dialog's ⌘Enter stay theirs. It pastes
 the turn the cursor stands in (`cursorTurn`: a turn group's head, its paste block, its below-threshold or error line,
 or the row of an ask placeOf draws in ASKED OF YOU), else the newest turn with an answer to paste, through Reader
-`copyAnswers` as the button does. `btw` left `PANEL_IGNORES`.
+`copyAnswers` as the button does. `btw` left `PANEL_IGNORES`. (Since section 19: every answer waiting, wherever the
+cursor stands; `cursorTurn` is gone.)
 
 ### 12.3 The quiet line
 
@@ -1784,7 +1801,7 @@ untouched). The below-threshold line's tooltip says "set in Settings". The panel
 | `archived` | CLOSED open, the archived rows shown or hidden | the same, and the quiet line opened |
 | `quiet` | new | the quiet line opened or closed, as its click |
 | `btw` (⌘Enter) | ignored by the panel | the turn's answers pasted while the list holds the keyboard (12.2) |
-| cursor `sheet:<turn>` | the sheet line: Enter pastes | the paste block: Enter pastes |
+| cursor `sheet:<turn>` | the sheet line: Enter pastes | the paste block: Enter pastes (since section 19 one block, `sheet`; 19.6) |
 | cursor `unc`, `arch:items`, the folds' rows | in the lane (`unc`) or under CLOSED | the same keys, behind the quiet line once it is open |
 | cursor `quiet`, `fold:older`, `fold:deferred`, `fold:closed` | new (the footer's folds were click only) | Enter toggles each |
 
@@ -2472,7 +2489,8 @@ px, no line, as close is), its icon `icons/sidebar.svg` (16 × 16 in the set's s
 line a third of the way in, the common mark for a side panel). Its accessible name and its tooltip say what a click does,
 by what the rail holds (`words.js` `railToggleWords(lane, shut)`): "Show this turn's asks" and "Hide this turn's asks",
 or a fold's rail by its own name as `railNameWords` gives it ("Show unconfirmed asks", "Hide closed asks", "Show asks
-older than a day"). It is not drawn pressed (the rail's presence shows the state, the name says it), and it has no key.
+older than a day"). (Since section 19: "Show asks of you" and "Hide asks of you"; a suggestion's "Show asks below the
+threshold".) It is not drawn pressed (the rail's presence shows the state, the name says it), and it has no key.
 A click is `toggleRail`.
 
 ### 18.4 Shut
@@ -2484,7 +2502,8 @@ width. Nothing is asked of the rail's scroll handle while it is shut; opened aga
 ### 18.5 The default, a click, and the kept choice
 
 - The default (`detailing.js` `railStartsShut(of, kept)`): a rail of one ask (or none) starts shut, always; a rail of more
-  starts as the person last left a rail of more, open when nothing is kept.
+  starts as the person last left a rail of more, open when nothing is kept. (Since section 19 the rule is unchanged but
+  counts the whole flat list in ASKED OF YOU: a rail of one there means a list of one ask.)
 - The kept choice: the dialog copy's `localStorage` under `detail.rail` (`RAIL_KEY`, a `detail.` key as the Conclude
   text's), `"shut"` or `"open"`, read once when the dialog opens (`readRailKept`; `railPref` reads anything else, or a
   storage that throws, as nothing kept).
@@ -2542,3 +2561,176 @@ surface: the toggle is an icon, its words a tooltip and an accessible name.
 - The toggle's place beside the 28 px tile (`items_start`, as close sits); whether its tooltip shows over a dialog.
 - No key toggles the rail; the brief asked for none.
 - Keeping the choice in the demo as well; and whether the owner wants a rail of one ever to start open (the brief: never).
+
+## 19. ASKED OF YOU as one flat list (2026-12-10)
+
+The owner, from his own panel: ASKED OF YOU grouped a session's asks by the turn they were made in, and only the newest
+turn's group was open; every older group was folded to one line ("turn N · 1 ask, 1 open"). In a long session with open
+asks from five turns he saw one ask and four folded lines, so the older open asks were buried exactly when they had
+waited longest. His words: asks should not be grouped by turn, "because multiple turns buries the older open asks. If
+anything you can just tag/pill each ask by their turn". So the lane is one list with no group head and nothing folded by
+turn; each row names its turn on a small tag when the list holds more than one turn; one paste block under the list
+pastes every answer waiting, whatever its turn; the asks below the threshold, which each group ended with, are one fold
+behind the quiet line; and the dialog's rail walks the same list. Where an item belongs stays `listing.js` `placeOf`'s
+and its verdict `store.js` `itemVerdict`'s; only the drawing of the place changes, so no count, chip or tool result
+moves. Built: `BUILD-NOTES-detail.md` 34. Nothing of it is seen drawn.
+
+```
+ASKED OF YOU ▾                                       10 open
+ asks not extracted for turn 14: timeout          [Retry]
+┌────────────────────────────────────────────────────────┐
+│ ◆  Run the load test after tonight's deploy  turn 17   │
+└────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────┐
+│ ◆  Choose the cutover night for the pool …   turn 17 ✓ │
+└────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────┐
+│ ◆  Approve the rye starter's feeding plan    turn 9    │
+└────────────────────────────────────────────────────────┘
+ ●  Pick the connection pool mode for produc…  turn 17  ✓
+ ◐  OK to drop the orders_legacy view?         turn 17  ✓
+ ●  Send the staging database service accou…   turn 12
+ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬──────────────────────────────────────────
+ ┌──────────────────────────────────────────────────────┐
+ │                ⎘  Paste 2   ⌘↵                       │
+ └──────────────────────────────────────────────────────┘
+────────────────────────────────────────────────────────────
+ 1 unconfirmed · 2 below threshold · 1 deferred · 4 closed  ›
+```
+
+### 19.1 The list
+
+- Which asks: those the turn groups held, the agent asks `placeOf` puts in "asks" that are no suggestion: open and
+  counted (a card when it blocks, a line otherwise), answered (the sheet landed, the reply not ended) and rejoining, each
+  drawn as section 11 has it. A parked question about one is drawn under it, indented, as before.
+- The order (`listing.js` `askList(items, threshold)`, the one order the panel draws and the dialog's rail walks): the
+  cards first (`askLook` "card": open, counted, blocking), then the rest; inside each the newest turn first; inside a turn
+  the order a turn's group had (blocking first, then the message's order, `seq`). So an answered ask that blocked stands
+  first among its turn's lines, as it stood first in its group. A row drawn only for its fade (`__ghost`) keeps its
+  place.
+- No group head, no fold by turn, no "◆ N blocking" line on a folded group: there is no group. The person's group folds
+  (`panel.js` `unfolded`, `folded`) and `store.js` `groupOpen` (nothing else used it) are gone. The lane's own fold and
+  its head (the count, "extracting turn N", "agent working") are as before.
+- A turn whose asks were not extracted keeps its error line with Retry (`errorLine`, its words naming its turn, Enter on
+  it retries, cursor key `err:<turn>`), a line of its own at the top of the list, newest first: each of the last ten
+  turns' (as before), and an older turn's that still has an ask in the lane (whose group drew it before).
+- "Nothing asked of you in this session." when no ask is listed and no error line is drawn. A session whose only asks are
+  below the threshold says so too; the quiet line names them ("2 below threshold").
+
+### 19.2 The turn tag
+
+- When the listed asks come from more than one turn (`listing.js` `manyTurns(listed)`: their turns counted, a row drawn
+  only for its fade not counted), each card and line carries a tag naming its turn, "turn 172" (`words.js`
+  `turnTagWords`). When they are all of one turn no row has it. The panel works it out over the whole list and hands it
+  to the model as `ctx.turnTag`; `rowModel` gives a card or a line `tag: {text, tip}` then, every other row (a
+  suggestion, a candidate, a deferred, closed or archived ask, a question, a pin, a branch) `tag: null`.
+- Drawn (`panel.js` `askRow`): small and dim (10.5 px at the text scale, `t.dim`), on the request's first line, at the
+  right of the row after Done (when it shows) and before the tick's column, so the tags line up as the ticks do. Its
+  tooltip says when: "Asked at turn 172" (`turnTagTip`). Its id `row-turn-<id>`.
+- The row's tooltip and its accessible name say the same: `askRowWords` puts the turn after the handle on a tagged row.
+
+| Ask | Tooltip's first line, tagged |
+|---|---|
+| open, blocking, a decision, turn 17 | Blocking, a decision. Ask 15, turn 17, open |
+| open, needed, something to give, turn 12 | Needed, something to give. Ask 3, turn 12, open |
+| an answer typed, turn 9 | Needed, a decision. Ask 5, turn 9, answer ready |
+
+  Untagged (one turn), the words are section 11.6's.
+- Narrow rows: the tag gives way before the request does. It shrinks and is cut with an ellipsis, down to nothing
+  (`flex_shrink_1`, `min_w(0)`, `truncate`), while the request's column keeps `ROW.tagTextMinW` (120 px) beside it (its
+  flex basis is 0, so it never shrinks below that minimum while the tag can still give). The 120 px is not scaled with
+  the text: at the panel's 280 px minimum a hovered card at text scale 1.6 (the widest case: the card's padding, the
+  marker, Done, the tick, four gaps and the 120 px) still fits, which a scaled minimum would not. The row's tooltip still
+  names the turn where the tag is cut.
+
+### 19.3 One paste block for the list
+
+- One block under the list's last row (after its child questions), drawn when the turn's block was (an ask listed that is
+  not closed, or an answer typed on an ask below the threshold): `listing.js` `sheetModel`, `panel.js` `pasteBlock`, the
+  model and look of 12.1 unchanged. `rows` is the whole list; `below` is the session's asks below the threshold, the
+  fold's (19.4) and the old ones in OLDER THAN A DAY, whose answers the sheet carries too. So the bar is the share of
+  every listed ask that is ticked, and the button's N every answer waiting, whatever its turn. Its ids: `sheet`,
+  `sheet-bar` (its fill `sheet-bar-fill`), `copy-sheet`; one cursor entry, `sheet`.
+- What it pastes (`reader.js` `copyAnswers`): every open ask of the session with an answer typed or picked, those below
+  the threshold too, whatever its turn, in the order they were asked (turn, then the message's order); and, from the
+  dialog, the shown ask's own whatever its status (deferred, answered; never closed), as before.
+- How several turns travel: as one answer sheet. One marker line (`ledgr answers <session>`), then the line for the model
+  naming the turns its answers come from ("Answers to your asks from turns 12 and 17:", "from turns 9, 12 and 17", one
+  turn "from turn 17"; `confluence.js` `answersSheet` takes a turn or a list of them), then the `A<n>:` lines. Nothing in
+  the landing changes: `bin/lib/ledgr_landing.py` reads only the marker and the `A<n>:` lines, never the line for the
+  model, and a handle names one ask of the session whatever its turn, so one `answers_landed` event carries every handle
+  once and `store.js` `on_answers_landed` marks each answered once. Rejected: one sheet per turn in one message (several
+  markers, which `detect_all` would read as several messages and several events): more change to the composer, the cap
+  and the words for nothing the one sheet does not already do.
+- The cap is the same (24,000 characters, `sheetOverCap`); its words no longer name a turn: "the answers are N characters,
+  over the 24,000 one message carries: paste fewer at once".
+- ⌘Enter on the list (`pasteKey`, still only while the list holds the keyboard) pastes the same: the cursor no longer
+  picks a turn (`cursorTurn` is gone). With nothing waiting it says "No answer waiting to paste in this session."
+- 12.6's last bullet holds: the bar counts the listed asks, and answers typed on asks below the threshold are pasted
+  (and counted by the button) but are not on the bar.
+
+### 19.4 The asks below the threshold
+
+- One fold behind the quiet line, "below threshold (N)" (`quietFoldWords("below", n)`), in place of the line at the
+  bottom of each turn's group: `panel.js` `suggestions(out, t, st, s, sug)`, its rows `askList`'s `below` (the newest
+  turn first, then the message's order), each with Promote as before. It holds what the turn groups' lines held: the asks
+  `placeOf` keeps in ASKED OF YOU that are below the threshold and not promoted (open, answered or rejoining). The old
+  ones stay in OLDER THAN A DAY.
+- Behind the quiet line it comes second, after the candidates' line and before OLDER THAN A DAY, DEFERRED and CLOSED; the
+  quiet line's words count it in that place ("1 unconfirmed · 2 below threshold · 1 deferred · 4 closed"; `quietOf`'s
+  new part `below`, `QUIET_PARTS`), and its tooltip (`QUIET_TIP`) names it.
+- Closed by default, per session (`sugOpen` holds session ids, a turn group's keys before), its key `sug`, its tooltip
+  the old line's ("Asks below the threshold (now needed, set in Settings): kept, not counted on the chip"), its id
+  `sug-line`. A new suggestion lights it once (`sug:<session>`, `sug-glow`); while the quiet line is closed it lights the
+  quiet line instead, as a new candidate does.
+- `placeOf` is unchanged: a fresh suggestion's place is still "asks". `listing.js` `laneOf` gives it the fold's lane,
+  "below", whose ids are the fold's asks: the lane its row is drawn in.
+
+### 19.5 The dialog's rail
+
+- For an ask of ASKED OF YOU the rail lists the same flat list in the panel's order (`laneOf` "asks" is `askList`'s
+  `listed`; `detailing.js` `railOf` no longer keeps only the shown ask's turn), so paging (a rail entry, ⌘↓ / ⌘↑, the
+  chevrons) walks every listed ask, across turns. An entry's tooltip and name name its turn ("Pick the flour (Ask 2,
+  turn 17, needed, open)", `railEntryWords`), on every rail.
+- Its names stop saying "this turn's": the rail "Asks of you" (`FRAME_WORDS.rail`, `railNameWords("asks")`), its toggle
+  "Show asks of you" and "Hide asks of you".
+- An ask in a fold keeps its fold's rail, as before; a suggestion's fold is now the below-threshold one, so its rail is
+  that fold's asks, named "Asks below the threshold" (its toggle "Show asks below the threshold"), the bar "answered".
+- The primary button and ⌘Enter paste what the list's button pastes (every answer waiting, and the shown ask's own):
+  `detailing.js` `sheetCount(items, own)` counts the same, whatever the turn. The answer field's tooltip says "⌘Enter
+  pastes every answer waiting, whatever its turn" (`fieldTip(paste)`, no turn).
+- The size (`railSize`) is the tallest of the whole list's asks, and the default of 18.5 (shut for one ask, open for more)
+  is unchanged, now over the whole list: a rail of one in ASKED OF YOU means a list of one.
+
+### 19.6 Commands and cursor keys
+
+| Command or key | Before | After |
+|---|---|---|
+| cursor `group:<turn>` | a turn group's head: Enter folded or unfolded it | gone (no group) |
+| cursor `sheet:<turn>` | a turn's paste block: Enter pasted that turn's answers | `sheet`: the one block, Enter pastes every answer waiting |
+| cursor `sug:<turn>` | a turn's "below threshold (N)" line: Enter folded it | `sug`: the one fold behind the quiet line, Enter folds it |
+| cursor `err:<turn>` | a turn's error line, under its group head | unchanged, at the top of the list |
+| `btw` (⌘Enter) in the list | the cursor's turn, else the newest turn with an answer | every answer waiting |
+| `copy-answers` | the newest turn with a typed answer | every answer waiting, as the block |
+| `suggestions` (alias `below-threshold`) | opened or folded every turn's below-threshold line of the shown session | opens or folds the one fold; opening it opens the quiet line it sits behind |
+| `copy-answer:<handle>`, `pick:`, `act:`, `open:`, `cursor:`, `quiet`, `unconfirmed`, `archived` | | unchanged |
+
+### 19.7 What did not change
+
+Which asks are counted and shown (`placeOf`, `itemVerdict`), the chip, the lane head's count, a card for a blocking ask
+and a line for the rest, the tick, a checklist's segments, Done on the hovered or cursor row, the quiet line's other
+folds, questions, pins and branches, the keyboard (one row is one stop), the store, the writer, the hooks, the landing
+parser and the MCP server.
+
+### 19.8 Not settled
+
+- Not seen drawn: everything above. `herdr-app check` built the panel on a scratch copy with the demo forced on (turn 17's
+  asks and turn 12's A3: ten tags, the one block, the quiet line), and a method no element has, put on the tag, failed
+  it; that shows each call exists and is reached, not how it lays out or paints.
+- Whether a tag cut to "tu…" at the narrowest reads as noise; and whether the owner wants the tag on a one-turn list too
+  (the brief: no).
+- A long list: nothing folds, so a session with many open asks scrolls where it folded before; the quiet line moves down
+  with it. That is the request.
+- The rail of a long list sizes the dialog for the tallest ask on it, so one tall ask makes every dialog of the list tall.
+- The sheet's order (turn, then the message's) differs from the list's (cards first, newest turn first): the agent reads
+  the answers in the order it asked.
