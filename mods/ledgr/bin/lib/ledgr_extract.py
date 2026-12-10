@@ -29,7 +29,9 @@ provider, usage, ms, error, block_error, extract_request_id, [error_detail], [tr
      (hold_threshold) are dropped, each said in `dropped` ("below setting"), unless one revises a recorded
      ask (revisable_keys: the text of one neither closed nor unconfirmed); none left: source "skip",
      gate "block";
-  4. block-only: "skip". Otherwise the configured provider (bin/providers) on the message with the block
+  4. block-only: "skip"; agent (Asks.md 19: the Stop hook hands a reply that reads like a request back to the agent
+     instead): "skip", gate "agent", no model call and no audit (ledgr_config.turn_end reads extract.mode). Otherwise
+     the configured provider (bin/providers) on the message with the block
      removed, with the session's recorded asks listed (session_asks, user_text: RECORDED ASKS). Every
      result goes through ledgr_asks.validate (quotes checked against the message, repeat_of checked
      against the recorded handles), then drop_recorded (R3, R4): an optional ask, with belowThreshold
@@ -755,9 +757,10 @@ def model_asks(prose, cfg, rec, sid, snapshot_path=None):
 def extract(msg, cfg, rec, sid, snapshot_path=None, turn=None, turn_text=None):
     t0 = time.monotonic()
     ex = cfg.get("extract") or {}
-    mode = ex.get("mode") or "block-first"
-    if mode == "always-model":
-        mode = "block-first"                  # Asks.md 4.1: its one effect, the model beside a valid block, R2 ends
+    # Who reads a reply that declared nothing (Asks.md 19.1): "model" (block-first; always-model reads as it, Asks.md
+    # 4.1: its one effect, the model beside a valid block, R2 ends), "agent" (the Stop hook handed the turn back to
+    # the agent, Asks.md 19.2: no model call, no audit) or "none" (block-only).
+    reader = K.turn_end(cfg)
     res = {"source": None, "asks": [], "model": None, "provider": None, "usage": None, "ms": 0,
            "error": None, "block_error": None, "extract_request_id": None}
 
@@ -832,7 +835,7 @@ def extract(msg, cfg, rec, sid, snapshot_path=None, turn=None, turn_text=None):
                 return done()
         res["source"], res["asks"] = "block", kept
         rate = float(ex.get("audit_rate") or 0)
-        if mode != "block-only" and rate > 0 and random.random() < rate:
+        if reader == "model" and rate > 0 and random.random() < rate:
             asks, r = model_asks(pb["prose"], cfg, rec, sid, snapshot_path)
             if r.get("ok"):
                 have = {A.norm_key(a["text"]) for a in pb["asks"]}
@@ -843,9 +846,13 @@ def extract(msg, cfg, rec, sid, snapshot_path=None, turn=None, turn_text=None):
                                  ensure_ascii=False), name="extract-audit.jsonl")
         return done()
 
-    # 4. block-only never calls a model; otherwise the model, then the drops (model_asks).
-    if mode == "block-only":
+    # 4. block-only never calls a model, nor does agent (the hand-back, Asks.md 19.2: gate "agent"); otherwise the
+    # model, then the drops (model_asks).
+    if reader == "none":
         res["source"] = "skip"
+        return done()
+    if reader == "agent":
+        res.update(source="skip", gate="agent")
         return done()
     asks, r = model_asks(pb["prose"], cfg, rec, sid, snapshot_path)
     take(r)

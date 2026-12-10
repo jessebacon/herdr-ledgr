@@ -26,7 +26,7 @@ DEFAULT_CONFIG = {
                                         # at its next prompt
     },
     "extract": {
-        "mode": "block-first",          # block-first | always-model | block-only
+        "mode": "block-first",          # block-first | always-model | block-only | agent (turn_end())
         "provider": "anthropic",        # anthropic | openai-compatible | cli
         "model": "claude-haiku-5-5",    # model id for the chosen provider
         "base_url": None,               # openai-compatible only, e.g. http://localhost:11434/v1
@@ -115,6 +115,33 @@ def blocking_only(cfg):
     """The user keeps only what blocks the agent (Asks.md 13): belowThreshold "drop" with the threshold blocking.
     The hooks then tell the session (lib/asks-instruction-blocking-only.txt)."""
     return below_threshold(cfg) == "drop" and threshold(cfg) == "blocking"
+
+
+# The hand-back (docs/design/Asks.md 19). extract.handbackText, the person's words for what the agent is told, is
+# not among the defaults written; a missing key is the shipped text, lib/asks-handback.txt.
+HANDBACK_MAX = 1200
+HANDBACK_FILE = "asks-handback.txt"
+
+
+def turn_end(cfg):
+    """Who checks a reply that declared nothing (Asks.md 19.1), from extract.mode as ledgr_extract.extract() reads it:
+    "agent" for exactly "agent" (the Stop hook hands the turn back to the agent when the reply reads like a request;
+    no model call), "none" for exactly "block-only" (nothing is read), else "model" (block-first, always-model, a
+    missing or unknown value: the small model). config.js turnEndOf is its mirror."""
+    ex = cfg.get("extract") if isinstance(cfg, dict) and isinstance(cfg.get("extract"), dict) else {}
+    m = ex.get("mode")
+    return "agent" if m == "agent" else "none" if m == "block-only" else "model"
+
+
+def handback_text(cfg):
+    """What the agent is told at a hand-back (Asks.md 19.4), before {sentence} is filled: extract.handbackText trimmed
+    and cut at HANDBACK_MAX characters when it is a string with any text, else the shipped lib/asks-handback.txt
+    (trimmed; "" when that cannot be read)."""
+    ex = cfg.get("extract") if isinstance(cfg, dict) and isinstance(cfg.get("extract"), dict) else {}
+    v = ex.get("handbackText")
+    if isinstance(v, str) and v.strip():
+        return v.strip()[:HANDBACK_MAX]
+    return (C.read_text(os.path.join(C.LIB, HANDBACK_FILE)) or "").strip()
 
 
 def defaults():

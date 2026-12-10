@@ -15,6 +15,7 @@ rc=0
 "$PY" -I -B tests/test_parse_block.py | tail -1 || rc=1
 "$PY" -I -B tests/test_last_assistant.py | tail -1 || rc=1
 "$PY" -I -B tests/run-extract-fixtures.py | tail -1 || rc=1
+"$PY" -I -B tests/test_handback.py | tail -1 || rc=1     # the hand-back's text test and pieces (Asks.md 19)
 bash tests/test-hooks.sh | tail -1 || rc=1
 bash tests/test-store.sh | tail -1 || rc=1        # the mod's store.js + branch.js under Node (skipped without node)
 "$PY" -I -B tests/test_no_keystrokes.py | tail -1 || rc=1   # no hc keys / hc send anywhere; copy = clipboard + focus

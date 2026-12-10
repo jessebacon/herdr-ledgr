@@ -775,12 +775,65 @@ def keep_config_edits(ctx, st, ans, flags, file_answers=None):
         kept.append((k, now[k]))
         ans["_said"][k] = said
         ans[k] = now[k]
+    m = keep_mode(ctx, st, ans, flags)
+    if m:
+        kept.append(("extract_mode", m))
     return kept
+
+
+# extract.mode (docs/design/Asks.md 19.1, 19.5): who checks a reply that declared nothing. The installer has no
+# question for it (Settings has "Who checks a reply for undeclared asks"); its answers say only the provider, "none"
+# meaning block-only. Kept apart from CFG_SHARED, in install-state `mode_written` ({wrote, said}), so the record and
+# config_written stay as they were.
+MODES = ("block-first", "agent", "block-only")
+KEPT_NAMES = dict(CFG_SHARED, extract_mode="turn-end check (extract.mode)")
+
+
+def mode_of(cfg):
+    """config.json's extract.mode as one of MODES: exactly "agent" or "block-only", else block-first (always-model,
+    missing and unknown values read so, as ledgr_config.turn_end reads them)."""
+    ex = cfg.get("extract") if isinstance(cfg, dict) and isinstance(cfg.get("extract"), dict) else {}
+    return ex.get("mode") if ex.get("mode") in ("agent", "block-only") else "block-first"
+
+
+def mode_said(ans):
+    """What the answers say about extract.mode: their provider's mode (none: block-only, any other: block-first)."""
+    return "block-only" if ans.get("provider") == "none" else "block-first"
+
+
+def keep_mode(ctx, st, ans, flags):
+    """--yes only, as keep_config_edits: config.json's extract.mode wins over what the answers say (mode_said) when
+    the person changed it since the last install (it differs from install-state mode_written.wrote), and stays while
+    the answers still say what they said then (mode_written.said). A --provider flag always applies; an older state
+    (no mode_written) keeps nothing. Returns the mode kept, or None."""
+    said = mode_said(ans)
+    rec = st.d.get("mode_written")
+    if not ctx.yes or "provider" in (flags or {}) or not isinstance(rec, dict):
+        return None
+    cfg = read_cfg(ctx)
+    if not cfg:
+        return None
+    now = mode_of(cfg)
+    if now == said or not (now != rec.get("wrote") or said == rec.get("said")):
+        return None
+    return now
+
+
+def mode_to_write(ex, prov, kept):
+    """apply_config's extract.mode: the one keep_mode kept; else, by the provider, as before: none is block-only,
+    and another provider turns block-only back into block-first; agent is never changed by a provider answer (it
+    calls no model either), nor is any other value."""
+    if kept in MODES:
+        return kept
+    cur = ex.get("mode")
+    if prov == "none":
+        return "agent" if cur == "agent" else "block-only"
+    return "block-first" if cur == "block-only" else cur
 
 
 def kept_words(k, v):
     shown = ("on" if v else "off") if isinstance(v, bool) else v
-    return f"kept your {CFG_SHARED[k]}: {shown} (changed in ledgr since the last install; config.json wins over the answers)"
+    return f"kept your {KEPT_NAMES[k]}: {shown} (changed in ledgr since the last install; config.json wins over the answers)"
 
 
 def derive(ctx, st, f):
@@ -789,6 +842,8 @@ def derive(ctx, st, f):
     cfg = read_cfg(ctx)
     ex = cfg.get("extract") or {}
     if cfg:
+        # block-only is the answers' provider none; extract.mode agent is not a provider (Asks.md 19.5): its provider
+        # stays the configured one, and the mode itself is kept by keep_mode and mode_to_write.
         a["provider"] = "none" if ex.get("mode") == "block-only" else (ex.get("provider") or "anthropic")
         a["model"] = ex.get("model")
         a["base_url"] = ex.get("base_url")
@@ -1399,11 +1454,10 @@ def apply_config(ctx, ans, changes, st=None):
     new = json.loads(json.dumps(cfg))
     ex = new.setdefault("extract", {})
     prov = ans["provider"]
-    if prov == "none":
-        ex["mode"] = "block-only"
-    else:
-        if ex.get("mode") == "block-only":
-            ex["mode"] = "block-first"
+    mode = mode_to_write(ex, prov, dict(ans.get("_kept") or []).get("extract_mode"))
+    if mode is not None:
+        ex["mode"] = mode
+    if prov != "none":
         ex["provider"] = prov
         ex["model"] = ans.get("model") or DEFAULT_MODEL[prov]
         ex["base_url"] = ans.get("base_url") if prov == "openai-compatible" else None
@@ -2097,7 +2151,7 @@ def cmd_install(ctx, args, flags):
     say(f"  mods        ledgr {f['repo_version']}" + (", ledgr-pane" if lay.get("chip") == CHIP else "") +
         (f", overlay {', '.join(ov.get('mods') or [])} from {tilde(ov['_dir'])}" if ov else ""))
     say(f"  config      provider {ans['provider']}{' ' + ans['model'] if ans['provider'] != 'none' and ans.get('model') else ''}; closing list {ans['asks_handoff']}; threshold {ans['threshold']}; animations {'on' if ans['animations'] else 'off'}; fold while working {'on' if ans['fold_asks_while_working'] else 'off'}")
-    kept = [CFG_SHARED[k] for k, _ in ans.get("_kept") or []]
+    kept = [KEPT_NAMES[k] for k, _ in ans.get("_kept") or []]
     if kept:
         say(f"              (kept from config.json, changed in ledgr since the last install: {', '.join(kept)})")
     if retention_pending(st, read_cfg(ctx)):
@@ -2147,6 +2201,8 @@ def cmd_install(ctx, args, flags):
     apply_layout(ctx, st, f, ans, changes)
     st.d["config_written"] = {"wrote": apply_config(ctx, ans, changes, st),
                               "said": {**{k: ans[k] for k in CFG_SHARED if k in ans}, **(ans.get("_said") or {})}}
+    # extract.mode as this install left it and what the answers said (keep_mode reads both at the next --yes run).
+    st.d["mode_written"] = {"wrote": mode_of(read_cfg(ctx)), "said": mode_said(ans)}
     for k, v in ans.get("_kept") or []:
         changes.append(kept_words(k, v))
     apply_keys(ctx, st, ans, changes)
@@ -2970,6 +3026,34 @@ def cmd_thaw_all(ctx, args):
     return 1
 
 
+# The hand-back's hook.log lines (docs/design/Asks.md 19.2): "<t> handback <sid> turn=<n> fired=<0|1> why=<word>".
+HANDBACK_LINE = re.compile(r" handback (\S+) turn=(\d+) fired=([01]) why=(\w+)")
+
+
+def turn_end_report(mode, ends, last=200):
+    """The doctor's line on turn ends checked by the agent (Asks.md 19.5), when extract.mode is agent or hook.log holds
+    hand-back lines: of the last `last` checked Stops, how many were handed back, and of those how many the turn's
+    next extract line (same session and turn, after it) shows declared (source tool or block) or settled with nothing
+    to declare (skip). `ends`: hook.log's lines in order, ("extract", sid, turn, source) or ("handback", sid, turn,
+    fired, why). A hand-back whose turn has no extract line yet (still running, or interrupted) is in neither."""
+    checks = [i for i, e in enumerate(ends) if e[0] == "handback"]
+    if mode != "agent" and not checks:
+        return []
+    checks = checks[-last:]
+    fired = [i for i in checks if ends[i][3] == "1"]
+    declared = nothing = 0
+    for i in fired:
+        sid, turn = ends[i][1], ends[i][2]
+        for e in ends[i + 1:]:
+            if e[0] == "extract" and e[1] == sid and e[2] == turn:
+                declared += e[3] in ("tool", "block")
+                nothing += e[3] == "skip"
+                break
+    now = "" if mode == "agent" else f"; extract.mode is {mode} now"
+    return [f"  turn ends       checked by the agent, last {len(checks)}: {len(fired)} handed back "
+            f"({declared} then declared, {nothing} nothing to declare){now}"]
+
+
 def cmd_check(ctx, args):
     st = State(ctx)
     f = preflight(ctx)
@@ -2980,7 +3064,9 @@ def cmd_check(ctx, args):
     prov = "none" if ex.get("mode") == "block-only" else ex.get("provider") or "anthropic"
     hm = (cfg.get("asks") or {}).get("handoff") if isinstance(cfg.get("asks"), dict) else None
     hm = "prose" if cfg and cfg.get("instruct_block") is not True else hm if hm in [v for v, _ in HANDOFFS] else "ledgr"
-    say(f"  config.json     {'ok' if cfg else 'missing (the first hook run creates it)'}; provider {prov}; threshold {ex.get('threshold', 'needed')}; "
+    agent_mode = mode_of(cfg) == "agent"            # Asks.md 19: no model is called, so no key is needed
+    say(f"  config.json     {'ok' if cfg else 'missing (the first hook run creates it)'}; provider {prov}"
+        f"{' (not called: the agent checks turn ends, extract.mode agent)' if agent_mode else ''}; threshold {ex.get('threshold', 'needed')}; "
         f"closing list {hm} (asks.handoff{', instruct_block off' if cfg and cfg.get('instruct_block') is not True else ''})")
     ov = overlay_manifest(st.d["answers"].get("overlay")) if st.d["answers"].get("overlay") else None
     mods = [m for m in (MOD, CHIP) if os.path.isdir(os.path.join(ctx.mods, m))] + host_mods(ctx)
@@ -3034,13 +3120,18 @@ def cmd_check(ctx, args):
     say(f"  hooks fired     last activity under ledgr-data: {ago(newest)}" + ("  (start a Claude session in a Herdr terminal to see it change)" if not newest else ""))
     # How the last turns' asks arrived (log/hook.log): declared by the agent (a block, or the MCP tool:
     # source=tool counts like block), extracted by the model, skipped, or failed.
-    srcs = []
+    srcs, ends = [], []
     try:
         with open(os.path.join(ctx.data, "log", "hook.log"), encoding="utf-8", errors="replace") as fh:
             for ln in fh.readlines()[-20000:]:
-                m = re.search(r" extract \S+ turn=\d+ source=(\w+)", ln)
+                m = re.search(r" extract (\S+) turn=(\d+) source=(\w+)", ln)
                 if m:
-                    srcs.append(m.group(1))
+                    srcs.append(m.group(3))
+                    ends.append(("extract",) + m.groups())
+                    continue
+                m = HANDBACK_LINE.search(ln)
+                if m:
+                    ends.append(("handback",) + m.groups())
     except OSError:
         pass
     srcs = srcs[-200:]
@@ -3048,6 +3139,8 @@ def cmd_check(ctx, args):
         n = lambda k: srcs.count(k)  # noqa: E731
         say(f"  extraction      last {len(srcs)} turns: {n('block') + n('tool')} declared by the agent (block {n('block')}, tool {n('tool')}), "
             f"{n('model')} extracted by the model, {n('skip')} skipped, {n('error')} failed")
+    for ln in turn_end_report(mode_of(cfg), ends):
+        say(ln)
     wlines, wproblems = writer_report(ctx, f)
     for ln in wlines:
         say(ln)
@@ -3064,8 +3157,9 @@ def cmd_check(ctx, args):
         say(ln)
     if prov in ("anthropic", "openai-compatible"):
         okk = f["security"] and kc_exists(ctx, prov)
-        say(f"  Keychain        service ledgr, account {prov}: {'resolves' if okk else 'MISSING'}")
-        if not okk and prov == "anthropic":
+        say(f"  Keychain        service ledgr, account {prov}: {'resolves' if okk else 'MISSING'}"
+            + (" (not needed while the agent checks turn ends)" if agent_mode and not okk else ""))
+        if not okk and prov == "anthropic" and not agent_mode:
             bad.append(f"no Keychain item for {prov}: security add-generic-password -s ledgr -a {prov} -w")
     keys, _, _ = load_json(os.path.join(ctx.home, "keys.json")) if os.path.exists(os.path.join(ctx.home, "keys.json")) else (None, None, None)
     g = (keys or {}).get("global") or {}
