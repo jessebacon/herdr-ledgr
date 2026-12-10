@@ -4,7 +4,211 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Seen live and published: the asks as one list; two questions answered (2026-12-10)
+### The documents for the agent keeping its own list, and for code that copies (2026-12-10)
+
+- No code changed. `CLAUDE.md`: a status row for the round (the list-back, the hand-back behind a setting, the
+  settings rows, code that copies), the owner's words on the flat list at the end of the Asks UX row ("the way the
+  asks list works now is FAR superior than before"), the architecture's lines 1, 4 and 8, the runtime locations
+  (`asks.listBack`, `extract.mode` `"agent"`, `extract.handbackText`, the session record's `listback_turn` and
+  `handback`, `hook.log`'s `listback` and `handback` lines, install-state's `mode_written`), testing
+  (`tests/test_handback.py`, the corpus at 58 cases and `at` 17), the vocabulary (list-back, hand-back, still open)
+  and a log entry; the log's entry before it now points to it. `README.md` and `RECIPE.md`: `extract.mode` `agent`
+  and `asks.listBack` among the config keys; in `RECIPE.md` also the list-back's note among what UserPromptSubmit
+  prints and the Stop's one exception to printing nothing (62,124 bytes, from 61,679; the gallery drops it at 65,536).
+  `bin/adapters/README.md`: the list-back, in the manner of the hand-back. `docs/design/Detail.md` 2.3: a text that
+  holds a top-level fenced block is drawn in parts (20.3). The design doc's Section 11: an entry for the round. The
+  entry below for e6f372c is headed with its hash.
+- The lead's run on the merged tree (4991f29): hooks 373, the hand-back's text test 278, MCP 387, the corpus 58 of 58
+  at 17, no keystrokes 1,236 with no rule changed, links 556, detail 4,301, settings 1,186, list 1,019, the checklist
+  body 130, the cards 127, store 2,417, nav 364, seams 240, the installer's test 448, `herdr-app check` of both mods
+  passing; the full `tests/run-all.sh` passed.
+- Not installed, not pushed. Nothing of the round seen live or drawn.
+
+### 4991f29: the hand-back after its outside review
+
+- An outside reviewer (Fable), who did not build the hand-back, attacked it by running it: the real hook scripts on
+  scratch data folders, the text test on adversarial shapes, the installer through install, Settings and uninstall on
+  scratch homes, and mutants of each guard against the suites. No blocker: the default path identical to before,
+  event by event; no way found to hand a turn back twice; a handed-back Stop leaving what the contract says.
+- The major finding: the text test could backtrack without bound, which the contract's last sentence ruled out. A
+  run of backticks inside a line was cubic (a line of 1,000 took 4.4 s, of 1,500 18.8 s), a run of `.!?` not
+  followed by whitespace and a run of a question's trailing marks quadratic; through the real hook a 1.4 KB reply
+  passed the hook's 5 s limit. It runs in agent mode only. The builder's timing checks had used shapes that form no
+  run.
+- The minor ones: the installer forgot a "no provider" choice once the mode was agent (the next `./install.sh --yes`
+  saved provider `anthropic` and warned of a missing key); the doctor's turn-ends line counted Stops for turns (a
+  continuation's Stop was a second) and any tool call as "declared" (`tool asks=0` included); tests that let mutants
+  through (the race without its locked check, and a "no detached part" check that passed on a handed-back Stop
+  exiting 0). And notes: go-aheads such as "Can I delete the old starters table?" read as offers and stayed silent;
+  status idioms and courtesy closers fired ("Give me a moment while I rerun the suite.", "Please find the summary of
+  the changes below.", "What do you think?"); English only; no warning on a Claude Code too old. Beside them: the
+  reading of `extract.mode` sat outside the decision's `try`, so an exception there would have failed a default-mode
+  Stop.
+- c2e3d22 (its documents 18760f0, merged as 4991f29; `docs/design/Asks.md` 19.3, 19.8 and 19.9,
+  `BUILD-NOTES-hooks.md` "The hand-back" and "The outside review"), by a fifth builder (Opus), each fix shown to fail on
+  the code as it was or on a mutant the old suites let through. The test is linear by construction: inline code by one
+  pass over a line's runs of backticks (`_code_spans`), sentence ends by one pass over the runs of `.!?` (`_ends`), a
+  question's trailing marks by `rstrip`, links' bodies that cannot hold their own opening, a unit's lines joined once.
+  What it reads is bounded (`bounded`): the last 20,000 characters (60,000 before), every run of one character cut to
+  16, the last 300 sentences. The worst case found costs about 15 ms; 19 shapes are held under 200 ms, 7 of which
+  failed on the module as first built.
+- The rules: a request for leave before a step that cannot be undone is a question (`PERMIT` at the start, then a word
+  of `STEPS`: delete, drop, remove, overwrite, wipe, reset, force, push, deploy, publish, release, merge, send,
+  migrate, pay, in their forms), unless it offers more ("Can I also delete ...?"); the status idioms and six
+  courtesies are quiet; "please" after an opening bracket or an unspaced dash reads ("(please confirm the date)").
+- The Stop: the reading of `extract.mode` is inside the decision's `try`, so a failure leaves an ordinary Stop in any
+  mode, logged once; a claim refused because the record is gone or at another turn logs `why=stale` (`again` stays for
+  a turn another Stop of it claimed first). The doctor counts turns checked, not Stops, "then declared" needs `asks=` 1
+  or more, and in agent mode it says when the `claude` it finds is older than 2.1.163 (a problem) or its version is not
+  read (a note), from the version its preflight already reads. `derive` keeps provider `none` through agent mode
+  (install-state `mode_written.said`), so a reinstall after an uninstall that deletes `ledgr-data/` writes
+  `block-only`, not `block-first`.
+- Asks.md 19.8 gained the limits the review named: English only, and only the last 20,000 characters and 300
+  sentences; an earlier block of the turn when the transcript lags and the input has no final message; a turn another
+  Stop hook continues is never checked.
+- Tests: `test_handback.py` 200 to 278, `test-hooks.sh` 371 to 373 (6 rounds of 4 Stops of one turn, exactly one
+  handed back a round; part A's exit status 10; a "no detached part" check that sees one), `setup/tests` 416 to 448.
+  Any `extract.mode` but `agent` behaves as before.
+
+### 1c19efe: code that copies with a click in the detail dialog
+
+- The owner: "in the 'details' pane it often asks me to 'run code' for something and since there isn't a
+  right-click, we should add a 'copy' button to any code snippet". 22b10de (its documents 2ec3689, merged as 1c19efe;
+  `docs/design/Detail.md` 20, `BUILD-NOTES-detail.md` 36): wherever the dialog draws an agent's markdown with its link
+  handler (an ask's title and text, its explanation, a checklist's lines, the reply opened under the quote line, a
+  question's, a pin's and a branch's message), a code span that is not a path is a copy link
+  (`https://ledgr.invalid/copy/<the code>`, `links.js` `findCode`, `copyLinkFor`), its text reading as before; a text
+  that holds a top-level fenced block with code is drawn in parts (`splitFences`), each block a `TextView` of its own
+  with a copy button beside its top right (`views.js` `codeBlock`, `icons/copy.svg`, its word "Copy" in its tooltip
+  and accessible name only). Text shown verbatim, a branch's preamble and an answer card are unchanged.
+- What is copied (`codeToCopy`): the code without its final line break or trailing blank lines, so a pasted command
+  does not run by itself, and from a single line one leading `$ ` off; through `cx.write_to_clipboard`, nothing staged,
+  focused or run, the dialog left open. The status line: "Copied: " and the code cut at 60 characters, or "Copied N
+  lines" (`codeCopiedWords`).
+- The builder's decisions the lead accepted: the icon button on every surface, the brief's fallback (a one-word link
+  under a block) used nowhere, since `readable` still returns one box, so every part stays selectable and the reply's
+  passage stays marked and scrolled to; the button beside the block, not over it (the mod cannot pad inside the
+  block's own background, and a long first line would run under it), which leaves the block 28 px narrower, and laying
+  it over is a two-call change should the owner prefer it; one route for both, the button handing `openLink` the
+  block's copy link built in the click, so a block's code never travels through markdown; the fence rule for links
+  widened (a fence inside a quote or a list item is skipped too, for paths as well); never linked, a span with a line
+  break, a blank one, one of dots alone; the demo's `fixtures.js` unchanged, its code spans now copy links, no demo ask
+  holding a fenced block.
+- Its runs: links 476 to 556, detail 4,242 to 4,301, list 1,019, no keystrokes 1,220 with no rule changed, `herdr-app
+  check` of the mod and of a scratch copy whose demo ask holds a command and a block, shown to fail with a wrong call
+  in `codeBlock`. Not seen drawn: how Herdr draws a code span that is a link, the block's row and its button, whether a
+  click meant to start a selection on a linked span copies instead.
+
+### 58def77: the list-back
+
+- The owner had asked how a superseded ask leaves the list; nothing showed the agent its own open asks.
+  aa464a2 (merged as 58def77; `docs/design/Asks.md` 18, its 18.8 as built, `BUILD-NOTES-hooks.md` "The list-back"):
+  the session's open, counted asks of earlier turns (verdict `open`, `createdTurn` below the turn; not candidates,
+  suggestions, deferred, answered or rejoining asks), oldest first, at most 8, each text cut at 100
+  (`ledgr_extract.still_open_rows`, `still_open_of`, `still_open_lines`), reach the agent with one rule: withdraw by
+  `resolve_asks`, with a note saying why, an ask your own work has since made moot, never one because it is old.
+- Where: the `declare_asks` and `resolve_asks` results (`still_open`, `still_open_more`, and `still_open_rule` when the
+  list is not empty; in the text "Still open from earlier turns:", before `do_next` and the pointer, which stays
+  last); a note at a real prompt (`bin/lib/asks-note-open.txt`) when neither the hooks' last showing (`listback_turn`)
+  nor the session's newest ledgr tool call is within 5 turns, after the candidates' note and from the same read of
+  `snapshot.json`; and a SessionStart with source `compact` or `resume`. Never in `prose` or an off space; a prompt
+  with no note due imports nothing more than before. `asks.listBack` `false` turns it off; no settings row. No model
+  call, nothing new in the store: a withdrawal is an ordinary `resolve_asks`.
+- The words: the rule joins both instruction files (860 words for `ledgr`, 829 before; 798 for `both`, 767), the
+  server's instructions (2,519 characters, 2,362) and the `resolve_asks` description (674, 572).
+- The builder's decisions the lead accepted (18.8): the result's lines begin with "- ", the lines of the note, from one
+  function; a result also leaves out the asks this call's items and the turn file's entries name (`repeat_of`), since
+  with the writer behind a revision has no handle yet and its ask would be listed beside it; `[]` also when the
+  writer's fault is set on the session's cold file or the call's event was held; at a prompt the list-back runs only
+  in a space that was on and is on, a missing `snapshot.json` is seen before `ledgr_extract` is imported, a failed read
+  by the candidates' note is not repeated, and a cold file that cannot be read counts as none found (nothing printed,
+  `listback_turn` set); at a session start the rows include the record's own turn, since compaction can come in the
+  middle of a turn.
+- Tests: `test_mcp.py` 363 to 387, `test-hooks.sh` 303 to 336 (three earlier checks now expect the list-back after what
+  they expected), the corpus's `listback-declare` and `listback-resolve-moot` (failing on cc83b3a's server; 55 of 55 at
+  16). The merge: both builders of the hooks had added a section at the end of `test-hooks.sh` and of
+  `BUILD-NOTES-hooks.md` and a paragraph to the hook's header, and both were kept; `at.json` 17.
+- Not seen live: the note in a real session, an agent withdrawing under the rule, the tokens it costs.
+
+### 7c7ba8c: the hand-back's wording names an ask already declared
+
+- The lead's change to the shipped wording (`bin/lib/asks-handback.txt`, `words.js` `HANDBACK_TEXT`, `Asks.md` 19.4):
+  "If it is an offer, a status, an ask you already declared, or a question you do not need answered, declare nothing
+  and reply with only: ledgr: nothing to declare". The text test reads the reply alone, so a reply that mentions an ask
+  recorded earlier fires it (the builder's table: `reask`, the one known negative that fires).
+
+### 17bf119: the hand-back behind a setting, the Python side
+
+- 12fe2be (its documents f3f2f9c, merged as 17bf119; `docs/design/Asks.md` 19, all but 19.6, as built in 19.9;
+  `BUILD-NOTES-hooks.md` "The hand-back"). `extract.mode` gains `agent`, read one way (`ledgr_config.turn_end`:
+  exactly `agent` is the agent, exactly `block-only` nobody, anything else the small model, so `block-first`, the
+  default, `always-model` and an unknown value as before). With `agent` a reply that declared nothing goes to no model
+  and no audit (`extract()` gives `skip`, gate `agent`). Instead the Stop hook's synchronous part
+  (`claude_hook.handback`) runs a pure text test (`bin/lib/ledgr_handback.py` `looks_like_ask`: a need anywhere, or a
+  question put to the user in the closing part that is neither an offer nor a courtesy; code, quotes, tables and the
+  pointer line removed first) and, when it fires, records `handback: {turn, at, why}` on the session record and prints
+  `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": …}}` with `asks-handback.txt` or the person's
+  `extract.handbackText` (`ledgr_config.handback_text`, at most 1,200 characters), `{sentence}` filled. Nothing else of
+  the turn is recorded until the Stop after the continuation, an ordinary one. Never with `stop_hook_active`, never
+  twice in a turn. Any other `extract.mode` behaves exactly as before.
+- The builder's decisions the lead accepted (19.9): the turn file is checked after the text test, so the extractor's
+  module (about 16 ms to import) loads only when the test fired; "a block at all" includes an unterminated one
+  (`has_block`); `fired=0` lines carry `block`, `declared` and `notext` beside the contract's words; with no
+  `last_assistant_message`, the transcript's last assistant text of the turn whose prompt id is the record's, else
+  none; the test also drops table rows and masks double-quoted spans and links' URLs; a request for a go-ahead ("Shall
+  I proceed with the migration?") is a question, an offer is not. The form: the hooks page names no version, Claude
+  Code's CHANGELOG dates a Stop hook's `additionalContext` that keeps the turn going to 2.1.163, and the build machine
+  runs 2.1.332; `handback_out` keeps the `decision: "block"` form for an older one behind a constant, and no version is
+  read at run time. The installer: `extract.mode` could not join `CFG_SHARED` without changing install-state's
+  `config_written`, which tests pin, so it has its own record, `mode_written: {wrote, said}`, read by `keep_mode`;
+  provider `none` still writes `block-only` on a first install. The doctor's line "turn ends checked by the agent, last
+  N: X handed back (Y then declared, Z nothing to declare)". The adapter contract and `adapter.json` gained
+  `hand_back`.
+- The text test's table, every corpus case's `live.reply` and every extraction fixture's reply: no negative by its
+  text fires; `reask`, a negative only because its asks are recorded, fires; `live-step-split` ("Let me know what comes
+  up.") is the one positive missed.
+- Tests: `tests/test_handback.py` (new, in `run-all.sh`, 200), `test-hooks.sh` 303 to 338, the corpus 53 to 56 at 17
+  (`agent-mode-no-model`, `agent-mode-audit-off`, `agent-mode-then-model`, each failing on cc83b3a), `setup/tests` 395
+  to 416. Timing on the build machine: a handed-back Stop, median 77 ms through `stop.sh`; `looks_like_ask` on a 20 KB reply,
+  3 ms.
+- Not seen and not known: Claude Code acting on the output, how an agent answers it, how Claude Code writes the hook's
+  text into the transcript; a Claude Code that ignored the output would leave that turn without records and the
+  session `working` until the next prompt.
+
+### b7be122: the settings rows for a turn's end
+
+- 7eaf282 (`docs/design/Asks.md` 19.6, `BUILD-NOTES-detail.md` 35): two rows under "Asks below the threshold".
+  "Who checks a reply for undeclared asks": three chips, A small model, The agent and Nobody, writing `extract.mode`
+  (`block-first`, `agent`, `block-only`; `config.js` `EXTRACT_MODES`, `turnEndOf`), with a line for the value shown.
+  "What the agent is told", drawn only while the first row shows The agent: a field holding the person's
+  `extract.handbackText` or ledgr's words (`words.js` `HANDBACK_TEXT`, held equal to `bin/lib/asks-handback.txt` by a
+  test), growing with its text, at most 1,200 characters, and an icon button that puts ledgr's words back
+  (`icons/reset.svg`), its word in its tooltip and accessible name. The owner's reason for the field: "shouldn't we
+  expose the prompt given to the agent so that a user can adjust if they want? like in the settings?" `adapters.js`
+  counts the extractor as in use only for the small model.
+- The builder's decisions the lead accepted (35.3): a write once typing pauses 800 ms, at once on the icon button, and
+  at the close (through `saveConfig`, `release` handing it a context of its own); a failed write keeps the field's
+  words for the next pause or the close; words that equal ledgr's after trimming count as none; the key taken out,
+  never written, for ledgr's words, an empty field or blanks; the cut by UTF-16 units, never inside a surrogate pair;
+  a hand-written `always-model` or unknown word shows as A small model; the field made in the constructor whatever the
+  mode; the caret kept by a private `withCaret` over `detail.js` `caretAfter`, which live in `detail.js`, not
+  `detailing.js` as the contract named; the placeholder "Left empty, ledgr's words are used."
+- b7be122, the lead's: `main.js`'s list of the settings dialog's rows names the two, and `Asks.md` 19.6 names the
+  caret helper's real home.
+- Its runs: settings 966 to 1,186, detail 4,234 to 4,242, list 1,019, no keystrokes 1,220 with no rule changed,
+  `herdr-app check` of the mod and of a scratch copy with the dialog in agent mode, shown to fail with a wrong call on
+  the field. Not seen drawn: the field's growth, the icon inside the frame, the accent outline, the placeholder.
+
+### cc83b3a: the contract for the list-back and the hand-back
+
+- The owner, asked through ledgr which of three pieces to build of the lead's answer to whether the active agent can
+  manage the list: "The list-back now, the hand-back behind a setting". `docs/design/Asks.md` 18 (the agent is handed
+  its own open asks in the tool results, in a note at a prompt and at a session start after a compaction or a resume,
+  with a rule to withdraw what its work made moot) and 19 (behind `extract.mode` `"agent"`, the Stop hook sends the
+  agent back once when a reply that declared nothing reads like a request; its wording a text the person can change in
+  Settings). Contract only; `bin/lib/asks-handback.txt`, the shipped wording, read by nothing yet.
+
+### e6f372c: seen live and published: the asks as one list; two questions answered
 
 - No code changed. The owner, in a five-line checklist ask on the installed build: every open ask showing and none
   folded by turn, "Yes it looks perfect!"; the turn tag, "looks good!"; the dialog's rail across turns, "yes this is

@@ -437,7 +437,10 @@ click outside close it.
 ### 2.3 Readable text
 
 Everything shown for reading is a `TextView.markdown(id, md).selectable(true)` (gpui-kit.d.ts:
-20701-20706), in a `div` that sets size and color. Ids are stable per item and block (`dt-text-<id>`,
+20701-20706), in a `div` that sets size and color. Since 2026-12-10 a text drawn with the dialog's link
+handler that holds a top-level fenced block with code in it is not one view: it is drawn in parts, each
+text part and each block a `TextView` of its own (`<id>-<k>`), each block with a copy button beside its
+top right, and every part selectable on its own (section 20.3). Ids are stable per item and block (`dt-text-<id>`,
 `dt-quote-<id>`, `dt-msg-b-<id>`, `dt-msg-h-<id>`, `dt-msg-a-<id>`), so a selection survives the
 re-render a store change causes.
 
