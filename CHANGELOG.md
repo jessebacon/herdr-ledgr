@@ -4,7 +4,33 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Installed: the agent keeping its own list, and code that copies (2026-12-10)
+### The owner's first look: copy works; more space round a block; where a small model's key goes (2026-12-10)
+
+- The owner answered the checklist ask the same evening. A click on inline code copied it ("it did!"); the icon
+  beside a block copied the block, where he expected it ("yep!"); the two settings rows read well ("yes! but does
+  it tell them where to put a key for 'a small model'?"); he did not try the hand-back; the push, "yes".
+- 6a095e5: of how text with code reads he said "it could use a bit more padding above and below". The lead took it
+  as the space above and below a block: `views.js` `CODE_GAP` 14 px, was 8. If he meant the inside of a block, that
+  is Herdr's to draw.
+- a32fd59 (merged as 74d6ccc): the row "Who checks a reply for undeclared asks" did not say where a small model's
+  key goes. Its line now names the Keychain item for the provider `config.json` names (`settings.js`
+  `providerKeyOf`, read as `bin/providers/__init__.py` reads it; `words.js` `TURN_END_MODEL_LINES`): for
+  `anthropic`, "using your API key from the macOS Keychain (service ledgr, account anthropic)"; for
+  `openai-compatible`, a key from the same place "if the server needs one"; for `cli`, no key. Under it, for a
+  provider that reads a key, the command that stores one (`keyCommandWords`, the README's), as text to select, its
+  tooltip naming `./install.sh --check` as the way to see whether one is stored: the dialog runs no process and
+  claims nothing about the Keychain. The builder's decisions the lead accepted: the command is shown for
+  `openai-compatible` though its key is optional; an unknown provider's line says nothing reads the reply; and no
+  copy button, because `test_no_keystrokes.py` rule 12 keeps the settings dialog off the clipboard and the brief
+  forbade changing that file. Settings 1,186 to 1,342 checks. `Asks.md` 19.6, `BUILD-NOTES-detail.md` 35.6.
+- Both installed the same evening, the day's third install: 5 files written, `herdr-app check` of the three mods
+  and the installer's run of the suite passing, the installed mod identical to the repository, the doctor healthy.
+  The lead's run on the tree: the full `tests/run-all.sh`, settings 1,342, detail 4,301, the installer's test 448.
+- Before the push an independent audit read every line the range adds, its commit messages and its intermediate
+  commits, and found nothing that must not be public.
+- Not seen: the wider space, the key's line and its command (whether cmd-C copies the selected command there).
+
+### 1386ba7: installed, the agent keeping its own list and code that copies
 
 - No code changed. Installed from 4991f29 with the maintainer's answers file, as the ask the owner answered said it
   would be once the suites passed: 36 files written to `mods/ledgr`, 1 engine file copied to the overlay host,

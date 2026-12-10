@@ -2824,6 +2824,12 @@ pin's copy does there. A path's Reveal in Finder and Copy path leave the status 
 
 ### 20.6 Not settled
 
+Seen live by the owner on 2026-12-10, in an ask whose explanation held an inline command and a block: a click on the
+inline code copied it ("it did!"), and the icon beside the block copied the block and stood where he expected
+("yep!"). Of how the text reads he said "it could use a bit more padding above and below": the lead took that as the
+space above and below a block, and `CODE_GAP` is 14 px, was 8 (6a095e5). The wider space is not seen. What follows
+was written before his look.
+
 - Not seen drawn: the code span as a link (as far as can be told without seeing it, the span's text in the code style
   drawn as Herdr's `TextView` draws a link; a code span that is a path has been drawn so since 2026-11-10), the block's
   row and its button's place, the 8 px between parts (`CODE_GAP`: a `TextView`'s own paragraph spacing is not known to
