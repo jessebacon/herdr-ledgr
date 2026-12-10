@@ -604,6 +604,33 @@ export const BELOW_THRESHOLD_LINES = {
   drop: "An ask below the threshold is not kept: the agent is told and says it in a line of prose. What is already recorded stays.",
 };
 
+// Who checks a reply that declared nothing (extract.mode, read by config.js turnEndOf; docs/design/Asks.md 19.6): the
+// settings row's three choices, by the value each writes, and its line for the value shown (settings.js settingRows
+// picks the line by the value, as Asks below the threshold's).
+export const TURN_END_WORDS = { "block-first": "A small model", agent: "The agent", "block-only": "Nobody" };
+export const TURN_END_LINES = {
+  "block-first": "When a reply declares nothing, a small model reads it with your API key and keeps what it finds as unconfirmed.",
+  agent: "When a reply declares nothing but reads like a request to you, the agent is sent back once to declare it or say it is none. No other model is called.",
+  "block-only": "Only what the agent declares is recorded.",
+};
+// What the agent is told when a reply is sent back to it (Asks.md 19.4): ledgr's own words, the text of
+// bin/lib/asks-handback.txt without its last line break (test_settings.mjs holds the two equal), where {sentence} stands
+// for the sentence that read like a request. The settings field "What the agent is told" shows them when config.json
+// holds no words of the person's own (extract.handbackText).
+export const HANDBACK_TEXT = "ledgr: your reply reads as if it asks the user for something you did not declare: \"{sentence}\"\n"
+  + "If that is something only the user can give (a decision, a fact, an action, a go-ahead), call declare_asks now (without the tool: write the ledgr-asks block) and end with the pointer line. If it is an offer, a status, or a question you do not need answered, declare nothing and reply with only: ledgr: nothing to declare";
+// The line under the field, its placeholder (shown only when it is empty), and the icon button's word (its tooltip
+// and accessible name; off, its tooltip says why).
+export const HANDBACK_LINE = "{sentence} stands for the sentence that read like a request.";
+export const HANDBACK_EMPTY = "Left empty, ledgr's words are used.";
+export const HANDBACK_RESET = "Put ledgr's words back";
+export const HANDBACK_RESET_OFF = "These are ledgr's words";
+// The field keeps at most LIMITS.handback characters (config.js; the hooks cut there too).
+export const handbackCutWords = (n) => `What the agent is told keeps at most ${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} characters: the rest was cut.`;
+// The status line once the field's words are saved: the person's own written, or ledgr's back (the key taken out).
+export const handbackSavedWords = (own) => (own ? "What the agent is told: your own words (extract.handbackText in ledgr-data/config.json)."
+  : "What the agent is told: ledgr's words (extract.handbackText taken out of ledgr-data/config.json).");
+
 // A text scale as a person reads it: 1.2 -> "120 %".
 export const scaleWords = (s) => `${Math.round(Number(s) * 100)} %`;
 
@@ -613,6 +640,8 @@ export const SETTING_WORDS = {
   textScale: ["Text scale", "Every text ledgr draws, times this: the panel, its dialogs, the ⌘J box, the host button and the pane chip. Icons keep their size."],
   threshold: ["Threshold", "Which asks are open rows and count on the chip; the rest wait below the threshold, each one click from Promote."],
   belowThreshold: ["Asks below the threshold", BELOW_THRESHOLD_LINES.fold],
+  turnEnd: ["Who checks a reply for undeclared asks", TURN_END_LINES["block-first"]],
+  handbackText: ["What the agent is told", HANDBACK_LINE],
   handoff: ["Who owns the closing list", "ledgr: the agent declares blocking and needed items here and ends its reply with one pointer line; both: its reply lists them too; prose: no instruction, the extractor reads each reply. A running session gets the new wording at its next prompt."],
   pasteIntoPrompt: ["Paste into the prompt", "Paste answers, Paste answer and Paste into trunk put the message into the agent's prompt once its pane has the focus, never pressing Enter; off, they copy it and focus the pane, and you paste."],
   animations: ["Animations", "Rows fade in and out, highlights decay, the chip pulses once; off, nothing ledgr draws moves."],

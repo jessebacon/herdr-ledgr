@@ -86,6 +86,9 @@ export const LIMITS = {
   // (store.js checklistOf; bin/lib/ledgr_asks.py MIN_CHECKLIST, MAX_CHECKLIST, MAX_CHECKLIST_LINE, the same numbers).
   checklist: 8,
   checklistLine: 160,
+  // The person's own words for the hand-back (extract.handbackText, docs/design/Asks.md 19.4): what the settings field
+  // keeps (bin/lib ledgr_config.py HANDBACK_MAX, the same number; the hooks cut there too).
+  handback: 1200,
   // Pins (docs/design/Pins.md 7.1)
   pin: 4000,             // a pin's passage: the box's candidate, store.js on_pin (longer: cut, `clipped`)
   pinNote: 200,          // a pin's one-line note
@@ -226,6 +229,18 @@ export function handoffOf(cfg) {
 // Exactly "drop" is drop, as the Python reading takes it.
 export const BELOW_THRESHOLD_MODES = ["fold", "drop"];
 export const belowThresholdOf = (cfg) => (cfg?.extract?.belowThreshold === "drop" ? "drop" : "fold");
+
+// extract.mode as who checks a reply that declared nothing (no ledgr tool call in the turn and no block;
+// docs/design/Asks.md 19.1, 2026-12-10): "model" (a small model reads it: "block-first", the default, and every value
+// but the two below, "always-model" included), "agent" (exactly "agent": the Stop hook sends the agent back once
+// when the reply reads like a request; no model call) or "none" (exactly "block-only": nothing reads it). The one
+// reading on this side, as bin/lib ledgr_config.py turn_end is on the other. EXTRACT_MODES: the values the settings
+// row "Who checks a reply for undeclared asks" writes, in its order (one for each reading).
+export const EXTRACT_MODES = ["block-first", "agent", "block-only"];
+export function turnEndOf(cfg) {
+  const m = cfg?.extract?.mode;
+  return m === "agent" ? "agent" : m === "block-only" ? "none" : "model";
+}
 
 // The mode as a person reads it, for the asks lane's tooltip.
 export const HANDOFF_WORDS = {

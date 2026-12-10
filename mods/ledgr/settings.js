@@ -4,8 +4,11 @@
 // person changes most, in this order, each with its current value, a control and one line in words
 // (words.js SETTING_WORDS): Text scale (ui.textScale, 80 % to 160 %), Threshold (extract.threshold), Asks below
 // the threshold (extract.belowThreshold, 2026-12-07: "fold", kept and shown folded, or "drop", not recorded:
-// only the Python side acts on it), Who owns the closing list (asks.handoff, with instruct_block as the
-// installer writes it), Paste into the prompt, Animations, Fold asks while the agent works (ui.*), Open the panel on new asks (surface.openPanelOnAsks),
+// only the Python side acts on it), Who checks a reply for undeclared asks (extract.mode, docs/design/Asks.md 19.6,
+// 2026-12-10: a small model, the agent or nobody; only the Python side acts on it) and, while that row shows the
+// agent, What the agent is told (extract.handbackText: the person's own words for the hand-back, else ledgr's, in a
+// field that grows with its text; written once typing pauses and when the dialog closes), Who owns the closing
+// list (asks.handoff, with instruct_block as the installer writes it), Paste into the prompt, Animations, Fold asks while the agent works (ui.*), Open the panel on new asks (surface.openPanelOnAsks),
 // Closed items stay in the list (retention_days, 1 to 30 days, retention 2026-11-19: after that the writer
 // moves them under Closed, archived, where they can still be read and reopened), Idle sessions move out of
 // store.json (retention.coldDays, retention Phase 2: 0 "never" to 60 days; a session nobody touched that long
@@ -29,25 +32,29 @@
 // settings:scale:<up|down|reset|0.8…1.6>. Demo (props demo): the defaults, fixtures.js DEMO_SPACES and
 // DEMO_OFF; a change stays in memory.
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, Input, InputState } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, Input, InputState, Textarea, TextareaState } from "gpui-base";
 import { theme, props, shared, setShared, closeOverlay, spaces, focused, home } from "herdr";
 import { Reader } from "./reader.js";
 import { FORCE_DEMO, DEFAULTS, TEXT_SCALE, textScaleOf, stepScale, withScale, handoffOf, HANDOFF_MODES, disabledSpaces, withSpaceOff, configPath, liveHome,
-  RETENTION_DAYS, retentionDays, retentionDaysOf, coldDaysOf, BELOW_THRESHOLD_MODES, belowThresholdOf } from "./config.js";
+  RETENTION_DAYS, retentionDays, retentionDaysOf, coldDaysOf, BELOW_THRESHOLD_MODES, belowThresholdOf, EXTRACT_MODES, turnEndOf, LIMITS } from "./config.js";
 import { LEVELS, thresholdOf } from "./store.js";
 import { maxDepthOf } from "./branch.js";
 import { EDITOR_PRESETS, editorOf, editorValue, editorRefusal, editorWords, isPreset } from "./links.js";
 import { settingsProps, mergeClosed, focusAfter } from "./detailing.js";
 import { DEMO_SPACES, DEMO_OFF } from "./fixtures.js";
 import { THRESHOLD_WORDS, BELOW_THRESHOLD_WORDS, BELOW_THRESHOLD_LINES, SETTING_WORDS, scaleWords, savedWords, handoffSavedWords, staleSpaceWords, droppedSpaceWords, NO_SPACES,
-  settingsFootWords, SETTINGS_DEMO, EDITOR_PLACEHOLDER, EDITOR_CUSTOM_HINT, editorRefusedWords, daysWords, coldDaysWords } from "./words.js";
-import { ICON, btn, pill, segment, keyHints } from "./views.js";
+  settingsFootWords, SETTINGS_DEMO, EDITOR_PLACEHOLDER, EDITOR_CUSTOM_HINT, editorRefusedWords, daysWords, coldDaysWords,
+  TURN_END_WORDS, TURN_END_LINES, HANDBACK_TEXT, HANDBACK_EMPTY, HANDBACK_RESET, HANDBACK_RESET_OFF, handbackCutWords, handbackSavedWords } from "./words.js";
+import { ICON, btn, pill, segment, keyHints, iconButton } from "./views.js";
+// The caret after a write of a field's text (Detail.md 15): the detail dialog's own reading, pure, kept in detail.js.
+import { caretAfter } from "./detail.js";
 
 // The rows, in the dialog's order (words.js SETTING_WORDS has a label and a line for each). Closed items
 // stay in the list (retentionDays) sits with the rows about what the list shows.
-export const SETTING_KEYS = ["textScale", "threshold", "belowThreshold", "handoff", "pasteIntoPrompt", "animations", "foldAsksWhileWorking", "openPanelOnAsks", "retentionDays", "coldDays", "maxDepth", "editor", "spaces"];
+export const SETTING_KEYS = ["textScale", "threshold", "belowThreshold", "turnEnd", "handbackText", "handoff", "pasteIntoPrompt", "animations", "foldAsksWhileWorking", "openPanelOnAsks", "retentionDays", "coldDays", "maxDepth", "editor", "spaces"];
 // Where each lives in config.json.
-export const SETTING_PATHS = { textScale: "ui.textScale", threshold: "extract.threshold", belowThreshold: "extract.belowThreshold", handoff: "asks.handoff", pasteIntoPrompt: "ui.pasteIntoPrompt",
+export const SETTING_PATHS = { textScale: "ui.textScale", threshold: "extract.threshold", belowThreshold: "extract.belowThreshold", turnEnd: "extract.mode",
+  handbackText: "extract.handbackText", handoff: "asks.handoff", pasteIntoPrompt: "ui.pasteIntoPrompt",
   animations: "ui.animations", foldAsksWhileWorking: "ui.foldAsksWhileWorking", openPanelOnAsks: "surface.openPanelOnAsks", retentionDays: "retention_days",
   coldDays: "retention.coldDays", maxDepth: "branch.maxDepth", editor: "links.editor", spaces: "spaces.disabled" };
 // Branch depth offered here (config.json may hold more by hand; it is shown as it is and stepped back in).
@@ -72,6 +79,56 @@ const BOOLS = new Set(["pasteIntoPrompt", "animations", "foldAsksWhileWorking", 
 const objIn = (d, k) => (d[k] = d[k] && typeof d[k] === "object" && !Array.isArray(d[k]) ? d[k] : {});
 export const clampDepth = (n) => Math.min(DEPTH.max, Math.max(DEPTH.min, Math.floor(Number(n) || 0)));
 
+// Who checks a reply for undeclared asks (extract.mode, docs/design/Asks.md 19.6): the row shows config.js turnEndOf
+// as the value of extract.mode its chip writes (a hand-written "always-model" or a word shows as A small model, as the
+// hooks read it).
+export const TURN_END_VALUE = Object.freeze({ model: "block-first", agent: "agent", none: "block-only" });
+
+// What the agent is told (extract.handbackText, Asks.md 19.4 and 19.6). The field grows with its text between these row
+// counts, then scrolls; a change is handed to saveConfig once typing pauses this long (as an answer's draft is posted,
+// Reader typeDraft) and when the dialog closes (release).
+export const HANDBACK_FIELD = Object.freeze({ minRows: 3, maxRows: 12 });
+export const HANDBACK_PAUSE_MS = 800;
+// A text cut at n UTF-16 units, never inside a surrogate pair (the field counts as JavaScript does; the hooks count code
+// points, so what is kept here is never cut there).
+export function cutAt(s, n) {
+  const t = String(s ?? "");
+  if (t.length <= n) return t;
+  const c = t.charCodeAt(n - 1);
+  return t.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+}
+// The person's own words for the hand-back, as the hooks take extract.handbackText (bin/lib ledgr_config.py
+// handback_text): a string trimmed and cut at LIMITS.handback; "" when there are none (missing, not a string, blank)
+// or when they are ledgr's own (words.js HANDBACK_TEXT), which are then not written, so a later wording of ledgr's
+// reaches a person who never changed it.
+export function handbackOwn(v) {
+  if (typeof v !== "string") return "";
+  const s = cutAt(v.trim(), LIMITS.handback).trimEnd();
+  return s === HANDBACK_TEXT ? "" : s;
+}
+export const handbackOwnOf = (cfg) => handbackOwn(cfg?.extract?.handbackText);
+
+// The one place this dialog sets the field's text, as detail.js withCaret is the detail dialog's: the text, then the
+// caret where detail.js caretAfter says from the text and the caret before (Herdr's set_value puts it at the start:
+// Detail.md 15). A state that cannot report or take a selection gets the text alone.
+function withCaret(state) {
+  return { set_value(text) {
+    const now = String(text ?? "");
+    let was = null, range = null;
+    try { was = String(state.value() ?? ""); range = state.selected_range(); } catch { range = null; }
+    state.set_value(now);
+    if (range) try { state.set_selected_range(caretAfter(was, now, range)); } catch { /* the text is set; the caret where Herdr left it */ }
+  } };
+}
+
+// release() runs from the View's close, which hands it no context (main.js close). saveConfig needs one only to start
+// its task and to ask for a redraw: this one starts the task at once (release then awaits it: Reader settleConfig) and
+// redraws nothing, since the dialog is going.
+function closingCx() {
+  const cx = { notify() {}, spawn(f) { Promise.resolve().then(() => f(cx)).catch(() => {}); } };
+  return cx;
+}
+
 // The off-spaces list: every space Herdr has, in its order, by name, with ledgr's state there; then each id
 // spaces.disabled names that Herdr no longer has ({stale: true}, shown by id, offered Drop).
 export function spaceRows(cfg, live) {
@@ -90,6 +147,8 @@ export function settingRows(cfg, live) {
     textScale: textScaleOf(cfg),
     threshold: thresholdOf(cfg),
     belowThreshold: belowThresholdOf(cfg),
+    turnEnd: TURN_END_VALUE[turnEndOf(cfg)],
+    handbackText: handbackOwnOf(cfg),
     handoff: handoffOf(cfg),
     pasteIntoPrompt: cfg?.ui?.pasteIntoPrompt !== false,
     animations: cfg?.ui?.animations !== false,
@@ -101,9 +160,11 @@ export function settingRows(cfg, live) {
     editor: editorOf(cfg),
     spaces: spaceRows(cfg, live),
   };
-  // Asks below the threshold: its line says what the value it shows does (the other rows' lines are fixed).
-  const words = (key) => (key === "belowThreshold" ? BELOW_THRESHOLD_LINES[value.belowThreshold] : SETTING_WORDS[key][1]);
-  return SETTING_KEYS.map((key) => ({ key, path: SETTING_PATHS[key], label: SETTING_WORDS[key][0], words: words(key), value: value[key] }));
+  // Asks below the threshold and Who checks a reply: each line says what the value it shows does (the other rows'
+  // lines are fixed). What the agent is told is a row only while Who checks a reply shows the agent.
+  const words = (key) => (key === "belowThreshold" ? BELOW_THRESHOLD_LINES[value.belowThreshold] : key === "turnEnd" ? TURN_END_LINES[value.turnEnd] : SETTING_WORDS[key][1]);
+  return SETTING_KEYS.filter((key) => key !== "handbackText" || value.turnEnd === "agent")
+    .map((key) => ({ key, path: SETTING_PATHS[key], label: SETTING_WORDS[key][0], words: words(key), value: value[key] }));
 }
 
 // The change to config.json that gives one row a value (an `edit(d)` for editConfig), or null for a value
@@ -117,6 +178,16 @@ export function editFor(key, value) {
   if (key === "threshold") return LEVELS.includes(value) ? (d) => { objIn(d, "extract").threshold = value; } : null;
   // extract.belowThreshold: "fold" or "drop", written inside `extract`, every other key of it kept.
   if (key === "belowThreshold") return BELOW_THRESHOLD_MODES.includes(value) ? (d) => { objIn(d, "extract").belowThreshold = value; } : null;
+  // extract.mode: block-first, agent or block-only, written inside `extract`, every other key of it kept.
+  if (key === "turnEnd") return EXTRACT_MODES.includes(value) ? (d) => { objIn(d, "extract").mode = value; } : null;
+  // extract.handbackText: the person's own words (handbackOwn: trimmed, cut at LIMITS.handback), written inside
+  // `extract`; ledgr's words, nothing or null take the key out (an `extract` that is not an object is left as it is).
+  if (key === "handbackText") {
+    if (typeof value !== "string" && value !== null) return null;
+    const own = handbackOwn(value);
+    if (own) return (d) => { objIn(d, "extract").handbackText = own; };
+    return (d) => { const ex = d.extract; if (ex && typeof ex === "object" && !Array.isArray(ex)) delete ex.handbackText; };
+  }
   if (key === "handoff") return HANDOFF_MODES.includes(value) ? (d) => { objIn(d, "asks").handoff = value; d.instruct_block = value !== "prose"; } : null;
   if (BOOLS.has(key)) {
     if (typeof value !== "boolean") return null;
@@ -155,6 +226,8 @@ export function savedLine(key, value, name = null) {
   if (key === "textScale") return savedWords(label, scaleWords(textScaleOf({ ui: { textScale: value } })), path);
   if (key === "threshold") return savedWords(label, THRESHOLD_WORDS[value] ?? value, path);
   if (key === "belowThreshold") return savedWords(label, BELOW_THRESHOLD_WORDS[value] ?? value, path);
+  if (key === "turnEnd") return savedWords(label, TURN_END_WORDS[value] ?? value, path);
+  if (key === "handbackText") return handbackSavedWords(Boolean(handbackOwn(value)));
   if (key === "handoff") return handoffSavedWords(value);
   if (BOOLS.has(key)) return savedWords(label, value ? "on" : "off", path);
   if (key === "maxDepth") { const n = clampDepth(value); return savedWords(label, n === 0 ? "0 (Branch is off)" : String(n), path); }
@@ -191,6 +264,20 @@ export class Settings extends Reader {
     this.editorShown = undefined;  // the links.editor the field last showed (showEditor): typing survives other changes
     this.editorInput.on("submit", (_e, cx) => this.setEditor(this.editorInput.value(), cx));
     this.showEditor();
+    // What the agent is told (Asks.md 19.6): the field, made here (never in render) whatever the mode and drawn only
+    // while Who checks a reply shows the agent. hbText: its text as last seen (render reads it, not the state);
+    // hbShown: the person's words in config.json the field last showed or handed to a write (showHandback follows
+    // config.json only when they changed since); hbTyped: {text, seq}, typed and not yet handed to saveConfig
+    // (flushHandback); hbWriting: its writes not yet settled (config.json read back meanwhile leaves the field alone).
+    this.hbInput = TextareaState.new({ placeholder: HANDBACK_EMPTY, value: "", rows: HANDBACK_FIELD.minRows });
+    try { this.hbInput.set_auto_grow(HANDBACK_FIELD.minRows, HANDBACK_FIELD.maxRows); } catch { /* it keeps its least rows, and scrolls */ }
+    this.hbText = "";
+    this.hbShown = undefined;
+    this.hbTyped = null;
+    this.hbSeq = 0;
+    this.hbWriting = 0;
+    this.hbInput.on("change", (_e, cx) => this.typeHandback(cx));
+    this.showHandback();
     if (!p.ok) return;
     cx.spawn(async (cx) => this.start(cx));
   }
@@ -202,6 +289,7 @@ export class Settings extends Reader {
     if (this.demo) this.inApp = await liveHome();
     else await this.startReading(cx);
     this.showEditor();
+    this.showHandback();
     if (this.inApp) this.writeOpen();
     const pick = (late) => { if (this.released || (late && this.keys.is_focused())) return; try { this.keys.focus(); } catch { /* clicks still work */ } };
     cx.timer.after(0, () => pick(false));
@@ -224,9 +312,12 @@ export class Settings extends Reader {
 
   // From the View's close (Esc, a click outside): the writes still queued go first (Reader settleConfig),
   // then the closed record (its last words for the panel's status line; Esc gives the list the keyboard).
+  // Words typed in the field inside their pause go first, through saveConfig as every change does (the demo saves
+  // nothing).
   async release() {
     if (this.released) return;
     this.released = true;
+    if (!this.demo) try { this.flushHandback(closingCx()); } catch { /* closing */ }
     try { await this.settleConfig(); } catch { /* closing */ }
     if (this.inApp && this.p.ok) {
       const mine = { overlay: this.overlay, opener: this.p.opener ?? null, session: null, kind: "settings", id: null, at: Date.now(),
@@ -247,15 +338,16 @@ export class Settings extends Reader {
   }
 
   // ── changing a value ─────────────────────────────────────────────────
-  // One row's new value: shown at once, written through Reader saveConfig (the demo keeps it in memory).
-  set(key, value, cx, name = null) {
+  // One row's new value: shown at once, written through Reader saveConfig (the demo keeps it in memory). after(written,
+  // cx), when given, once the write is done or failed (saveConfig's own).
+  set(key, value, cx, name = null, after = null) {
     const edit = editFor(key, value);
     if (!edit) return;
     this.cfg = applyEdit(this.cfg, edit);
     if (key === "editor") this.showEditor();
     const words = savedLine(key, value, name);
     if (this.demo) { this.flash = `(demo) ${words} Not saved.`; cx.notify(); return; }
-    this.saveConfig(edit, words, `${SETTING_WORDS[key]?.[0] ?? key} not saved`, cx);
+    this.saveConfig(edit, words, `${SETTING_WORDS[key]?.[0] ?? key} not saved`, cx, after);
   }
 
   // The field shows the custom command when links.editor is one (a preset leaves it empty), quoted so it
@@ -268,8 +360,74 @@ export class Settings extends Reader {
     try { this.editorInput?.set_value(isPreset(v) ? "" : editorWords(v)); } catch { /* the field keeps its text */ }
   }
 
-  // config.json changed (the watcher, or this dialog's own write): the field follows links.editor.
-  onConfig(_cx) { this.showEditor(); }
+  // config.json changed (the watcher, or this dialog's own write): the fields follow links.editor and
+  // extract.handbackText.
+  onConfig(_cx) { this.showEditor(); this.showHandback(); }
+
+  // ── What the agent is told (extract.handbackText, Asks.md 19.6) ──────
+  // The field follows config.json: the person's words, or ledgr's when there are none (handbackOwnOf); only when they
+  // changed since the field last showed or wrote them (a hand edit, another copy, a write that failed and read the
+  // file again while nothing waits), never over words typed and not yet written or being written. Every set keeps the
+  // caret (withCaret).
+  showHandback() {
+    if (!this.hbInput || this.hbTyped || this.hbWriting) return;
+    const own = handbackOwnOf(this.cfg), key = JSON.stringify(own);
+    if (key === this.hbShown) return;
+    this.hbShown = key;
+    const text = own || HANDBACK_TEXT;
+    if (text === this.hbText) return;
+    this.hbText = text;
+    try { withCaret(this.hbInput).set_value(text); } catch { /* the field keeps its text */ }
+  }
+
+  // A change in the field: cut at LIMITS.handback (the status line says so), then handed to saveConfig once typing has
+  // paused HANDBACK_PAUSE_MS (a later change starts the pause again). A set of ours echoing back changes nothing.
+  typeHandback(cx) {
+    let text = "";
+    try { text = String(this.hbInput.value() ?? ""); } catch { return; }
+    if (text === this.hbText) return;
+    if (text.length > LIMITS.handback) {
+      text = cutAt(text, LIMITS.handback);
+      this.hbText = text;
+      try { withCaret(this.hbInput).set_value(text); } catch { /* the cut is still what is written */ }
+      this.flash = handbackCutWords(LIMITS.handback);
+    }
+    this.hbText = text;
+    const seq = ++this.hbSeq;
+    this.hbTyped = { text, seq };
+    cx.timer.after(HANDBACK_PAUSE_MS, (cx) => { if (this.hbTyped?.seq === seq) this.flushHandback(cx); });
+    cx.notify();
+  }
+
+  // The field's words handed to saveConfig (Reader: the one compare-and-swap writer of config.json), once typing
+  // pauses, at the icon button and when the dialog closes (release, with closingCx), unless config.json holds them
+  // already (nothing written then). The person's own words are written; ledgr's or none take the key out (editFor).
+  // A write that fails keeps the field's text and leaves it waiting, so the next pause or the close writes it again.
+  // true when a write was asked for.
+  flushHandback(cx) {
+    const typed = this.hbTyped;
+    if (!typed) return false;
+    this.hbTyped = null;
+    const own = handbackOwn(typed.text);
+    if (own === handbackOwnOf(this.cfg)) return false;
+    this.hbShown = JSON.stringify(own);
+    if (this.demo) { this.set("handbackText", typed.text, cx); return true; }
+    this.hbWriting++;
+    this.set("handbackText", typed.text, cx, null, (written) => {
+      this.hbWriting = Math.max(0, this.hbWriting - 1);
+      if (!written && !this.hbTyped) this.hbTyped = { text: this.hbText, seq: ++this.hbSeq };
+    });
+    return true;
+  }
+
+  // The icon button: ledgr's words back in the field (the caret kept) and written at once (the key taken out).
+  resetHandback(cx) {
+    this.hbText = HANDBACK_TEXT;
+    try { withCaret(this.hbInput).set_value(HANDBACK_TEXT); } catch { /* still written */ }
+    this.hbTyped = { text: HANDBACK_TEXT, seq: ++this.hbSeq };
+    this.flushHandback(cx);
+    cx.notify();
+  }
 
   // Enter in the field: the typed command, when links.js editorValue takes it (empty: back to open); else
   // the status line says why (links.js editorRefusal).
@@ -327,6 +485,7 @@ export class Settings extends Reader {
   // One row: its label and control on one line (wrapping when narrow), its line in words below; the off
   // spaces list one line per space under that.
   row(t, r) {
+    if (r.key === "handbackText") return this.handbackRow(t, r);
     const el = v_flex().id(`st-row-${r.key}`).flex_none().gap(5)
       .child(h_flex().flex_wrap().gap(10).items_center()
         .child(div().flex_1().min_w(160).font_semibold().text_size(t.ts(12.5)).child(r.label))
@@ -335,6 +494,22 @@ export class Settings extends Reader {
       .when(r.key === "editor", (x) => x.child(div().id("st-editor-hint").text_size(t.ts(10.5)).text_color(t.dim)
         .child(isPreset(r.value) ? EDITOR_CUSTOM_HINT : `Now your own: ${editorWords(r.value)}. ${EDITOR_CUSTOM_HINT}`)));
     return r.key === "spaces" ? el.child(this.spacesList(t, r.value)) : el;
+  }
+
+  // What the agent is told: its label; the field the row's width, outlined in the accent colour while it holds words of
+  // the person's own, the icon button that puts ledgr's words back inside its frame (as the answer field's icons are;
+  // off while the field holds them, its tooltip saying so); the line under it.
+  handbackRow(t, r) {
+    const text = this.hbText, own = Boolean(handbackOwn(text)), ledgrs = text.trim() === HANDBACK_TEXT;
+    return v_flex().id(`st-row-${r.key}`).flex_none().gap(5)
+      .child(h_flex().gap(10).items_center()
+        .child(div().flex_1().min_w(160).font_semibold().text_size(t.ts(12.5)).child(r.label)))
+      .child(h_flex().id("st-handback-box").w_full().min_w(0).items_start().gap(6).pl(8).pr(3).py(3).rounded(6).border_1()
+        .border_color(own ? t.accent : t.input).bg(t.background)
+        .child(Textarea.new(this.hbInput).flex_1().min_w(0).text_size(t.ts(11.5)).text_color(t.foreground))
+        .child(iconButton(t, "st-handback-reset", "reset", (_e, cx) => this.resetHandback(cx),
+          { size: 24, bare: true, word: HANDBACK_RESET, tip: ledgrs ? HANDBACK_RESET_OFF : HANDBACK_RESET, disabled: ledgrs })))
+      .child(div().text_size(t.ts(11)).text_color(t.dim).child(r.words));
   }
 
   control(t, r) {
@@ -351,6 +526,7 @@ export class Settings extends Reader {
     }
     if (r.key === "threshold") return group(TH_ORDER.map((lv) => seg(lv, THRESHOLD_WORDS[lv], r.value === lv, lv, `extract.threshold "${lv}"`)));
     if (r.key === "belowThreshold") return group(BELOW_THRESHOLD_MODES.map((m) => seg(m, BELOW_THRESHOLD_WORDS[m], r.value === m, m, `extract.belowThreshold "${m}"`)));
+    if (r.key === "turnEnd") return group(EXTRACT_MODES.map((m) => seg(m, TURN_END_WORDS[m], r.value === m, m, `extract.mode "${m}"`)));
     if (r.key === "handoff") return group(HANDOFF_MODES.map((m) => seg(m, m, r.value === m, m, `asks.handoff "${m}"`)));
     if (BOOLS.has(r.key)) return group([seg("on", "on", r.value === true, true, `${r.path} true`), seg("off", "off", r.value === false, false, `${r.path} false`)]);
     if (r.key === "maxDepth") {
