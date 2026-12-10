@@ -1156,15 +1156,29 @@ ASK="The spring menu draft is ready and the starters are listed. I need you to s
 ASKS="I need you to send the supplier's price list before I can price them."
 QUIET="The spring menu is priced and staged, and the launch post is scheduled for Friday morning."
 hbcfg agent
+# A transcript that holds the reply with its uuid: a detached part started on it would find the uuid at its first look
+# and spool its stop and asks events at once (with an empty transcript it waits about 4 s first), so the check below
+# that no detached part ran sees one that did.
+HBX="$ROOT/hb-ask.jsonl"
+$PYQ -I - "$HBX" "$ASK" <<'PYX'
+import json, sys
+recs = [{"type": "user", "uuid": "ux1", "promptId": "q1", "message": {"role": "user", "content": "go on"}},
+        {"type": "assistant", "uuid": "ax1", "message": {"id": "mx1", "content": [{"type": "text", "text": sys.argv[2]}]}}]
+open(sys.argv[1], "w").write("\n".join(json.dumps(r) for r in recs) + "\n")
+PYX
 HB1=66666666-0000-0000-0000-0000000000b1; hbnew t71 $HB1
 before=$(jq -c 'del(.updated_at)' "$HB/sessions/$HB1.json"); mbefore=$(jq -c . "$HB/terminals/t71.json")
-out=$(hbstop t71 $HB1 0 "$ASK"); rc=$?
+out=$(hbstop t71 $HB1 0 "$ASK" "$HBX"); rc=$?
 t "agent mode: a reply that reads like a request is handed back: the Stop prints exactly the JSON (additionalContext, the shipped text)" test "$out" = "$(hbexp "$ASKS")"
 t "...stop.sh still exits 0" test "$rc" = 0
 t "...the record gains handback {turn 1, at, why need} and nothing else changes; the map is untouched" jq -e --argjson b "$before" '.handback.turn==1 and .handback.why=="need" and (.handback.at|type)=="number" and (del(.handback, .updated_at)==$b) and .state=="working"' "$HB/sessions/$HB1.json"
 t "...the map as it was (the state still working)" test "$(jq -c . "$HB/terminals/t71.json")" = "$mbefore" -a "$(jq -r .state "$HB/terminals/t71.json")" = working
-sleep 1.5
-t "...no pending, stop or asks event, no turn text, no temp file left: no detached part" test "$(hbn $HB1 pending)$(hbn $HB1 stop)$(hbn $HB1 asks)$(hbtmp)" = 0000 -a ! -e "$HB/turns/$HB1/1.md"
+sleep 2
+t "...no pending, stop or asks event, no turn text, no temp file left: no detached part" test "$(hbn $HB1 pending)$(hbn $HB1 stop)$(hbn $HB1 asks)$(hbtmp)" = 0000 -a ! -e "$HB/turns/$HB1/1.md" -a "$(grep -c "t71 extract $HB1 " "$HB/log/hook.log")" = 0
+# Part A itself, as stop.sh runs it: a hand-back exits 10, which is what keeps stop.sh from starting the detached part.
+HBP=66666666-0000-0000-0000-0000000000bf; hbnew t70 $HBP
+hbj $HBP "$HBX" 0 "$ASK" | LEDGR_DATA="$HB" HC_TERMINAL_ID=t70 $PYQ -I -B "$AD/claude_hook.py" Stop >"$ROOT/hb-parta.out" 2>>"$ROOT/hb-parta.err"; prc=$?
+t "...part A exits 10 on a hand-back (stop.sh starts the detached part only on 0), its stdout exactly the JSON" test "$prc" = 10 -a "$(cat "$ROOT/hb-parta.out")" = "$(hbexp "$ASKS")"
 t "...hook.log: handback fired=1 why=need, and no Stop line of handle()" test "$(hblog t71 $HB1 1 1 need)" = 1 -a "$(grep -c "t71 Stop $HB1 " "$HB/log/hook.log")" = 0
 CONT="Nothing to declare after all: the price list arrived in the shared folder, so the starters are priced now."
 out=$(hbstop t71 $HB1 1 "$CONT"); rwait "$HB" $HB1
@@ -1229,6 +1243,40 @@ t "a second hand-back in one turn is refused even without stop_hook_active: noth
 rprompt "$HB" t80 $HBA q2 "next" >/dev/null
 out=$(hbstop t80 $HBA 0 "$ASK")
 t "...the next turn can be handed back again (handback turn 2)" test "$out" = "$(hbexp "$ASKS")" -a "$(jq -r .handback.turn "$HB/sessions/$HBA.json")" = 2
+# Several Stops of one turn at the same time (the outside review's race): all may pass the unlocked check on the record
+# read at the hook's start; the claim under the session's lock lets one through. 6 rounds of 4 Stops, each round a
+# fresh turn, started together: exactly one hand-back a round, the others ordinary Stops that log why=again.
+$PYQ -I - "$AD/stop.sh" "$HB" "$ASK" <<'PYR'
+import json, os, subprocess, sys, threading
+stop, data, ask = sys.argv[1:4]
+env = dict(os.environ, LEDGR_DATA=data, HC_TERMINAL_ID="t87")
+def hook(script, payload):
+    return subprocess.run(["bash", os.path.join(os.path.dirname(stop), script)], input=json.dumps(payload).encode(),
+                          capture_output=True, env=env).stdout.decode()
+sid = "66666666-0000-0000-0000-0000000000c9"
+hook("session-start.sh", {"session_id": sid, "cwd": "/tmp", "source": "startup"})
+bad = []
+for rnd in range(6):
+    hook("user-prompt-submit.sh", {"session_id": sid, "cwd": "/tmp", "prompt_id": f"r{rnd}", "prompt": "go on"})
+    outs, gate = [None] * 4, threading.Barrier(4)
+    def go(k):
+        gate.wait()
+        outs[k] = hook("stop.sh", {"session_id": sid, "transcript_path": "/dev/null", "cwd": "/tmp", "hook_event_name": "Stop",
+                                   "stop_hook_active": False, "last_assistant_message": ask})
+    th = [threading.Thread(target=go, args=(k,)) for k in range(4)]
+    [x.start() for x in th]
+    [x.join() for x in th]
+    handed = sum(1 for o in outs if o.startswith('{"hookSpecificOutput"'))
+    other = sum(1 for o in outs if o and not o.startswith('{"hookSpecificOutput"'))
+    if handed != 1 or other:
+        bad.append((rnd, handed, other))
+log = open(os.path.join(data, "log", "hook.log")).read()
+again = sum(log.count(f"t87 handback {sid} turn={n} fired=0 why=again") for n in range(1, 7))
+fired = sum(log.count(f"t87 handback {sid} turn={n} fired=1 ") for n in range(1, 7))
+print("rounds with other than one hand-back:", bad, "| fired lines", fired, "| again lines", again)
+sys.exit(0 if not bad and fired == 6 and again == 18 else 1)
+PYR
+ok $? "4 Stops of one turn at once, 6 rounds: exactly one handed back each round, the other three why=again"
 # The person's words (extract.handbackText): {sentence} wherever it stands; a text without it used as it is.
 printf 'Check this one: {sentence} ({sentence})\n' >"$ROOT/hb-own.txt"
 hbcfg agent ledgr ', "handbackText": "  Check this one: {sentence} ({sentence})\n"'

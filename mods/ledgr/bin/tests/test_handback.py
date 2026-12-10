@@ -153,6 +153,19 @@ NEED = [
      "menu: keep it for the holidays, or retire it?", "I still need your call on the winter menu: keep it for the holidays, or retire it?"),
     ("curly apostrophes", "The proofing logs are in. I can\u2019t publish the starter recipe until you pick the flour.",
      "I can\u2019t publish the starter recipe until you pick the flour."),
+    # The outside review: "please" after an opening bracket or an unspaced dash (the lead class needed a space).
+    ("please in brackets", "The deploy of the spring menu is ready (please confirm the launch date).",
+     "The deploy of the spring menu is ready (please confirm the launch date)."),
+    ("please after an unspaced em dash", "The deploy of the spring menu is ready\u2014please confirm the launch date.",
+     "The deploy of the spring menu is ready\u2014please confirm the launch date."),
+    ("please after a spaced en dash", "The deploy of the spring menu is ready \u2013 please confirm the launch date.",
+     "The deploy of the spring menu is ready \u2013 please confirm the launch date."),
+    ("please review, still a need", "The starters page is rebuilt and the tests pass. Please review the diff when you have a moment.",
+     "Please review the diff when you have a moment."),
+    ("waiting for your go-ahead, still a need beside the process rule", "The flour order is drafted. I'm waiting for your "
+     "go-ahead to send it to the supplier.", "I'm waiting for your go-ahead to send it to the supplier."),
+    ("waiting for your go-ahead to finish, not a process", "The migration of the recipe tags is half done. I'm waiting for "
+     "your go-ahead to finish it on the live site.", "I'm waiting for your go-ahead to finish it on the live site."),
 ]
 for name, text, sentence in NEED:
     r = H.looks_like_ask(text)
@@ -167,6 +180,21 @@ QUESTION = [
      "use?\n2. Should the launch move to Friday?", "Should the launch move to Friday?"),
     ("a question followed by a recommendation", "The launch date clashes with the bakery's holiday. Do you want the launch "
      "on Friday or on Monday? I'd go with Monday.", "Do you want the launch on Friday or on Monday?"),
+    # The outside review: leave for a step that cannot be undone is a go-ahead, not an offer (PERMIT, STEPS).
+    ("leave to delete (can I)", "The menu page is staged and the backup is taken. Can I delete the old starters table?",
+     "Can I delete the old starters table?"),
+    ("leave to force-push (may I)", "The rebase of the menu branch is done and the tests pass. May I force-push the menu branch?",
+     "May I force-push the menu branch?"),
+    ("leave to go on deleting (should I continue with)", "The backup of the starters table is verified. Should I continue with "
+     "deleting the old table?", "Should I continue with deleting the old table?"),
+    ("leave to send (shall I)", "The spring newsletter is drafted and the list is checked. Shall I send the newsletter to all "
+     "subscribers?", "Shall I send the newsletter to all subscribers?"),
+    ("leave after a lead-in clause (can we wipe)", "The export of the staging data is saved. If the counts match, can we wipe the "
+     "staging database?", "If the counts match, can we wipe the staging database?"),
+    ("leave to drop (is it OK to)", "The new flour table is filled and checked. Is it OK to drop the old flour table now?",
+     "Is it OK to drop the old flour table now?"),
+    ("leave to migrate (should we)", "The script for the recipe tags is tested on a copy. Should we migrate the live tags tonight?",
+     "Should we migrate the live tags tonight?"),
 ]
 for name, text, sentence in QUESTION:
     r = H.looks_like_ask(text)
@@ -208,6 +236,25 @@ QUIET = [
     ("a reply under MIN_CHARS", "Please confirm."),
     ("not a string", None),
 ]
+# The outside review: status idioms and courtesy closers that fired, each after one status sentence; and offers that
+# name a step, which stay offers.
+STATUS = "The import of the spring menu ran on staging and the counts match. "
+for s in ("Give me a moment while I rerun the suite.", "Send me a message if anything breaks.",
+          "Please find the summary of the changes below.", "Please wait while the seed runs.", "Please bear with me.",
+          "I couldn't reproduce the failure before you pointed me to the log.", "I'm waiting for your CI run to finish.",
+          "What do you think?", "How does that sound?", "Did I miss anything?",
+          # their nearest kin, held the same way
+          "How does this look to you?", "Are you happy with this approach?", "Would this work for you?",
+          "Please remember that the cache takes an hour to refresh.", "Give me a few minutes to rerun the suite.",
+          "I'm waiting for the nightly build to finish before I read the report.",
+          # an offer that names a step stays an offer
+          "Can I also delete the old starters table?", "Should I push the menu branch too?",
+          "Shall I merge the starters branch as well?", "Should I send you a summary of the changes?",
+          "Can I help you deploy the menu page?", "Want me to push the menu branch?",
+          "Would you like me to publish the menu page?",
+          # leave for a step that names none of STEPS stays an offer, as before
+          "Can I tidy the menu page?", "Should I rename the flour column?"):
+    QUIET.append((f"a status sentence, then: {s}", STATUS + s))
 for name, text in QUIET:
     r = H.looks_like_ask(text)
     check(f"quiet: {name}", r == {"fire": False, "why": "", "sentence": ""}, r)
@@ -219,12 +266,34 @@ check("question: only the closing part is read", not H.looks_like_ask(early)["fi
 two = "Please confirm the launch date. The menu is staged. I need your sign-off on the price list before Friday."
 check("need: anywhere, the last one returned", H.looks_like_ask(two)["sentence"] == "I need your sign-off on the price list before Friday.",
       H.looks_like_ask(two))
-# Only the last SCAN_MAX characters are read.
+# What is read is bounded (the second line of defence): the last SCAN_MAX characters, runs of one character cut to
+# RUN_MAX, the last SENTENCES_MAX sentences.
 far = "Please confirm the launch date for the spring menu.\n\n" + ("The import of the menu went fine. " * 3000)
-check("long: an ask further back than SCAN_MAX is not read", len(far) > H.SCAN_MAX and not H.looks_like_ask(far)["fire"],
+check("long: an ask further back than SCAN_MAX characters is not read", len(far) > H.SCAN_MAX and not H.looks_like_ask(far)["fire"],
       len(far))
+near = "Please confirm the launch date for the spring menu.\n\n" + ("the import of the menu went fine, " * 500) + "and so on."
+check("long: an ask within SCAN_MAX characters is read", len(near) < H.SCAN_MAX and H.looks_like_ask(near)["fire"], len(near))
+many = "Please confirm the launch date for the spring menu. " + "Done. " * (H.SENTENCES_MAX + 20)
+check("long: an ask further back than SENTENCES_MAX sentences is not read",
+      len(many) < H.SCAN_MAX and not H.looks_like_ask(many)["fire"], (len(many), H.looks_like_ask(many)))
+some = "Please confirm the launch date for the spring menu. " + "Done. " * (H.SENTENCES_MAX - 20)
+check("long: an ask within SENTENCES_MAX sentences is read", H.looks_like_ask(some)["fire"], H.looks_like_ask(some))
+check("long: a run of one character longer than RUN_MAX is cut to RUN_MAX", H.bounded("x " + "." * 5000 + " y") == "x " + "." * H.RUN_MAX + " y"
+      and H.bounded("`" * H.RUN_MAX) == "`" * H.RUN_MAX and H.RUN_MAX == 16)
+check("long: the caps", (H.SCAN_MAX, H.SENTENCES_MAX) == (20000, 300))
 
-# Time: a 20 KB reply in a few milliseconds; adversarial replies stay bounded.
+
+def best_ms(f, x, reps=3):
+    """The fastest of `reps` runs, in milliseconds (the machine's load is not the test's)."""
+    out = []
+    for _ in range(reps):
+        t0 = time.perf_counter()
+        f(x)
+        out.append((time.perf_counter() - t0) * 1000)
+    return min(out)
+
+
+# Time: a 20 KB reply in a few milliseconds.
 reply20 = ("The import of the spring menu went through, every starter is priced, and the tests pass on staging. " * 200
            + "\n\nI need you to send the supplier's price list before the launch.")
 ts = []
@@ -235,15 +304,48 @@ for _ in range(15):
 ts.sort()
 print(f"  a {len(reply20) // 1024} KB reply: median {ts[7]:.1f} ms, max {ts[-1]:.1f} ms")
 check("time: a 20 KB reply fires, median under 50 ms", r["fire"] and len(reply20) >= 20_000 and ts[7] < 50, (ts[7], r))
-for name, text in (("one 60 KB line of words, no punctuation", "please can't i need until you " * 2000),
-                   ("60 KB of question marks", "? " * 30000),
-                   ("60 KB of backticks and quotes", '`"' * 30000),
-                   ("200 KB of one sentence", "the menu " * 22000)):
-    t0 = time.perf_counter()
-    H.looks_like_ask(text)
-    ms = (time.perf_counter() - t0) * 1000
-    print(f"  {name}: {ms:.1f} ms")
-    check(f"time: {name} under 500 ms", ms < 500, ms)
+# The shapes the outside review found taking seconds (a run of backticks, of dots, of underscores: cubic and quadratic
+# backtracking in the old patterns), their neighbours, and the largest ordinary shapes, each under a fixed bound.
+PRE = "The menu page is staged and the launch post is drafted for Friday morning.\n\n"
+SHAPES = (("'x ' + 1,000 backticks in one line", PRE + "x " + "`" * 1000),
+          ("'x ' + 1,500 backticks in one line", PRE + "x " + "`" * 1500),
+          ("20,000 dots, then a letter", PRE + "a" + "." * 20000 + "x"),
+          ("20,000 underscores in one of the last three sentences", PRE + "Which one " + "_" * 20000 + " fits?"),
+          ("a 60 KB line of backticks", PRE + "`" * 60000),
+          ("a 60 KB line of dots", PRE + "." * 60000),
+          ("a 60 KB line of question marks", PRE + "?" * 60000),
+          ("a 60 KB line of underscores", PRE + "_" * 60000),
+          ("a 60 KB line of brackets and quotes", PRE + '[](<"\'\u201c\u201d)>' * 6000),
+          ("60 KB alternating ! and ?", PRE + "a" + "!?" * 30000 + "x"),
+          ("60 KB alternating backtick and letter", PRE + "`a" * 30000),
+          ("60 KB alternating ]( ", PRE + "](" * 30000),
+          ("60 KB alternating dot and line break", PRE + ".\n" * 30000),
+          ("60 KB of '<http://' with no close", PRE + "<http://" * 7500),
+          ("60 KB of '? '", PRE + "? " * 30000),
+          ("one 60 KB word", PRE + "a" * 60000),
+          ("30,000 one-character lines", PRE + "a\n" * 30000),
+          ("one 60 KB line of words, no punctuation", "please can't i need until you " * 2000),
+          ("200 KB of one sentence", "the menu " * 22000))
+worst = 0
+for name, text in SHAPES:
+    ms = best_ms(H.looks_like_ask, text)
+    worst = max(worst, ms)
+    check(f"time: {name} ({len(text):,} characters) under 200 ms", ms < 200, ms)
+print(f"  the slowest of {len(SHAPES)} shapes through looks_like_ask: {worst:.1f} ms")
+# And the passes themselves are linear, without the caps (20,000 characters each, which the old patterns took seconds on).
+for name, f, x in (("_code_spans on 'x ' + 20,000 backticks", H._code_spans, "x " + "`" * 20000),
+                   ("_code_spans on 10,000 'a`' pairs", H._code_spans, "a`" * 10000),
+                   ("_code_spans on runs of 1 to 9 backticks", H._code_spans, "".join("`" * (i % 9 + 1) + "a" for i in range(4000))),
+                   ("_mask on 20,000 characters of backticks, quotes and links", H._mask, '`"](<http://' * 1700),
+                   ("_ends on 20,000 dots then a letter", lambda s: H._ends(s, 0), "a" + "." * 20000 + "x"),
+                   ("_ends on 10,000 '!?' then a letter", lambda s: H._ends(s, 0), "a" + "!?" * 10000 + "x"),
+                   ("_ends on 10,000 '?)' then a letter", lambda s: H._ends(s, 0), "a" + "?)" * 10000 + "x"),
+                   ("asks_question on 20,000 underscores before its '?'", lambda s: H.asks_question(s, True), "which one " + "_" * 20000 + " fits?"),
+                   ("asks_question on 10,000 '_)' before its end", lambda s: H.asks_question(s, True), "which one" + "_)" * 10000 + "x"),
+                   ("clean, units and sentences on 20,000 one-character lines, no cap",
+                    lambda s: H.sentences(H.units(H.clean(s)), limit=None), "a\n" * 20000)):
+    ms = best_ms(f, x)
+    check(f"time, uncapped: {name} under 200 ms", ms < 200, ms)
 
 # -- 3. The pieces -------------------------------------------------------------------------------------------------
 import parse_block  # noqa: E402
@@ -299,6 +401,79 @@ check("handback_out: additionalContext, as the contract says (Claude Code 2.1.16
       out == {"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "text one"}}, out)
 check("handback_out: the block form when chosen", json.loads(claude_hook.handback_out("t", "block")) == {"decision": "block", "reason": "t"})
 check("handback_out: the form shipped is additionalContext", claude_hook.HANDBACK_FORM == "context" and claude_hook.STOP_CONTEXT_SINCE == "2.1.163")
+
+# The claim, under the session's lock (the race guard: two Stops of one turn that both passed the unlocked check).
+csid = "hb-claim-session"
+csf = C.path("sessions", csid + ".json")
+os.makedirs(os.path.dirname(csf), exist_ok=True)
+C.write_json(csf, {"session_id": csid, "turn": 3, "state": "working"})
+check("claim: the first claim of a turn is recorded (None)", claude_hook.claim_handback(csid, 3, "need") is None
+      and C.read_json(csf).get("handback", {}).get("turn") == 3)
+check("claim: a second claim of the same turn is refused, again", claude_hook.claim_handback(csid, 3, "need") == "again")
+check("claim: a claim for another turn than the record's is refused, stale", claude_hook.claim_handback(csid, 2, "need") == "stale")
+os.remove(csf)
+check("claim: a claim with the record gone is refused, stale", claude_hook.claim_handback(csid, 3, "need") == "stale")
+
+# handback(): a Stop whose record moved on between its first read and the claim prints nothing and logs why=stale.
+import contextlib  # noqa: E402
+import io  # noqa: E402
+ASK_TEXT = "The spring menu draft is ready and the starters are listed. I need you to send the supplier's price list before I can price them."
+C.write_json(csf, {"session_id": csid, "turn": 4, "state": "working"})
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    got = claude_hook.handback("thb", csid, {"session_id": csid, "last_assistant_message": ASK_TEXT, "stop_hook_active": False},
+                               K.defaults(), "ledgr", {"session_id": csid, "turn": 3, "state": "working"}, None)
+hooklog = C.read_text(C.path("log", "hook.log")) or ""
+check("handback: the record at another turn by the claim: nothing printed, not handed back, why=stale",
+      got is False and buf.getvalue() == "" and f"thb handback {csid} turn=3 fired=0 why=stale" in hooklog, (got, buf.getvalue(), hooklog[-300:]))
+check("handback: ... and the record not claimed", "handback" not in C.read_json(csf))
+
+
+# run(): the whole hand-back decision is inside the try, extract.mode's reading included. A reader that raises leaves
+# an ordinary Stop (its pending event spooled, run's True: stop.sh starts the detached part), nothing printed, one line
+# logged, in agent mode and in the default.
+def run_hook(event, payload):
+    """claude_hook.main on `payload` as stdin; (exit code, stdout)."""
+    old_in = sys.stdin
+    sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode("utf-8")))
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            rc = claude_hook.main(["claude_hook.py", event])
+    finally:
+        sys.stdin = old_in
+    return rc, out.getvalue()
+
+
+os.environ["HC_TERMINAL_ID"] = "thr"
+for k in ("LEDGR_TERMINAL", "LEDGR_INNER", "LEDGR_OWNER_PID", "LEDGR_OWNER_COMM"):
+    os.environ.pop(k, None)
+claude_hook.M.herdr_space = lambda *a, **k: claude_hook.M.UNKNOWN      # no `hc` call from the test
+real_turn_end = claude_hook.K.turn_end
+
+
+def raising(cfg):
+    raise RuntimeError("the reader broke")
+
+
+for n, mode in enumerate(("agent", "block-first")):
+    rsid = f"hb-raise-session-{n}"
+    C.write_json(C.path("config.json"), {"instruct_block": True, "asks": {"handoff": "ledgr"}, "extract": {"mode": mode}})
+    run_hook("SessionStart", {"session_id": rsid, "cwd": "/tmp", "source": "startup", "hook_event_name": "SessionStart"})
+    run_hook("UserPromptSubmit", {"session_id": rsid, "cwd": "/tmp", "prompt_id": "q1", "prompt": "go on", "hook_event_name": "UserPromptSubmit"})
+    claude_hook.K.turn_end = raising
+    try:
+        rc, out = run_hook("Stop", {"session_id": rsid, "cwd": "/tmp", "transcript_path": "/dev/null", "hook_event_name": "Stop",
+                                    "stop_hook_active": False, "last_assistant_message": ASK_TEXT})
+    finally:
+        claude_hook.K.turn_end = real_turn_end
+    pend = [p for p in glob.glob(C.path("spool", "*-pending-*.json")) if C.read_json(p).get("session_id") == rsid]
+    hooklog = C.read_text(C.path("log", "hook.log")) or ""
+    check(f"run: extract.mode {mode}, the turn-end reader raises: an ordinary Stop (exit 0, nothing printed, its pending event, idle)",
+          rc == 0 and out == "" and len(pend) == 1 and C.read_json(C.path("sessions", rsid + ".json")).get("state") == "idle",
+          (rc, out, len(pend), C.read_json(C.path("sessions", rsid + ".json")).get("state")))
+    check(f"run: extract.mode {mode}, the failure logged once", hooklog.count(f"thr handback {rsid} failed: RuntimeError('the reader broke')") == 1,
+          hooklog[-400:])
 
 # extract() in each mode: agent never calls the model, not for a reply without a block, nor for the audit beside one.
 import providers  # noqa: E402
