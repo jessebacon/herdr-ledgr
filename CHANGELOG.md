@@ -4,7 +4,14 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The owner's first look: copy works; more space round a block; where a small model's key goes (2026-12-10)
+### Published: the agent keeping its own list, and code that copies (2026-12-10)
+
+- No code changed. `main` pushed on the owner's word ("yes", the last line of the checklist ask): 23 commits as a
+  fast-forward, 069ff85 to 3c175cf. Before it, the lead's scan of every added line and an independent audit of the
+  whole unpublished range; `main` had moved while the audit ran (the two fixes from the owner's look), so the
+  auditor read those commits in a second pass, and the push named the audited commit itself.
+
+### 3c175cf: the owner's first look: copy works; more space round a block; where a small model's key goes
 
 - The owner answered the checklist ask the same evening. A click on inline code copied it ("it did!"); the icon
   beside a block copied the block, where he expected it ("yep!"); the two settings rows read well ("yes! but does
