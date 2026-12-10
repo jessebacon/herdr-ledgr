@@ -84,6 +84,13 @@
 //     verbatim text taking none; a web link to cx.open_url; a path found in the session's folder, then the
 //     repository's top (git's answer), opened with links.editor (open, zed) through a recording exec; a
 //     path found nowhere says where it looked; Reveal in Finder and Copy path; the demo runs nothing;
+//   code that copies with a click (2026-12-10, Detail.md 20): an explanation holding a fenced block drawn in parts
+//     (the text, the block in a TextView of its own with its copy button beside its top right, the text), each part
+//     selectable; the button's icon, name and tooltip; its click, and a code span's link, copying the code (no final
+//     line break, one "$ " off a single line) with the status line's words, the demo's mark, a long line cut, and
+//     nothing staged, run, opened, closed or focused; the title's and a checklist line's code spans; the reply with a
+//     block before the passage and one in it (three blocks as before, the passage marked and scrolled to by its index);
+//     a question's, a pin's and a branch's message; a question's verbatim text never split;
 //   the archive (retention, 2026-11-19): props.archived; the demo's archived (3); Reader.loadArchive over real
 //     files in the scratch ledgr-data/archive/ (a missing folder, the newest file and the store winning, a
 //     legacy month file, the cache by count and listing); the panel's CLOSED line ("archived (N) · show",
@@ -416,6 +423,15 @@ const COLOR = (k) => "#" + ([...String(k)].reduce((h, c) => (h * 31 + c.charCode
 const tileTone = (node) => ["blocked", "accent", "dim"].find((k) => node?._color === COLOR(k)) ?? null;
 // The icons drawn in a subtree (svg() paths), in order.
 const svgsIn = (node, out = []) => { if (node && typeof node === "object") { if (node._kind === "svg") out.push(node._src); for (const k of node._kids ?? []) svgsIn(k, out); } return out; };
+// The markdown a readable text was drawn with (2026-12-10, Detail.md 20): its one TextView's, or, when it holds a fenced
+// block and was drawn in parts, its parts' (`${id}-${k}`, a block's `${id}-${k}-md`) joined by line breaks, in order.
+const mdOf = (id) => {
+  const md = globalThis.__ui?.md;
+  if (md?.has(id)) return md.get(id);
+  const parts = [...(md?.keys() ?? [])].filter((k) => k.startsWith(`${id}-`) && /^-\d+(?:-md)?$/.test(k.slice(id.length)))
+    .sort((a, b) => Number(a.slice(id.length + 1).split("-")[0]) - Number(b.slice(id.length + 1).split("-")[0]));
+  return parts.length ? parts.map((k) => md.get(k)).join("\n") : undefined;
+};
 
 try {
   const D = await import(`${dir}/detailing.js`);
@@ -1272,7 +1288,7 @@ try {
   { const { d, cx } = await open(ids[marked], { width: 500 }); draw(d, cx);
     A.equal(d.leftScroll._to.length, 1, "one column: the left column scrolls to it"); A.ok(d.leftScroll._to[0] > 3); }
   { const { d, cx } = await open(ids.B3, { width: 900 }); draw(d, cx);
-    A.ok(UI().md.get(`dt-msg-h-${ids.B3}`)?.includes("ledgr-conclusion"), "a branch: its ledgr-conclusion block is the marked passage"); }
+    A.ok(mdOf(`dt-msg-h-${ids.B3}`)?.includes("ledgr-conclusion"), "a branch: its ledgr-conclusion block is the marked passage"); }
 
   // A demo ask: an option, Paste answer, Done (the dialog closes), the closed record.
   reset({ files: { [`${APP}/AGENTS.md`]: "x" } });
@@ -3106,7 +3122,7 @@ try {
   { const { d, cx } = await open(ids.B3, { demo: false });
     draw(d, cx); await drain(cx);
     const { all } = draw(d, cx);
-    A.ok(all.includes("THE BRANCH'S LAST MESSAGE · its turn 1"), "turn 2 running: its turn 1 shows"); A.ok(UI().md.get(`dt-msg-h-${ids.B3}`)?.includes("ledgr-conclusion"), "with its conclusion marked"); }
+    A.ok(all.includes("THE BRANCH'S LAST MESSAGE · its turn 1"), "turn 2 running: its turn 1 shows"); A.ok(mdOf(`dt-msg-h-${ids.B3}`)?.includes("ledgr-conclusion"), "with its conclusion marked"); }
   fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText);
 
   // Commands naming a branch by its hc name (or id) reach the dialog open on that branch, and only it.
@@ -3490,6 +3506,86 @@ try {
   { const { d, cx } = await open(ids.A15, { demo: false }); d.openLink(LK.linkFor({ path: "src/app.js" }), cx);
     A.equal(d.flash, W.LINK_WORDS.noFolder("src/app.js")); await drain(cx); A.deepEqual(H().execs ?? [], []); }
   fs.writeFileSync(path.join(APP, "ledgr-data/store.json"), storeText);
+
+  // ── code that copies with a click (2026-12-10, Detail.md 20) ───────────
+  // Wherever the dialog draws an agent's markdown with links (an ask's text, its explanation, its reply, a checklist's
+  // line; a question's, a pin's and a branch's message), a code span that is not a path copies on a click (a copy link,
+  // the span as written its label), and a text holding a fenced block is drawn in parts, the block in a part of its
+  // own with a copy button beside its top right. A copy writes the clipboard and the status line only: nothing staged,
+  // focused, pasted, run, opened or closed. The reply's passage stays one block, marked, brought into view by its index.
+  { const findTv = (node, vid) => { if (!node || typeof node !== "object") return null; if (node._tv === vid) return node; for (const k of node._kids ?? []) { const f = findTv(k, vid); if (f) return f; } return null; };
+    const CMD = "npm run seed -- --menu spring", BLOCK = "make starters\nmake mains --flour rye";
+    const SUM = `Seed the spring menu and tell me what it prints: run \`$ ${CMD}\` in the shop folder.\n\nIf it fails, run these and paste what they print:\n\n\`\`\`sh\n${BLOCK}\n\`\`\`\n\nThen I can set the launch date.`;
+    reset();
+    const id = ids.A15, { d, cx } = await open(id, { width: 900 }), it = d.viewStore().item(id);
+    it.summary = SUM; it.text = "Seed the spring menu with `make seed` and say what it prints"; const { tree } = draw(d, cx);
+    const col = UI().ids.get(`dt-summary-${id}-box`)?._kids?.[0];
+    A.equal(col?._id, `dt-summary-${id}-parts`, "an explanation with a fenced block: drawn in parts, in one column inside its box");
+    A.deepEqual((col?._kids ?? []).map((k) => k?._id ?? k?._tv), [`dt-summary-${id}-0`, `dt-summary-${id}-1`, `dt-summary-${id}-2`], "...the text before, the block, the text after");
+    A.ok(UI().md.get(`dt-summary-${id}-0`).includes(`[\`$ ${CMD}\`](${LK.copyLinkFor(`$ ${CMD}`)})`), "...the inline command a copy link, the code span as written its label");
+    A.equal(UI().md.get(`dt-summary-${id}-1-md`), `\`\`\`sh\n${BLOCK}\n\`\`\``, "the block drawn as its markdown, exactly as written, in a TextView of its own");
+    A.equal(UI().md.get(`dt-summary-${id}-2`).trim(), "Then I can set the launch date.", "the text after it (its lines as written)");
+    for (const k of [`dt-summary-${id}-0`, `dt-summary-${id}-1-md`, `dt-summary-${id}-2`]) A.equal(findTv(tree, k)?._selectable, true, `${k}: selectable`);
+    for (const k of [`dt-summary-${id}-0`, `dt-summary-${id}-2`]) A.equal(typeof findTv(tree, k)?._h.on_link_click, "function", `${k}: its links take clicks`);
+    const blk = UI().ids.get(`dt-summary-${id}-1`), btn = UI().ids.get(`dt-summary-${id}-1-copy`);
+    A.deepEqual([btn?._role, btn?._label, btn?._tip, svgsIn(btn)], ["button", W.CODE_WORDS.copy, W.CODE_WORDS.copy, ["mods/ledgr/icons/copy.svg"]], "its copy button: an icon, its word Copy its tooltip and name only");
+    A.equal(W.CODE_WORDS.copy, "Copy");
+    A.ok(blk._kids.at(-1)?._id === `dt-summary-${id}-1-copy` && blk._kids[0]?._id === `dt-summary-${id}-1-code` && blk._calls.some((c) => c[0] === "items_start"), "...beside the block, at its top");
+    A.ok(!texts(blk).includes(W.CODE_WORDS.copy), "...no word on the surface");
+    { const svgText = fs.readFileSync(path.join(MOD, "icons", "copy.svg"), "utf8");
+      A.ok(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1\.5" stroke-linecap="round" stroke-linejoin="round">/.test(svgText)
+        && svgText.endsWith("</svg>\n") && /<rect [^>]*rx="[\d.]+"\/>/.test(svgText) && /<path d="M[^"]+"\/>/.test(svgText), "icons/copy.svg: 16 × 16, stroked in currentColor, two sheets (a rounded front sheet, the back one's edge)"); }
+    A.ok(UI().md.get(`dt-text-${id}`).includes(`[\`make seed\`](${LK.copyLinkFor("make seed")})`), "the ask's title: its code span a copy link");
+    const before = JSON.stringify([globalThis.__staged.length, H().runs, H().overlays, H().closed, H().focus, H().shared["ledgr.detail"]?.closed ?? null]);
+    click(`dt-summary-${id}-1-copy`, cx);
+    A.equal(cx.clip, BLOCK, "the block's button: its content, no fence line, no final line break");
+    A.equal(d.flash, `(demo) ${W.codeCopiedWords(BLOCK)}`, "the status line says it (the demo's mark first)"); A.equal(W.codeCopiedWords(BLOCK), "Copied 2 lines");
+    findTv(tree, `dt-summary-${id}-0`)._h.on_link_click(LK.copyLinkFor(`$ ${CMD}`), cx);
+    A.equal(cx.clip, CMD, "the inline command's link: the code, its one shell prompt dropped"); A.equal(d.flash, `(demo) Copied: ${CMD}`);
+    const LONG = `bake --at 220 --steam --flour rye --starter levain --hydration 78 --loaves 12`;
+    d.openLink(LK.copyLinkFor(LONG), cx); A.equal(cx.clip, LONG, "a long line copied whole");
+    A.equal(d.flash, `(demo) Copied: ${LONG.slice(0, W.CODE_CUT - 1).trimEnd()}…`, "...the status line cuts it at 60 characters"); A.equal(W.CODE_CUT, 60);
+    A.equal(W.codeCopiedWords("x".repeat(60)), `Copied: ${"x".repeat(60)}`, "60 characters: whole");
+    d.demo = false; d.openLink(LK.copyLinkFor("make mains"), cx); A.equal(d.flash, "Copied: make mains", "out of the demo: no mark"); d.demo = true;
+    await drain(cx);
+    A.equal(JSON.stringify([globalThis.__staged.length, H().runs, H().overlays, H().closed, H().focus, H().shared["ledgr.detail"]?.closed ?? null]), before, "a copy stages nothing, runs no command, opens or closes nothing, focuses no pane");
+    A.deepEqual(H().execs ?? [], [], "...and starts no process");
+    draw(d, cx); A.ok(!UI().ids.has("dt-link-reveal") && !UI().ids.has("dt-link-copy"), "...and offers no Reveal or Copy path");
+    // A checklist's line is drawn as markdown: its code span copies too.
+    it.checklist = ["Run `make starters` in the shop folder", "Say what it printed"]; d.setDraft(it, "", cx); draw(d, cx);
+    A.ok(UI().md.get(`dt-check-text-${id}-0`).includes(`[\`make starters\`](${LK.copyLinkFor("make starters")})`), "a checklist's line: its code span a copy link");
+    delete it.checklist; d.setDraft(it, "", cx);
+    // The reply, opened: a block before the passage and one inside it; the passage is still one block, marked, and
+    // brought into view by its index among the body's parts.
+    const key = `${it.anchor.sessionId}:${it.anchor.turn}`, Q = it.anchor.quote;
+    d.passages.set(key, `Before the cutover, warm the cache:\n\n\`\`\`sh\nmake warm --menu spring\n\`\`\`\n\n${Q}\n\`\`\`\nbake --at 220\n\`\`\`\n\nAfter that, \`make launch\`.`);
+    draw(d, cx); click(`dt-reply-${id}`, cx); draw(d, cx);
+    const kids = (UI().ids.get("dt-left")?._kids ?? []).map((k) => k?._id ?? null), at = kids.indexOf(`dt-msg-hw-${id}`);
+    A.ok(at > 0 && kids[at - 1] === `dt-msg-bw-${id}` && kids[at + 1] === `dt-msg-aw-${id}`, "the reply with blocks: three blocks as before, the passage between");
+    A.deepEqual(d.leftScroll._to, [at], "the passage brought into view by its index, as before");
+    A.equal(UI().ids.get(`dt-msg-hw-${id}`)._border, COLOR("accent"), "...marked by its accent edge");
+    A.ok(mdOf(`dt-msg-h-${id}`).includes(String(Q).slice(0, 40)), "...holding the quote");
+    A.ok(UI().ids.has(`dt-msg-b-${id}-1-copy`) && UI().ids.has(`dt-msg-h-${id}-1-copy`), "a block before the passage and one inside it, each with its button");
+    click(`dt-msg-h-${id}-1-copy`, cx); A.equal(cx.clip, "bake --at 220", "the passage's block copied");
+    click(`dt-msg-b-${id}-1-copy`, cx); A.equal(cx.clip, "make warm --menu spring", "the block before it copied");
+    A.ok(UI().md.get(`dt-msg-a-${id}`).includes(LK.copyLinkFor("make launch")), "the text after: one TextView, its code span a copy link"); }
+  // A question's, a pin's and a branch's message: the same renderer, the same button.
+  for (const h of ["Q3", "P1"]) {
+    reset();
+    const xid = ids[h], { d, cx } = await open(xid, { width: 900 }), x = h === "P1" ? d.viewStore().pin(xid) : d.viewStore().item(xid);
+    const key = h === "P1" ? `${x.sessionId}:${x.anchor?.turn}` : `${x.anchor?.sessionId}:${x.anchor?.turn}`;
+    d.passages.set(key, "Proof the dough first:\n\n```\nproof --hours 12\n```");
+    draw(d, cx);
+    A.ok(UI().ids.has(`dt-msg-b-${xid}-1-copy`), `${h}: its message's block has its button`);
+    click(`dt-msg-b-${xid}-1-copy`, cx); A.equal(cx.clip, "proof --hours 12", `${h}: the block copied`);
+  }
+  { reset(); const { d, cx } = await open(ids.B3, { width: 900 }); draw(d, cx);
+    A.ok(svgsIn(UI().ids.get(`dt-msg-hw-${ids.B3}`)).includes("mods/ledgr/icons/copy.svg"), "a branch: its ledgr-conclusion block, the marked passage, has its button");
+    const b = [...UI().ids.keys()].find((k) => k.startsWith(`dt-msg-h-${ids.B3}-`) && k.endsWith("-copy"));
+    click(b, cx); A.ok(String(cx.clip).startsWith("answer: The failure is real"), "...and copies the block's content"); }
+  // Verbatim text (a question's own words, an answer, a pin's passage) is never split and takes no click.
+  { reset(); const { d, cx } = await open(ids.Q8, { width: 900 }); d.viewStore().item(ids.Q8).text = "Run `x`\n\n```\ny\n```"; draw(d, cx);
+    A.ok(UI().md.has(`dt-text-${ids.Q8}`) && !UI().ids.has(`dt-text-${ids.Q8}-parts`) && !UI().md.get(`dt-text-${ids.Q8}`).includes("ledgr.invalid"), "a question's verbatim text: one TextView, no copy link, no block of its own"); }
 
   // ── the archive (retention, 2026-11-19) ────────────────────────────────
   // Reader.loadArchive over real files (the scratch ledgr-data/archive/), the panel's CLOSED line and its rows
@@ -4370,7 +4466,7 @@ try {
   A.ok(!src.includes("stageIntoPrompt(") && !src.includes("stageMessage("), "detail.js never calls nav.js's paste itself");
   A.ok(!fs.readFileSync(path.join(MOD, "views.js"), "utf8").includes("terminal.paste"), "views.js runs nothing");
 
-  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, the list, every turn's); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill), the first look's fixes (the header's line and its room, the caret kept where it was through withCaret: caretAfter's cases, an image appended and in a path's place, a pick, the cut, the stray break, a row, UTF-16), a checklist's rows after the owner's first use (the outline on the row whose field has the keyboard: outlinedRow, focus and blur, Tab; a textarea in each row, one row to six; a line break shown as the space it is stored as; ⌘Enter's stray break in a row; the rows' size), the field beside its line again and the body keeping the field that has the keyboard in view (each row a part of the body; its focus, Tab, Shift-Tab, the dialog opening and its growth revealed once by this frame's index; the reply's passage first; nothing else scrolled; checkChars and the rows' size beside their fields), the rail shut and the dialog wider (the line lengths from the ask's width, a checklist's rows at it too, the size by the rail given, the toggle, the primary in the footer while shut, the kept choice), ASKED OF YOU as one flat list (the rail the whole list, paging across turns, entries naming their turn; five turns drawn, none folded, each tagged; one paste block; the below-threshold fold behind the quiet line; answers of two turns staged as one sheet and landed through ledgr_landing.py, each once)${DTS ?"; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
+  console.log(`OK: detail, ${checks} checks (props, spec, passage, verbatim, close rules, kept Conclude, words, fixtures, main.js, views, the dialog in every demo case and its flows, the multi-line answer box and ⌘Enter, an ask's body (no label: the explanation, the quote line and its reply, the choices or the checklist, the answer field growing with its text), the draft's head (draftParts and draftJoin and their three rules; a card picked before or after typing, another, unpicked, a label typed by hand, at the limit, with images, across a move, closed and reopened; the cards' size), a checklist answered line by line (its head and the escape, compose and read back, the list's copy of the count, its rows typed, Tab through them, the limit, a whole draft, an image, a move and back, a checklist changed while open, read-only rows, closed and reopened; the rows' size), an image in an answer (a drop copied in, the clipboard through a stubbed exec, the row, every refusal, the demo; an image's path pasted or dropped into the text taken in, typed ones left, one file one attachment), next and previous (an ask's: its rail, the list, every turn's); the ask's frame (bodyOf, askSize, railOf, sheetCount, tileOf and their words; the rail, the header, the icon footer, the surface's words, every action of today's ask dialog reachable), candidates (the words, the demo's, the dialog on an unconfirmed and a lapsed ask, the acts posted, the panel's fold), its links, the archive (loadArchive over real files, the CLOSED line and rows, the read-only dialog and Reopen; the review's: a slow writer, archived while open, a bounded read and its retry, a herdr: session's folder); cold sessions (the demo's, Reader over real files, faults, the fallback clone, the panel's menu and views (its counted asks in their lane, the fold its old suggestions and question: Asks.md 7.1), the live shape across store.js's freeze, the dialog), the demo's way out (the header's "demo · leave", the command's second run, the forced demo's plain pill), the first look's fixes (the header's line and its room, the caret kept where it was through withCaret: caretAfter's cases, an image appended and in a path's place, a pick, the cut, the stray break, a row, UTF-16), a checklist's rows after the owner's first use (the outline on the row whose field has the keyboard: outlinedRow, focus and blur, Tab; a textarea in each row, one row to six; a line break shown as the space it is stored as; ⌘Enter's stray break in a row; the rows' size), the field beside its line again and the body keeping the field that has the keyboard in view (each row a part of the body; its focus, Tab, Shift-Tab, the dialog opening and its growth revealed once by this frame's index; the reply's passage first; nothing else scrolled; checkChars and the rows' size beside their fields), the rail shut and the dialog wider (the line lengths from the ask's width, a checklist's rows at it too, the size by the rail given, the toggle, the primary in the footer while shut, the kept choice), ASKED OF YOU as one flat list (the rail the whole list, paging across turns, entries naming their turn; five turns drawn, none folded, each tagged; one paste block; the below-threshold fold behind the quiet line; answers of two turns staged as one sheet and landed through ledgr_landing.py, each once), code that copies with a click (a code span's copy link, a fenced block in a part of its own with its copy button, in the explanation, the title, a checklist's line, the reply with its passage still marked and brought into view, a question's, a pin's and a branch's message; the clipboard and the status line only)${DTS ?"; element methods checked against gpui-kit.d.ts" : "; gpui-kit.d.ts not found: element methods unchecked"}${stubs.length ? `; stub ${stubs.join(" and ")} (Builder A's, not in the mod yet)` : ""}), 0 failure(s)`);
 } catch (e) {
   console.log(String(e?.stack ?? e).split("\n").slice(0, 8).join("\n"));
   console.log(`FAIL: detail, after ${checks} checks${stubs.length ? ` (stub ${stubs.join(" and ")})` : ""}`);

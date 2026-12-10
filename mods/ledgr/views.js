@@ -12,16 +12,18 @@
 // selectable TextView (readable): markdown as written, or the person's and pinned text escaped so it
 // shows exactly as stored (detailing.js mdVerbatim). Markdown takes link clicks (2026-11-10): a web link
 // opens in the browser; given the dialog's handler (o.onLink), file paths become links too (links.js
-// linkify) and every click goes to it (detail.js openLink). Not an engine file.
+// linkify) and every click goes to it (detail.js openLink); since 2026-12-10 (Detail.md 20) code copies with a
+// click there too: a code span is a copy link, and a fenced block gets a copy button (readable, codeBlock). Not an
+// engine file.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, Textarea, TextView, Popup } from "gpui-base";
 import { isClosed, itemVerdict } from "./store.js";
 import { manifestLines } from "./branch.js";
 import { confluenceMessage, extractConclusion, forkTurnOf, wrapperWords } from "./confluence.js";
-import { itemWords as H, paneWords as P, trunkWords, branchWords, stageLabels, FRAME_WORDS, BODY_WORDS, fieldTip, attachTip, NOTHING_TO_PASTE } from "./words.js";
+import { itemWords as H, paneWords as P, trunkWords, branchWords, stageLabels, FRAME_WORDS, BODY_WORDS, CODE_WORDS, fieldTip, attachTip, NOTHING_TO_PASTE } from "./words.js";
 import { glyphOf, rowModel, BR_WORD, choicesOf } from "./listing.js";
 import { passageParts, mdVerbatim, hardBreaks, FRAME } from "./detailing.js";
-import { linkify, parseLink } from "./links.js";
+import { linkify, parseLink, splitFences, copyLinkFor } from "./links.js";
 
 export const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
 // The ask's frame's icons (2026-12-08, docs/design/Asks-UX.md 3): the mod's own files, 16 × 16, stroked in
@@ -229,15 +231,47 @@ export function webOnly(url, cx) {
 // (url, cx) (the dialog's openLink) file paths are links too (links.js linkify) and every click goes to it,
 // else a web link alone opens (webOnly). o.italic, o.muted, o.dim, o.size. The id is stable per item and
 // block, so a selection survives the re-render a store change causes.
+// Code that copies (2026-12-10, Detail.md 20): with o.onLink, a code span that is not a path is a copy link too
+// (linkify), and a text holding a top-level fenced block with code in it is drawn in parts (links.js splitFences),
+// in one column under the box: each text part a TextView as above (`${id}-${k}`, its line breaks kept by hardBreaks
+// as before), each block its own (codeBlock: its lines exactly as the agent wrote them), with the copy button beside
+// its top right. Each part is selectable; a selection does not run from one part into the next. The box stays the one
+// element the caller places, so a column's children (the reply's passage block, scrolled to by its index) are what
+// they were.
 export function readable(t, id, text, o = {}) {
   const verbatim = o.mode === "verbatim", links = !verbatim && typeof o.onLink === "function";
-  const md = verbatim ? mdVerbatim(text) : hardBreaks(links ? linkify(text) : text);
-  let tv = TextView.markdown(id, md).selectable(true);
-  if (!verbatim) tv = tv.on_link_click((url, cx) => (links ? o.onLink(url, cx) : webOnly(url, cx)));
+  const linked = links ? linkify(text) : text;
+  const view = (vid, m) => {
+    let tv = TextView.markdown(vid, m).selectable(true);
+    if (!verbatim) tv = tv.on_link_click((url, cx) => (links ? o.onLink(url, cx) : webOnly(url, cx)));
+    return TEXT_SCROLLABLE ? tv.scrollable(true) : tv;
+  };
+  const parts = links ? splitFences(linked) : null;
+  const split = Boolean(parts?.some((p) => p.kind === "code" && /\S/.test(p.code)));
   return div().id(`${id}-box`).w_full().min_w(0).text_size(t.ts(o.size ?? 12.5))
     .text_color(o.muted ? t.muted : o.dim ? t.dim : t.foreground)
     .when(Boolean(o.italic), (el) => el.italic())
-    .child(TEXT_SCROLLABLE ? tv.scrollable(true) : tv);
+    .child(split
+      ? v_flex().id(`${id}-parts`).w_full().min_w(0).gap(CODE_GAP)
+        .children(parts.map((p, k) => (p.kind === "code" ? codeBlock(t, `${id}-${k}`, p, o.onLink, view) : view(`${id}-${k}`, hardBreaks(p.md)))))
+      : view(id, verbatim ? mdVerbatim(text) : hardBreaks(linked)));
+}
+
+// The space between a readable text's parts when it is drawn in parts (a TextView's own paragraph spacing is not
+// known to the mod: not seen drawn).
+export const CODE_GAP = 8;
+
+// A fenced block of a readable text (2026-12-10, Detail.md 20): the block as its markdown draws it, in a TextView of
+// its own (`${id}-md`, selectable), and beside its top right the copy button (`${id}-copy`: the copy icon, two
+// overlapping sheets; words.js CODE_WORDS.copy its tooltip and accessible name), beside the block rather than over
+// it, so no line of the code is ever under it. A click hands onLink the block's copy link (links.js copyLinkFor of
+// its content), the route a code span's link takes (detail.js openLink, copyCode). A block with no code in it: the
+// block alone. view: readable's TextView maker.
+function codeBlock(t, id, p, onLink, view) {
+  return h_flex().id(id).w_full().min_w(0).gap(4).items_start()
+    .child(div().id(`${id}-code`).flex_1().min_w(0).child(view(`${id}-md`, p.md)))
+    .when(/\S/.test(p.code), (el) => el.child(iconButton(t, `${id}-copy`, "copy", (_e, cx) => onLink(copyLinkFor(p.code), cx),
+      { bare: true, word: CODE_WORDS.copy })));
 }
 
 // A left-column section: its title (with o.extra at the right: a Copy chip, say), then its body (one
