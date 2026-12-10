@@ -831,6 +831,16 @@ def mode_to_write(ex, prov, kept):
     return "block-first" if cur == "block-only" else cur
 
 
+def said_none(st):
+    """True when the last install's answers said provider none: install-state mode_written.said is "block-only"
+    (what provider none says about the mode), or, for an older state, the saved answers' provider is none. Read by
+    derive in agent mode, so a person who never chose a provider keeps none through it (Asks.md 19.5)."""
+    rec = st.d.get("mode_written")
+    if isinstance(rec, dict) and rec.get("said") in MODES:
+        return rec.get("said") == "block-only"
+    return (st.d.get("answers") or {}).get("provider") == "none"
+
+
 def kept_words(k, v):
     shown = ("on" if v else "off") if isinstance(v, bool) else v
     return f"kept your {KEPT_NAMES[k]}: {shown} (changed in ledgr since the last install; config.json wins over the answers)"
@@ -842,9 +852,12 @@ def derive(ctx, st, f):
     cfg = read_cfg(ctx)
     ex = cfg.get("extract") or {}
     if cfg:
-        # block-only is the answers' provider none; extract.mode agent is not a provider (Asks.md 19.5): its provider
-        # stays the configured one, and the mode itself is kept by keep_mode and mode_to_write.
-        a["provider"] = "none" if ex.get("mode") == "block-only" else (ex.get("provider") or "anthropic")
+        # block-only is the answers' provider none; extract.mode agent is not a provider (Asks.md 19.5): it calls no
+        # model, so its provider is what the last install's answers said, none included (mode_written.said
+        # "block-only", or the saved answers' provider), else the configured one; the mode itself is kept by
+        # keep_mode and mode_to_write.
+        a["provider"] = "none" if ex.get("mode") == "block-only" or (ex.get("mode") == "agent" and said_none(st)) \
+            else (ex.get("provider") or "anthropic")
         a["model"] = ex.get("model")
         a["base_url"] = ex.get("base_url")
         a["instruct_block"] = cfg.get("instruct_block") is True
@@ -3026,32 +3039,80 @@ def cmd_thaw_all(ctx, args):
     return 1
 
 
-# The hand-back's hook.log lines (docs/design/Asks.md 19.2): "<t> handback <sid> turn=<n> fired=<0|1> why=<word>".
+# The hand-back's hook.log lines (docs/design/Asks.md 19.2): "<t> handback <sid> turn=<n> fired=<0|1> why=<word>",
+# and the detached part's "<t> extract <sid> turn=<n> source=<word> asks=<n> ...".
 HANDBACK_LINE = re.compile(r" handback (\S+) turn=(\d+) fired=([01]) why=(\w+)")
+EXTRACT_LINE = re.compile(r" extract (\S+) turn=(\d+) source=(\w+)(?: asks=(\d+))?")
+# Claude Code's CHANGELOG dates a Stop hook's additionalContext that keeps the turn going to 2.1.163 (claude_hook.py
+# STOP_CONTEXT_SINCE; setup/tests hold the two equal). An older Claude Code ignores the hand-back: the turn then stops
+# with nothing recorded.
+STOP_CONTEXT_SINCE = (2, 1, 163)
 
 
 def turn_end_report(mode, ends, last=200):
     """The doctor's line on turn ends checked by the agent (Asks.md 19.5), when extract.mode is agent or hook.log holds
-    hand-back lines: of the last `last` checked Stops, how many were handed back, and of those how many the turn's
-    next extract line (same session and turn, after it) shows declared (source tool or block) or settled with nothing
-    to declare (skip). `ends`: hook.log's lines in order, ("extract", sid, turn, source) or ("handback", sid, turn,
-    fired, why). A hand-back whose turn has no extract line yet (still running, or interrupted) is in neither."""
-    checks = [i for i, e in enumerate(ends) if e[0] == "handback"]
-    if mode != "agent" and not checks:
+    hand-back lines. Of the last `last` turns checked (a turn is a session and turn number with any hand-back line;
+    its other Stops, the continuation's `why=continuing` or a `!` reply's, are the same turn), how many were handed
+    back, and of those how many the turn's first extract line after the hand-back (same session and turn) shows
+    declared (source tool or block with asks 1 or more) or settled with nothing to declare (skip, or tool or block
+    with asks 0: a ledgr call that declared nothing). `ends`: hook.log's lines in order, ("extract", sid, turn, source
+    [, asks]) or ("handback", sid, turn, fired, why). A hand-back whose turn has no extract line after it (still
+    running, or interrupted) is in neither. Linear: the extract lines are indexed by session and turn."""
+    turns, fired_at = [], {}
+    for i, e in enumerate(ends):
+        if e[0] != "handback":
+            continue
+        key = (e[1], e[2])
+        if key not in fired_at:
+            turns.append(key)
+            fired_at[key] = None
+        if e[3] == "1" and fired_at[key] is None:
+            fired_at[key] = i
+    if mode != "agent" and not turns:
         return []
-    checks = checks[-last:]
-    fired = [i for i in checks if ends[i][3] == "1"]
+    turns = turns[-last:]
+    extracts = {}
+    for i, e in enumerate(ends):
+        if e[0] == "extract":
+            extracts.setdefault((e[1], e[2]), []).append(i)
+    fired = [k for k in turns if fired_at[k] is not None]
     declared = nothing = 0
-    for i in fired:
-        sid, turn = ends[i][1], ends[i][2]
-        for e in ends[i + 1:]:
-            if e[0] == "extract" and e[1] == sid and e[2] == turn:
-                declared += e[3] in ("tool", "block")
-                nothing += e[3] == "skip"
-                break
+    for k in fired:
+        at = fired_at[k]
+        j = next((x for x in extracts.get(k, ()) if x > at), None)
+        if j is None:
+            continue
+        e = ends[j]
+        n = e[4] if len(e) > 4 else None
+        n = int(n) if isinstance(n, (int, str)) and str(n).isdigit() else None
+        if e[3] in ("tool", "block") and (n is None or n > 0):
+            declared += 1
+        elif e[3] in ("tool", "block", "skip"):
+            nothing += 1
     now = "" if mode == "agent" else f"; extract.mode is {mode} now"
-    return [f"  turn ends       checked by the agent, last {len(checks)}: {len(fired)} handed back "
+    return [f"  turn ends       checked by the agent, last {len(turns)}: {len(fired)} handed back "
             f"({declared} then declared, {nothing} nothing to declare){now}"]
+
+
+def claude_version_report(f):
+    """In agent mode, a line when the claude found cannot be shown to be 2.1.163 or newer (STOP_CONTEXT_SINCE), from
+    preflight's one `claude --version` (f["claude_version"]): ([lines], problem or None). Older is a problem (the
+    hand-back would leave its turns with nothing recorded); none found or a version not read is a note."""
+    need = ".".join(map(str, STOP_CONTEXT_SINCE))
+    if not f.get("claude"):
+        return [f"  ! extract.mode is agent, and no claude was found to read its version: the hand-back needs Claude Code {need} "
+                "or newer (a Stop hook's additionalContext)"], None
+    v = vtuple(f.get("claude_version"))
+    if v is None:
+        return [f"  ! extract.mode is agent, and the version of {tilde(f['claude'])} could not be read: the hand-back needs "
+                f"Claude Code {need} or newer (a Stop hook's additionalContext)"], None
+    if v < STOP_CONTEXT_SINCE:
+        have = ".".join(map(str, v))
+        return [f"  ! extract.mode is agent, but {tilde(f['claude'])} is Claude Code {have}, older than {need}: it ignores the "
+                "hand-back, so a turn handed back stops with nothing recorded. Update Claude Code, or choose another "
+                "checker in ledgr's Settings (Who checks a reply for undeclared asks)"], \
+            f"Claude Code {have} is older than {need}, which the hand-back (extract.mode agent) needs"
+    return [], None
 
 
 def cmd_check(ctx, args):
@@ -3124,7 +3185,7 @@ def cmd_check(ctx, args):
     try:
         with open(os.path.join(ctx.data, "log", "hook.log"), encoding="utf-8", errors="replace") as fh:
             for ln in fh.readlines()[-20000:]:
-                m = re.search(r" extract (\S+) turn=(\d+) source=(\w+)", ln)
+                m = EXTRACT_LINE.search(ln)
                 if m:
                     srcs.append(m.group(3))
                     ends.append(("extract",) + m.groups())
@@ -3141,6 +3202,12 @@ def cmd_check(ctx, args):
             f"{n('model')} extracted by the model, {n('skip')} skipped, {n('error')} failed")
     for ln in turn_end_report(mode_of(cfg), ends):
         say(ln)
+    if agent_mode:
+        vlines, vproblem = claude_version_report(f)
+        for ln in vlines:
+            say(ln)
+        if vproblem:
+            bad.append(vproblem)
     wlines, wproblems = writer_report(ctx, f)
     for ln in wlines:
         say(ln)
