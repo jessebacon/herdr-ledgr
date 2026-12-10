@@ -65,8 +65,16 @@ The hand-back (docs/design/Asks.md 19): with config extract.mode "agent" (ledgr_
 message declared nothing (no ledgr tool call marked the turn, no ledgr-asks block at all) but reads like a request
 (lib/ledgr_handback.looks_like_ask) prints handback_out's JSON on stdout, Claude Code's Stop decision control, once per
 turn (never with stop_hook_active, never twice: the record's `handback`), and records nothing else: no turn text, no
-`pending`, the state as it is, no detached part. The Stop after the agent's continuation is an ordinary one. Nothing
-else is ever printed.
+`pending`, the state as it is, no detached part. The Stop after the agent's continuation is an ordinary one.
+
+The list-back (docs/design/Asks.md 18; config asks.listBack, on unless false): the session's own agent asks that are
+open and counted and were made in an earlier turn, oldest first, at most 8, printed with lib/asks-note-open.txt
+(ledgr_extract.listback_read and listback_text) at a real prompt, the space on and the mode not "prose", after the
+candidates' note, when the prompt's turn is 5 or more past the later of the record's listback_turn (its last
+showing) and the newest turn in which the session called a ledgr tool (the file names in mcp/<sid>/: that call's
+result carried the list); and at a SessionStart with source compact or resume, after the wording. Either sets
+listback_turn once snapshot.json was read, rows or none. A prompt at which it is not due reads nothing more and
+imports nothing more. Nothing else is ever printed.
 Exit status for the shell entry: 0 handled,
 10 ignored or handed back (stop.sh starts the extractor only on 0). Never raises.
 """
@@ -218,8 +226,98 @@ def prompt_turn(t, sid, rec, cfg, mode, off, prompt, pre=None):
                          " (first prompt)"))
                 if rec.get("asks_note") != 1:
                     upd["asks_note"] = 1
+        # Asks.md 18.3: then the list-back, at most once in five turns (after the candidates' note when both are due;
+        # one read of snapshot.json serves both).
+        upd.update(listback_prompt(t, sid, rec, cfg, mode, pre))
     if upd:
         M.set_fields(sid, **upd)
+
+
+# ---------- the list-back (docs/design/Asks.md 18): the agent's own open asks of earlier turns ----------
+
+LISTBACK_EVERY = 5                                   # turns between two showings at a prompt (Asks.md 18.3)
+MCP_TURN_FILE = re.compile(r"^(\d{1,9})\.json$")     # bin/mcp's mcp/<safe sid>/<turn>.json
+
+
+def last_tool_turn(sid):
+    """The newest turn in which the session called a ledgr tool (a declare_asks or resolve_asks result carried the
+    list), from the file names in ledgr-data/mcp/<safe sid>/ (the MCP server's turn files, Asks.md 5.1; the folder
+    named as bin/mcp safe() and ledgr_extract.safe_name name it, which this hook does not import at a prompt with no
+    note due). One listing, no file read; None when there is none."""
+    try:
+        names = os.listdir(C.path("mcp", re.sub(r"[^A-Za-z0-9._-]", "_", sid)))
+    except OSError:
+        return None
+    turns = [int(m.group(1)) for m in (MCP_TURN_FILE.match(n) for n in names) if m]
+    return max(turns) if turns else None
+
+
+def listback_due(sid, rec, cfg, mode):
+    """Asks.md 18.3: due at a real prompt, the space on (the caller's), the mode not prose, asks.listBack not false
+    (ledgr_config.list_back), when the prompt's turn less the later of the record's listback_turn (the hooks' own
+    last showing) and last_tool_turn is LISTBACK_EVERY or more."""
+    if mode == "prose" or not K.list_back(cfg):
+        return False
+    turn = rec.get("turn") if isinstance(rec.get("turn"), int) and not isinstance(rec.get("turn"), bool) else 0
+    lb = rec.get("listback_turn")
+    lb = lb if isinstance(lb, int) and not isinstance(lb, bool) else 0
+    return turn - max(lb, last_tool_turn(sid) or 0) >= LISTBACK_EVERY
+
+
+def listback_prompt(t, sid, rec, cfg, mode, pre=None):
+    """At a real prompt, the space on (Asks.md 18.3): when listback_due, the session's still open asks of earlier turns
+    (ledgr_extract.listback_read at the prompt's turn, imported here only when due; note_pre's read reused when it
+    was readable, else snapshot.json read once, and not at all when it does not exist) printed with
+    lib/asks-note-open.txt. Rows found: printed, listback_turn set to the prompt's turn; none found (or a cold file
+    that cannot be read): nothing printed, listback_turn set all the same; snapshot.json missing or unreadable:
+    nothing printed, nothing set. Returns the record's update. Never raises."""
+    if not listback_due(sid, rec, cfg, mode):
+        return {}
+    turn = rec.get("turn") if isinstance(rec.get("turn"), int) else 0
+    reuse = pre if isinstance(pre, dict) and pre.get("readable") else None
+    if reuse is None and isinstance(pre, dict) and pre.get("due"):
+        # The candidates' note read snapshot.json at this prompt and could not: not read again.
+        C.log(f"{t} listback {sid} turn={turn}: snapshot.json missing or unreadable, nothing printed, nothing set")
+        return {}
+    if reuse is None and not os.path.exists(C.path("snapshot.json")):
+        C.log(f"{t} listback {sid} turn={turn}: snapshot.json missing, nothing printed, nothing set")
+        return {}
+    n = listback_print(t, sid, turn, turn, reuse)
+    return {} if n is None else {"listback_turn": turn}
+
+
+def listback_start(t, sid, rec):
+    """At a SessionStart with source compact or resume, the space on, the mode not prose and asks.listBack not false
+    (the caller's; Asks.md 18.4): the same rows from snapshot.json, every open ask recorded before the session goes on
+    (asked at the record's turn or before: compaction can come in the middle of a turn), printed with the same text
+    file. Returns the record's update: listback_turn set to the record's turn when snapshot.json was read."""
+    turn = rec.get("turn") if isinstance(rec.get("turn"), int) else 0
+    if not os.path.exists(C.path("snapshot.json")):
+        return {}
+    n = listback_print(t, sid, turn + 1, turn, None, at="start")
+    return {} if n is None else {"listback_turn": turn}
+
+
+def listback_print(t, sid, turn, rec_turn, pre=None, at="prompt"):
+    """Read the list (ledgr_extract.listback_read at `turn`) and print its note. Returns how many asks it named (0 when
+    none), or None when snapshot.json could not be read or the read failed. One hook.log line."""
+    try:
+        import ledgr_extract as X
+        lb = X.listback_read(sid, turn, pre=pre)
+        if not lb["readable"]:
+            C.log(f"{t} listback {sid} turn={rec_turn} at {at}: snapshot.json unreadable, nothing printed, nothing set")
+            return None
+        txt = X.listback_text(lb["rows"], lb["more"])
+    except Exception as ex:                          # the list-back never fails a hook
+        C.log(f"listback {sid} failed: {ex!r}")
+        return None
+    if txt:
+        sys.stdout.write(txt)
+        sys.stdout.flush()
+    n = len(lb["rows"]) if txt else 0
+    C.log(f"{t} listback {sid} turn={rec_turn} at {at} items={n}" + (f" more={lb['more']}" if lb["more"] and txt else "")
+          + (" (cold file unreadable: none named)" if lb.get("cold") else ""))
+    return n
 
 
 def note_pre(sid, cfg, mode, off, cur):
@@ -283,7 +381,8 @@ def print_note(rows):
 
 def start_session(t, sid, rec, mode, off, src, cfg=None):
     """SessionStart: the mode's wording when on, then, when the user's setting keeps only blocking asks
-    (Asks.md 13), lib/asks-instruction-blocking-only.txt; when off nothing, except the off text at a resume
+    (Asks.md 13), lib/asks-instruction-blocking-only.txt, then at a compact or a resume the list-back (Asks.md 18.4,
+    listback_start: the session's own open asks, lib/asks-note-open.txt); when off nothing, except the off text at a resume
     or compact of a session that had a wording. The note's mark (unconfirmed_pending) stays for the
     session's next real prompt, unless the space is off; so does a blocking-only state the setting no longer
     has (its next real prompt says so, blocking_only_told). One record write at most."""
@@ -300,6 +399,8 @@ def start_session(t, sid, rec, mode, off, src, cfg=None):
                 instruct("blocking-only")
                 if rec.get("instruct_blocking_only") is not True:
                     upd["instruct_blocking_only"] = True
+            if src in ("compact", "resume") and K.list_back(cfg or {}):     # Asks.md 18.4: the list-back
+                upd.update(listback_start(t, sid, rec))
         if rec.get("instruct_mode") != mode:
             upd["instruct_mode"] = mode
         if rec.get("ledgr_off") is not False:
