@@ -21,10 +21,13 @@ The panel reads it to say, per agent, how asks arrive: **declares asks**, **extr
 | `instruction` | the ledgr-asks instruction (`lib/asks-instruction-ledgr.txt` or `-both.txt`, by `asks.handoff`; none in `prose`) in the model's context. Its preferred partner is the MCP server (`bin/mcp/`): an engine that can call tools declares with `declare_asks` and ends with the pointer line it returns; the block is the fallback | SessionStart hook stdout (startup, resume, clear, compact), plus a short note at a real prompt (UserPromptSubmit) naming the session's unconfirmed asks: once after a turn (or a `--retry`) whose reply the extractor's model found asks in, and once at the session's first real prompt, each waiting while `snapshot.json` cannot be read or, for the mark, is older than it (`instruct_reinject`; `lib/asks-note-unconfirmed.txt`, `claude_hook.note_pre`, `ledgr_extract.note_read` and `note_text`; none in `prose`). With `extract.belowThreshold` `"drop"` at threshold `blocking`, `lib/asks-instruction-blocking-only.txt` after the instruction, and at a prompt when that changes. The whole instruction is not printed again there |
 | `turn_text` | the turn's last assistant message, where the block is read; when it can, the whole turn's assistant text for `turns/<sid>/<turn>.md` (`fields` `turn_text`, `turn_blocks`, `turn_source` to `lib/ledgr_map.handle`; else the last message is saved, with `turn_lagged` when the whole turn may still come: the adapter's own Stop part B re-reads it and calls `ledgr_map.rewrite_turn`) | Stop hook `last_assistant_message`; the whole turn and the record uuid from the transcript JSONL (`last_assistant.py` `whole_turn`, `find`) |
 | `fork`, `resume` (optional) | Branch and Resume session | `claude --resume <sid> --fork-session`, `claude --resume <sid>` |
+| `hand_back` (optional) | with `extract.mode` `"agent"` (`docs/design/Asks.md` 19): at a turn's end whose reply declared nothing (no ledgr tool call marked the turn, no ledgr-asks block at all) but reads like a request (`lib/ledgr_handback.looks_like_ask`), the turn goes back to the agent once with `lib/asks-handback.txt` (or `extract.handbackText`) to declare it or say it is none; then nothing of that turn is recorded until the Stop after the continuation, an ordinary one | Stop hook stdout, `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": …}}` (Claude Code 2.1.163 or newer), never with `stop_hook_active`, never twice in a turn (the session record's `handback`); `claude_hook.handback` |
 
 Without `turn_text` the block cannot be read: the session gets the parked-questions lane only.
 Without `instruction` but with `turn_text`, the extractor is the only channel, and everything it finds
 waits unconfirmed for the person's Promote or Done, or lapses when the next turn ends.
+Without `hand_back` (an agent whose hooks cannot continue a turn), `extract.mode` has `block-first` and
+`block-only` only: `agent` would leave every reply that declared nothing unread.
 
 ## Agent-neutral, never per adapter
 
@@ -59,7 +62,13 @@ waits unconfirmed for the person's Promote or Done, or lapses when the next turn
   `summary: …` (the rest of the line) or JSON key in a block, and written by the extractor for every
   ask it finds. Both instruction wordings ask for it, with the rule that ledgr is there to cut the back
   and forth and clear blockers, never to hand work to the user; an adapter carries the wording as it is.
-- The extractor and its providers: `lib/ledgr_extract.py`, `providers/`.
+- The extractor and its providers: `lib/ledgr_extract.py`, `providers/`. With `extract.mode` `"agent"`
+  (`ledgr_config.turn_end`) it calls no model and no audit: a reply that declared nothing settles as `skip`,
+  gate `agent`.
+- The hand-back's text test and wording: `lib/ledgr_handback.py` (pure: `looks_like_ask`, `has_block`, `fill`),
+  `lib/asks-handback.txt` and `ledgr_config.handback_text` (the person's `extract.handbackText`). An adapter's part
+  is only the mechanism that continues a turn, its guards against a loop, and recording nothing of a turn it
+  handed back.
 - The landing markers: `lib/ledgr_landing.py` (`ledgr confluence …`, `ledgr answers …`, `ledgr pins
   <session id> <item id>`); `detect_all` finds every message in a prompt (two answer sheets pasted
   together land as two events; a pins message and an answer sheet, two). A pins message quotes its

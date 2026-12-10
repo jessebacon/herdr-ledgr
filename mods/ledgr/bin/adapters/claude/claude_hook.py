@@ -60,9 +60,15 @@ blocking (ledgr_config.blocking_only), SessionStart prints lib/asks-instruction-
 wording (never in "prose" or an off space). A running session learns of a change once, at its next real prompt,
 as it learns of a handoff change: the record's instruct_blocking_only (true, or absent) is what it was last told;
 turned on, that file (again after a wording printed at the same prompt); turned off, the one line of
-lib/asks-instruction-blocking-only-off.txt. Nothing else is ever printed.
+lib/asks-instruction-blocking-only-off.txt.
+The hand-back (docs/design/Asks.md 19): with config extract.mode "agent" (ledgr_config.turn_end), a Stop whose final
+message declared nothing (no ledgr tool call marked the turn, no ledgr-asks block at all) but reads like a request
+(lib/ledgr_handback.looks_like_ask) prints handback_out's JSON on stdout, Claude Code's Stop decision control, once per
+turn (never with stop_hook_active, never twice: the record's `handback`), and records nothing else: no turn text, no
+`pending`, the state as it is, no detached part. The Stop after the agent's continuation is an ordinary one. Nothing
+else is ever printed.
 Exit status for the shell entry: 0 handled,
-10 ignored (stop.sh starts the extractor only on 0). Never raises.
+10 ignored or handed back (stop.sh starts the extractor only on 0). Never raises.
 """
 import json
 import os
@@ -302,6 +308,108 @@ def start_session(t, sid, rec, mode, off, src, cfg=None):
         M.set_fields(sid, **upd)
 
 
+# The hand-back (docs/design/Asks.md 19), config extract.mode "agent". Claude Code's hooks documentation, Stop decision
+# control: a Stop hook that prints {"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": <text>}} gives
+# the agent that text and the conversation continues (the person sees "Stop hook says: <text>"); its CHANGELOG dates
+# that to 2.1.163 ("Stop and SubagentStop hooks can now return hookSpecificOutput.additionalContext to give Claude
+# feedback and keep the turn going without being labeled a hook error"). {"decision": "block", "reason": <text>} does
+# the same as a refusal to stop, in every version with Stop hooks. The choice is made once, here.
+STOP_CONTEXT_SINCE = "2.1.163"
+HANDBACK_FORM = "context"           # "block" for a Claude Code older than STOP_CONTEXT_SINCE
+
+
+def handback_out(text, form=None):
+    """The Stop hook's stdout that hands the turn back with `text` (Asks.md 19.4): additionalContext, or with form
+    "block" the decision form."""
+    if (form or HANDBACK_FORM) == "block":
+        return json.dumps({"decision": "block", "reason": text})
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": text}})
+
+
+def final_text(inp, tp, prompt_id):
+    """The reply the hand-back reads: the input's last_assistant_message when it is a non-empty string, else the
+    transcript's last assistant text of this turn (last_assistant's backward read; "" when the transcript cannot be
+    read or its last prompt is not this turn's)."""
+    msg = inp.get("last_assistant_message")
+    if isinstance(msg, str) and msg.strip():
+        return msg
+    try:
+        blocks, prompt = last_assistant._turn_read(tp, last_assistant.TAIL)
+    except Exception:
+        return ""
+    if not blocks:
+        return ""
+    pid = prompt.get("promptId") if isinstance(prompt, dict) else None
+    if prompt_id and pid != prompt_id:
+        return ""
+    return blocks[-1].get("text") or ""
+
+
+def claim_handback(sid, turn, why):
+    """Records the hand-back on the session record, `handback: {turn, at, why}`, under the session's lock, unless the
+    record is gone, is at another turn, or already holds a hand-back for this turn. True when recorded: only then is
+    the JSON printed, so a turn is handed back at most once (with stop_hook_active, the second of two guards)."""
+    with C.Lock("session-" + sid):
+        sf = C.path("sessions", sid + ".json")
+        rec = C.read_json(sf)
+        if not isinstance(rec, dict) or int(rec.get("turn") or 0) != turn:
+            return False
+        hb = rec.get("handback")
+        if isinstance(hb, dict) and hb.get("turn") == turn:
+            return False
+        rec["handback"] = {"turn": turn, "at": C.now_ms(), "why": why}
+        C.write_json(sf, rec)
+    return True
+
+
+def handback(t, sid, inp, cfg, mode, cur, tp):
+    """A Stop in agent mode, the space on (Asks.md 19.2). Hands the turn back to the agent (prints handback_out's JSON,
+    records `handback`) when the mode is not prose, the session has a record, stop_hook_active is not set, the record
+    holds no hand-back for this turn, no other agent owns the terminal, the final message (final_text) holds no
+    ledgr-asks block at all, reads like a request (ledgr_handback.looks_like_ask, MIN_CHARS included), and the turn has
+    no turn file (ledgr_extract.tool_declaration: no ledgr tool call marked it). Logs `handback <sid> turn=<n> fired=1
+    why=<need|question>`, or fired=0 why=<continuing|again|block|quiet|declared>. The cheap checks come first: the
+    extractor's module is imported only once the text test fired. True when handed back."""
+    if mode == "prose" or not cur:
+        return False
+    turn = int(cur.get("turn") or 0)
+
+    def no(why):
+        C.log(f"{t} handback {sid} turn={turn} fired=0 why={why}")
+        return False
+    if inp.get("stop_hook_active"):                 # the agent is continuing because of a Stop hook: never again
+        return no("continuing")
+    hb = cur.get("handback")
+    if isinstance(hb, dict) and hb.get("turn") == turn:
+        return no("again")
+    if M.owner_conflict(t, sid):                    # another agent's terminal: handle() ignores the Stop, as today
+        return False
+    import ledgr_handback as H
+    text = final_text(inp, tp, cur.get("prompt_id"))
+    if H.has_block(text):
+        return no("block")
+    r = H.looks_like_ask(text)
+    if not r["fire"]:
+        return no("quiet")
+    import ledgr_extract as X
+    if X.tool_declaration(sid, turn) is not None:
+        return no("declared")
+    body = K.handback_text(cfg)
+    if not body:
+        return no("notext")
+    out = handback_out(H.fill(body, r["sentence"]))
+    if not claim_handback(sid, turn, r["why"]):
+        return no("again")
+    try:
+        sys.stdout.write(out)
+        sys.stdout.flush()
+    except Exception as ex:                         # not printed: an ordinary Stop follows (the claim only stops a second)
+        C.log(f"{t} handback {sid} turn={turn} not printed: {ex!r}")
+        return False
+    C.log(f"{t} handback {sid} turn={turn} fired=1 why={r['why']}")
+    return True
+
+
 def run(event, agent):
     """Returns True when the event was applied."""
     t = C.terminal_id()
@@ -346,6 +454,15 @@ def run(event, agent):
         fields["noted"] = [r["handle"] for r in pre["rows"]]
         if pre["notes"]:
             fields["notes"] = True
+    if event == "Stop" and not off and K.turn_end(cfg) == "agent":
+        # Asks.md 19.2: a reply that declared nothing but reads like a request is handed back to the agent once. Then
+        # nothing of the turn is recorded here (no turn text, no pending, the state as it is) and stop.sh starts no
+        # detached part: the Stop that follows the agent's continuation makes the turn's records.
+        try:
+            if handback(t, sid, inp, cfg, mode, cur, tp):
+                return False
+        except Exception as ex:                     # the hand-back never fails a Stop: an ordinary one follows
+            C.log(f"{t} handback {sid} failed: {ex!r}")
     if event == "Stop" and not off:                 # the turn file holds the whole turn's assistant text
         msg = fields.get("last_assistant_message") if isinstance(fields.get("last_assistant_message"), str) else ""
         w = None
