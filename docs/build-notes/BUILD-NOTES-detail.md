@@ -3522,7 +3522,7 @@ built: `Detail.md` 20. Nothing of it is seen drawn.
   `proseRanges` reads a fence after any indentation and quote markers (`FENCE_ANY`) and, as CommonMark, no backtick fence
   whose rest holds a backtick; `enc` encodes a lone surrogate as U+FFFD (`wellFormed`) where `encodeURIComponent` throws.
 - `views.js`: `readable` draws a text with a top-level fenced block holding code in parts (`<id>-parts`, `<id>-<k>`),
-  `codeBlock` (`<id>-<k>`, `-code`, `-md`, `-copy`), `CODE_GAP` (8).
+  `codeBlock` (`<id>-<k>`, `-code`, `-md`, `-copy`), `CODE_GAP` (8 as built; 14 since the owner's first look, 36.6).
 - `detail.js`: `openLink` sends a copy link to `copyCode(code, cx)` (in the copies' section, beside `copyText`).
 - `words.js`: `CODE_WORDS` (`copy: "Copy"`), `CODE_CUT` (60), `codeCopiedWords(code)`.
 - `icons/copy.svg` (new): two sheets, a rounded front one and the back one's edge, 16 × 16, stroked in `currentColor` at

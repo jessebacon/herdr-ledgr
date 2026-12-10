@@ -257,9 +257,10 @@ export function readable(t, id, text, o = {}) {
       : view(id, verbatim ? mdVerbatim(text) : hardBreaks(linked)));
 }
 
-// The space between a readable text's parts when it is drawn in parts (a TextView's own paragraph spacing is not
-// known to the mod: not seen drawn).
-export const CODE_GAP = 8;
+// The space between a readable text's parts when it is drawn in parts, so above and below a block of code (a
+// TextView's own paragraph spacing is not known to the mod). 14 since the owner's first look at a block drawn with 8:
+// "it could use a bit more padding above and below" (2026-12-10).
+export const CODE_GAP = 14;
 
 // A fenced block of a readable text (2026-12-10, Detail.md 20): the block as its markdown draws it, in a TextView of
 // its own (`${id}-md`, selectable), and beside its top right the copy button (`${id}-copy`: the copy icon, two
