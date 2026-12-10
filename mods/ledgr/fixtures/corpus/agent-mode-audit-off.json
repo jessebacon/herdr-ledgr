@@ -1,0 +1,55 @@
+{
+ "v": 1,
+ "name": "agent-mode-audit-off",
+ "about": "Asks.md 19.2: with extract.mode agent the audit never runs. A reply with a valid ledgr-asks block is recorded from the block as before (source block, a declared ask), and extract.audit_rate 1, which would send the same reply to the model beside the block, calls no model. Before, agent read as block-first and the audit called the model.",
+ "green_from": 17,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 2,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "config",
+   "extract": {
+    "mode": "agent",
+    "audit_rate": 1
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Get the spring menu ready to publish."
+  },
+  {
+   "do": "reply",
+   "text": "The spring menu page is staged and every starter is priced. One thing is yours before it goes live.\n\n```ledgr-asks\n- needed · confirm · Confirm the launch date for the spring menu · summary: Say yes to launch on Friday the 6th, or name another day; the launch post is drafted for Friday.\n```\n\nledgr: 1 item for you",
+   "model_called": false,
+   "extractor": []
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Confirm the launch date for the spring menu"
+   }
+  ],
+  "open_asks": {
+   "counted": ["A1"],
+   "unconfirmed": []
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

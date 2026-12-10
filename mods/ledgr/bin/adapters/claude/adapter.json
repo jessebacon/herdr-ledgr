@@ -5,6 +5,7 @@
   "turn_signal": "hook Stop",
   "instruction": "SessionStart hook stdout (startup, resume, clear, compact), plus one UserPromptSubmit note naming the unconfirmed asks the extractor found",
   "turn_text": "Stop hook last_assistant_message; the whole turn and the uuid from the transcript JSONL",
+  "hand_back": "Stop hook stdout hookSpecificOutput.additionalContext (Claude Code 2.1.163 or newer), with extract.mode agent; never with stop_hook_active, never twice in a turn",
   "fork": "claude --resume <sid> --fork-session",
   "resume": "claude --resume <sid>"
 }

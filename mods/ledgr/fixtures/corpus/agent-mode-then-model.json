@@ -1,0 +1,107 @@
+{
+ "v": 1,
+ "name": "agent-mode-then-model",
+ "about": "Asks.md 19.1: the setting changes only who reads a reply that declared nothing. With extract.mode agent a turn's undeclared request goes to no model and nothing is recorded; switched back to block-first, the next turn's reply goes to the model as before and its guess is kept as a candidate, unconfirmed and not counted. Before, agent read as block-first and the first reply went to the model too.",
+ "green_from": 17,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 6,
+  "next": {
+   "A": 1
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "config",
+   "extract": {
+    "mode": "agent"
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Draft the launch post for the spring menu."
+  },
+  {
+   "do": "reply",
+   "text": "The launch post for the spring menu is drafted and saved as a draft, unpublished. Please confirm the launch date before I schedule it; the calendar shows Friday as free.",
+   "model_called": false,
+   "extractor": [
+    {
+     "text": "Confirm the launch date for the spring menu post",
+     "kind": "confirm",
+     "level": "blocking",
+     "quote": "Please confirm the launch date before I schedule it; the calendar shows Friday as free.",
+     "options": [],
+     "recommended": null,
+     "summary": "Confirm the launch date; the post is drafted and waits for it.",
+     "repeat_of": null
+    }
+   ]
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [],
+    "open_asks": {
+     "counted": [],
+     "unconfirmed": []
+    },
+    "chip": {
+     "a": 0,
+     "b": 0
+    }
+   }
+  },
+  {
+   "do": "config",
+   "extract": {
+    "mode": "block-first"
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Friday is fine. Add the starters' photos to the post."
+  },
+  {
+   "do": "reply",
+   "text": "The starters' photos are in the post, cropped to the menu's square format. Please pick the cover photo before I schedule the post for Friday; the rye loaf and the soup bowl are both ready.",
+   "model_called": true,
+   "extractor": [
+    {
+     "text": "Pick the cover photo for the spring menu launch post",
+     "kind": "decide",
+     "level": "blocking",
+     "quote": "Please pick the cover photo before I schedule the post for Friday; the rye loaf and the soup bowl are both ready.",
+     "options": [
+      "The rye loaf",
+      "The soup bowl"
+     ],
+     "recommended": null,
+     "summary": "Pick the cover photo: the rye loaf or the soup bowl; the post is scheduled once it is picked.",
+     "repeat_of": null
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A1",
+    "origin": "extracted",
+    "state": "unconfirmed",
+    "counted": false
+   }
+  ],
+  "open_asks": {
+   "counted": [],
+   "unconfirmed": ["A1"]
+  },
+  "chip": {
+   "a": 0,
+   "b": 0
+  }
+ }
+}

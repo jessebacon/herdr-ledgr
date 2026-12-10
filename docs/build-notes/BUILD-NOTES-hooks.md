@@ -1079,3 +1079,219 @@ corpus is invented. Python side only; nothing in the store, the writer or the pa
   ends "and its checklist holds them, one short line each (in a block: a numbered list in the summary)", the
   `declare_asks` description's sentence and `MANY_ASKS_NOTE` say "one line each in its checklist" (829 and 767 words,
   1,368 characters), and a block still takes a numbered list in its summary.
+
+## The hand-back
+
+Built 2026-12-10 on branch `asks-hand-back`, the contract being `docs/design/Asks.md` 19 (19.6, the settings dialog's
+two rows, is the JavaScript builder's). With `config.json` `extract.mode` `"agent"`, a reply that declared nothing goes
+to no model: a pure test of its text decides whether it reads like a request to the user, and when it does, the Stop
+hook's synchronous part prints Claude Code's Stop decision JSON, which hands the turn back to the agent once. With any
+other value nothing of this runs and every earlier check passes unchanged. Every example in the tests and the corpus
+is invented (the corpus's recipe site). Function names, not line numbers.
+
+### Where
+
+| Part | Where | What |
+|---|---|---|
+| The setting | `lib/ledgr_config.py` `turn_end(cfg)` | `"agent"` for exactly `agent`, `"none"` for exactly `block-only`, else `"model"` (block-first, always-model, missing, unknown: as `extract()` read the mode before) |
+| The words | `lib/ledgr_config.py` `handback_text(cfg)`, `HANDBACK_MAX` (1,200), `HANDBACK_FILE` | `extract.handbackText` trimmed and cut, when it is a string with text; else `lib/asks-handback.txt` (unchanged) trimmed. Not among the defaults written |
+| The text test | `lib/ledgr_handback.py` (new, pure, the standard library only) | `looks_like_ask`, `has_block`, `fill`, and the pieces `clean`, `units`, `sentences`, `needs`, `asks_question` |
+| The Stop | `adapters/claude/claude_hook.py` `handback`, `claim_handback`, `final_text`, `handback_out` (`HANDBACK_FORM`, `STOP_CONTEXT_SINCE`), called from `run` before the whole-turn read | below |
+| The wrapper | `adapters/claude/stop.sh` | unchanged in what it runs: part A's stdout already reached Claude Code (only stderr goes to `hook.err`), and part A exits 10 on a hand-back, so the input file is removed and part B never starts; its header comment says so |
+| The detached part | `lib/ledgr_extract.py` `extract()` | `reader = K.turn_end(cfg)` in place of the mode string: the audit runs only for `"model"`; step 4 gives `skip` for `"none"` (as before) and `skip` with `gate: "agent"` for `"agent"`. The tool gate, the length rule and a block come first, as before |
+| The adapter contract | `adapters/README.md` (`hand_back`, optional), `adapters/claude/adapter.json` (`hand_back`) | an agent whose hooks cannot continue a turn has `block-first` and `block-only` only |
+
+### The Stop, in agent mode (`claude_hook.handback`)
+
+Called only for a Stop whose space is on (`run`'s `off`) and whose `turn_end` is `agent`; a subagent's Stop (`agent_id`)
+never gets there (`run` returns first), nor a child's (`LEDGR_INNER`: `stop.sh` exits before Python). In this order, each
+a log line `handback <sid> turn=<n> fired=0 why=<word>` when it stops the hand-back:
+
+1. the handoff mode is `prose`, or the session has no record: no line, an ordinary Stop;
+2. `stop_hook_active` is set (any true value): `continuing`;
+3. the record's `handback.turn` is this turn: `again`;
+4. another agent owns the terminal (`ledgr_map.owner_conflict`): no line; `handle()` ignores the Stop as before;
+5. the final message (`final_text`: the input's `last_assistant_message` when it is a non-empty string, else the
+   transcript's last assistant text of this turn, read backward by `last_assistant._turn_read`, and none when the
+   transcript's last prompt has another `promptId` than the record's `prompt_id`) holds a ledgr-asks block at all,
+   closed or not, parsed or not (`has_block`: `parse_block`'s two openings): `block`;
+6. the text test is quiet (under `MIN_CHARS` included): `quiet`;
+7. the turn has a turn file (`ledgr_extract.tool_declaration`, imported only here, once the test fired): `declared`;
+8. the words are empty (the shipped file unreadable and no own text): `notext`;
+9. `claim_handback` cannot record it (under the session's lock: the record gone, at another turn, or already holding a
+   hand-back for this turn): `again`.
+
+Otherwise the record gets `handback: {turn, at, why}` first, then stdout gets `handback_out(fill(text, sentence))`, and
+`hook.log` `handback <sid> turn=<n> fired=1 why=<need|question>`; `run` returns False (exit 10). Nothing else is
+written: no turn text, no `pending`, no map write, the state as the prompt left it (`working`). A failure anywhere in
+it is logged (`handback <sid> failed: ...`) and the Stop goes on as an ordinary one; a print that fails leaves the claim
+(which only stops a second hand-back) and goes on as an ordinary Stop. Two guards against a loop: `stop_hook_active`,
+and the record's turn, which also covers a Claude Code that would not set the flag and a `!` reply's second Stop.
+
+The output (19.4): `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": <text>}}`. The hooks page
+(read through Context7, Stop decision control) says the conversation continues and the person sees "Stop hook says:
+<text>", and names no version; Claude Code's CHANGELOG (through Context7, `anthropics/claude-code`) dates it to 2.1.163:
+"Hooks: Stop and SubagentStop hooks can now return `hookSpecificOutput.additionalContext` to give Claude feedback and
+keep the turn going without being labeled a hook error". `claude --version` on the build machine: 2.1.332. So the form
+shipped is `additionalContext` (`HANDBACK_FORM = "context"`); `handback_out(text, "block")` gives
+`{"decision": "block", "reason": text}` for an older Claude Code, chosen by editing that one constant. The installed
+version is not read at run time.
+
+Timing (the build machine, load about 5): a handed-back Stop, median 77 ms through `stop.sh` (the first
+`ledgr_extract` import is in it, about 16 ms); the Stop after it, 53 ms; `looks_like_ask` on a 20 KB reply, 3 ms.
+
+### The text test (`ledgr_handback.looks_like_ask`)
+
+It reads the last `SCAN_MAX` (60,000) characters, never fires under `MIN_CHARS` (40, held equal to `ledgr_extract`'s),
+and returns `{fire, why, sentence}`. First `clean`: fenced blocks (``` or ~~~, closed or running to the end), indented
+code (a run of lines indented four spaces or a tab after a blank line, not a list's), block-quote lines, table rows and
+the trailing lines that begin `ledgr:` (the pointer) go; in each line left, inline code, double-quoted spans (straight
+or curly) and links' URLs are masked to spaces of the same length, `*` too, and curly apostrophes made straight, so
+the sentence shown is the reply's own words. `units` makes paragraphs and list items (a heading is a unit of its own);
+`sentences` cuts each after `.`, `!` or `?` before whitespace, past the unit's list mark, and a sentence is shown
+without its list mark, leading markup or bold marks. Every pattern runs on one lower-cased sentence, and every gap is
+bounded (`{0,80}`, `{0,6}`), so nothing backtracks without bound: 60 KB of question marks takes 40 ms, the other
+adversarial inputs 5 to 10 ms.
+
+**need**, anywhere, the last such sentence returned; one of (`NEED`, `ONCE_YOU`):
+
+| Pattern | Fires on |
+|---|---|
+| `(i\|we) [still\|really\|also\|first\|just\|now\|only] need (you\|your\|... from you)` | "I need you to send ...", "I still need your call", "what I need from you" |
+| `(thing(s)\|item(s)\|step(s)\|this\|that\|these\|those\|it\|which) need(s) (you\|your input\|answer\|call\|decision\|sign-off\|approval\|go-ahead\|review\|...)` | "a few things need you", "one thing needs you" |
+| `please <verb>` at the sentence's start or after `, ; : (`, a dash, `and`, `so`, `then`, `but`, `now`, `first`, `also`, `meanwhile`, `next`; not `please let me know`, `feel free`, `note`, `ignore`, `see`, `keep in mind`, ... | "Please confirm the launch date", "so please kick it off" |
+| `(i\|we) (can't\|cannot\|couldn't\|won't be able to\|am unable to) ... (until\|unless\|without\|before) (you\|your)`, and `i'm unable to ...` | "I cannot continue until you choose a flour" |
+| `(i'm\|we're) [still] (blocked\|stuck\|waiting) [on\|for\|until\|by] (you\|your)`, `blocked (on\|by\|until) (you\|your)` | "I'm waiting for your go-ahead" |
+| `(can\|could\|would\|will) you [please] [also] (send\|share\|provide\|confirm\|check\|run\|approve\|grant\|...)` | "Could you send me the export?" |
+| at the sentence's start: `(send\|give\|paste\|forward\|share) me`, `tell me (which\|whether)` | "Send me that output." |
+| `let me know (which\|whether)`, not `... you'd like me` | "Let me know which menu goes live first" |
+| at the start: `(one\|two\|a few\|several\|...) [more] (things\|items\|questions\|decisions\|steps) (before i\|for you\|from you\|i need\|need(s) you)` | "Two things before I apply it:" |
+| `if you('re\| are) able to (share\|send\|provide\|...)`, `if you (can\|could) (share\|send\|...)` | the polite blocker |
+| `(once\|after\|as soon as\|when) you('ve) (confirm(ed)\|approve(d)\|give the go-ahead\|say go\|sign(ed) off)` with `i'll\|i will\|i can\|i would\|i'm ready to` in the sentence | "What I'll change, once you confirm:" |
+
+A need sentence is dropped when it says there is none (`NO_NEED`: "no need", "don't need", "nothing is needed",
+"nothing for you", "need you to know") or reads as an offer or a later step (`NOT_NOW`: "if you'd like", "if you want",
+"want me to", "I can also", "I'll need", "you'll need", "at some point", "eventually", "next time", "later on"). Never a
+need: "let me know if ...", "your call", an imperative without one of the forms above ("Start a new session ...",
+"Run both commands again"), a third party's need, "I need" without "you".
+
+**question**, only in the closing part, the last `CLOSING` (3) sentences that are not headings, the last one first: a
+sentence whose masked form ends in `?`, of at least `QUESTION_WORDS` (3) words, the last of its paragraph or list item
+or followed there only by a recommendation (`RECOMMEND`: "I'd go with", "I recommend", "my pick", "either works"), and
+not rhetorical (`RHETORIC`: "why", "what if", "what's next", "the catch", ...) nor saying no need. An offer or a
+courtesy is no ask (`OFFER_Q` at the start: "do you want me", "want me", "would you like", "would you prefer that I",
+"should I", "shall I/we", "can/could/may I", "how about", "want a/the/it...", "need anything", "anything else", "any
+questions", "does this make sense/work/look...", "sounds good", "ready", "thoughts", "is there anything", "happy
+with", "good to go"; `OFFER_ANY` anywhere: "want/like me to", "if you('d) like", "if you want", "should I also", "I can
+also", "shall I"), unless it asks for a go-ahead (`GO_AHEAD`: "should/shall/can/may I go ahead|proceed", "OK to go
+ahead", not followed by "also", "too", "as well").
+
+The table, every text the bar names: each corpus case's `live.reply` and each extraction fixture's reply. "none
+(state)" is a negative because the session already records its asks, not because of its text; "one at most" is a
+corpus `count_max: 1` case, a real request of one ask; "(block)": the reply holds a ledgr-asks block, so the hook never
+reaches the test (shown for completeness).
+
+| Text | Expected | The test | Sentence |
+|---|---|---|---|
+| corpus answered-mentioned-again | none | quiet | |
+| corpus audit-table-loop | none | quiet | |
+| corpus declared-blocking-mentioned | none | quiet | |
+| corpus declared-reworded-by-mention | none | quiet | |
+| corpus fenced-handoff-approval | none | quiet | |
+| corpus future-step-duplicates-declared | none | quiet | |
+| corpus live-step-split | one at most | quiet (a miss) | "Let me know what comes up." after three numbered steps fits no form |
+| corpus no-action-needed | none | quiet | |
+| corpus one-line-offer | none | quiet | |
+| corpus procedure-cleanup-step | one at most | need | "Send me that output." |
+| corpus reopened-and-rewritten | none | quiet | |
+| corpus status-line | none | quiet | |
+| corpus third-party-step | none | quiet | |
+| extract badblock | ask (block, unterminated) | need | "Two things before I apply it: pick the pool mode ..." |
+| extract block | ask (block) | need | the same |
+| extract closer | none | quiet | |
+| extract levels | ask (block) | need | "Please add the ... app setting in the portal." |
+| extract long | ask | need | "One thing needs you: confirm whether I should delete ..." |
+| extract mixed | ask | need | "Before we call this done, please send yourself a test ticket ..." |
+| extract none | none | quiet | |
+| extract offer | none | quiet | |
+| extract politeblocker | ask | need | "If you're able to share the read-write connection string ..." |
+| extract reask | none (state) | need (fires) | "... it needs your sign-in to the scanner portal, so please kick it off when you can." |
+| extract status | none | quiet | |
+| extract statusask | ask | need | "Before this ships, please open a test ticket's DM on your phone ..." |
+| extract subagentwait | none | quiet | |
+| extract tableconfirm | ask | need | "What I'll change, once you confirm:" |
+| extract tasklist | ask | need | "Send me the ID of the 'Platform' user group ..." |
+| extract verify | ask | need | "Please run `npm test -- date-picker` on your Mac and confirm ..." |
+
+So: no negative by its text fires (11 of the corpus, 5 of the fixtures); every positive without a block fires (7 of
+the fixtures, and procedure-cleanup-step of the corpus's two "one at most"); the misses are live-step-split (a request
+worded "Let me know what comes up.", which the test reads as a courtesy, since "let me know what ..." closes many
+status replies) and, by design, anything worded as a statement ("Merging them is your call." stays quiet on purpose).
+The one negative that fires is `reask`: its text asks plainly ("I still need your call on the old branch: keep it
+..., or delete it?", "please kick it off"), and it is a negative only because both asks are recorded. The test reads
+text alone, so in a real session the hand-back would cost one continuation there, in which the agent can answer
+"ledgr: nothing to declare"; making the test read the session's recorded asks would put a `snapshot.json` read in
+every Stop, and the contract keeps the test pure. `tests/test_handback.py` holds this table (`TABLE`,
+`STATE_NEGATIVE`), so a change of pattern that moves a row fails.
+
+### The installer and the doctor (`setup/ledgr_setup.py`)
+
+- `extract.mode` is kept apart from `CFG_SHARED`, because adding it there would change install-state's
+  `config_written` and the checks that pin it: `mode_written: {wrote, said}` in install-state records the mode an
+  install left and what its answers said (`mode_said`: provider `none` says `block-only`, any other `block-first`).
+  `keep_mode` (called at the end of `keep_config_edits`, `--yes` only) keeps config.json's mode when it changed since
+  the last install, or while the answers still say what they said then, the rule `keep_config_edits` applies to the
+  other keys; a `--provider` flag always applies; an older state keeps nothing. The run says "kept your turn-end
+  check (extract.mode): agent" (`KEPT_NAMES`).
+- `apply_config` writes the mode through `mode_to_write`: the kept one; else provider `none` is `block-only` unless
+  the mode is `agent`, and another provider turns `block-only` back into `block-first` and leaves `agent` (and any
+  other value) alone. So a first install with provider `none` still writes `block-only`, and a provider answer never
+  turns `agent` into anything else.
+- `derive` reads `agent` as its own value: the provider stays the configured one, never `none` (unchanged code, a
+  comment added). There is no answers key for the mode: after an uninstall that deletes `ledgr-data/`, a reinstall
+  from the saved answers is back at `block-first` (not changed: the answers say the provider only).
+- `cmd_check`: `turn_end_report` adds "turn ends       checked by the agent, last N: X handed back (Y then declared, Z
+  nothing to declare)" when the mode is `agent` or `hook.log` holds hand-back lines (`HANDBACK_LINE`), with ";
+  extract.mode is <mode> now" when it no longer is; Y and Z from the next `extract` line of the same session and turn
+  after each `fired=1` (`tool` or `block`, against `skip`). In agent mode the config line says the provider is not
+  called, and a missing Keychain item is said and not counted as a problem.
+
+### Tests
+
+- `tests/test_handback.py` (new, in `run-all.sh`): 200 checks. The table above; 10 invented need texts, 4 questions
+  and 29 quiet ones (the contract's three offers, courtesies, code, quotes, tables, the pointer line, a rhetorical
+  question answered at once, a later step, an empty and a short reply, a URL with a `?`); the closing part; the last
+  need returned; `SCAN_MAX`; timing (a 20 KB reply under 50 ms, four adversarial inputs under 500 ms); `has_block`
+  against `parse_block`; `MIN_CHARS`; `fill`; `turn_end`; `handback_text`; `handback_out`; `extract()` in each mode
+  with `providers.call` counted (no model call in agent mode, nor the audit beside a block; a turn file settles as
+  `tool`).
+- `test-hooks.sh` 303 to 338, one section at the end: the hand-back's exact JSON, its record, nothing spooled or
+  written and no part B, the map untouched; the Stop after the continuation (`continuing`, an ordinary Stop, `skip`
+  with gate `agent`); a declaration in the continuation settling as `tool`; each condition one at a time
+  (`stop_hook_active`, a recorded hand-back, a turn file, three kinds of block, short, quiet, an offer, `prose`, an off
+  space, a subagent's and a child's Stop); a second hand-back in one turn refused without the flag; the next turn
+  handed back again; the person's words (filled twice, and without `{sentence}`); a question; the transcript's final
+  message when the input has none, and not another turn's; `block-first`, `block-only` and `always-model` printing
+  nothing; no bytecode.
+- The corpus, 53 to 56 cases at 17 (`at.json` 17; 16 is the list-back's, merged by the lead): `agent-mode-no-model`,
+  `agent-mode-audit-off`, `agent-mode-then-model`, each failing on cc83b3a for the behaviour it names (the model was
+  called) and passing here.
+- `setup/tests` 395 to 416 (`test_turn_end`): the report's line and its words, `HANDBACK_LINE` on the hook's own line,
+  the installer keeping `agent` and a Settings `block-only` through `--yes` runs, a changed provider answer, a
+  `--provider` flag, an older state, provider `none` on a first install, `derive`, and `cmd_check`'s lines.
+
+### Limits and what is not verified
+
+- Nothing is seen live: not Claude Code acting on the JSON, not how an agent answers the text, not the person's view
+  ("Stop hook says: ...").
+- Not known: how Claude Code writes the hook's text into the transcript. If it lands as a user record that is not
+  `isMeta`, `last_assistant._turn_read` would start the turn there, and the Stop after the continuation would save
+  only the continuation's text in `turns/<sid>/<turn>.md` (a declared quote from the first reply then fails its check
+  and is dropped, the ask kept).
+- A Claude Code older than 2.1.163 that ignores `additionalContext` would stop with nothing recorded for that turn:
+  no `pending`, `stop` or `asks`, and the session's state left `working` until the next prompt. So would a
+  continuation the person interrupts (19.2 says so).
+- The test is patterns: it misses requests worded as statements or as "let me know what ...", and it fires on a
+  restated ask the session already records (`reask`).
+- `fired=0` lines carry two words the contract does not list (`block`, `declared`) beside `quiet`, `continuing` and
+  `again`, and `notext` for empty words; the doctor counts only `fired=1`.

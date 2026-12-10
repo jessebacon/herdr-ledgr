@@ -1,0 +1,79 @@
+{
+ "v": 1,
+ "name": "agent-mode-no-model",
+ "about": "Asks.md 19: with extract.mode agent, a reply that declared nothing is read by no model. The turn ends in an asks event with source skip and gate agent, the extractor is never called (its scripted answer would have made a candidate), and nothing is recorded: the recorded ask stays as it was, no candidate, no chip change. The hand-back itself (the Stop hook's synchronous part) is in test-hooks.sh; this runs the detached part, as after the agent's continuation. Before, agent read as block-first and the model ran.",
+ "green_from": 17,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [
+   {
+    "handle": "A2",
+    "text": "Choose the flour for the sourdough starter on the spring menu",
+    "kind": "decide",
+    "level": "blocking",
+    "turn": 3,
+    "summary": "Pick rye or spelt for the starter; both pass the proofing test. I recommend rye: it keeps the crumb the menu photos show."
+   }
+  ],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "config",
+   "extract": {
+    "mode": "agent"
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "Price the starters on the spring menu."
+  },
+  {
+   "do": "reply",
+   "text": "The starters on the spring menu are listed with their portion sizes. I need you to send the supplier's price list before I can price them; it is not in the shared folder.",
+   "model_called": false,
+   "unchanged": ["A2"],
+   "extractor": [
+    {
+     "text": "Send the supplier's price list for the spring starters",
+     "kind": "provide",
+     "level": "blocking",
+     "quote": "I need you to send the supplier's price list before I can price them; it is not in the shared folder.",
+     "options": [],
+     "recommended": null,
+     "summary": "Send the supplier's price list; the starters cannot be priced without it.",
+     "repeat_of": null
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A2",
+    "state": "open",
+    "counted": true,
+    "level": "blocking"
+   }
+  ],
+  "open_asks": {
+   "counted": ["A2"],
+   "unconfirmed": []
+  },
+  "panel": {
+   "asks": ["A2"],
+   "unconfirmed": [],
+   "count": 1,
+   "blocking": 1
+  },
+  "chip": {
+   "a": 1,
+   "b": 1
+  }
+ }
+}
