@@ -356,12 +356,15 @@ beside it).
   after a turn whose model call found any (`instruct_reinject`), the new wording once after an
   `asks.handoff` change (`asks-instruction-off.txt` for `prose`), `asks-instruction-space-off.txt`
   once when the space went off, `-blocking-only.txt` or `-blocking-only-off.txt` once when that
-  changes. Stop part A writes `turns/<sid>/<turn>.md` (every assistant text
+  changes, and at most once in five turns the session's open asks (`asks-note-open.txt`; also at
+  a start after compact or resume). Stop part A writes `turns/<sid>/<turn>.md` (every assistant text
   block of the turn, `last_assistant_message` last; that message alone, marked `lagged`, while the
   transcript lags) and `<turn>.json`, and spools `pending`; part B (`extract.sh`, in the background)
   finds the message uuid (at 0, 1, 2, 4 s, rewriting lagged files), spools `stop`, settles the turn
   from `mcp/<sid>/<turn>.json` (made by any ledgr tool call; each declared ask once), else a valid
-  block, else the provider with forced JSON output, and spools `asks`. Stop prints nothing.
+  block, else the provider with forced JSON output, and spools `asks`. Stop prints nothing, but
+  with `extract.mode` agent no provider is called: a reply that declared nothing and reads like a
+  request (`ledgr_handback.py`) is handed back once by Stop's JSON (`asks-handback.txt`).
 - **The block**, one bullet per item: `- blocking · decide · Choose how many approvals a release
   needs · "the sentence it comes from" · options: one | two · summary: The gate is built and off; I
   recommend one.` (level and kind required; quote, options and the summary optional, the summary
@@ -443,13 +446,14 @@ extract.threshold     needed            blocking | needed | optional  [Threshold
 extract.belowThreshold fold             drop: not recorded  [Asks below the threshold]
 extract.provider      anthropic         anthropic | openai-compatible | cli
 extract.model         claude-haiku-5-5
-extract.mode          block-first       block-only (provider none)
+extract.mode          block-first       agent | block-only (provider none)  [Who checks a reply for undeclared asks]
 extract.base_url      null              openai-compatible only
 extract.timeout_s     20
 extract.max_chars     60000
 extract.cli_fallback  false             no key: use claude -p
 extract.audit_rate    0                 declared turns also sent, 0 to 1
 asks.handoff          ledgr             ledgr | both | prose  [Who owns the closing list]
+asks.listBack         true              false: no list of open asks to the agent
 instruct_block        true              the master switch; false means prose
 instruct_reinject     true
 ui.textScale          1                 0.8 to 1.6  [Text scale]
