@@ -618,13 +618,34 @@ export const BELOW_THRESHOLD_LINES = {
 
 // Who checks a reply that declared nothing (extract.mode, read by config.js turnEndOf; docs/design/Asks.md 19.6): the
 // settings row's three choices, by the value each writes, and its line for the value shown (settings.js settingRows
-// picks the line by the value, as Asks below the threshold's).
+// picks the line by the value, as Asks below the threshold's). A small model's line also says where its key is read
+// from, for the provider config.json names (TURN_END_MODEL_LINES, below); TURN_END_LINES["block-first"] is the default
+// provider's.
 export const TURN_END_WORDS = { "block-first": "A small model", agent: "The agent", "block-only": "Nobody" };
+// A small model's line by extract.provider (2026-12-10, the owner: "does it tell them where to put a key for 'a small
+// model'?"; settings.js providerKeyOf reads the provider as bin/providers/__init__.py call does): anthropic reads its key
+// from the macOS Keychain, service ledgr, account anthropic (ledgr_core read_key), and needs one; openai-compatible
+// reads one there (account openai-compatible) only if it is stored, for a server that needs one; cli runs the claude
+// command on the Claude Code subscription and needs none. turnEndModelLine: any other value, which no provider of
+// ledgr's takes (the extractor's call fails, and the list shows the turn's error).
+export const TURN_END_MODEL_LINES = {
+  anthropic: "When a reply declares nothing, a small model reads it and keeps what it finds as unconfirmed, using your API key from the macOS Keychain (service ledgr, account anthropic).",
+  "openai-compatible": "When a reply declares nothing, a small model on your server (extract.base_url) reads it and keeps what it finds as unconfirmed, using a key from the macOS Keychain (service ledgr, account openai-compatible) if the server needs one.",
+  cli: "When a reply declares nothing, a small model reads it through the claude command on your Claude Code subscription and keeps what it finds as unconfirmed; no API key is needed.",
+};
+export const turnEndModelLine = (provider) => (typeof provider === "string" && Object.prototype.hasOwnProperty.call(TURN_END_MODEL_LINES, provider) ? TURN_END_MODEL_LINES[provider]
+  : `When a reply declares nothing, it goes to extract.provider “${String(provider ?? "").slice(0, 40)}”, which ledgr does not have (anthropic, openai-compatible or cli): nothing reads it, and the list shows an error for that turn.`);
 export const TURN_END_LINES = {
-  "block-first": "When a reply declares nothing, a small model reads it with your API key and keeps what it finds as unconfirmed.",
+  "block-first": TURN_END_MODEL_LINES.anthropic,
   agent: "When a reply declares nothing but reads like a request to you, the agent is sent back once to declare it or say it is none. No other model is called.",
   "block-only": "Only what the agent declares is recorded.",
 };
+// The command that stores a provider's key in the Keychain (the one README.md and the doctor give; `-w` last, so
+// security asks for the key rather than taking it on the command line), shown under a small model's line for a
+// provider that reads one, as code the person can select; its tooltip says what it does and where to see whether a key
+// is stored, since the dialog runs nothing and cannot look. account: a provider's name from TURN_END_MODEL_LINES' keys.
+export const keyCommandWords = (account) => `security add-generic-password -s ledgr -a ${account} -w`;
+export const KEY_COMMAND_TIP = "Run it in a terminal: security asks for the key and stores it. ./install.sh --check says whether one is stored.";
 // What the agent is told when a reply is sent back to it (Asks.md 19.4): ledgr's own words, the text of
 // bin/lib/asks-handback.txt without its last line break (test_settings.mjs holds the two equal), where {sentence} stands
 // for the sentence that read like a request. The settings field "What the agent is told" shows them when config.json

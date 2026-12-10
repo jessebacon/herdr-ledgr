@@ -280,15 +280,60 @@ try {
   A.deepEqual(C.EXTRACT_MODES, ["block-first", "agent", "block-only"], "the three values, in the row's order");
   A.deepEqual(W.TURN_END_WORDS, { "block-first": "A small model", agent: "The agent", "block-only": "Nobody" }, "the three values as the row names them");
   A.deepEqual(W.TURN_END_LINES, {
-    "block-first": "When a reply declares nothing, a small model reads it with your API key and keeps what it finds as unconfirmed.",
+    "block-first": "When a reply declares nothing, a small model reads it and keeps what it finds as unconfirmed, using your API key from the macOS Keychain (service ledgr, account anthropic).",
     agent: "When a reply declares nothing but reads like a request to you, the agent is sent back once to declare it or say it is none. No other model is called.",
-    "block-only": "Only what the agent declares is recorded." }, "each value's line, as Asks.md 19.6 words it");
+    "block-only": "Only what the agent declares is recorded." }, "each value's line, as Asks.md 19.6 words it (a small model's for the default provider, anthropic)");
   A.equal(W.SETTING_WORDS.turnEnd[1], W.TURN_END_LINES["block-first"], "words.js SETTING_WORDS carries the small model's line (the default)");
   for (const m of C.EXTRACT_MODES) {
     const rw = S.settingRows({ extract: { mode: m } }, []), r = rw.find((x) => x.key === "turnEnd");
     A.equal(r.value, m, `${m}: the row shows it`); A.equal(r.words, W.TURN_END_LINES[m], `${m}: its line`);
     A.equal(rw.some((x) => x.key === "handbackText"), m === "agent", `${m}: What the agent is told ${m === "agent" ? "is" : "is not"} a row`);
+    A.equal(r.command, m === "block-first" ? "security add-generic-password -s ledgr -a anthropic -w" : null, `${m}: ${m === "block-first" ? "the command that stores the key" : "no command (no model reads a reply)"}`);
   }
+  A.ok(rows0.filter((r) => r.key !== "turnEnd").every((r) => !("command" in r)), "only Who checks a reply carries a command");
+  // A small model's key (2026-12-10): where it is read from, by extract.provider as the hooks read it
+  // (bin/providers/__init__.py: KEY_REQUIRED, `ex.get("provider") or "anthropic"`), and the command that stores it.
+  { const prov = fs.readFileSync(path.join(MOD, "bin/providers/__init__.py"), "utf8");
+    A.match(prov, /^MODULES = \{"anthropic": anthropic, "openai-compatible": openai_compatible, "cli": cli\}$/m, "the providers the hooks have: anthropic, openai-compatible, cli");
+    A.match(prov, /^KEY_REQUIRED = \{"anthropic": True, "openai-compatible": False, "cli": False\}$/m, "anthropic alone requires a key");
+    A.match(prov, /name = ex\.get\("provider"\) or "anthropic"/, "a missing or empty provider is anthropic");
+    A.match(prov, /if name != "cli":\n\s+key, why = C\.read_key\(name\)/, "every provider but cli reads its key (account: its name)");
+    A.match(fs.readFileSync(path.join(MOD, "bin/lib/ledgr_core.py"), "utf8"), /\[SECURITY, "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"\]/, "read from the Keychain, service and account");
+    A.match(fs.readFileSync(path.join(MOD, "bin/lib/ledgr_core.py"), "utf8"), /^KEYCHAIN_SERVICE = os\.environ\.get\("LEDGR_KEYCHAIN_SERVICE"\) or "ledgr"$/m, "service ledgr");
+    A.deepEqual(Object.keys(S.PROVIDER_KEYS), ["anthropic", "openai-compatible", "cli"], "settings.js knows the same three");
+    A.deepEqual(Object.keys(W.TURN_END_MODEL_LINES), Object.keys(S.PROVIDER_KEYS), "a small model's line for each"); }
+  A.equal(W.keyCommandWords("anthropic"), "security add-generic-password -s ledgr -a anthropic -w", "the command README.md and the doctor give");
+  { const readme = path.join(MOD, "../../README.md");   // the repository's (a live install has none there)
+    A.ok(!fs.existsSync(readme) || fs.readFileSync(readme, "utf8").includes(W.keyCommandWords("anthropic")), "README.md gives the same command"); }
+  A.match(W.KEY_COMMAND_TIP, /\.\/install\.sh --check/, "its tooltip names the doctor as the way to see whether a key is stored");
+  A.ok(!/\b(is|are) (stored|there|missing)\b/i.test(W.KEY_COMMAND_TIP.replace("whether one is stored", "")), "the tooltip claims nothing about the Keychain");
+  { const line = (p) => S.settingRows({ extract: { provider: p } }, []).find((r) => r.key === "turnEnd");
+    const ANT = W.TURN_END_MODEL_LINES.anthropic;
+    A.deepEqual(S.providerKeyOf({ extract: { provider: "anthropic" } }), { name: "anthropic", key: "required", command: "security add-generic-password -s ledgr -a anthropic -w" });
+    A.deepEqual(S.providerKeyOf({ extract: { provider: "openai-compatible" } }), { name: "openai-compatible", key: "optional", command: "security add-generic-password -s ledgr -a openai-compatible -w" });
+    A.deepEqual(S.providerKeyOf({ extract: { provider: "cli" } }), { name: "cli", key: "none", command: null });
+    A.deepEqual(S.providerKeyOf(C.DEFAULTS), S.providerKeyOf({ extract: { provider: "anthropic" } }), "the defaults: anthropic");
+    for (const empty of [undefined, null, "", false, 0, [], {}]) A.equal(S.providerKeyOf({ extract: { provider: empty } }).name, "anthropic", `${JSON.stringify(empty)}: anthropic, as Python's \`or\` reads it`);
+    for (const odd of [undefined, null, {}, { extract: null }, { extract: "x" }]) A.equal(S.providerKeyOf(odd).name, "anthropic", `providerKeyOf(${JSON.stringify(odd)}): anthropic`);
+    for (const bad of ["Anthropic", " anthropic", "openai", "none", "constructor", "toString", "__proto__", 7, true, ["cli"], { name: "cli" }]) {
+      const k = S.providerKeyOf({ extract: { provider: bad } });
+      A.equal(k.key, "unknown", `${JSON.stringify(bad)}: no provider of ledgr's`); A.equal(k.command, null, `${JSON.stringify(bad)}: no command`);
+      A.equal(line(bad).words, W.turnEndModelLine(k.name), `${JSON.stringify(bad)}: the line says so`); A.equal(line(bad).command, null);
+    }
+    A.equal(line("anthropic").words, ANT); A.equal(line(undefined).words, ANT, "no provider: anthropic's line");
+    A.ok(ANT.includes("macOS Keychain (service ledgr, account anthropic)") && /API key/.test(ANT), "anthropic: where the key is read from");
+    A.equal(line("openai-compatible").words, W.TURN_END_MODEL_LINES["openai-compatible"]);
+    A.ok(line("openai-compatible").words.includes("macOS Keychain (service ledgr, account openai-compatible) if the server needs one") && line("openai-compatible").words.includes("extract.base_url"), "openai-compatible: a key only if the server needs one, read from its own account");
+    A.equal(line("openai-compatible").command, "security add-generic-password -s ledgr -a openai-compatible -w", "...and the command for its account");
+    A.equal(line("cli").words, W.TURN_END_MODEL_LINES.cli); A.ok(/no API key is needed/.test(line("cli").words) && /claude command/.test(line("cli").words), "cli: the claude command, no key");
+    A.equal(line("cli").command, null, "cli: no command");
+    A.equal(W.turnEndModelLine("ollama"), "When a reply declares nothing, it goes to extract.provider “ollama”, which ledgr does not have (anthropic, openai-compatible or cli): nothing reads it, and the list shows an error for that turn.");
+    A.equal(W.turnEndModelLine("x".repeat(90)).match(/“(x+)”/)[1].length, 40, "an unknown value cut at 40 characters");
+    for (const m of ["agent", "block-only"]) for (const p of ["anthropic", "openai-compatible", "cli", "ollama"]) {
+      const r = S.settingRows({ extract: { mode: m, provider: p } }, []).find((x) => x.key === "turnEnd");
+      A.equal(r.words, W.TURN_END_LINES[m], `${m} with ${p}: its own line, no provider named`); A.equal(r.command, null, `${m} with ${p}: no command`);
+    }
+    for (const line1 of Object.values(W.TURN_END_MODEL_LINES)) A.equal(line1.split(/[.;:] (?=[A-Z])/).length, 1, `one sentence: ${line1.slice(0, 50)}`); }
   A.equal(S.settingRows({ extract: { mode: "always-model" } }, []).find((r) => r.key === "turnEnd").value, "block-first", "always-model shows as the small model, as the hooks read it");
   A.deepEqual([C.turnEndOf({ extract: { mode: "agent" } }), C.turnEndOf({ extract: { mode: "block-only" } }), C.turnEndOf({ extract: { mode: "block-first" } }), C.turnEndOf({ extract: { mode: "always-model" } })],
     ["agent", "none", "model", "model"], "turnEndOf: agent, none, model, and always-model is the model");
@@ -646,7 +691,19 @@ try {
     A.deepEqual(C.EXTRACT_MODES.map((m) => UI().ids.get(`st-turnEnd-${m}`)._tooltip), ['extract.mode "block-first"', 'extract.mode "agent"', 'extract.mode "block-only"'], "each chip's tooltip: what it writes");
     A.ok(r.all.includes(W.TURN_END_LINES["block-first"]) && !r.all.includes(W.TURN_END_LINES.agent) && !r.all.includes(W.TURN_END_LINES["block-only"]), "a small model: its line alone");
     A.ok(!UI().ids.has("st-row-handbackText") && !r.all.includes(W.HANDBACK_LINE), "no field while a small model checks a reply");
-    A.equal(v.hbInput.value(), W.HANDBACK_TEXT, "the field is made at once, holding ledgr's words (drawn only for the agent)");
+    // A small model's key (2026-12-10): the line says where it is read from; under it the command that stores it, as
+    // code to select (a TextView, selectable, no link click), its tooltip the doctor; no button, nothing copied.
+    { const KC = "security add-generic-password -s ledgr -a anthropic -w", cmd = () => UI().ids.get("st-key-command");
+      A.ok(r.all.includes("using your API key from the macOS Keychain (service ledgr, account anthropic)"), "the line names the Keychain item");
+      A.ok(cmd(), "the command drawn"); const tv = kidsOf(cmd(), "textview");
+      A.equal(tv.length, 1, "...in one TextView"); A.equal(tv[0]._tv, "st-key-command-md"); A.equal(tv[0]._md, `\`${KC}\``, "...as a code span holding the command");
+      A.equal(tv[0]._selectable, true, "...selectable"); A.equal(tv[0]._h.on_link_click, undefined, "...with no link handler (nothing in it opens)");
+      A.equal(cmd()._tooltip, W.KEY_COMMAND_TIP, "its tooltip: what it does and ./install.sh --check");
+      A.equal(cmd()._h.on_click, undefined, "the command is not a button"); A.equal(cmd()._size, C.scaleText(11, 1), "its text at the scale");
+      const row = UI().ids.get("st-row-turnEnd"), kids = (row._kids ?? []).filter((k) => k && typeof k === "object");
+      A.equal(kids.length, 3, "the row: its head, its line, the command"); A.ok(texts(kids[1]).includes(W.TURN_END_LINES["block-first"]), "...the line second"); A.equal(kids[2]?._id, "st-key-command", "...the command under it");
+      A.deepEqual(kidsOf(row, "svg"), [], "no icon in the row (no copy button: rule 12)");
+      A.equal(cx.clip, null, "nothing on the clipboard"); A.deepEqual(H().runs, [], "nothing run"); }
     A.deepEqual(v.hbInput._grow, [S.HANDBACK_FIELD.minRows, S.HANDBACK_FIELD.maxRows], "it grows with its text (set_auto_grow)"); A.deepEqual(S.HANDBACK_FIELD, { minRows: 3, maxRows: 12 });
     A.equal(v.hbInput._o.placeholder, W.HANDBACK_EMPTY, "its placeholder says what an empty field means"); A.equal(v.hbInput._o.rows, 3);
     const n0 = H().writes.length;
@@ -661,6 +718,7 @@ try {
     A.equal(H().writes.length, n0 + 1, "one write"); A.equal(v.flash, S.savedLine("turnEnd", "agent"));
     r = draw(v, cx);
     A.ok(r.all.includes(W.TURN_END_LINES.agent) && !r.all.includes(W.TURN_END_LINES["block-first"]), "the agent: its line instead");
+    A.ok(!UI().ids.has("st-key-command") && !r.all.includes("add-generic-password"), "the agent: no key, no command");
     A.ok(r.all.includes("What the agent is told") && r.all.includes(W.HANDBACK_LINE), "the field's label and its line");
     { const kids = (UI().ids.get("st-row-handbackText")._kids ?? []).filter((k) => k && typeof k === "object");
       A.equal(kids[1]?._id, "st-handback-box", "the field under the label"); A.ok(texts(kids[2]).includes(W.HANDBACK_LINE), "...and the line under the field"); }
@@ -753,6 +811,34 @@ try {
     A.equal(S.handbackOwnOf(v.cfg), "Demo words: {sentence}", "kept in memory");
     typeIn(v, cx, "More demo words: {sentence}"); await v.release();
     A.equal(H().writes.length, 0, "the demo writes nothing, the close included"); }
+  // A small model's key, by provider (2026-12-10): the line for config.json's extract.provider; the command only for a
+  // provider that reads a key; none for the agent or nobody; a hand edit of the provider followed; nothing written,
+  // copied or run by any of it.
+  for (const [prov, account] of [["anthropic", "anthropic"], ["openai-compatible", "openai-compatible"], ["cli", null], ["ollama", null]]) {
+    reset({ files: { ...AGENTS, [CFG_PATH]: JSON.stringify({ v: 1, extract: { provider: prov } }) } });
+    const { v, cx } = await open(); const r = draw(v, cx);
+    A.ok(r.all.includes(W.turnEndModelLine(prov)), `${prov}: its line`);
+    const tv = UI().ids.has("st-key-command") ? kidsOf(UI().ids.get("st-key-command"), "textview")[0] : null;
+    A.equal(tv?._md ?? null, account ? `\`security add-generic-password -s ledgr -a ${account} -w\`` : null, `${prov}: ${account ? "the command for its account" : "no command"}`);
+    A.equal(H().writes.length, 0, `${prov}: nothing written by drawing it`); A.equal(cx.clip, null); A.deepEqual(H().runs, []);
+  }
+  reset({ files: { ...AGENTS, [CFG_PATH]: JSON.stringify({ v: 1, extract: { mode: "block-only" } }) } });
+  { const { v, cx } = await open(); let r = draw(v, cx);
+    A.ok(!UI().ids.has("st-key-command") && r.all.includes(W.TURN_END_LINES["block-only"]), "nobody: no command, its own line");
+    click("st-turnEnd-block-first", cx); r = draw(v, cx);
+    A.ok(UI().ids.has("st-key-command") && r.all.includes(W.TURN_END_LINES["block-first"]), "A small model clicked: the line and the command at once");
+    await drain(cx); A.deepEqual(cfgFile().extract, { mode: "block-first" }, "only extract.mode written (the provider left as it was)");
+    H().files[CFG_PATH] = JSON.stringify({ ...cfgFile(), extract: { ...cfgFile().extract, provider: "cli" } });
+    A.equal(await v.configChanged(cx), true); r = draw(v, cx);
+    A.ok(!UI().ids.has("st-key-command") && r.all.includes(W.TURN_END_MODEL_LINES.cli), "the provider edited by hand to cli: its line, no command");
+    H().files[CFG_PATH] = JSON.stringify({ ...cfgFile(), extract: { ...cfgFile().extract, provider: "openai-compatible" } });
+    await v.configChanged(cx); r = draw(v, cx);
+    A.equal(kidsOf(UI().ids.get("st-key-command"), "textview")[0]?._md, "`security add-generic-password -s ledgr -a openai-compatible -w`", "...then openai-compatible: the command for its account");
+    A.equal(cx.clip, null); A.deepEqual(H().runs, []); }
+  // The demo (the defaults): the command drawn.
+  reset({ files: { ...AGENTS } });
+  { const { v, cx } = await open({ demo: true }); draw(v, cx);
+    A.equal(kidsOf(UI().ids.get("st-key-command"), "textview")[0]?._md, "`security add-generic-password -s ledgr -a anthropic -w`", "the demo: anthropic's command"); }
   // release waits for a write still queued.
   reset({ files: { ...AGENTS, [CFG_PATH]: "{}" } });
   { const { v, cx } = await open();
@@ -941,12 +1027,14 @@ try {
     A.equal(kidsOf(row, "textarea")[0]._size, C.scaleText(11.5, scale), `the field's text at ${scale * 100} %`);
     A.ok(row._kids.filter((k) => k && typeof k === "object").at(-1)._size === C.scaleText(11, scale), `its line at ${scale * 100} %`);
   }
-  // Asks below the threshold at 160 %: its choices are Threshold's, at the scale (11 at 1.6: 17.5).
+  // Asks below the threshold at 160 %: its choices are Threshold's, at the scale (11 at 1.6: 17.5). A small model's
+  // command at the size of its line.
   for (const scale of [1, 1.6]) {
     reset({ files: { ...AGENTS, [CFG_PATH]: JSON.stringify({ v: 1, ui: { textScale: scale } }) } });
     H().props = { view: "settings", overlay: "ov-1" }; const cx = mkcx(), v = new S.Settings({}, cx); await drain(cx); draw(v, cx);
     for (const id of ["st-belowThreshold-fold", "st-belowThreshold-drop"]) A.equal(UI().ids.get(id)._size, C.scaleText(11, scale), `${id} at ${scale * 100} %: its 11 scaled`);
     A.equal(UI().ids.get("st-belowThreshold-fold")._size, UI().ids.get("st-threshold-needed")._size, `at ${scale * 100} %: the same size as Threshold's choices`);
+    A.equal(UI().ids.get("st-key-command")._size, C.scaleText(11, scale), `the key's command at ${scale * 100} %: its 11 scaled`);
   }
 
   // The ⌘J box (2026-11-10): its popup has a fixed size, so its scale stops at BOX_SCALE_MAX (125 %); the
