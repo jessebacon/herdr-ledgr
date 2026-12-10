@@ -1,0 +1,3 @@
+ledgr: asks you made earlier in this session that the user has not answered:
+{items}
+If the user's message answers or drops one, call resolve_asks with its handle before declaring anything new. If the work since means you no longer need one's answer, withdraw it the same way and say why in note. Leave the rest, and do not mention this note.

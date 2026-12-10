@@ -80,6 +80,13 @@ repeat_of naming it (or with its text) reaches the writer as a declaration of th
 handle; resolve_asks closes it. declare_asks, resolve_asks and open_asks list the session's candidates as
 they stand after the call (`unconfirmed`, newest first: 8 rows {handle, turn, origin, text}, or open_asks'
 20 rows with state, counted, level_hint, kind and created_turn; `unconfirmed_more` counts the rest).
+The list-back (docs/design/Asks.md 18): declare_asks and resolve_asks hand the agent its own open asks of earlier
+turns, so it can withdraw what its own work made moot: `still_open` ({handle, level, asked_turn, turns_ago, text},
+the session's open, counted asks whose createdTurn is below the call's turn, oldest first, at most 8, the text cut at
+100; less what the call resolved, by name, and the turn's declarations with the asks they name; [] when the
+session's cold file cannot be read), `still_open_more` (the rest) and, when still_open is not empty,
+`still_open_rule` (STILL_OPEN_RULE), read from what the call already read after its wait. With config
+asks.listBack false no such key. open_asks is unchanged.
 
 Cold sessions (retention Phase 2): a session nobody touched for retention.coldDays has its items in
 ledgr-data/cold/<file>, named by snapshot.json's `cold` map, and its record in store.json. Every read here
@@ -163,7 +170,9 @@ INSTRUCTIONS = (
     "what you will do with each possible answer, the answer you recommend and why, and anything that cannot "
     "be undone. open_asks shows what is already recorded, with "
     "handles such as A7; when the user's message answers or drops one of them, call resolve_asks with its "
-    "handle before declaring anything new. A second declare_asks call adds to the first: repeat_of revises an "
+    "handle before declaring anything new. Withdraw an ask your own work has since made moot the same way, with a "
+    "note saying why: you no longer need its answer. Never withdraw one because it is old. A second declare_asks "
+    "call adds to the first: repeat_of revises an "
     "item, resolve_asks withdraws it. Items marked unconfirmed were read from your prose by ledgr's extractor and "
     "do not count: declare each real one with repeat_of set to its handle, and leave or resolve the rest. When a "
     "ledgr tool answers off: true, ledgr is off in this space: list what you need from the user in your reply "
@@ -280,7 +289,8 @@ TOOLS = [
         "description": (
             "Close asks the user has answered or made moot in their latest message, by handle (A4, as "
             "open_asks and declare_asks give them). Call it before declare_asks in the same reply. Never "
-            "close an ask the user has not addressed; the user can reopen one in the panel. It also withdraws "
+            "close an ask the user has not addressed, unless your own work since means you no longer need its "
+            "answer: then withdraw it and say why in note; the user can reopen one in the panel. It also withdraws "
             "an item you declared and closes an unconfirmed one that is not a real ask. note: one line on how "
             "it was settled, only if it helps. Each handle gets a result, never an error: resolved, "
             "already_closed (with how and the turn), not_recorded (issued once, no longer found) or unknown "
@@ -605,6 +615,56 @@ def unconfirmed_words(rows, more):
     return (f"Unconfirmed (read by ledgr's extractor in your prose; not shown as open, not counted): {hs}. Declare each "
             "real one with repeat_of set to its handle; resolve or leave the rest: they close as not confirmed when "
             "the turn ends.")
+
+
+# ---------- the list-back (docs/design/Asks.md 18.2) ----------
+
+# The rule a declare_asks or resolve_asks result carries beside still_open, in its JSON (the model has been seen to
+# receive structuredContent alone).
+STILL_OPEN_RULE = ("Asks you made in earlier turns that the user has not answered. If the work since means you no "
+                   "longer need one's answer, withdraw it with resolve_asks and say why in note. Leave the rest: never "
+                   "withdraw an ask because it is old.")
+
+
+def still_open_exclude(st, rows=(), resolved=(), declared=()):
+    """The handles a result's still_open leaves out (Asks.md 18.2): the asks this call resolved (`resolved`, by name:
+    the snapshot may still show them open while the writer is behind), every handle in turn_declared (`declared`),
+    every handle of this call's item rows and every ask they name (repeat_of), and every entry of the turn's
+    declarations in the turn file `st` with the ask it names (repeat_of_handle): an earlier ask revised this turn
+    whose new handle is still pending is left out too."""
+    out = set(h for h in resolved or () if isinstance(h, str))
+    out |= {r.get("handle") for r in declared or ()}
+    for r in rows or ():
+        out |= {r.get("handle"), r.get("repeat_of")}
+    for e in turn_entries(st):
+        out |= {e.get("handle"), e.get("repeat_of_handle")}
+    return {h for h in out if isinstance(h, str) and h}
+
+
+def still_open_data(sid, sa, turn, exclude, cfg, unreadable=False):
+    """A declare_asks or resolve_asks result's list-back (Asks.md 18.2): {still_open, still_open_more,
+    still_open_rule} (the rule only when still_open is not empty), from session_asks' result `sa` as the call read it
+    after its wait: the session's open, counted asks made before `turn`, oldest first, at most
+    ledgr_extract.STILL_OPEN_MAX, less `exclude` (still_open_exclude). [] when this session's earlier items could not
+    be read (`unreadable`: the rows are incomplete). {} with config asks.listBack false (ledgr_config.list_back): no
+    key of any of these names."""
+    if not K.list_back(cfg):
+        return {}
+    rows, more = ([], 0) if unreadable else X.still_open_of(sid, sa.get("rows"), sa.get("threshold"), turn, exclude)
+    d = {"still_open": rows, "still_open_more": more}
+    if rows:
+        d["still_open_rule"] = STILL_OPEN_RULE
+    return d
+
+
+def still_open_words(data):
+    """The text's lines for a result's still_open (render_declare, render_resolve): the heading, one line per row and
+    the count of the rest (ledgr_extract.still_open_lines, the note's lines), then the rule. No line when it is empty."""
+    rows = data.get("still_open") or []
+    if not rows:
+        return []
+    return (["Still open from earlier turns:"] + X.still_open_lines(rows, data.get("still_open_more") or 0)
+            + ([data["still_open_rule"]] if data.get("still_open_rule") else []))
 
 
 # ---------- the turn file (docs/design/Asks.md 5.1) ----------
@@ -960,6 +1020,7 @@ def render_declare(data):
             + ("" if x.get("counted") else f" ({x.get('state')}, not counted)") for x in td) + ".")
     if data.get("unconfirmed"):
         lines.append(unconfirmed_words(data["unconfirmed"], data.get("unconfirmed_more") or 0))
+    lines += still_open_words(data)                  # Asks.md 18.2: before do_next and the pointer, which stays last
     if data.get("do_next"):
         lines.append(data["do_next"])
     if data.get("pointer"):
@@ -990,6 +1051,7 @@ def render_resolve(data):
     lines += [w["text"] for w in data.get("warnings") or []]
     if data.get("unconfirmed"):
         lines.append(unconfirmed_words(data["unconfirmed"], data.get("unconfirmed_more") or 0))
+    lines += still_open_words(data)                  # Asks.md 18.2
     return "\n".join(lines)
 
 
@@ -1637,6 +1699,9 @@ class Server:
             data["note"] = ctx["note"]
         if kept:
             data["cold"] = cold
+        # Asks.md 18.2: the session's open asks of earlier turns, less this turn's declarations and what they name.
+        data.update(still_open_data(sid, sa, turn, still_open_exclude(st, rows, declared=declared), cfg,
+                                    unreadable=kept or cold_broken(sa["cold"])))
         # An error only when every item was rejected: one the user's setting kept out was accepted (Asks.md 13).
         return result("declare_asks", data, error=bool(items) and not accepted)
 
@@ -1965,6 +2030,10 @@ class Server:
             data["unchecked"] = unchecked
         if ctx.get("note"):
             data["note"] = ctx["note"]
+        # Asks.md 18.2: the session's open asks of earlier turns, less what this call resolved (by name) and this
+        # turn's declarations.
+        data.update(still_open_data(sid, sa, ctx["turn"], still_open_exclude(tf, resolved=resolved, declared=declared),
+                                    K.load(create=False), unreadable=kept or cold_broken(sa["cold"])))
         return result("resolve_asks", data)
 
     def t_open(self, args, ctx=None):
