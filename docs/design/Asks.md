@@ -1701,7 +1701,7 @@ called, and after a compaction the agent might not remember having asked. So an 
 stayed until the person closed it. His choice, asked through ledgr: "The list-back now, the hand-back behind a
 setting" (Section 19 is the hand-back). The list-back hands the agent its open asks at the moments it can act on
 them, with one rule: withdraw what you no longer need. No model call anywhere in it. This section is the contract
-the build follows; 18.8 will say what was built.
+the build followed; 18.8 says what was built.
 
 ### 18.1 Which asks
 
@@ -1840,7 +1840,7 @@ in place of the extractor, and chose to try it behind a setting. Today a reply t
 model (R2's last case). With `extract.mode` `"agent"` it goes to no model: a cheap test of the reply's text decides
 whether it reads like a request to the user, and when it does, the Stop hook sends the agent back once, to declare
 it or to say it is none. The default does not change, and with any other value nothing in this section runs. This
-section is the contract the build follows; 19.9 will say what was built.
+section is the contract the build followed; 19.9 says what was built.
 
 Checked in Claude Code's hook documentation on 2026-12-10, not run: a Stop hook that prints
 `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "<text>"}}` gives the agent that text and the

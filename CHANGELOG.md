@@ -4,7 +4,19 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The documents for the agent keeping its own list, and for code that copies (2026-12-10)
+### Installed: the agent keeping its own list, and code that copies (2026-12-10)
+
+- No code changed. Installed from 4991f29 with the maintainer's answers file, as the ask the owner answered said it
+  would be once the suites passed: 36 files written to `mods/ledgr`, 1 engine file copied to the overlay host,
+  `herdr-app check` of the three mods and the installer's run of the offline suite passing on the installed copy, the
+  installed mod identical to the repository, the doctor healthy before and after, the writer's host restarted by
+  itself. The owner was sent one checklist ask for his look (the copy controls, the two settings rows, the push).
+- The documents say so: `CLAUDE.md`'s status row and log entry, the design doc's Section 11, `README.md`'s status
+  table (a row for the round) and its paragraph on the dialog's links (code that copies). `Asks.md` 18 and 19 say
+  where their "As built" is; the adapter contract's heading counts six capabilities.
+- Not seen live or drawn: any of the round. Not pushed.
+
+### 19707c9: the documents for the agent keeping its own list, and for code that copies
 
 - No code changed. `CLAUDE.md`: a status row for the round (the list-back, the hand-back behind a setting, the
   settings rows, code that copies), the owner's words on the flat list at the end of the Asks UX row ("the way the
