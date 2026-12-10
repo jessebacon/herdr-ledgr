@@ -1878,7 +1878,7 @@ that can backtrack without bound.
 single, cut at 160 characters):
 
     ledgr: your reply reads as if it asks the user for something you did not declare: "{sentence}"
-    If that is something only the user can give (a decision, a fact, an action, a go-ahead), call declare_asks now (without the tool: write the ledgr-asks block) and end with the pointer line. If it is an offer, a status, or a question you do not need answered, declare nothing and reply with only: ledgr: nothing to declare
+    If that is something only the user can give (a decision, a fact, an action, a go-ahead), call declare_asks now (without the tool: write the ledgr-asks block) and end with the pointer line. If it is an offer, a status, an ask you already declared, or a question you do not need answered, declare nothing and reply with only: ledgr: nothing to declare
 
 The person can put their own words in its place: `config.json` `extract.handbackText`, a string
 (`ledgr_config.handback_text(cfg)`: trimmed; empty, missing or not a string means the shipped text; cut at

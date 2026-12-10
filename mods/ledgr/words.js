@@ -618,7 +618,7 @@ export const TURN_END_LINES = {
 // for the sentence that read like a request. The settings field "What the agent is told" shows them when config.json
 // holds no words of the person's own (extract.handbackText).
 export const HANDBACK_TEXT = "ledgr: your reply reads as if it asks the user for something you did not declare: \"{sentence}\"\n"
-  + "If that is something only the user can give (a decision, a fact, an action, a go-ahead), call declare_asks now (without the tool: write the ledgr-asks block) and end with the pointer line. If it is an offer, a status, or a question you do not need answered, declare nothing and reply with only: ledgr: nothing to declare";
+  + "If that is something only the user can give (a decision, a fact, an action, a go-ahead), call declare_asks now (without the tool: write the ledgr-asks block) and end with the pointer line. If it is an offer, a status, an ask you already declared, or a question you do not need answered, declare nothing and reply with only: ledgr: nothing to declare";
 // The line under the field, its placeholder (shown only when it is empty), and the icon button's word (its tooltip
 // and accessible name; off, its tooltip says why).
 export const HANDBACK_LINE = "{sentence} stands for the sentence that read like a request.";
