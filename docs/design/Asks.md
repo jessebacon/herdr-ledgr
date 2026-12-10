@@ -1921,7 +1921,8 @@ Two rows under "Asks below the threshold" (`settings.js`, `words.js`, `config.js
   words back, its word in its tooltip and accessible name; under it the line "{sentence} stands for the sentence
   that read like a request." A change is written through `Reader.saveConfig` once typing pauses and when the dialog
   closes; the key is removed, not written, when the field holds ledgr's words or nothing; at most 1,200 characters.
-  Every set of the field's text keeps the caret (`detailing.js` `withCaret`, the lesson of `Detail.md` 15).
+  Every set of the field's text keeps the caret (the dialog's own `withCaret` over `detail.js` `caretAfter`, the
+  lesson of `Detail.md` 15).
 
 `adapters.js` counts the extractor as in use only for `"model"`.
 
