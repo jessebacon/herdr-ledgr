@@ -1948,3 +1948,48 @@ Two rows under "Asks below the threshold" (`settings.js`, `words.js`, `config.js
   the agent's answer to it.
 - Claude Code only, and only a version whose Stop hook can continue a turn.
 - Nothing is seen live: not the hook's output taking effect, not how an agent answers it.
+
+### 19.9 As built
+
+Built 2026-12-10 on branch `asks-hand-back`, all of 19 but 19.6 (the settings dialog's rows and `config.js`
+`turnEndOf`, the JavaScript builder's). The details, the text test's patterns and its table are in
+`docs/build-notes/BUILD-NOTES-hooks.md`, "The hand-back".
+
+- 19.1: `ledgr_config.turn_end(cfg)` reads `extract.mode` exactly as `extract()` read it before (exactly `agent`,
+  exactly `block-only`, else the model), so a value with a capital letter or a space reads as the model. `extract()` takes
+  its reader from it: the audit runs only for the model; `block-only` gives `skip` as before; `agent` gives `skip`,
+  gate `agent`, after the tool gate, the length rule and a block, which come first as before.
+- 19.2: `claude_hook.handback`, called from the Stop path before the whole-turn read, in the order: `prose` or no
+  record, `stop_hook_active`, the record's `handback.turn`, the owner guard, a block, the text test, the turn file,
+  the words, then the claim under the session's lock; the JSON is printed only once the claim is written, and `run`
+  returns False so `stop.sh` removes its input and starts no part B (`stop.sh` itself only gained a comment: part A's
+  stdout already passed through). Departures: the turn file is checked after the text test (the extractor's module,
+  about 16 ms to import, is loaded only when the test fired; the outcome is the same); "a block at all" includes an
+  unterminated one, since `parse_block` does not report one as found (`ledgr_handback.has_block` reads `parse_block`'s
+  two openings, closed or not); `fired=0` lines carry `block`, `declared` and `notext` beside the three words 19.2
+  names; the transcript's final message, used when the input has none, is the transcript's last assistant text of the
+  turn whose prompt id is the record's, else none.
+- 19.3: `bin/lib/ledgr_handback.py` as written, plus `has_block` and `fill`. It also drops table rows and masks
+  double-quoted spans and links' URLs before testing, and reads the last 60,000 characters only. On the table every
+  negative by its text is quiet; the fixture `reask` fires, a negative only because its asks are recorded (the test
+  reads text alone); the corpus's `live-step-split` ("Let me know what comes up.") is the one positive missed. A
+  request for a go-ahead ("Shall I proceed with the migration?") counts as a question put to the user, an offer does not.
+- 19.4: `additionalContext`. The hooks page names no version; Claude Code's CHANGELOG dates a Stop hook's
+  `additionalContext` that keeps the turn going to 2.1.163, and the build machine runs 2.1.332, so it is settled for
+  that machine; `claude_hook.handback_out(text, form)` holds the block form for an older Claude Code, chosen by a
+  constant, never by the version at run time. The sentence is cut at 160 characters with an ellipsis within them.
+- 19.5: the two log lines, and the doctor's line (`turn_end_report`), plus, in agent mode, the provider marked "not
+  called" and a missing Keychain item not counted as a problem. The installer: `extract.mode` could not join
+  `CFG_SHARED` without changing install-state's `config_written`, which tests pin, so it has its own record,
+  `mode_written: {wrote, said}`, read by `keep_mode` with `keep_config_edits`' rule (what the answers "say" is their
+  provider's mode); `apply_config` writes `mode_to_write`'s: the kept mode, else provider `none` is `block-only` unless
+  the mode is `agent`, and another provider turns `block-only` into `block-first` and leaves `agent` alone. There is no
+  answers key for the mode, so after an uninstall that deletes `ledgr-data/` a reinstall is back at `block-first`.
+  The adapter contract and `adapter.json` gained `hand_back`.
+- 19.7: `tests/test_handback.py` (200 checks, in `run-all.sh`), `test-hooks.sh` 303 to 338, the corpus's
+  `agent-mode-no-model`, `agent-mode-audit-off`, `agent-mode-then-model` (green from 17, each failing on cc83b3a),
+  `setup/tests` 395 to 416. `test_settings.mjs` is the JavaScript builder's.
+- Not seen and not known: everything 19.8 lists, and how Claude Code writes the hook's text into the transcript (if as
+  a user record that is not meta, the turn file of the Stop after the continuation holds only the continuation's
+  text). A Claude Code that ignored the output would leave that turn without records and the session `working` until
+  the next prompt.
