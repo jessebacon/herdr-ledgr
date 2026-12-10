@@ -534,7 +534,9 @@ answering an ask in the prompt.
 - Folds (`store.js` `groupOpen({newest, blocking, unfolded, folded})`, pure; used by the asks lane in
   `panel.js`): open when the person opened the group, else when it is the newest or holds an open
   blocking ask, unless the person folded it. The group line drops its ", N blocking"; a folded group
-  with a blocker shows a separate "◆ N blocking" in `blocked`, semibold.
+  with a blocker shows a separate "◆ N blocking" in `blocked`, semibold. Since 2026-12-10 there are no
+  turn groups and `groupOpen` is removed: ASKED OF YOU is one flat list, the cards (open blocking asks)
+  first whatever their turn (`listing.js` `askList`; `docs/design/Detail.md` 19, `BUILD-NOTES-detail.md` 34).
 - `on_act` (`store.js`): the item comes from `item`, else from `handle` (`byHandle`), and must belong
   to the event's session. `actor: "agent"` (the MCP server's `resolve_asks`, hooks notes "Closed by the
   agent"): only `resolve`, only an agent ask not yet closed (open, answered, deferred); it sets

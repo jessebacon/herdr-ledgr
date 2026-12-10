@@ -37,6 +37,12 @@ What differs from the sections below, which still describe the staging as it was
 - **The undo.** As below. The space closed with its last terminal. Herdr's own list of recent spaces keeps the entry
   ("ledgr preview", the scratch folder); nothing of ledgr's is left.
 
+Since 2026-12-10 (`docs/design/Detail.md` 19) ASKED OF YOU is one list, not grouped by turn, so the list frame of a
+new take has no `turn 1 · 3 asks` head: the cards, then the line, then the bar and `Paste 1` under the last row. With
+the three asks all of turn 1 no row carries a turn tag. The asks below the threshold are one fold behind the quiet
+line, which `ledgr.below-threshold` opens. `docs/preview-list.png` in the repository still shows the head until the
+next retake.
+
 ## The state
 
 - The pane: the prompt, a plan in prose that keeps no list for you, Claude Code's folded tool call
@@ -129,7 +135,7 @@ d "ledgr.pin-note:P1:Pin the generator version before the first deploy"
 
 # the look
 d ledgr.settings; d ledgr.settings:scale:reset; d ledgr.settings:close   # text scale 100 % for the shot
-d ledgr.below-threshold         # unfold Ask 3 (this session's fold only, in memory)
+d ledgr.below-threshold         # open the "below threshold (1)" fold with Ask 3, and the quiet line it sits behind (this session only, in memory)
 d ledgr.pick:A2:0               # Ask 2: pick Netlify, so its row shows Paste and the sheet line counts 1
 d ledgr.open:A2; d ledgr.detail:close   # opening a dialog clears the panel's status line
 d ledgr.focus-list; d ledgr.cursor:A1   # the cursor row: Ask 1 shows Done

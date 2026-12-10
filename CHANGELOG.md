@@ -4,7 +4,46 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The owner's tab bar drops its Quota button (2026-12-09)
+### The asks as one list, not grouped by turn (2026-12-10)
+
+- Shown his panel with open asks from five turns of which only the newest turn's was drawn, the older four each folded
+  to a line, the owner said the asks should not be grouped by turn, "because multiple turns buries the older open
+  asks. If anything you can just tag/pill each ask by their turn". 7d35de1 (`docs/design/Detail.md` 19,
+  `BUILD-NOTES-detail.md` 34, its documents e299732): ASKED OF YOU is one flat list (`listing.js` `askList`), the cards
+  first, then the rest, the newest turn first in each, with no group head and nothing folded by turn. When the listed
+  asks come from more than one turn, each card and line carries a dim tag naming its turn ("turn 17", its tooltip
+  "Asked at turn 17"; `rowModel`'s `tag`, `manyTurns`), cut down to nothing on a narrow row before the request gives up
+  `ROW.tagTextMinW` (120 px). Which asks are counted and shown is unchanged (`placeOf`, `itemVerdict`), so no count,
+  chip or tool result moves.
+- One paste block under the last row pastes every answer waiting, whatever its turn, those typed on asks below the
+  threshold too. Several turns' answers travel as one answer sheet: one marker line, a second line naming the turns
+  ("Answers to your asks from turns 12 and 17:", `confluence.js` `answersSheet`), then the `A<n>:` lines, in the order
+  asked. The landing parser reads only the marker and the `A<n>:` lines, so one `answers_landed` marks each ask once and
+  the hooks, the parser, the store and the writer are unchanged. The dialog's rail lists the same list, and its primary
+  button and cmd-Enter, in the dialog or the list, paste every answer waiting.
+- The asks below the threshold, which each turn's group ended with, are one fold behind the quiet line, second after
+  the candidates' ("below threshold (N)", `quietOf`'s `below`, cursor key `sug`); `ledgr.suggestions` (alias
+  `ledgr.below-threshold`) opens or closes it, and the quiet line with it. Gone: the turn group heads and their fold
+  state, `store.js` `groupOpen`, `cursorTurn`, and the cursor keys `group:<turn>`, `sheet:<turn>` and `sug:<turn>`
+  (now `sheet` and `sug`).
+- The builder's decisions the lead accepted: `Reader.copyAnswers` keeps a `turn` argument that no longer selects
+  anything, because `test_no_keystrokes.py` rule 7 pins `pasteSheet`'s call as text; a suggestion's lane is the fold's,
+  `below`, so five corpus cases (`audit-table-loop`, `below-setting-block-reask`, `below-setting-fold`,
+  `below-setting-revise`, `below-setting-threshold-lag`) find their suggestions in `panel.below`, not `panel.asks`, their
+  counts, chips and `open_asks` unchanged; the tag's 120 px minimum is not scaled with the text, so a hovered card fits
+  at text scale 1.6 in the panel's 280 px.
+- The builder's runs: list 1,019 checks (965), detail 4,234 (4,172), settings 966, links 476, clip 38, body-choice 127,
+  body-checklist 130, seams 240, the corpus 53 of 53 at 15, store 2,417, writer 1,226, nav 364, no keystrokes 1,220
+  with no rule changed, `herdr-app check` of the mod and of a scratch copy with the demo forced on (ten tags, the one
+  block and the quiet line built). `tests/run-all.sh` and `test-hooks.sh` were not run. Not seen drawn: any of it. Not
+  tried live: a sheet of several turns landing through the hook, how an agent reads "from turns 12 and 17", cmd-Enter
+  reaching the panel.
+- The lead's run on the merged tree: hooks 303, store 2,417, writer 1,226, no keystrokes 1,220, nav 364, list 1,019
+  (965), detail 4,234 (4,172), settings 966, seams 240, MCP 363, the corpus 53 of 53 at 15, `herdr-app check` passing.
+  Installed the same day on the owner's report (the installer's suite and the three mod checks passing, the installed
+  mod identical to the repository). Not pushed; nothing of it seen drawn.
+
+### f3ca457: the owner's tab bar drops its Quota button
 
 - The owner's quota mod left the right-hand panel stack for a chip in his status row, so the overlay's `my-tabs`
   no longer draws a Quota panel button, no longer handles `toggle-quota`, and no longer counts `quota` among the
@@ -13,7 +52,7 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
   back from this file, so the change is made here. Installed by copying this one file; `herdr-app check
   mods/my-tabs` passes. ledgr's own code is unchanged.
 
-### An ask opens at its top again; the owner's look at the reworked dialog (2026-12-09)
+### f334a5a: an ask opens at its top again; the owner's look at the reworked dialog
 
 - The owner answered a seven-line checklist in the build of ca42a23, line by line: the field beside its line, "YES!
   It looks great!"; a few sentences in one row with the rail shut and then open, "this is excellent!!"; Tab scrolling
