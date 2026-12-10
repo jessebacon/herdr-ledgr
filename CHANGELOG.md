@@ -4,7 +4,20 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The asks as one list, not grouped by turn (2026-12-10)
+### Seen live and published: the asks as one list; two questions answered (2026-12-10)
+
+- No code changed. The owner, in a five-line checklist ask on the installed build: every open ask showing and none
+  folded by turn, "Yes it looks perfect!"; the turn tag, "looks good!"; the dialog's rail across turns, "yes this is
+  fine for now"; pasting two turns' answers as one sheet, "I will try in the future"; the push, "yes". `main` pushed,
+  four commits (the owner's own tab-bar commit, the flat list, its two document commits).
+- He asked how a superseded ask leaves the list and how much model use the mod makes of its own; the answers are in
+  `CLAUDE.md`'s log (2026-12-10). In short: nothing has the agent review its open asks, so a stale one stays until
+  he closes it; and the mod's only model call is the fallback extractor, whose per-call usage the provider computes
+  and nothing records.
+- Open, his next question: whether the active agent can manage the list itself, in place of the extractor. The
+  lead's answer is in the same log entry; nothing of it is decided or built.
+
+### 069ff85: the asks as one list, not grouped by turn
 
 - Shown his panel with open asks from five turns of which only the newest turn's was drawn, the older four each folded
   to a line, the owner said the asks should not be grouped by turn, "because multiple turns buries the older open
