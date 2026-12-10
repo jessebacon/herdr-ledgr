@@ -3354,3 +3354,155 @@ and 176 ("the turn's answers", "A turn's asks end with a bar", "an ask's turn"),
 stands in"; the design log's `groupOpen`), `CHANGELOG.md`, `docs/preview-recipe.md` 54 and 132 (`ledgr.below-threshold`
 now opens the one fold behind the quiet line), `BUILD-NOTES-mod.md` 534 and `Herdr ledger mod design.md` 1219
 (`groupOpen`).
+
+## 35. The settings rows for a turn's end (2026-12-10; branch `settings-turn-end`)
+
+The settings dialog's part of `docs/design/Asks.md` 19 (the hand-back behind a setting): two rows under "Asks below the
+threshold", the JavaScript reading of `extract.mode` (19.1) and the adapters' tooltip (19.6's last line). The spec as
+built: `Asks.md` 19.6. The Python side (the Stop hook, `ledgr_handback.py`, `ledgr_config.turn_end` and `handback_text`,
+the doctor, the installer) is another piece and is not on this branch. Nothing of it is seen drawn.
+
+### 35.1 Where it lives
+
+- `config.js`: `EXTRACT_MODES` (`block-first`, `agent`, `block-only`: the values the row writes, in its order) and
+  `turnEndOf(cfg)` (`"agent"` for exactly `agent`, `"none"` for exactly `block-only`, `"model"` for anything else,
+  `always-model` included); `LIMITS.handback` (1,200).
+- `words.js`: `TURN_END_WORDS` and `TURN_END_LINES` (19.6's words), `HANDBACK_TEXT` (ledgr's words: the text of
+  `bin/lib/asks-handback.txt` without its last line break), `HANDBACK_LINE`, `HANDBACK_EMPTY` (the field's
+  placeholder), `HANDBACK_RESET` and `HANDBACK_RESET_OFF` (the icon button's word and its tooltip while off),
+  `handbackCutWords`, `handbackSavedWords`; `SETTING_WORDS.turnEnd` and `.handbackText`.
+- `settings.js`: `SETTING_KEYS` and `SETTING_PATHS` gain `turnEnd` (`extract.mode`) and `handbackText`
+  (`extract.handbackText`) after `belowThreshold`; `TURN_END_VALUE` (a reading of `turnEndOf` as the value its chip
+  writes); `HANDBACK_FIELD` (3 to 12 rows), `HANDBACK_PAUSE_MS` (800); `cutAt`, `handbackOwn`, `handbackOwnOf`; a private
+  `withCaret` over `detail.js` `caretAfter`; a private `closingCx`. `settingRows` (the turnEnd line by value; the
+  handbackText row only while turnEnd is `agent`), `editFor`, `savedLine`; on `Settings`: the field made in the
+  constructor (`hbInput`, a `TextareaState`), `showHandback`, `typeHandback`, `flushHandback`, `resetHandback`,
+  `handbackRow`, `control`'s three chips, `set`'s `after`, `onConfig`, `start` and `release`.
+- `adapters.js`: `asksMode` counts the extractor as in use only when `turnEndOf` is `"model"`; with `agent` the
+  "declares asks" tooltip says a reply without a declaration that reads like a request is sent back to the agent once,
+  and the "no asks" one names `agent` beside `block-only`.
+- `icons/reset.svg` (new): a counter-clockwise arrow, 16 × 16, stroked in `currentColor` at 1.5, as the others.
+- Tests: `test_settings.mjs`, `test_detail.mjs` (asksMode). Nothing else changed: no Python, no hook, no
+  `test_no_keystrokes.py` rule.
+
+### 35.2 UI methods
+
+New to `settings.js`, each already used elsewhere in the mod (`views.js` `answerBox` and `iconButton`, `detail.js`
+`makeAnswer`), checked against `~/.config/herdr-app/gpui-kit.d.ts`: `TextareaState.new({placeholder, value, rows})`
+(21566), its `set_auto_grow` (21551), `on("change")` (21547), `value` (21543), `set_value` (21545), `selected_range`
+(21541), `set_selected_range` (21539); `Textarea.new` (21570); on elements `w_full` (20027), `items_start` (5881), `pl`
+(1444), `pr` (1446), with `min_w` (1426), `py` (1452), `rounded` (1456), `border_1` (1518), `border_color` (1374), `bg`
+(1368), `flex_1` (2983), `text_size` (1480), `text_color` (1478); through `iconButton`, `role` (1034),
+`accessibility_label` (1023), `tooltip` (989), `opacity` (1438), `size` (1474). `test_settings.mjs`'s stub checks every
+element method against that file.
+
+`herdr-app check` reached it: a scratch copy of the mod (in the session's scratchpad, outside the repository and Herdr's
+home) whose `main.js` builds the settings dialog, with its props set to the demo and `demoConfig` given
+`extract.mode: "agent"`, passed, and its `--print-spec` holds `st-row-turnEnd`, the three chips `st-turnEnd-*`,
+`st-row-handbackText`, `st-handback-box` with a `Textarea` in it, and `st-handback-reset` (role button, its name "Put
+ledgr's words back", its tooltip "These are ledgr's words", opacity 0.5, `mods/ledgr/icons/reset.svg`), then the line.
+The same copy with `.not_a_method_xyz()` put on the field's chain failed ("unknown element method `not_a_method_xyz`",
+at `handbackRow` from `row` from `render`). So the check builds the field. It builds; it does not lay out or paint.
+
+### 35.3 Decisions (the brief left them open, or the code made them)
+
+- `withCaret` and `caretAfter` live in `detail.js`, not `detailing.js` as the contract and the brief name them, and
+  `withCaret` is not exported. `settings.js` imports `caretAfter` from `detail.js` (exported, pure) and keeps its own
+  eight-line `withCaret` of the same shape. Moving both into `detailing.js` would be the cleaner home, and is outside
+  this piece's files. (`main.js` imports `detail.js` already, so nothing more is loaded.)
+- The write cadence: once typing pauses 800 ms (as an answer's draft, `Reader.typeDraft`; a later change starts the pause
+  again, so one write per pause), at once on the icon button, and at the close. Nothing is written when the words come to
+  what `config.json` holds already (words that trim to the stored ones, ledgr's words with the key out).
+- The close: `release()` has no context (`main.js` `close` hands it none), and `saveConfig` needs one only to start its
+  task and ask for a redraw, so `release` hands it `closingCx` (its `spawn` runs the task at once, its `notify` does
+  nothing) and then awaits `settleConfig` as before; with a write already running, the words join that task's queue.
+  So the close goes through `saveConfig` and `editConfig` like every write, inside Herdr's 250 ms for a close (not
+  measured).
+- A failed write (a stale file, a refused write) keeps the field's words and leaves them waiting, so the next pause or
+  the close writes them again; the other rows show the file's value after a failure, but a text field that threw the
+  person's words away would lose typing. The status line says it was not saved, as for every row.
+- What the field shows: the person's words, trimmed and cut at 1,200 as the hooks take them, else ledgr's. Words stored
+  that equal ledgr's (after trimming) count as none: the field shows ledgr's words, unoutlined, the icon button off, and
+  the key stays in the file until the person types (then it is taken out). Words stored past 1,200 characters (by hand)
+  show cut, and the file keeps them whole until the person types.
+- The stored value is trimmed, but the field keeps what was typed (a trailing space survives the write being read
+  back): the field follows `config.json` only when the stored words differ from those it last showed or wrote
+  (`hbShown`), and never while words wait or are being written. A hand edit, or another copy's write, is followed with
+  the caret kept.
+- The key is taken out, never written, for ledgr's words, an empty field or blanks; an `extract` that is not an object
+  is left as it is then (nothing to take out), and is replaced by an object when words of the person's own are written,
+  as the other `extract` rows do.
+- The cut counts UTF-16 units, never inside a surrogate pair; the hooks count code points, so what this side keeps is
+  never cut there. A cut sets the field through `withCaret` and the status line says so.
+- The row's value is the `extract.mode` its chip writes (`TURN_END_VALUE[turnEndOf(cfg)]`), so a hand-written
+  `always-model` or an unknown word shows as A small model, as the hooks read it, and a click there writes nothing.
+  `editFor("turnEnd")` takes only the three values. Changing the mode keeps the person's words in `config.json`.
+- The field is made in the constructor whatever the mode (a state is never made in render), drawn only while the row
+  shows The agent; a click on The agent shows it at once.
+- The layout: the label on its line; the field the row's width under it, in a frame like the editor field's (outlined
+  in the accent colour while it holds words of the person's own, as the editor field is for a command of your own); the
+  icon button inside the frame at its right, bare, 24 px, as the answer field's icons; the line under the field (19.6:
+  "under it the line"), where the other rows put their line under the label.
+- The icon: no icon of the mod's fitted "put back", so `icons/reset.svg`, a counter-clockwise arrow. The button is off
+  while the field holds ledgr's words, its tooltip then "These are ledgr's words"; its accessible name is always its
+  word, "Put ledgr's words back".
+- Words of mine, not in 19.6: the placeholder "Left empty, ledgr's words are used." (on the surface only when the field
+  is empty; without it an empty field would not say that ledgr's words are sent), the icon's word and its off tooltip,
+  the cut's line, the saved lines ("What the agent is told: your own words (extract.handbackText in
+  ledgr-data/config.json)." and "...: ledgr's words (extract.handbackText taken out of ledgr-data/config.json)."), the
+  adapters' tooltips. 19.6's labels, chips and lines are used as written; each label was checked against CLAUDE.md's
+  Vocabulary.
+- 3 to 12 rows: by an estimate (not measured), ledgr's words take about five lines at the dialog's width in a
+  1,400 px window, and 1,200 characters about twelve.
+- The demo: the field shows when The agent is clicked; typing changes memory only, said on the status line; the close
+  writes nothing.
+- `config.js` cannot import `words.js` (the engine rule: `config.js` is an engine file), so the comparison with ledgr's
+  words is `settings.js` `handbackOwn`, not a `config.js` reader.
+- The test's stub gained a selection (set_value puts it at the start, as Herdr's does) and records a tooltip, a role, an
+  accessible name and an opacity.
+
+### 35.4 Tests
+
+`node tests/test_settings.mjs`: 1186 (was 966). `node tests/test_detail.mjs`: 4242 (was 4234). `node tests/test_list.mjs`:
+1019, unchanged. `python3 -I -B tests/test_no_keystrokes.py`: 1220, unchanged, no rule changed (rule 12 still finds
+`this.saveConfig(edit` in `set`). `herdr-app check "$PWD/mods/ledgr"` passes (the scheduler warning as before), and so
+does the scratch copy of 35.2.
+
+New checks in `test_settings.mjs`: the keys and paths; the two rows' place (directly under Asks below the threshold, the
+field directly under the first, and only for `agent`); 19.6's labels, chips and lines; `turnEndOf` on the three values,
+`always-model` and odd inputs (case, spaces, not a string, `extract` not an object); `EXTRACT_MODES`, `TURN_END_VALUE`;
+`LIMITS.handback`; `HANDBACK_TEXT` equal to `bin/lib/asks-handback.txt` less its last line break (the file read from the
+repository), no space at either end, naming `{sentence}`; `handbackOwn` (trimmed, ledgr's words and blanks none, not a
+string none, the cut, a surrogate pair), `cutAt`; `editFor` for both (inside `extract`, the rest kept, the key taken out
+for ledgr's words, blanks and null, nothing made for none, bad values refused) and `savedLine`. Drawn: the chips, their
+words and tooltips, the line by value, no field for the small model, the field for the agent (its state, rows,
+placeholder, text size, the label above and the line below, the icon button's name, role, icon and no drawn word, off
+with its tooltip for ledgr's words); a click on The agent writing `extract.mode` alone; typing writing nothing at once,
+one write per pause, trimmed, the field keeping its text; words that trim to the stored ones writing nothing; the cut at
+1,200 with the caret kept; the icon button putting ledgr's words back (the caret not at the start) and taking the key out,
+every other key kept; ledgr's words typed back or an empty field; a hand edit followed with the caret kept, the key
+taken out by hand, words waiting not replaced and written after; a stale write keeping the words, which the close then
+writes, the closed record's last words; words typed just before closing written by the close, once; the close with
+another write running (both written, in order); the demo (shown, memory only, nothing written at the close); sizes at
+100 % and 160 % (the chips as Threshold's, the field's text and its line), and the dialog with the agent drawn at both
+scales. In `test_detail.mjs`: `asksMode` with `agent` (no extractor said, the hand-back said), `always-model` (the
+extractor), `prose` with `agent` and `block-only` (no asks, each named), an agent ledgr cannot read.
+
+Changed: three checks that read every row as drawn (`SETTING_KEYS`, the defaults' rows and their values, each row drawn
+with its label and line) now leave What the agent is told out at the default mode and check it is not drawn there; the
+odd config (`cfgX`) carries `mode: "agent"` and words of its own, so both rows' values are read there.
+
+Each part was shown to reach its check on the worktree's `settings.js`, one change at a time and put back: no write at
+the close, the caret not set, ledgr's words written as the person's, the field replaced while words wait, no cut, a
+failed write's words not kept, the field drawn for every mode, a write at once with no pause: each fails the test.
+
+### 35.5 Not verified
+
+Nothing is seen drawn: the field's growth inside the dialog's scrolling body, the icon inside the frame, the accent
+outline, the placeholder. Not tried live: whether Herdr's textarea fires `change` on a `set_value` of ours (both are
+handled: the field's text is noted before the set), whether Esc inside the field closes the dialog (the editor field
+has the same question), the close's write inside Herdr's 250 ms, and the hooks reading `extract.handbackText` (the
+Python side is not on this branch; the reading here follows 19.4's words: trimmed, empty, missing or not a string is
+ledgr's, cut at 1,200). A check holding `handbackOwn` equal to `ledgr_config.handback_text` on the same inputs belongs
+with the Python piece. Stale words outside this piece's files, left for the lead: `main.js` 14 to 16 (the settings
+dialog's rows).

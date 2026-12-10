@@ -48,7 +48,8 @@
 //     tool's paste, a drop on the text): taken in when it arrived whole in one change (spaces, file://, two in one
 //     paste, among other lines, after words on a line), never when typed, one attachment for a drop and its text,
 //     every refusal leaving the path and saying so;
-//   candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): the words, asksMode's two sentences, the demo's A13
+//   candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): the words, asksMode's two sentences (and, 2026-12-10, its
+//     tips with extract.mode agent, Asks.md 19.6: no extractor, the hand-back said), the demo's A13
 //     (a candidate), A14 (lapsed), A8 (promoted); the dialog on a candidate (UNCONFIRMED first, no answer box, no
 //     level, Promote and Done, ⋯ Not needed and Ask about this, no Defer, every way to answer refused, its lane)
 //     and on a lapsed one (RESULT, Reopen); the act each button posts; the panel's fold (closed by default, its
@@ -1017,7 +1018,19 @@ try {
     A.equal(declares.word, "declares asks"); A.ok(declares.tip.includes(`the extractor is the fallback for a reply without one${END}. extract.threshold applies to both.`), "declares asks: the fallback sentence ends so");
     const only = AD.asksMode({ turn_text: true, instruction: false }, {});
     A.equal(only.word, "extractor only"); A.ok(only.tip.startsWith(`The extractor finds the asks in each reply${END}.`), "extractor only: so does its first sentence");
-    A.ok(!AD.asksMode({ turn_text: true, instruction: "SessionStart" }, { instruct_block: true, extract: { mode: "block-only" } }).tip.includes("unconfirmed"), "no extractor (block-only): not said"); }
+    A.ok(!AD.asksMode({ turn_text: true, instruction: "SessionStart" }, { instruct_block: true, extract: { mode: "block-only" } }).tip.includes("unconfirmed"), "no extractor (block-only): not said");
+    // extract.mode agent (Asks.md 19.6, 2026-12-10): the extractor counts as in use only when config.js turnEndOf is
+    // "model"; with the agent no model reads a reply, and the tips say what does.
+    const M = { turn_text: true, instruction: "SessionStart" }, ON = { instruct_block: true, asks: { handoff: "ledgr" } };
+    const agent = AD.asksMode(M, { ...ON, extract: { mode: "agent" } });
+    A.equal(agent.word, "declares asks"); A.ok(!agent.tip.includes("extractor") && !agent.tip.includes("unconfirmed"), "the agent checks a reply: no extractor said");
+    A.ok(agent.tip.includes("; a reply without one that reads like a request to you is sent back to the agent once, to declare it or say it is none (extract.mode agent; no model reads it). extract.threshold applies to both."), "...the hand-back said instead");
+    A.ok(AD.asksMode(M, { ...ON, extract: { mode: "always-model" } }).tip.includes(`the extractor is the fallback for a reply without one${END}`), "always-model: the extractor, as turnEndOf reads it");
+    const prose = AD.asksMode(M, { instruct_block: false, extract: { mode: "agent" } });
+    A.equal(prose.word, "no asks", "the agent checks a reply, but the agent is not told to declare: no asks");
+    A.equal(prose.tip, "Neither declared nor extracted: asks.handoff is prose (or instruct_block off) and extract.mode is agent, which sends a reply back only to an agent told to declare its asks.");
+    A.equal(AD.asksMode(M, { instruct_block: false, extract: { mode: "block-only" } }).tip, "Neither declared nor extracted: asks.handoff is prose (or instruct_block off) and extract.mode is block-only.", "block-only: as before");
+    A.equal(AD.asksMode({ turn_text: false }, { extract: { mode: "agent" } }).word, "no asks", "an agent ledgr cannot read: no asks, whatever the mode"); }
 
   // ── fixtures (2.10) ────────────────────────────────────────────────────
   const demo = new Store(FX.demoData()), SID = FX.DEMO_SESSION;

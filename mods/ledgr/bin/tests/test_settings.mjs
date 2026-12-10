@@ -6,7 +6,12 @@
 //   the rows: settings.js settingRows (order, labels, values), spaceRows (Herdr's spaces by name, then an
 //     off id Herdr no longer has), editFor (each row's change to config.json, bad values refused; Asks below the
 //     threshold, extract.belowThreshold, 2026-12-07: config.js belowThresholdOf, its place under Threshold, its two
-//     values and their lines, the click that writes it and nothing else, a stale file refused; Open files
+//     values and their lines, the click that writes it and nothing else, a stale file refused; Who checks a reply
+//     for undeclared asks, extract.mode, and What the agent is told, extract.handbackText, 2026-12-10 (Asks.md 19.6):
+//     config.js turnEndOf, the three values and their lines, the field shown only for the agent, its words written
+//     once typing pauses and at the close, the key taken out for ledgr's words or none, the cut at 1,200, the icon
+//     button, the caret kept, a hand edit followed, a stale write kept and written again, the demo, the two copies
+//     of ledgr's words (words.js and bin/lib/asks-handback.txt) equal; Open files
 //     with, links.editor, 2026-11-10: the presets, a command of your own, a shell or a terminal refused; Idle
 //     sessions move out of store.json, retention.coldDays, retention Phase 2: 0 "never" to 60, retention.turns
 //     kept, its words, its − and +);
@@ -127,6 +132,8 @@ export function el(kind, extra = {}) {
     if (k === "children") return (xs) => { for (const x of xs ?? []) t._kids.push(x); return p; };
     if (k === "id") return (v) => { t._id = v; R().ids.set(v, t); return p; };
     if (k === "text_size") return (v) => { R().sizes.push(v); t._size = v; return p; };
+    if (k === "tooltip" || k === "role" || k === "opacity") return (v) => { t["_" + k] = v; return p; };
+    if (k === "accessibility_label") return (v) => { t._label = v; return p; };
     if (k === "hover") return (f) => { f(el("style")); return p; };
     if (k.startsWith("on_")) return (f) => { t._h[k] = f; return p; };
     return () => p;
@@ -144,9 +151,11 @@ export const image = (src) => el("image", { _src: src });
 nm("gpui-base", `${UI_SRC}
 export const v_flex = () => el("v_flex");
 export const h_flex = () => el("h_flex");
-const state = (o = {}) => { const s = { _value: String(o.value ?? ""), _on: {}, _focused: 0 };
-  return Object.assign(s, { value: () => s._value, set_value: (v) => { s._value = String(v); }, on: (e, f) => { s._on[e] = f; return true; },
-    focus: () => { s._focused++; }, release: () => true, set_auto_grow() {}, set_rows() {}, set_soft_wrap() {}, set_selected_range() {}, replace(v) { s._value = String(v); } }); };
+const state = (o = {}) => { const s = { _value: String(o.value ?? ""), _on: {}, _focused: 0, _o: o, _grow: null };
+  s._sel = { start: s._value.length, end: s._value.length };
+  return Object.assign(s, { value: () => s._value, set_value: (v) => { s._value = String(v); s._sel = { start: 0, end: 0 }; }, on: (e, f) => { s._on[e] = f; return true; },
+    focus: () => { s._focused++; }, release: () => true, set_auto_grow(a, b) { s._grow = [a, b]; }, set_rows() {}, set_soft_wrap() {},
+    selected_range: () => ({ ...s._sel }), set_selected_range(r) { s._sel = { start: r.start, end: r.end }; }, replace(v) { s._value = String(v); } }); };
 export const InputState = { new: (o) => state(o) };
 export const TextareaState = { new: (o) => state(o) };
 export const EditorState = { new: (o) => state(o) };
@@ -240,12 +249,12 @@ try {
   A.match(fs.readFileSync(path.join(MOD, "bin/lib/ledgr_config.py"), "utf8"), /"links": \{"editor": "open"\}/, "ledgr_config.py mirrors links.editor: open");
 
   // ── the rows ───────────────────────────────────────────────────────────
-  A.deepEqual(S.SETTING_KEYS, ["textScale", "threshold", "belowThreshold", "handoff", "pasteIntoPrompt", "animations", "foldAsksWhileWorking", "openPanelOnAsks", "retentionDays", "coldDays", "maxDepth", "editor", "spaces"], "the rows in the dialog's order (Closed items stay in the list with the list's rows, 2026-11-19; Idle sessions move out of store.json after it, Phase 2; Asks below the threshold directly under Threshold, 2026-12-07)");
+  A.deepEqual(S.SETTING_KEYS, ["textScale", "threshold", "belowThreshold", "turnEnd", "handbackText", "handoff", "pasteIntoPrompt", "animations", "foldAsksWhileWorking", "openPanelOnAsks", "retentionDays", "coldDays", "maxDepth", "editor", "spaces"], "the rows in the dialog's order (Closed items stay in the list with the list's rows, 2026-11-19; Idle sessions move out of store.json after it, Phase 2; Asks below the threshold directly under Threshold, 2026-12-07; Who checks a reply and What the agent is told under it, 2026-12-10)");
   for (const k of S.SETTING_KEYS) { A.ok(Array.isArray(W.SETTING_WORDS[k]) && W.SETTING_WORDS[k][0] && W.SETTING_WORDS[k][1].length > 20, `${k}: a label and a line in words.js`); A.ok(S.SETTING_PATHS[k], `${k}: its config.json path`); }
   const rows0 = S.settingRows(C.DEFAULTS, []);
   const row0 = (k) => rows0.find((r) => r.key === k);
-  A.deepEqual(rows0.map((r) => r.key), S.SETTING_KEYS);
-  A.deepEqual(Object.fromEntries(rows0.map((r) => [r.key, r.value])), { textScale: 1, threshold: "needed", belowThreshold: "fold", handoff: "ledgr", pasteIntoPrompt: true, animations: true,
+  A.deepEqual(rows0.map((r) => r.key), S.SETTING_KEYS.filter((k) => k !== "handbackText"), "every row but What the agent is told (a small model checks a reply by default)");
+  A.deepEqual(Object.fromEntries(rows0.map((r) => [r.key, r.value])), { textScale: 1, threshold: "needed", belowThreshold: "fold", turnEnd: "block-first", handoff: "ledgr", pasteIntoPrompt: true, animations: true,
     foldAsksWhileWorking: false, openPanelOnAsks: false, retentionDays: S.clampDays(C.DEFAULTS.retention_days), coldDays: 7, maxDepth: 2, editor: "open", spaces: [] }, "the defaults' values");
   A.equal(rows0[0].label, "Text scale"); A.equal(row0("handoff").label, "Who owns the closing list"); A.equal(row0("editor").label, "Open files with"); A.equal(row0("editor").path, "links.editor");
   A.equal(row0("spaces").path, "spaces.disabled");
@@ -263,6 +272,53 @@ try {
   A.equal(C.belowThresholdOf({ extract: null }), "fold"); A.equal(C.belowThresholdOf({ extract: "drop" }), "fold", "extract that is not an object");
   for (const bad of ["DROP", " drop", "drop ", "Drop", "dropped", "keep", "", "none", true, 1, null, {}, ["drop"]]) A.equal(C.belowThresholdOf({ extract: { belowThreshold: bad } }), "fold", `${JSON.stringify(bad)}: fold`);
   A.equal(C.belowThresholdOf(C.DEFAULTS), "fold", "the defaults: fold");
+  // Who checks a reply for undeclared asks (extract.mode, 2026-12-10, Asks.md 19.6): directly under Asks below the
+  // threshold, three values (the extract.mode each chip writes), a line for each; config.js turnEndOf is the one
+  // reading (exactly "agent" is the agent, exactly "block-only" nobody, anything else the small model).
+  A.equal(rows0.findIndex((r) => r.key === "turnEnd"), rows0.findIndex((r) => r.key === "belowThreshold") + 1, "directly under Asks below the threshold");
+  A.equal(row0("turnEnd").label, "Who checks a reply for undeclared asks"); A.equal(row0("turnEnd").path, "extract.mode");
+  A.deepEqual(C.EXTRACT_MODES, ["block-first", "agent", "block-only"], "the three values, in the row's order");
+  A.deepEqual(W.TURN_END_WORDS, { "block-first": "A small model", agent: "The agent", "block-only": "Nobody" }, "the three values as the row names them");
+  A.deepEqual(W.TURN_END_LINES, {
+    "block-first": "When a reply declares nothing, a small model reads it with your API key and keeps what it finds as unconfirmed.",
+    agent: "When a reply declares nothing but reads like a request to you, the agent is sent back once to declare it or say it is none. No other model is called.",
+    "block-only": "Only what the agent declares is recorded." }, "each value's line, as Asks.md 19.6 words it");
+  A.equal(W.SETTING_WORDS.turnEnd[1], W.TURN_END_LINES["block-first"], "words.js SETTING_WORDS carries the small model's line (the default)");
+  for (const m of C.EXTRACT_MODES) {
+    const rw = S.settingRows({ extract: { mode: m } }, []), r = rw.find((x) => x.key === "turnEnd");
+    A.equal(r.value, m, `${m}: the row shows it`); A.equal(r.words, W.TURN_END_LINES[m], `${m}: its line`);
+    A.equal(rw.some((x) => x.key === "handbackText"), m === "agent", `${m}: What the agent is told ${m === "agent" ? "is" : "is not"} a row`);
+  }
+  A.equal(S.settingRows({ extract: { mode: "always-model" } }, []).find((r) => r.key === "turnEnd").value, "block-first", "always-model shows as the small model, as the hooks read it");
+  A.deepEqual([C.turnEndOf({ extract: { mode: "agent" } }), C.turnEndOf({ extract: { mode: "block-only" } }), C.turnEndOf({ extract: { mode: "block-first" } }), C.turnEndOf({ extract: { mode: "always-model" } })],
+    ["agent", "none", "model", "model"], "turnEndOf: agent, none, model, and always-model is the model");
+  for (const odd of [undefined, null, {}, { extract: null }, { extract: "agent" }, { extract: {} }, { extract: { mode: null } }, C.DEFAULTS])
+    A.equal(C.turnEndOf(odd), "model", `turnEndOf(${JSON.stringify(odd)?.slice(0, 40)}): the model`);
+  for (const bad of ["AGENT", " agent", "agent ", "Agent", "agents", "Block-Only", "block-only ", "none", "", true, 1, ["agent"], { mode: "agent" }])
+    A.equal(C.turnEndOf({ extract: { mode: bad } }), "model", `${JSON.stringify(bad)}: the model`);
+  A.deepEqual(Object.values(S.TURN_END_VALUE).sort(), [...C.EXTRACT_MODES].sort(), "each reading shows as one of the row's values");
+  // What the agent is told (extract.handbackText): directly under Who checks a reply, only while it shows the agent;
+  // its value the person's own words (trimmed, cut at 1,200), "" for none or for ledgr's own.
+  { const ra = S.settingRows({ extract: { mode: "agent" } }, []), hb = ra.find((r) => r.key === "handbackText");
+    A.equal(ra.findIndex((r) => r.key === "handbackText"), ra.findIndex((r) => r.key === "turnEnd") + 1, "directly under Who checks a reply");
+    A.equal(hb.label, "What the agent is told"); A.equal(hb.path, "extract.handbackText"); A.equal(hb.value, "", "no words of the person's own");
+    A.equal(hb.words, "{sentence} stands for the sentence that read like a request.", "its line, as Asks.md 19.6 words it");
+    A.equal(W.SETTING_WORDS.handbackText[1], W.HANDBACK_LINE); }
+  A.equal(C.LIMITS.handback, 1200, "at most 1,200 characters (ledgr_config.py HANDBACK_MAX)");
+  // ledgr's words: words.js HANDBACK_TEXT is bin/lib/asks-handback.txt without its last line break.
+  { const file = fs.readFileSync(path.join(MOD, "bin/lib/asks-handback.txt"), "utf8");
+    A.equal(W.HANDBACK_TEXT, file.replace(/\r?\n$/, ""), "words.js HANDBACK_TEXT is bin/lib/asks-handback.txt");
+    A.ok(file.endsWith("\n") && !file.endsWith("\n\n"), "the file ends with one line break");
+    A.equal(W.HANDBACK_TEXT, W.HANDBACK_TEXT.trim(), "ledgr's words have no space at either end (the field compares them trimmed)");
+    A.ok(W.HANDBACK_TEXT.includes("{sentence}") && W.HANDBACK_TEXT.length < C.LIMITS.handback, "they name {sentence} and fit the limit"); }
+  { const own = (v) => S.handbackOwnOf({ extract: { handbackText: v } });
+    A.equal(own("  Tell me what you need: {sentence}  \n"), "Tell me what you need: {sentence}", "trimmed");
+    A.equal(own(W.HANDBACK_TEXT), "", "ledgr's own words: none of the person's"); A.equal(own(`  ${W.HANDBACK_TEXT}\n`), "", "...trimmed too");
+    for (const none of ["", "   \n ", null, 7, true, [], {}, undefined]) A.equal(own(none), "", `${JSON.stringify(none)}: none`);
+    A.equal(S.handbackOwnOf({}), ""); A.equal(S.handbackOwnOf(null), ""); A.equal(S.handbackOwnOf({ extract: "x" }), "");
+    A.equal(own("f".repeat(1500)).length, 1200, "cut at 1,200");
+    A.equal(own(`${"f".repeat(1199)}\u{1F35E}`), "f".repeat(1199), "never inside a surrogate pair");
+    A.equal(S.cutAt("starter", 3), "sta"); A.equal(S.cutAt("ab", 5), "ab"); A.equal(S.cutAt(null, 3), ""); }
   // Idle sessions move out of store.json (retention.coldDays, retention Phase 2): 0 "never" to 60 here, the
   // reading the writer uses (config.js coldDaysOf), its line in words.
   A.equal(row0("coldDays").label, "Idle sessions move out of store.json"); A.equal(row0("coldDays").path, "retention.coldDays");
@@ -287,9 +343,10 @@ try {
   for (const low of [0, -3, 0.4, 0.5]) A.equal(S.retentionDaysOf({ retention_days: low }), 1, `${low}: one day, never "archive at once"`);
   for (const bad of ["x", null, undefined, {}, true, false, ""]) A.equal(S.retentionDaysOf({ retention_days: bad }), S.clampDays(C.DEFAULTS.retention_days), `${JSON.stringify(bad)}: the default`);
   A.equal(S.clampDays(0), 1); A.equal(S.clampDays(31), 30); A.equal(S.clampDays(12.4), 12); A.equal(S.clampDays("x"), 1);
-  const cfgX = { ...C.DEFAULTS, instruct_block: false, extract: { threshold: "BLOCKING", belowThreshold: "drop" }, ui: { textScale: 7, pasteIntoPrompt: false, animations: false, foldAsksWhileWorking: true },
+  const cfgX = { ...C.DEFAULTS, instruct_block: false, extract: { threshold: "BLOCKING", belowThreshold: "drop", mode: "agent", handbackText: "  Did you mean to ask: {sentence}?\n" }, ui: { textScale: 7, pasteIntoPrompt: false, animations: false, foldAsksWhileWorking: true },
     surface: { openPanelOnAsks: true }, branch: { maxDepth: 6 }, links: { editor: "  ZED " }, retention_days: 9, retention: { turns: 12, coldDays: "0" } };
-  A.deepEqual(Object.fromEntries(S.settingRows(cfgX, []).filter((r) => r.key !== "spaces").map((r) => [r.key, r.value])), { textScale: 1.6, threshold: "blocking", belowThreshold: "drop", handoff: "prose",
+  A.deepEqual(Object.fromEntries(S.settingRows(cfgX, []).filter((r) => r.key !== "spaces").map((r) => [r.key, r.value])), { textScale: 1.6, threshold: "blocking", belowThreshold: "drop",
+    turnEnd: "agent", handbackText: "Did you mean to ask: {sentence}?", handoff: "prose",
     pasteIntoPrompt: false, animations: false, foldAsksWhileWorking: true, openPanelOnAsks: true, retentionDays: 9, coldDays: 0, maxDepth: 6, editor: "zed" }, "values read as the mod and the hooks read them (instruct_block false is prose)");
   A.equal(S.settingRows({ links: { editor: "subl {path}:{line}" } }, []).find((r) => r.key === "editor").value, "subl {path}:{line}", "a command of your own, as written");
   A.equal(S.settingRows({ links: { editor: 7 } }, []).find((r) => r.key === "editor").value, "open", "anything else is the default");
@@ -317,6 +374,26 @@ try {
   for (const bad of ["DROP", "Fold", "off", "", null, true, 0, {}, ["drop"], undefined]) A.equal(S.editFor("belowThreshold", bad), null, `refused: ${JSON.stringify(bad)}`);
   A.match(S.savedLine("belowThreshold", "drop"), /^Asks below the threshold: Not recorded \(extract\.belowThreshold in ledgr-data\/config\.json\)\.$/);
   A.match(S.savedLine("belowThreshold", "fold"), /^Asks below the threshold: Kept, folded \(extract\.belowThreshold in ledgr-data\/config\.json\)\.$/);
+  // Who checks a reply: extract.mode inside `extract`, every other key of `extract` kept, nothing outside it touched.
+  A.deepEqual(ed("turnEnd", "agent", { extract: { model: "m", threshold: "blocking", belowThreshold: "drop" }, ui: { textScale: 1.1 } }),
+    { extract: { model: "m", threshold: "blocking", belowThreshold: "drop", mode: "agent" }, ui: { textScale: 1.1 } }, "extract.mode written inside extract, the rest kept");
+  A.deepEqual(ed("turnEnd", "block-only", { extract: { mode: "agent", handbackText: "x" } }), { extract: { mode: "block-only", handbackText: "x" } }, "the person's words kept when the mode changes");
+  A.deepEqual(ed("turnEnd", "block-first"), { extract: { mode: "block-first" } }, "no extract yet: made");
+  A.deepEqual(ed("turnEnd", "agent", { extract: 7 }), { extract: { mode: "agent" } }, "an extract that is not an object is replaced by one");
+  for (const bad of ["always-model", "AGENT", "model", "none", "", null, true, 0, {}, ["agent"], undefined]) A.equal(S.editFor("turnEnd", bad), null, `refused: ${JSON.stringify(bad)}`);
+  A.match(S.savedLine("turnEnd", "agent"), /^Who checks a reply for undeclared asks: The agent \(extract\.mode in ledgr-data\/config\.json\)\.$/);
+  A.match(S.savedLine("turnEnd", "block-first"), /: A small model \(extract\.mode /); A.match(S.savedLine("turnEnd", "block-only"), /: Nobody \(extract\.mode /);
+  // What the agent is told: the person's own words written inside `extract` (trimmed, cut at 1,200); ledgr's words,
+  // nothing or null take the key out and touch nothing else (an extract that is not an object stays as it is).
+  A.deepEqual(ed("handbackText", " Tell me plainly: {sentence}\n", { extract: { mode: "agent", model: "m" }, ui: { textScale: 1 } }),
+    { extract: { mode: "agent", model: "m", handbackText: "Tell me plainly: {sentence}" }, ui: { textScale: 1 } }, "the person's words, trimmed, inside extract");
+  A.deepEqual(ed("handbackText", "f".repeat(1300)), { extract: { handbackText: "f".repeat(1200) } }, "cut at 1,200");
+  for (const none of [W.HANDBACK_TEXT, `${W.HANDBACK_TEXT}\n`, "", "  \n", null])
+    A.deepEqual(ed("handbackText", none, { extract: { mode: "agent", handbackText: "old words" }, v: 1 }), { extract: { mode: "agent" }, v: 1 }, `${JSON.stringify(none)?.slice(0, 20)}: the key taken out, the rest kept`);
+  A.deepEqual(ed("handbackText", "", {}), {}, "no extract: nothing made"); A.deepEqual(ed("handbackText", "", { extract: "x" }), { extract: "x" }, "an extract that is not an object: left as it is");
+  for (const bad of [7, true, {}, ["x"], undefined]) A.equal(S.editFor("handbackText", bad), null, `refused: ${JSON.stringify(bad)}`);
+  A.equal(S.savedLine("handbackText", "Tell me plainly: {sentence}"), "What the agent is told: your own words (extract.handbackText in ledgr-data/config.json).");
+  for (const none of [W.HANDBACK_TEXT, "", null]) A.equal(S.savedLine("handbackText", none), "What the agent is told: ledgr's words (extract.handbackText taken out of ledgr-data/config.json).");
   A.deepEqual(ed("handoff", "prose"), { asks: { handoff: "prose" }, instruct_block: false }, "prose turns the instruction off, as the installer writes it");
   A.deepEqual(ed("handoff", "both", { instruct_block: false }), { asks: { handoff: "both" }, instruct_block: true }, "ledgr and both turn it on");
   A.equal(S.editFor("handoff", "loud"), null);
@@ -407,8 +484,10 @@ try {
     A.equal(v.inApp, true); A.equal(v.cfg.ui.textScale, 1.1, "config.json read");
     A.deepEqual(H().shared["ledgr.detail"]?.open, { overlay: "ov-1", opener: "panel-1", session: null, kind: "settings", id: null, at: H().shared["ledgr.detail"].open.at }, "its open record (one dialog at a time)");
     let r = draw(v, cx);
-    for (const k of S.SETTING_KEYS) A.ok(UI().ids.has(`st-row-${k}`), `row ${k} drawn`);
-    for (const [, [label, words]] of Object.entries(W.SETTING_WORDS)) { A.ok(r.all.includes(label), `“${label}” shown`); A.ok(r.all.includes(words), `${label}: its line shown`); }
+    for (const k of S.SETTING_KEYS.filter((x) => x !== "handbackText")) A.ok(UI().ids.has(`st-row-${k}`), `row ${k} drawn`);
+    for (const [k, [label, words]] of Object.entries(W.SETTING_WORDS)) {
+      if (k === "handbackText") { A.ok(!r.all.includes(label) && !UI().ids.has("st-row-handbackText") && !UI().ids.has("st-handback-box"), "What the agent is told: not drawn while a small model checks a reply"); continue; }
+      A.ok(r.all.includes(label), `“${label}” shown`); A.ok(r.all.includes(words), `${label}: its line shown`); }
     A.ok(r.all.includes("110 %"), "the scale's value"); A.ok(r.all.includes("shop-api") && r.all.includes("billing"), "spaces by name");
     A.ok(r.all.includes(W.staleSpaceWords(SZ)), "the stale id, by id"); A.ok(UI().ids.has(`st-drop-${SZ}`), "with Drop"); A.ok(!UI().ids.has(`st-drop-${SA}`), "a live space has no Drop");
     A.ok(r.all.includes("this space"), "the focused pane's space named");
@@ -552,6 +631,128 @@ try {
     await drain(cx); A.equal(cfgFile().ui.textScale, 1.2);
     H().files[CFG_PATH] = JSON.stringify({ v: 1, ui: { textScale: 0.9 } });
     A.equal(await v.configChanged(cx), true, "nothing queued: a hand edit is read"); A.equal(v.cfg.ui.textScale, 0.9); }
+  // ── Who checks a reply for undeclared asks, What the agent is told (2026-12-10, Asks.md 19.6) ─────────
+  // The three chips write extract.mode and nothing else; the field shows only for the agent, holds ledgr's words or
+  // the person's, and is written once typing pauses and when the dialog closes; the key is taken out for ledgr's words
+  // or none; at most 1,200 characters; the icon button puts ledgr's words back; every set keeps the caret.
+  const kidsOf = (n, kind, out = []) => { if (n && typeof n === "object") { if (n._kind === kind) out.push(n); for (const k of n._kids ?? []) kidsOf(k, kind, out); } return out; };
+  const typeIn = (v, cx, text, caret = text.length) => { v.hbInput._value = text; v.hbInput._sel = { start: caret, end: caret }; v.hbInput._on.change({}, cx); };
+  const MINE = "Tell me plainly what you need from the cook: {sentence}";
+  reset({ files: { ...AGENTS, [CFG_PATH]: JSON.stringify({ v: 1, extract: { threshold: "needed", model: "m" }, ui: { textScale: 1 } }) } });
+  { const { v, cx } = await open();
+    let r = draw(v, cx);
+    A.ok(UI().ids.has("st-ctl-turnEnd") && C.EXTRACT_MODES.every((m) => UI().ids.has(`st-turnEnd-${m}`)), "Who checks a reply: one chip per value");
+    A.deepEqual(C.EXTRACT_MODES.map((m) => texts(UI().ids.get(`st-turnEnd-${m}`)).join("")), ["A small model", "The agent", "Nobody"], "the chips' words");
+    A.deepEqual(C.EXTRACT_MODES.map((m) => UI().ids.get(`st-turnEnd-${m}`)._tooltip), ['extract.mode "block-first"', 'extract.mode "agent"', 'extract.mode "block-only"'], "each chip's tooltip: what it writes");
+    A.ok(r.all.includes(W.TURN_END_LINES["block-first"]) && !r.all.includes(W.TURN_END_LINES.agent) && !r.all.includes(W.TURN_END_LINES["block-only"]), "a small model: its line alone");
+    A.ok(!UI().ids.has("st-row-handbackText") && !r.all.includes(W.HANDBACK_LINE), "no field while a small model checks a reply");
+    A.equal(v.hbInput.value(), W.HANDBACK_TEXT, "the field is made at once, holding ledgr's words (drawn only for the agent)");
+    A.deepEqual(v.hbInput._grow, [S.HANDBACK_FIELD.minRows, S.HANDBACK_FIELD.maxRows], "it grows with its text (set_auto_grow)"); A.deepEqual(S.HANDBACK_FIELD, { minRows: 3, maxRows: 12 });
+    A.equal(v.hbInput._o.placeholder, W.HANDBACK_EMPTY, "its placeholder says what an empty field means"); A.equal(v.hbInput._o.rows, 3);
+    const n0 = H().writes.length;
+    click("st-turnEnd-block-first", cx); await drain(cx); A.equal(H().writes.length, n0, "the value shown: nothing written");
+    // The agent: shown at once with its field, written inside extract, nothing else touched.
+    const before = cfgFile();
+    draw(v, cx); click("st-turnEnd-agent", cx);
+    A.equal(S.settingRows(v.cfg, []).find((x) => x.key === "turnEnd").value, "agent", "shown at once");
+    r = draw(v, cx); A.ok(UI().ids.has("st-row-handbackText") && UI().ids.has("st-handback-box"), "What the agent is told drawn at once");
+    await drain(cx);
+    A.deepEqual(cfgFile(), { ...before, extract: { ...before.extract, mode: "agent" } }, "only extract.mode added; every other key as it was");
+    A.equal(H().writes.length, n0 + 1, "one write"); A.equal(v.flash, S.savedLine("turnEnd", "agent"));
+    r = draw(v, cx);
+    A.ok(r.all.includes(W.TURN_END_LINES.agent) && !r.all.includes(W.TURN_END_LINES["block-first"]), "the agent: its line instead");
+    A.ok(r.all.includes("What the agent is told") && r.all.includes(W.HANDBACK_LINE), "the field's label and its line");
+    { const kids = (UI().ids.get("st-row-handbackText")._kids ?? []).filter((k) => k && typeof k === "object");
+      A.equal(kids[1]?._id, "st-handback-box", "the field under the label"); A.ok(texts(kids[2]).includes(W.HANDBACK_LINE), "...and the line under the field"); }
+    const box = () => UI().ids.get("st-handback-box"), area = () => kidsOf(box(), "textarea")[0], rb = () => UI().ids.get("st-handback-reset");
+    A.equal(area()?._state, v.hbInput, "the field is the dialog's own state"); A.equal(area()._size, C.scaleText(11.5, 1), "its text at the scale");
+    A.deepEqual([rb()._label, rb()._role, kidsOf(rb(), "svg").map((x) => x._src)], [W.HANDBACK_RESET, "button", ["mods/ledgr/icons/reset.svg"]], "the icon button: its word its name, an icon, no word drawn");
+    A.ok(!texts(box()).includes(W.HANDBACK_RESET), "...the word only in its tooltip and name");
+    A.equal(rb()._h.on_click, undefined, "off while the field holds ledgr's words"); A.equal(rb()._tooltip, W.HANDBACK_RESET_OFF, "...its tooltip says so");
+    // Typing: nothing written until it pauses; one write for the last change; the person's words, trimmed.
+    const n1 = H().writes.length;
+    typeIn(v, cx, "Tell me plainly what");
+    A.equal(H().writes.length, n1, "a change writes nothing at once"); A.ok(cx.timers.some(([ms]) => ms === S.HANDBACK_PAUSE_MS), `a pause of ${S.HANDBACK_PAUSE_MS} ms`);
+    typeIn(v, cx, `${MINE}  `);
+    r = draw(v, cx); A.equal(typeof rb()._h.on_click, "function", "the icon button on once the field holds other words"); A.equal(rb()._tooltip, W.HANDBACK_RESET);
+    await drain(cx);
+    A.equal(H().writes.length, n1 + 1, "one write once typing paused (the first pause dropped)");
+    A.equal(cfgFile().extract.handbackText, MINE, "the person's words written, trimmed"); A.equal(cfgFile().extract.mode, "agent", "extract.mode kept");
+    A.equal(v.flash, "What the agent is told: your own words (extract.handbackText in ledgr-data/config.json).");
+    A.equal(v.hbInput.value(), `${MINE}  `, "the field keeps its text as typed (config.json read back does not trim it)");
+    typeIn(v, cx, `${MINE} `); await drain(cx);
+    A.equal(H().writes.length, n1 + 1, "words that trim to what config.json holds: nothing written");
+    // The cut at 1,200, the caret where it was (Herdr's set_value puts it at the start).
+    { const long = `Menu ${"f".repeat(1295)}`;
+      typeIn(v, cx, long, 3);
+      A.equal(v.hbInput.value(), long.slice(0, 1200), "cut at 1,200"); A.deepEqual(v.hbInput._sel, { start: 3, end: 3 }, "the caret kept where it was");
+      A.equal(v.flash, W.handbackCutWords(1200)); A.match(v.flash, /at most 1,200 characters/);
+      await drain(cx); A.equal(cfgFile().extract.handbackText, long.slice(0, 1200), "the cut written"); }
+    // The icon button: ledgr's words back, the key taken out, nothing else touched.
+    { const was = cfgFile(); draw(v, cx); click("st-handback-reset", cx);
+      A.equal(v.hbInput.value(), W.HANDBACK_TEXT, "ledgr's words back in the field");
+      A.notDeepEqual(v.hbInput._sel, { start: 0, end: 0 }, "the caret not thrown to the start");
+      await drain(cx);
+      const ex = { ...was.extract }; delete ex.handbackText;
+      A.deepEqual(cfgFile(), { ...was, extract: ex }, "the key taken out, every other key as it was"); A.equal("handbackText" in cfgFile().extract, false);
+      A.equal(v.flash, "What the agent is told: ledgr's words (extract.handbackText taken out of ledgr-data/config.json).");
+      draw(v, cx); A.equal(rb()._h.on_click, undefined, "the icon button off again"); }
+    // ledgr's words typed back, or nothing: the key stays out (nothing written when it is out already).
+    typeIn(v, cx, "Ask me only what you cannot settle: {sentence}"); await drain(cx); A.equal(cfgFile().extract.handbackText, "Ask me only what you cannot settle: {sentence}");
+    typeIn(v, cx, ""); await drain(cx); A.equal("handbackText" in cfgFile().extract, false, "an empty field: the key taken out");
+    A.equal(v.hbInput.value(), "", "the field stays empty (its placeholder says ledgr's words are used)");
+    { const n2 = H().writes.length; typeIn(v, cx, ` ${W.HANDBACK_TEXT}\n`); await drain(cx); A.equal(H().writes.length, n2, "ledgr's words with the key out already: nothing written"); }
+    // config.json edited by hand: the field follows it, the caret kept; words typed and not yet written win.
+    { typeIn(v, cx, "Say it plainly: {sentence}"); await drain(cx);
+      v.hbInput._sel = { start: 4, end: 4 };
+      H().files[CFG_PATH] = JSON.stringify({ ...cfgFile(), extract: { ...cfgFile().extract, handbackText: "Say it simply: {sentence}" } });
+      A.equal(await v.configChanged(cx), true, "a hand edit read");
+      A.equal(v.hbInput.value(), "Say it simply: {sentence}", "the field follows config.json"); A.deepEqual(v.hbInput._sel, { start: 4, end: 4 }, "...the caret kept");
+      H().files[CFG_PATH] = JSON.stringify({ ...cfgFile(), extract: { ...cfgFile().extract, handbackText: undefined } });
+      await v.configChanged(cx); A.equal(v.hbInput.value(), W.HANDBACK_TEXT, "the key taken out by hand: ledgr's words shown");
+      typeIn(v, cx, "Words typed, not yet written");
+      H().files[CFG_PATH] = JSON.stringify({ ...cfgFile(), other: "by hand", extract: { ...cfgFile().extract, handbackText: "From the editor" } });
+      await v.configChanged(cx); A.equal(v.hbInput.value(), "Words typed, not yet written", "words typed and not yet written are not replaced");
+      await drain(cx); A.equal(cfgFile().extract.handbackText, "Words typed, not yet written", "...and written once the pause ends"); A.equal(cfgFile().other, "by hand", "the hand edit's other keys kept"); }
+    // A stale write: the field keeps its words, which wait, and the close writes them again.
+    { const theirs = JSON.stringify({ v: 1, extract: { mode: "agent", threshold: "needed" } });
+      H().beforeWrite = (p) => { if (p === CFG_PATH) { H().files[p] = theirs; H().beforeWrite = null; } };
+      typeIn(v, cx, "Ask me about the flour: {sentence}"); await drain(cx);
+      A.ok(v.flash.startsWith("What the agent is told not saved: ") && v.flash.includes(R.CONFIG_STALE), "a stale write says so");
+      A.equal(H().files[CFG_PATH], theirs, "nothing written over the other writer's file");
+      A.equal(v.hbInput.value(), "Ask me about the flour: {sentence}", "the field keeps the words typed");
+      A.equal(v.hbTyped?.text, "Ask me about the flour: {sentence}", "...and they wait to be written again");
+      await v.release();
+      A.equal(cfgFile().extract.handbackText, "Ask me about the flour: {sentence}", "the close writes them"); A.equal(cfgFile().extract.threshold, "needed", "over the other writer's file, its keys kept");
+      A.equal(H().shared["ledgr.detail"].closed.flash, S.savedLine("handbackText", "Ask me about the flour: {sentence}"), "the closed record's last words");
+      A.ok(H().writes.every(([p]) => p === CFG_PATH), "only config.json written"); A.equal(cx.clip, null); A.deepEqual(H().runs, []); } }
+  // Words typed just before closing: written by the close, through saveConfig; and with another write still running.
+  reset({ files: { ...AGENTS, [CFG_PATH]: JSON.stringify({ v: 1, extract: { mode: "agent" } }) } });
+  { const { v, cx } = await open();
+    A.equal(v.hbInput.value(), W.HANDBACK_TEXT); draw(v, cx); A.ok(UI().ids.has("st-handback-box"), "the agent read from config.json: the field drawn");
+    typeIn(v, cx, "Closing soon: {sentence}");
+    const n0 = H().writes.length;
+    await v.release();
+    A.equal(H().writes.length, n0 + 1, "the close writes the words inside their pause"); A.equal(cfgFile().extract.handbackText, "Closing soon: {sentence}");
+    A.equal(H().shared["ledgr.detail"].closed.flash, S.savedLine("handbackText", "Closing soon: {sentence}"));
+    await drain(cx); A.equal(H().writes.length, n0 + 1, "the pause ending later writes nothing more"); }
+  reset({ files: { ...AGENTS, [CFG_PATH]: JSON.stringify({ v: 1, extract: { mode: "agent" } }) } });
+  { const { v, cx } = await open();
+    draw(v, cx); click("st-scale-up", cx);
+    typeIn(v, cx, "While the scale is written: {sentence}");
+    const task = cx.tasks.shift(); const running = task(cx);
+    await v.release(); await running;
+    A.equal(cfgFile().ui.textScale, 1.05, "the write already running"); A.equal(cfgFile().extract.handbackText, "While the scale is written: {sentence}", "...and the field's words after it, in the same queue"); }
+  // The demo: the field shown for the agent, nothing written, not even at the close.
+  reset({ files: { ...AGENTS } });
+  { const { v, cx } = await open({ demo: true });
+    draw(v, cx); click("st-turnEnd-agent", cx); await drain(cx);
+    A.match(v.flash, /^\(demo\) Who checks a reply for undeclared asks: The agent/); draw(v, cx); A.ok(UI().ids.has("st-handback-box"), "the demo: the field drawn");
+    typeIn(v, cx, "Demo words: {sentence}"); await drain(cx);
+    A.equal(v.flash, `(demo) ${S.savedLine("handbackText", "Demo words: {sentence}")} Not saved.`, "the demo says nothing is saved");
+    A.equal(S.handbackOwnOf(v.cfg), "Demo words: {sentence}", "kept in memory");
+    typeIn(v, cx, "More demo words: {sentence}"); await v.release();
+    A.equal(H().writes.length, 0, "the demo writes nothing, the close included"); }
   // release waits for a write still queued.
   reset({ files: { ...AGENTS, [CFG_PATH]: "{}" } });
   { const { v, cx } = await open();
@@ -726,6 +927,20 @@ try {
     H().props = { view: "detail", session: FX.DEMO_SESSION, kind: "ask", id: "rq_demo_15", demo: true, overlay: "ov-1" };
     const cx = mkcx(), v = new DT.Detail({}, cx); v.width = 900; await drain(cx); return { v, cx }; });
   await same("the settings dialog", async () => { H().props = { view: "settings", overlay: "ov-1" }; H().spaces = [{ id: SA, index: 0, name: "billing" }]; const cx = mkcx(), v = new S.Settings({}, cx); await drain(cx); return { v, cx }; });
+  await same("the settings dialog (the agent checks a reply)", async () => {
+    H().files[CFG_PATH] = JSON.stringify({ v: 1, extract: { mode: "agent" } });
+    H().props = { view: "settings", overlay: "ov-1" }; const cx = mkcx(), v = new S.Settings({}, cx); await drain(cx); return { v, cx }; });
+  // Who checks a reply and What the agent is told at 100 % and 160 %: the chips are Threshold's; the field's text and
+  // its line at the scale.
+  for (const scale of [1, 1.6]) {
+    reset({ files: { ...AGENTS, [CFG_PATH]: JSON.stringify({ v: 1, ui: { textScale: scale }, extract: { mode: "agent" } }) } });
+    H().props = { view: "settings", overlay: "ov-1" }; const cx = mkcx(), v = new S.Settings({}, cx); await drain(cx); draw(v, cx);
+    for (const m of C.EXTRACT_MODES) A.equal(UI().ids.get(`st-turnEnd-${m}`)._size, UI().ids.get("st-threshold-needed")._size, `st-turnEnd-${m} at ${scale * 100} %: the size of Threshold's choices`);
+    A.equal(UI().ids.get("st-turnEnd-agent")._size, C.scaleText(11, scale));
+    const row = UI().ids.get("st-row-handbackText");
+    A.equal(kidsOf(row, "textarea")[0]._size, C.scaleText(11.5, scale), `the field's text at ${scale * 100} %`);
+    A.ok(row._kids.filter((k) => k && typeof k === "object").at(-1)._size === C.scaleText(11, scale), `its line at ${scale * 100} %`);
+  }
   // Asks below the threshold at 160 %: its choices are Threshold's, at the scale (11 at 1.6: 17.5).
   for (const scale of [1, 1.6]) {
     reset({ files: { ...AGENTS, [CFG_PATH]: JSON.stringify({ v: 1, ui: { textScale: scale } }) } });
