@@ -66,6 +66,9 @@
 // path (links.js linkify) opens with links.editor, found from the record's folder, then its repository's
 // top (openLink); Reveal in Finder and Copy path follow on the status line. Only on a click: opener.js is
 // the one place a process starts, and this file reaches it through openPath, revealPath and gitToplevel.
+// Code (2026-12-10, Detail.md 20): wherever the dialog draws an agent's markdown with links, a click on a code span
+// that is not a path, or on a fenced block's copy button, copies the code (openLink, copyCode): the clipboard only,
+// nothing focused, nothing pasted.
 // Archived records (retention, 2026-11-19): props.archived names the archive file of a row the panel listed
 // under CLOSED; the record is not in store.json, so this copy reads it itself (Reader loadArchive: the
 // session's archive, by the same reading rule as the panel, which also gives the lane ⌘↓ / ⌘↑ step
@@ -96,7 +99,7 @@ import { confluenceMessage, conclusionRequest, extractConclusion, leadIn, pinsMe
   pinsChars, pinsOverCap } from "./confluence.js";
 import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, sessionWords, resolvedByWords, dismissedByWords, stageLabels,
   handleWords, pinsWords, pinSourceWords, pinAnchorWords, pinNameWords, pinLabel, pinUseLines, DETAIL_GONE, messageGone, PIN_MESSAGE_GONE,
-  copiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
+  copiedWords, codeCopiedWords, detailHints, pasteCutWords, ATTACH_WORDS, BRANCH_NO_TURN, LINK_WORDS, ARCHIVE_READING, archivedWords, archiveFileWords, reopeningWords, reopenedWords,
   restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
   unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords, FRAME_WORDS, FRAME_KEYS, frameTip, COPY_TEXT, tileWords,
   railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE, BODY_WORDS, pickNoRoom, checkNoRoom, railToggleWords } from "./words.js";
@@ -108,7 +111,7 @@ import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, sectio
   branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail, quoteLine, primaryButton } from "./views.js";
 import { choiceBody } from "./body-choice.js";
 import { checklistBody, checklistSegments } from "./body-checklist.js";
-import { parseLink, resolvePath, isRelative, shownPath, editorOf, openerArgv } from "./links.js";
+import { parseLink, resolvePath, isRelative, shownPath, editorOf, openerArgv, codeToCopy } from "./links.js";
 import { openPath, revealPath, gitToplevel, statAt, clipboardImage } from "./opener.js";
 import { ATTACH, attachDir, attachName, attachLines, withAttach, withoutAttach, isOurs, baseName, extOf, appRelative, sizeWords, copyIn, prepareSlot,
   fileInfo, thumbSize, cutDraft, pastedPaths, withAttachAt, withoutRaw, attachLine } from "./attach.js";
@@ -1535,6 +1538,17 @@ export class Detail extends Reader {
     cx.notify();
   }
 
+  // Code an agent wrote (2026-12-10, Detail.md 20): a code span's link or a fenced block's copy button, both through
+  // openLink. What goes to the clipboard is links.js codeToCopy (no final line break; one "$ " dropped from a single
+  // line); the status line says it (words.js codeCopiedWords), "(demo) " first in the demo, as a pin's copy does.
+  copyCode(code, cx) {
+    const s = codeToCopy(code);
+    if (!s) return;
+    cx.write_to_clipboard(s);
+    this.flash = `${this.demo ? "(demo) " : ""}${codeCopiedWords(s)}`;
+    cx.notify();
+  }
+
   // ── clipboard plus focus ─────────────────────────────────────────────
   // Copy for prompt and Stage /btw on a question without pins: clipboard plus the pane focused (nav.js
   // stageText); the dialog closes and the pane keeps the keyboard.
@@ -1871,10 +1885,12 @@ export class Detail extends Reader {
   // browser (cx.open_url: http and https only); a file path (the private form linkify wrote, a relative
   // markdown link, a file:// URL) is looked for (findLink) and opened with links.editor (opener.js
   // openPath); anything else opens nothing. The status line says what happened, or which places were
-  // looked in; a path found offers Reveal in Finder and Copy path there. The dialog stays open.
+  // looked in; a path found offers Reveal in Finder and Copy path there. The dialog stays open. A copy link (a code
+  // span's, or a fenced block's copy button: 2026-12-10, Detail.md 20) copies the code (copyCode) and nothing else.
   openLink(url, cx) {
     const l = parseLink(url), seq = ++this.linkSeq;
     this.linkHit = null;
+    if (l.kind === "copy") { this.copyCode(l.code, cx); return; }
     if (l.kind === "web") {
       try { cx.open_url(l.url); this.flash = LINK_WORDS.web(l.url); } catch (e) { this.flash = LINK_WORDS.webFailed(l.url, String(e?.message ?? e)); }
       cx.notify();

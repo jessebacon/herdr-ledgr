@@ -3506,3 +3506,155 @@ Python side is not on this branch; the reading here follows 19.4's words: trimme
 ledgr's, cut at 1,200). A check holding `handbackOwn` equal to `ledgr_config.handback_text` on the same inputs belongs
 with the Python piece. Stale words outside this piece's files, left for the lead: `main.js` 14 to 16 (the settings
 dialog's rows).
+
+## 36. Code that copies with a click (2026-12-10; branch `copy-code`)
+
+The owner: "in the 'details' pane it often asks me to 'run code' for something and since there isn't a right-click, we
+should add a 'copy' button to any code snippet." In the detail dialog a code span that is not a path is now a copy link,
+and a fenced block gets a copy button; a click puts the code on the clipboard and says so on the status line. The spec as
+built: `Detail.md` 20. Nothing of it is seen drawn.
+
+### 36.1 Where it lives
+
+- `links.js` (pure, still imports nothing): `COPY_BASE` (`https://ledgr.invalid/copy/`), `copyLinkFor(code)`,
+  `parseLink`'s `{kind: "copy", code}` (an empty code is `none`), `codeToCopy(code)`, `findCode(text)`, `splitFences(md)`;
+  `findPaths` and `findCode` share one walk (`scan(text, copies)`); `linkify` writes a copy link for each `findCode` hit;
+  `proseRanges` reads a fence after any indentation and quote markers (`FENCE_ANY`) and, as CommonMark, no backtick fence
+  whose rest holds a backtick; `enc` encodes a lone surrogate as U+FFFD (`wellFormed`) where `encodeURIComponent` throws.
+- `views.js`: `readable` draws a text with a top-level fenced block holding code in parts (`<id>-parts`, `<id>-<k>`),
+  `codeBlock` (`<id>-<k>`, `-code`, `-md`, `-copy`), `CODE_GAP` (8).
+- `detail.js`: `openLink` sends a copy link to `copyCode(code, cx)` (in the copies' section, beside `copyText`).
+- `words.js`: `CODE_WORDS` (`copy: "Copy"`), `CODE_CUT` (60), `codeCopiedWords(code)`.
+- `icons/copy.svg` (new): two sheets, a rounded front one and the back one's edge, 16 × 16, stroked in `currentColor` at
+  1.5, as the others.
+- Tests: `test_links.mjs`, `test_detail.mjs`. Not changed: `fixtures.js`, `body-checklist.js`, `body-choice.js`,
+  `detailing.js` (`hardBreaks`), `panel.js`, `listing.js`, any Python, `test_no_keystrokes.py`.
+
+### 36.2 UI methods
+
+None new to the mod. `codeBlock` is `h_flex().id().w_full().min_w(0).gap().items_start().child(div().id().flex_1()
+.min_w(0).child(TextView…)).when(…, iconButton(…))`, the parts' column `v_flex().id().w_full().min_w(0).gap().children()`,
+each part `TextView.markdown(id, md).selectable(true).on_link_click(…)` as `readable` drew it before; the button is
+`iconButton`'s (`size`, `flex_none`, `flex`, `items_center`, `justify_center`, `rounded`, `text_color`, `role`,
+`accessibility_label`, `tooltip`, `cursor_pointer`, `hover`, `on_click`, and `svg` for the icon). Each line in Herdr's
+`~/.config/herdr-app/gpui-kit.d.ts` as read 2026-12-10: `v_flex` 20747, `h_flex` 20745, `div` 20319, `svg` 20329,
+`TextView.markdown` 20797, `selectable` 20786, `on_link_click` 20773, `id` 1129, `child` 635, `children` 637, `when` 729,
+`w_full` 20027, `min_w` 1426, `gap` 1398, `items_start` 5881, `flex_1` 2983, `size` 1474, `flex_none` 3025,
+`items_center` 5869, `justify_center` 5909, `rounded` 1456, `text_color` 1478, `role` 1034, `accessibility_label` 1023,
+`tooltip` 989, `cursor_pointer` 2936, `on_click` 736; the context's `write_to_clipboard` 351 (the interface whose
+`open_url`, 346, `openLink` already calls). `test_detail.mjs`'s stub checks every element method against that file.
+
+`herdr-app check` reached it. A scratch copy of the mod, in the session's scratchpad (outside the repository and Herdr's
+home), whose `main.js` builds the detail dialog and whose `detail.js` takes as its props the demo's A15 (`rq_demo_3`)
+with its reply open and whole; its `fixtures.js` gave A15's explanation an inline command (`` `$ npm run seed -- --menu
+spring` ``) and a fenced block (`make starters`, `make mains --flour rye`) and put a fenced block (`make warm --menu
+spring`) before turn 17's text. It passed, and its `--print-spec` holds `dt-summary-rq_demo_3-parts` with `-0`, `-1`
+(`h_flex … .items_start`), `-1-code`, `-1-md` (the block's markdown as written, selectable, `on_link_click`), `-1-copy`
+(`:role "button"`, `:accessibility_label "Copy"`, `:tooltip "Copy"`, `on_click`, `svg "mods/ledgr/icons/copy.svg"`) and
+`-2`; the reply's `dt-msg-b-rq_demo_3-parts` with its own `-1-copy`; and the copy links
+`https://ledgr.invalid/copy/%24%20npm%20run%20seed%20--%20--menu%20spring` and `…/copy/orders_legacy`. The same copy with
+`.not_a_method_xyz()` put on `codeBlock`'s chain failed ("unknown element method `not_a_method_xyz`", at `codeBlock` from
+`readable` from `askParts` from `render`). So the check builds the parts and the button. It builds; it does not lay out
+or paint.
+
+### 36.3 Decisions (the brief left them open, or the code made them)
+
+- The block's control: the icon button, on every surface. The brief's fallback, a one-word "Copy" link under a block, is
+  for a surface where splitting would break selection or the reply's marked passage; neither breaks: `readable` still
+  returns one box, so the message's three blocks stay the column's children and the passage is scrolled to by the same
+  index (tested), and every part stays selectable. What splitting costs: a selection no longer runs from one part into
+  the next (the message's three blocks already had that limit).
+- The button beside the block, not over it. The brief: at the block's top right. Laid over the block (`absolute`, as the
+  title's "…" is) it would cover the end of a long first line, and the mod cannot pad inside the block's own background
+  (the `TextView` draws it). Beside it, the block is 28 px narrower than the text. Laying it over is a two-call change
+  (`relative()` on the row, `absolute().top(4).right(4)` on the button) should the owner prefer it after seeing it.
+- One route for both: the button calls the dialog's `onLink` with the block's copy link, as a code span's link does, so
+  `readable` takes no new option, `body-checklist.js` (not this piece's file) passes `onLink` already, and there is one
+  door to the copy (`openLink`, `copyCode`). The button's link is built in the click and never goes through markdown or
+  Herdr, so a block's length meets no URL limit; only code spans travel in markdown.
+- The URL's length: markdown sets no limit on a destination and none is known in Herdr's `TextView`; a code span is one
+  line. No index form was built (it would need the handler to know which text a click came from).
+- What splits: only with the dialog's handler (`onLink`), only at a top-level fence as CommonMark reads one (indented at
+  most three spaces; a backtick fence's info string holding no backtick; closed by the same character, at least as long,
+  blanks only after it; unclosed, to the text's end), and only when a block has code in it (a text whose blocks are all
+  empty is drawn whole, as before). A fence in a quote, or indented four or more under a list item, is not cut out: it
+  gets no button, and since linkify skips it its code spans get no copy link either.
+- The text parts are cut from the linked text before `hardBreaks`, and `hardBreaks` runs on each text part alone, so a
+  block's lines reach the clipboard exactly as written even where `hardBreaks`' own fence reading would differ (a line
+  starting ```` ```a``` ````).
+- The fence rule for links widened (`FENCE_ANY`): a fence inside a quote or a list item is skipped too, because a code
+  span linked inside one would show its link's markdown in the drawn code. Today's path links had the same hole for a
+  tilde fence there; it closes with it. Reading too much as code only costs a link.
+- Not linked: a code span with a line break in it (inside a container a fence's backticks pair across lines as one), a
+  blank one, one of dots alone (a URL parser that follows the URL standard drops a path segment of `.` or `..`, and
+  `https://ledgr.invalid/` would then read as a web link; whether Herdr's does is not known). A span inside a link, an image or an HTML tag, as for paths.
+- What is copied (`codeToCopy`): line breaks as `\n`; every trailing blank line dropped, not only the last break (an
+  unclosed block's text ends with one, and "a pasted command must not run by itself"); "$ " dropped from a single line
+  only, once. A block's code is its content with the opening fence's indentation off each line, as markdown shows it; a
+  code span's, its content with one space each side off when both are there, as markdown shows it.
+- The status line: the brief's words, with no full stop after the code (a stop would read as part of it), and none after
+  "Copied N lines" to match. In the demo the clipboard is written too and the line starts "(demo) ", as `copyPin` does
+  (`copyText`, the Copy chips, writes no mark); out of the demo, none. A copy clears a path's Reveal and Copy path and
+  drops a path lookup still running (`linkSeq`), as any other link click does.
+- The button's word: "Copy", its tooltip and accessible name both (the brief), `CODE_WORDS.copy`; not a `FRAME_WORDS`
+  entry (`frameTip` lists those, and the button is the body's, not the frame's). Nothing in the Vocabulary of
+  `CLAUDE.md` names it otherwise.
+- The demo: `fixtures.js` unchanged. Its own code spans (`orders_legacy`, `public`, `release/5.4`, `orders-ro`) are copy
+  links now, so the demo shows the inline copy; no demo ask holds a fenced block, since adding one moves checks that
+  pin the demo asks' summaries, sizes and rails. Whether to add one, so the button can be seen in `ledgr.demo`, is the
+  lead's call.
+- An answer card's label and consequence (`body-choice.js`) are plain text in a `div`, not markdown: unchanged, no copy.
+  A checklist's line is drawn through `readable` with `onLink`: its code spans copy with no change to `body-checklist.js`.
+
+### 36.4 Tests
+
+Before, then after, each started from `mods/ledgr/bin`: `node tests/test_links.mjs` 476, 556; `node tests/test_detail.mjs`
+4242, 4301; `node tests/test_list.mjs` 1019, 1019; `python3 -I -B tests/test_no_keystrokes.py` 1220, 1220, no rule
+changed. `herdr-app check "$PWD/mods/ledgr"` from the worktree passes before and after (the scheduler warning as
+before), and so do the scratch copy's runs of 36.2. Not run: `tests/run-all.sh`, `test_body_checklist.mjs`,
+`test_body_choice.mjs` and the rest (outside the brief's list; `body-checklist.js`'s test lines hold no code span that is
+not a path).
+
+New checks:
+- `test_links.mjs`: `COPY_BASE`; an inline command's copy link and label; a path's code span still a path link beside a
+  command's copy link; `findCode` and `findPaths` on the same text; a double-backtick span with a backtick, the spaces
+  markdown drops; brackets inside a span; no copy link inside a link, across a line break, blank, dots, in a top-level,
+  tilde, list-item or quoted fence, an indented code paragraph or an HTML tag; a path in a quoted or list-item fence no
+  longer linked; ```` ```a``` ```` not a fence; the links taken out again giving the text back; the round trip for
+  backticks, quotes, `%`, `#`, `?`, `&`, spaces and a tab, accents, CJK and an emoji, line breaks (LF and CRLF), brackets
+  and `!*'`, an encoded-looking `%20`, backslashes and a `$ ` prompt, each link only unreserved characters and `%XX`; a
+  lone surrogate as U+FFFD; the scheme and host in any case; an empty copy link; a broken escape; a path named `copy/…`;
+  `codeToCopy` (a final break, one prompt off one line, prompts kept on several, `$flour`, spaces, CRLF, null);
+  `splitFences` (text and blocks in order and back to the text's lines, a block's md and code, a fence's indentation
+  off, no fence, a block alone, an empty one, a shorter fence inside a longer, a backtick line in a tilde fence, an
+  unclosed fence, ```` ```a``` ````, a quoted fence, one indented four, blanks after a closer, words after one); linkify
+  with 3,000 copy links under 300 ms.
+- `test_detail.mjs`: on the demo's A15 with an explanation holding an inline command and a block: drawn in parts (ids,
+  order), the inline copy link, the block's markdown as written, each part selectable, the text parts' link clicks; the
+  button's role, name, tooltip, icon, place (beside the block, at its top) and no word on the surface; `icons/copy.svg`'s
+  form; the title's code span; the button's click (the block's content, `Copied 2 lines`, the demo's mark), the inline
+  link's (`$ ` dropped), a long line cut at 60 (`CODE_CUT`), the words out of the demo; nothing staged, run, opened,
+  closed or focused, no process, no Reveal or Copy path; a checklist line's code span; the reply opened with a block
+  before the passage and one inside it (three blocks, the passage between, marked, scrolled to by its index, each block's
+  button copying); a question's, a pin's and a branch's message (its ledgr-conclusion block, the marked passage, with its
+  button); a question's verbatim text never split nor linked.
+
+Checks changed, each because the change moves what it pinned: two in `test_detail.mjs` read a branch's marked passage
+as `UI().md.get("dt-msg-h-<B3>")`; that passage is its ledgr-conclusion fence, now drawn in parts, so they read it
+through a new helper, `mdOf(id)` (a readable's one TextView, or its parts' joined in order), with the same assertion.
+
+Each new part was shown to reach its checks on the worktree, one change at a time and put back: `codeToCopy` keeping the
+prompt (links and detail fail), `readable` never splitting (detail), the strict fence rule back in `proseRanges` (links),
+`openLink` without its copy branch (detail), every code span linked (links), `encodeURI` for the copy link (links), and a
+block drawn as text without its button (detail): each fails.
+
+### 36.5 Not verified
+
+Nothing is seen drawn: how Herdr's `TextView` draws a code span that is a link (its colour, an underline), the block's
+row with its button beside it, the 8 px between parts against a `TextView`'s own spacing, the icon at 16 px. Not tried
+live: a click on a linked span inside a selectable `TextView` (whether a press meant to start a selection copies
+instead), `on_link_click` handing back the copy link exactly as written (the route the path links take), a long code span's link, the clipboard written from the button's and the link's contexts. The
+demo's look changes (its code spans are links), so the preview images differ once retaken. Stale words outside this
+piece's files, left for the lead: `docs/design/Detail.md` 2.3 (every reading text one `TextView`) and its links section,
+`CLAUDE.md` (Architecture line 8's links, `views.js` `readable`), `README.md` and `RECIPE.md` where they describe the
+dialog's links, `CHANGELOG.md`.

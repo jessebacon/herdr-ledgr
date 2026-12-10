@@ -2734,3 +2734,105 @@ parser and the MCP server.
 - The rail of a long list sizes the dialog for the tallest ask on it, so one tall ask makes every dialog of the list tall.
 - The sheet's order (turn, then the message's) differs from the list's (cards first, newest turn first): the agent reads
   the answers in the order it asked.
+
+## 20. Code that copies with a click (2026-12-10)
+
+The owner, from his use of the dialog: "in the 'details' pane it often asks me to 'run code' for something and since
+there isn't a right-click, we should add a 'copy' button to any code snippet." Agents write commands in an ask's
+explanation and in their replies, as inline code (Run `npm run seed -- --menu spring` and tell me what it prints) or as
+fenced blocks, and the person had to drag over the code exactly and press ⌘C. Now a click copies it. Built:
+`BUILD-NOTES-detail.md` 36. Nothing of it is seen drawn.
+
+```
+ Seed the spring menu and tell me what it prints: run `$ npm run seed -- --menu spring`
+ in the shop folder.                     (a click on the span copies "npm run seed -- --menu spring")
+
+ ┌──────────────────────────────────────────────────┐ ⧉   ← the copy button, beside the block's top right
+ │ make starters                                    │
+ │ make mains --flour rye                           │
+ └──────────────────────────────────────────────────┘
+
+ Copied 2 lines                                           ← the status line
+```
+
+### 20.1 Where
+
+Wherever the dialog draws an agent's markdown with its link handler (`views.js` `readable` given `onLink`, the dialog's
+`openLink`): an ask's title and its text in the body when the title is cut, its explanation (the summary), a checklist's
+lines (`body-checklist.js` draws each through `readable` with `onLink`, so their code spans copy; a line is one line, so
+it never holds a fenced block), the ask's whole reply opened under its quote line, and the message view of a question, a
+pin and a branch (the same `messageBlocks`). Not: text shown verbatim (a question's own words and quote, a pin's passage
+and note, an answer, a conclusion, `it.note`: escaped, so no code span or fence is drawn as one), a branch's preamble
+(drawn without the dialog's handler, so it keeps today's markdown and copies nothing), and an answer card's label and
+consequence (`body-choice.js`: plain text in a `div`, not markdown; unchanged here).
+
+### 20.2 A code span
+
+A code span that is not a path becomes a link, `` [`the span as written`](https://ledgr.invalid/copy/<the code,
+percent-encoded>) `` (`links.js` `linkify` through `findCode` and `copyLinkFor`), so the text reads character for
+character as before; the click comes back through `on_link_click` to `openLink`, which reads it (`parseLink`: `{kind:
+"copy", code}`) and copies (`detail.js` `copyCode`). A span that is a path keeps opening the file (2.x's links). What is
+copied is the span's content as markdown shows it (one space each side dropped when both are there). Never linked:
+
+- a code span inside a link, an image or an HTML tag, anything inside a fenced block or an indented code paragraph (as
+  `linkify` leaves them), and since this change a fenced block inside a block quote or indented under a list item too
+  (`proseRanges` reads a fence after any indentation and quote markers: reading too much as code costs a link, never the
+  text; a path inside one is no longer linked either);
+- a span holding a line break (inside a container, a fence's backticks paired across lines read as one span), one that is
+  blank, and one of dots alone (a URL path of `.` or `..` would be normalised away).
+
+### 20.3 A fenced block
+
+Herdr's markdown view has no hook for a block (`TextView.markdown` offers `on_link_click`, `on_selection_change`,
+`highlight_range`, `selectable`, `scrollable`, `raw_html`), so `readable` draws a text that holds a top-level fenced block
+with code in it in parts (`links.js` `splitFences`): one column inside its box, each text part a `TextView` as before
+(`<id>-<k>`, its line breaks kept by `hardBreaks`), each block a row of its own (`<id>-<k>`): the block's lines exactly as
+the agent wrote them, fences included, in a `TextView` of its own (`<id>-<k>-md`, selectable), and beside its top right
+the copy button (`<id>-<k>-copy`: `views.js` `iconButton`, bare, the new `icons/copy.svg`, two overlapping sheets; its
+word "Copy" its tooltip and accessible name only, `words.js` `CODE_WORDS`). The button stands beside the block, not over
+it: the mod cannot pad inside the block's own background, and a long first line would run under a button laid over it.
+Its click hands `openLink` the block's copy link, the route a code span's link takes. A text with no such block is drawn
+as one `TextView` exactly as before.
+
+- Top-level, as CommonMark reads a fence: an opening line of three or more backticks or tildes indented at most three
+  spaces, a backtick fence's info string holding no backtick; a closing line of the same character, at least as long,
+  with only blanks after it; an unclosed fence runs to the text's end. A fence inside a quote or indented four or more
+  under a list item stays in its text part and gets no button.
+- The reply keeps its passage: `readable` still returns one box, so the message's three blocks (before, the passage,
+  after) are the column's children as before, the passage block keeps its accent edge and is brought into view by its
+  index; a fenced block in any of the three is cut out inside its own block.
+- The one-word "Copy" link under a block, the fallback for a surface where splitting would break selection or the
+  passage's marking, is used nowhere: on every surface the split keeps both.
+
+### 20.4 What is copied
+
+`links.js` `codeToCopy`: the code with its line breaks as `\n`, without the line break after its last line (nor a blank
+line trailing it, as an unclosed block's last can be), so a pasted command does not run by itself; from a single line,
+one leading shell prompt `$ ` is dropped. Nothing else is changed: a block's prompts on several lines stay, spaces stay.
+A block's code is the lines between its fences with the opening fence's indentation taken off each. Through
+`cx.write_to_clipboard`, as the dialog's other copies: nothing is staged, focused or pasted, nothing runs, and the dialog
+stays open.
+
+### 20.5 What the person sees
+
+The status line, in `words.js` `codeCopiedWords`: one line, "Copied: " and the code cut at 60 characters with "…"
+(`CODE_CUT`); several, "Copied N lines". In the demo the clipboard is written as well, and the line starts "(demo) ", as a
+pin's copy does there. A path's Reveal in Finder and Copy path leave the status line with it.
+
+### 20.6 Not settled
+
+- Not seen drawn: the code span as a link (as far as can be told without seeing it, the span's text in the code style
+  drawn as Herdr's `TextView` draws a link; a code span that is a path has been drawn so since 2026-11-10), the block's
+  row and its button's place, the 8 px between parts (`CODE_GAP`: a `TextView`'s own paragraph spacing is not known to
+  the mod), and whether a click meant to start a selection on a linked span copies instead.
+- A selection no longer runs from a text part into a block or past it: each part selects on its own, as the message's
+  three blocks already did. The reply's "Copy the reply" copies it whole.
+- A text drawn in parts reads markdown per part: a reference link whose definition sits in another part loses its link,
+  and a fenced block indented one to three spaces under a list item is drawn at the left. An ordered list's numbers go on
+  (a list after the block starts at its own number).
+- The URL's length: markdown sets no limit on a link's destination, and none is known in Herdr's `TextView`; not tried
+  with a long one. A block's button builds its link in the click and hands it to `openLink` directly, so no block's code
+  travels through markdown or Herdr; only code spans, one line each, do.
+- The demo's own code spans (`orders_legacy`, `public`, `release/5.4` and the rest) are links now, so the preview images
+  differ once retaken. No demo ask holds a fenced block (`fixtures.js` unchanged): the build's check put one in a scratch
+  copy only.
