@@ -1134,6 +1134,136 @@ sys.exit(0 if worst < 100 else 1)
 PY
 ok $? "median under 100 ms per hook (a warning instead when the load average is over 8)"
 
+echo "== the hand-back (Asks.md 19: extract.mode agent; a reply that reads like a request is handed back once)"
+HB="$ROOT/handback"; mkdir -p "$HB"
+hbcfg() { printf '{"instruct_block": true, "asks": {"handoff": "%s"}, "extract": {"mode": "%s"%s}%s}\n' "${2:-ledgr}" "$1" "${3:-}" "${4:-}" >"$HB/config.json"; }
+# hbj <sid> <transcript> <stop_hook_active 0|1> <message, or - for none> [extra JSON keys]: a Stop's input
+hbj() { $PYQ -I -c 'import json,sys; d={"session_id":sys.argv[1],"transcript_path":sys.argv[2],"cwd":"/tmp","hook_event_name":"Stop","stop_hook_active":sys.argv[3]=="1"}
+if sys.argv[4] != "-": d["last_assistant_message"] = sys.argv[4]
+d.update(json.loads(sys.argv[5]) if len(sys.argv) > 5 else {})
+print(json.dumps(d))' "$@"; }
+hbstop() { rj "$HB" "$1" Stop "$(hbj "$2" "${5:-$TP}" "$3" "$4" ${6:+"$6"})"; }       # hbstop <t> <sid> <active> <message> [transcript] [extra]
+hbnew() { rstart "$HB" "$1" "$2" >/dev/null; rprompt "$HB" "$1" "$2" "${3:-q1}" "go on" >/dev/null; }   # a session at turn 1, working
+# hbexp <sentence> [template file]: the JSON the contract names (19.4), built here from the shipped text, not by the hook's code
+hbexp() { $PYQ -I -c 'import json,sys; t=open(sys.argv[2]).read().strip(); print(json.dumps({"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":t.replace("{sentence}",sys.argv[1])}}))' "$1" "${2:-$BIN/lib/asks-handback.txt}"; }
+hblog() { grep -c "$1 handback $2 turn=$3 fired=$4 why=$5\$" "$HB/log/hook.log"; }       # hblog <t> <sid> <turn> <0|1> <why>
+hbn() { rev "$HB" "$1" "$2" | jq length; }
+hbtmp() { ls -A "$HB/tmp" 2>/dev/null | grep -c '^\.stop\.'; }
+ASK="The spring menu draft is ready and the starters are listed. I need you to send the supplier's price list before I can price them."
+ASKS="I need you to send the supplier's price list before I can price them."
+QUIET="The spring menu is priced and staged, and the launch post is scheduled for Friday morning."
+hbcfg agent
+HB1=66666666-0000-0000-0000-0000000000b1; hbnew t71 $HB1
+before=$(jq -c 'del(.updated_at)' "$HB/sessions/$HB1.json"); mbefore=$(jq -c . "$HB/terminals/t71.json")
+out=$(hbstop t71 $HB1 0 "$ASK"); rc=$?
+t "agent mode: a reply that reads like a request is handed back: the Stop prints exactly the JSON (additionalContext, the shipped text)" test "$out" = "$(hbexp "$ASKS")"
+t "...stop.sh still exits 0" test "$rc" = 0
+t "...the record gains handback {turn 1, at, why need} and nothing else changes; the map is untouched" jq -e --argjson b "$before" '.handback.turn==1 and .handback.why=="need" and (.handback.at|type)=="number" and (del(.handback, .updated_at)==$b) and .state=="working"' "$HB/sessions/$HB1.json"
+t "...the map as it was (the state still working)" test "$(jq -c . "$HB/terminals/t71.json")" = "$mbefore" -a "$(jq -r .state "$HB/terminals/t71.json")" = working
+sleep 1.5
+t "...no pending, stop or asks event, no turn text, no temp file left: no detached part" test "$(hbn $HB1 pending)$(hbn $HB1 stop)$(hbn $HB1 asks)$(hbtmp)" = 0000 -a ! -e "$HB/turns/$HB1/1.md"
+t "...hook.log: handback fired=1 why=need, and no Stop line of handle()" test "$(hblog t71 $HB1 1 1 need)" = 1 -a "$(grep -c "t71 Stop $HB1 " "$HB/log/hook.log")" = 0
+CONT="Nothing to declare after all: the price list arrived in the shared folder, so the starters are priced now."
+out=$(hbstop t71 $HB1 1 "$CONT"); rwait "$HB" $HB1
+t "the Stop after the continuation (stop_hook_active): prints nothing, logs fired=0 why=continuing" test -z "$out" -a "$(hblog t71 $HB1 1 0 continuing)" = 1
+t "...an ordinary Stop: one pending, stop and asks event, the turn text, the state idle" test "$(hbn $HB1 pending)$(hbn $HB1 stop)$(hbn $HB1 asks)" = 111 -a -f "$HB/turns/$HB1/1.md" -a "$(jq -r .state "$HB/sessions/$HB1.json")" = idle
+t "...its asks event: source skip, gate agent, no model call (no model, no error), nothing recorded" jq -e '.[0] | .source=="skip" and .gate=="agent" and .model==null and .error==null and .asks==[]' <<<"$(rev "$HB" $HB1 asks)"
+t "...hook.log: source=skip" grep -q "t71 extract $HB1 turn=1 source=skip asks=0" "$HB/log/hook.log"
+# A declaration in the continuation makes the turn file; the Stop after it settles the turn from it.
+HB2=66666666-0000-0000-0000-0000000000b2; hbnew t72 $HB2
+out=$(hbstop t72 $HB2 0 "$ASK")
+t "a second session: handed back" test "$out" = "$(hbexp "$ASKS")"
+$PYQ -I - "$HB/mcp/$HB2/1.json" $HB2 <<'PYH'
+import json, os, sys
+os.makedirs(os.path.dirname(sys.argv[1]), exist_ok=True)
+json.dump({"v": 2, "session_id": sys.argv[2], "terminal": "t72", "turn": 1, "calls": 1,
+           "tools": {"declare_asks": 1, "resolve_asks": 0, "open_asks": 0, "parked_questions": 0}, "event_ids": ["e1"],
+           "synthetic": False, "pointer": "ledgr: 1 item for you, 1 blocking", "withdrawn": [], "handles": ["A1"],
+           "asks": [{"text": "Send the supplier's price list", "level": "blocking", "kind": "provide", "hash": "x", "quote": None,
+                     "repeat_of_handle": None, "summary": "Send the supplier's price list as a file; I price the starters from it.",
+                     "handle": "A1", "call": 1, "settled": False}]}, open(sys.argv[1], "w"))
+PYH
+out=$(hbstop t72 $HB2 1 "$(printf 'I declared the price list in ledgr.\n\nledgr: 1 item for you, 1 blocking')"); rwait "$HB" $HB2
+t "...a declaration in the continuation: the Stop after it prints nothing and settles the turn from the turn file (source tool)" test -z "$out" -a "$(rev "$HB" $HB2 asks | jq -r '.[0] | [.source, .gate, (.asks | length), .asks[0].text] | @tsv')" = "$(printf 'tool\ttool\t1\tSend the supplier'"'"'s price list')"
+# Each condition of 19.2, one at a time, stops it.
+HB3=66666666-0000-0000-0000-0000000000b3; hbnew t73 $HB3
+out=$(hbstop t73 $HB3 1 "$ASK"); rwait "$HB" $HB3
+t "stop_hook_active true at the first Stop: nothing printed, why=continuing, an ordinary Stop" test -z "$out" -a "$(hblog t73 $HB3 1 0 continuing)" = 1 -a "$(hbn $HB3 pending)" = 1
+HB4=66666666-0000-0000-0000-0000000000b4; hbnew t74 $HB4; setrec "$HB" $HB4 '.handback={"turn":1,"at":1,"why":"need"}'
+out=$(hbstop t74 $HB4 0 "$ASK")
+t "the record already holds a hand-back for this turn: nothing printed, why=again, an ordinary Stop" test -z "$out" -a "$(hblog t74 $HB4 1 0 again)" = 1 -a "$(hbn $HB4 pending)" = 1
+HB5=66666666-0000-0000-0000-0000000000b5; hbnew t75 $HB5; mkdir -p "$HB/mcp/$HB5"
+printf '{"v": 2, "session_id": "%s", "terminal": "t75", "turn": 1, "calls": 1, "asks": []}' $HB5 >"$HB/mcp/$HB5/1.json"
+out=$(hbstop t75 $HB5 0 "$ASK"); rwait "$HB" $HB5
+t "a turn file (a ledgr tool call this turn): nothing printed, why=declared, the turn settles from it" test -z "$out" -a "$(hblog t75 $HB5 1 0 declared)" = 1 -a "$(rev "$HB" $HB5 asks | jq -r '.[0].source')" = tool
+HB6=66666666-0000-0000-0000-0000000000b6; hbnew t76 $HB6; n=0
+for blk in '```ledgr-asks\n- blocking · provide · Send the price list · summary: The supplier file.\n```' '```ledgr-asks\n[]\n```' '```ledgr-asks\n[{"text": "Send the'; do
+  out=$(hbstop t76 $HB6 0 "$(printf "$ASK\n\n$blk")"); n=$((n+1))
+  t "a block in the reply ($n of 3: valid, an empty array, unterminated): nothing printed, why=block" test -z "$out" -a "$(hblog t76 $HB6 1 0 block)" = $n
+done
+HB7=66666666-0000-0000-0000-0000000000b7; hbnew t77 $HB7
+out=$(hbstop t77 $HB7 0 "Please confirm."); out+=$(hbstop t77 $HB7 0 "$QUIET")
+t "a reply under MIN_CHARS, and one the text test reads as no request: nothing printed, why=quiet twice" test -z "$out" -a "$(hblog t77 $HB7 1 0 quiet)" = 2
+out=$(hbstop t77 $HB7 0 "The menu page is staged. Want me to also add the tests for the starters page?")
+t "...an offer (Asks.md 19.3's example): nothing printed, why=quiet" test -z "$out" -a "$(hblog t77 $HB7 1 0 quiet)" = 3
+HB8=66666666-0000-0000-0000-0000000000b8; hbcfg agent prose; hbnew t78 $HB8
+out=$(hbstop t78 $HB8 0 "$ASK")
+t "handoff prose: nothing printed, the Stop not checked (no handback line), an ordinary Stop" test -z "$out" -a "$(grep -c "handback $HB8" "$HB/log/hook.log")" = 0 -a "$(hbn $HB8 pending)" = 1
+hbcfg agent ledgr "" ', "spaces":{"disabled": ["sphb0000000000000000000000000000000"]}'
+hcl t79 sphb0000000000000000000000000000000
+HB9=66666666-0000-0000-0000-0000000000b9; hbnew t79 $HB9
+out=$(hbstop t79 $HB9 0 "$ASK")
+t "an off space: nothing printed, not checked, no pending" test -z "$out" -a "$(grep -c "handback $HB9" "$HB/log/hook.log")" = 0 -a "$(hbn $HB9 pending)" = 0
+rm -f "$FAKE_HC_DIR/t79.json"; hbcfg agent
+HBA=66666666-0000-0000-0000-0000000000ba; hbnew t80 $HBA
+out=$(hbstop t80 $HBA 0 "$ASK" "$TP" '{"agent_id": "agent-1", "agent_type": "Explore"}')
+out+=$(printf '%s' "$(hbj $HBA "$TP" 0 "$ASK")" | LEDGR_INNER=1 LEDGR_DATA="$HB" HC_TERMINAL_ID=t80 bash "$AD/stop.sh")
+t "a subagent's Stop (agent_id) and a child's (LEDGR_INNER): nothing printed, the record untouched" test -z "$out" -a "$(jq -r '.handback // "none"' "$HB/sessions/$HBA.json")" = none -a "$(hbn $HBA pending)" = 0
+out=$(hbstop t80 $HBA 0 "$ASK")
+t "...then the session's own Stop is handed back" test "$out" = "$(hbexp "$ASKS")"
+out=$(hbstop t80 $HBA 0 "$ASK"); rwait "$HB" $HBA
+t "a second hand-back in one turn is refused even without stop_hook_active: nothing printed, why=again, an ordinary Stop" test -z "$out" -a "$(hblog t80 $HBA 1 0 again)" = 1 -a "$(hbn $HBA pending)" = 1
+rprompt "$HB" t80 $HBA q2 "next" >/dev/null
+out=$(hbstop t80 $HBA 0 "$ASK")
+t "...the next turn can be handed back again (handback turn 2)" test "$out" = "$(hbexp "$ASKS")" -a "$(jq -r .handback.turn "$HB/sessions/$HBA.json")" = 2
+# The person's words (extract.handbackText): {sentence} wherever it stands; a text without it used as it is.
+printf 'Check this one: {sentence} ({sentence})\n' >"$ROOT/hb-own.txt"
+hbcfg agent ledgr ', "handbackText": "  Check this one: {sentence} ({sentence})\n"'
+HBB=66666666-0000-0000-0000-0000000000bb; hbnew t81 $HBB
+out=$(hbstop t81 $HBB 0 "$ASK")
+t "the person's text: trimmed, every {sentence} filled" test "$out" = "$(hbexp "$ASKS" "$ROOT/hb-own.txt")"
+hbcfg agent ledgr ', "handbackText": "Declare what you asked for, or say there is none."'
+rprompt "$HB" t81 $HBB q2 "next" >/dev/null; out=$(hbstop t81 $HBB 0 "$ASK")
+t "...a text without {sentence} is used as it is" test "$(jq -r .hookSpecificOutput.additionalContext <<<"$out")" = "Declare what you asked for, or say there is none."
+# A question in the closing part (19.3's second rule), and the transcript's final message when the input has none.
+hbcfg agent
+HBC=66666666-0000-0000-0000-0000000000bc; hbnew t82 $HBC
+out=$(hbstop t82 $HBC 0 "I compared both flours for the sourdough starter and both pass the proofing test.
+
+Which flour should the starter use for the launch menu?")
+t "a question put to the user in the closing part: handed back, why=question" test "$out" = "$(hbexp "Which flour should the starter use for the launch menu?")" -a "$(hblog t82 $HBC 1 1 question)" = 1
+HBT="$ROOT/hb-transcript.jsonl"
+$PYQ -I - "$HBT" <<'PYT'
+import json, sys
+recs = [{"type": "user", "uuid": "u1", "promptId": "q1", "message": {"role": "user", "content": "go on"}},
+        {"type": "assistant", "uuid": "a1", "message": {"id": "m1", "content": [{"type": "text", "text": "The menu is staged. Please confirm the launch date for the spring menu."}]}}]
+open(sys.argv[1], "w").write("\n".join(json.dumps(r) for r in recs) + "\n")
+PYT
+HBD=66666666-0000-0000-0000-0000000000bd; hbnew t83 $HBD q1
+out=$(hbstop t83 $HBD 0 - "$HBT")
+t "no last_assistant_message: the transcript's final message of this turn is read, and handed back" test "$out" = "$(hbexp "Please confirm the launch date for the spring menu.")"
+HBE=66666666-0000-0000-0000-0000000000be; hbnew t84 $HBE q9
+out=$(hbstop t84 $HBE 0 - "$HBT")
+t "...not when the transcript's last prompt is another turn's (why=quiet)" test -z "$out" -a "$(hblog t84 $HBE 1 0 quiet)" = 1
+# Any other extract.mode: a Stop prints nothing and nothing of the hand-back runs.
+n=0
+for m in block-first block-only always-model; do
+  n=$((n+1)); hbcfg $m; s=66666666-0000-0000-0000-0000000000c$n
+  hbnew t8$((5+n)) $s; out=$(hbstop t8$((5+n)) $s 0 "$ASK")
+  t "extract.mode $m: the same reply prints nothing, no handback line, an ordinary Stop" test -z "$out" -a "$(grep -c "handback $s" "$HB/log/hook.log")" = 0 -a "$(hbn $s pending)" = 1
+done
+t "the hand-back left no bytecode in the mod folder" test -z "$(find "$BIN" -name '__pycache__' -o -name '*.pyc')"
+
 for i in $(seq 60); do pgrep -f "$AD/claude_extract.py --input $ROOT" >/dev/null || break; sleep 0.25; done   # detached extractors
 echo
 echo "$P passed, $F failed   (data: $ROOT)"

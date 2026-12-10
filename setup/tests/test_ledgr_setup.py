@@ -357,6 +357,132 @@ def test_keep_config_edits():
         shutil.rmtree(root)
 
 
+def test_turn_end():
+    """The hand-back (docs/design/Asks.md 19.5): the doctor's turn-ends line from hook.log, and the installer keeping
+    extract.mode as the settings dialog left it (agent, and block-only chosen there) while provider none still means
+    block-only on a first install; derive reads agent as its own value, never as provider none. The whole cmd_install
+    runs in a scratch home, as in test_keep_config_edits."""
+    ends = [("handback", "s1", "3", "1", "need"), ("extract", "s1", "2", "skip"), ("extract", "s1", "3", "tool"),
+            ("handback", "s2", "5", "1", "question"), ("handback", "s2", "5", "0", "continuing"), ("extract", "s2", "5", "skip"),
+            ("handback", "s3", "1", "0", "quiet"), ("extract", "s3", "1", "skip"), ("handback", "s4", "2", "1", "need")]
+    ok(L.turn_end_report("block-first", []) == [], "turn ends: no line when the mode is not agent and the log has no hand-back")
+    ok(L.turn_end_report("agent", ends) == ["  turn ends       checked by the agent, last 5: 3 handed back (1 then declared, 1 nothing to declare)"],
+       f"turn ends: handed back, then declared (tool) or nothing to declare (skip), by the same session and turn after it ({L.turn_end_report('agent', ends)})")
+    ok(L.turn_end_report("agent", [])[0].endswith("last 0: 0 handed back (0 then declared, 0 nothing to declare)"), "turn ends: agent mode with no line yet")
+    ok(L.turn_end_report("block-first", ends)[0].endswith("; extract.mode is block-first now"), "turn ends: lines from an earlier agent mode say the mode now")
+    m = L.HANDBACK_LINE.search("1796935990323 t1 handback 11111111-2222-3333-4444-555555555555 turn=12 fired=1 why=need\n")
+    ok(m and m.groups() == ("11111111-2222-3333-4444-555555555555", "12", "1", "need"), "turn ends: the hook's line, as the hook writes it")
+    root, ctx, st = scratch()
+    saved = (L.preflight, L.herdr_checks)
+    try:
+        write(os.path.join(ctx.home, "AGENTS.md"), "x\n")
+        write(os.path.join(ctx.home, "keys.json"), '{"global": {}}\n')
+        f = {"hard": [], "warn": [], "claude": None, "security": None, "layouts": [], "active": None, "claude_configs": [],
+             "repo_version": "0.1.0", "running": False, "shared": {}}
+        L.preflight = lambda ctx, quiet=False: json.loads(json.dumps(f))
+        L.herdr_checks = lambda ctx, mods: True
+        af = os.path.join(root, "answers.json")
+        cfgp = os.path.join(ctx.data, "config.json")
+
+        def install(answers, flags=None):
+            write(af, json.dumps(answers))
+            out = []
+            say = L.say
+            L.say = lambda m="": out.append(m)
+            try:
+                L.cmd_install(ctx, argparse.Namespace(answers=af, save_answers=None, no_tests=True), flags or {})
+            finally:
+                L.say = say
+            return json.loads(read(cfgp)), "\n".join(out)
+
+        def settings(mode):
+            c = json.loads(read(cfgp))
+            c["extract"]["mode"] = mode
+            write(cfgp, json.dumps(c, indent=2) + "\n")
+
+        ans = {"provider": "anthropic", "api_key": "skip", "threshold": "needed", "asks_handoff": "ledgr", "animations": True,
+               "fold_asks_while_working": False, "mcp": False, "layout": {"name": None, "panel": "skip", "host": "none", "chip": "none"}}
+        cfg, _ = install(ans)
+        stt = json.loads(read(ctx.state_file))
+        ok(cfg["extract"]["mode"] == "block-first" and stt.get("mode_written") == {"wrote": "block-first", "said": "block-first"}
+           and "extract_mode" not in stt["config_written"]["wrote"], "mode: a first install writes block-first and records it apart from config_written")
+        settings("agent")
+        cfg, out = install(ans)
+        ok(cfg["extract"]["mode"] == "agent" and "kept your turn-end check (extract.mode): agent" in out,
+           "mode: agent chosen in Settings survives a --yes install with provider anthropic, and the run says so")
+        ok(cfg["extract"]["provider"] == "anthropic", "mode: the provider is still written beside it")
+        cfg, out = install(ans)
+        ok(cfg["extract"]["mode"] == "agent", "mode: and a second run with the same answers")
+        ok(L.derive(ctx, L.State(ctx), f).get("provider") == "anthropic", "mode: derive reads agent as its own value, not as provider none")
+        settings("block-only")
+        cfg, out = install(ans)
+        ok(cfg["extract"]["mode"] == "block-only" and "kept your turn-end check (extract.mode): block-only" in out,
+           "mode: block-only chosen in Settings survives an install whose answers say provider anthropic")
+        cfg, _ = install(ans)
+        ok(cfg["extract"]["mode"] == "block-only", "mode: and stays at the next run")
+        settings("block-first")
+        cfg, _ = install(ans)
+        ok(cfg["extract"]["mode"] == "block-first", "mode: back to the small model in Settings: block-first stays")
+        cfg, _ = install({**ans, "provider": "none"})
+        ok(cfg["extract"]["mode"] == "block-only", "mode: an answers change to provider none, config.json untouched since: block-only")
+        cfg, _ = install(ans)
+        ok(cfg["extract"]["mode"] == "block-first", "mode: and back to provider anthropic: block-first, as before")
+        settings("block-only")
+        cfg, out = install(ans, {"provider": "anthropic"})
+        ok(cfg["extract"]["mode"] == "block-first" and "kept your turn-end check" not in out, "mode: a --provider flag wins over Settings")
+        # An older state (no mode_written): nothing is kept, and a provider answer never turns agent into anything else.
+        settings("agent")
+        sd = json.loads(read(ctx.state_file))
+        sd.pop("mode_written", None)
+        write(ctx.state_file, json.dumps(sd))
+        cfg, out = install(ans)
+        ok(cfg["extract"]["mode"] == "agent" and "kept your turn-end check" not in out, "mode: an older state, provider anthropic: agent stays")
+        sd = json.loads(read(ctx.state_file))
+        sd.pop("mode_written", None)
+        write(ctx.state_file, json.dumps(sd))
+        cfg, _ = install({**ans, "provider": "none"})
+        ok(cfg["extract"]["mode"] == "agent", "mode: an older state, provider none: agent stays (it calls no model either)")
+        # The doctor: the turn-ends line, and no missing key counted against agent mode.
+        write(os.path.join(ctx.data, "log", "hook.log"),
+              "1 t1 handback s1 turn=3 fired=1 why=need\n2 t1 handback s1 turn=3 fired=0 why=continuing\n"
+              "3 t1 extract s1 turn=3 source=tool asks=1 ms=0 uuid=no err=None\n4 t1 handback s2 turn=1 fired=0 why=quiet\n"
+              "5 t1 extract s2 turn=1 source=skip asks=0 ms=0 uuid=no err=None\n")
+        out = []
+        say = L.say
+        L.say = lambda m="": out.append(m)
+        try:
+            L.cmd_check(ctx, argparse.Namespace())
+        finally:
+            L.say = say
+        out = "\n".join(out)
+        ok("  turn ends       checked by the agent, last 3: 1 handed back (1 then declared, 0 nothing to declare)" in out,
+           "doctor: the turn-ends line in agent mode")
+        ok("(not called: the agent checks turn ends, extract.mode agent)" in out and "not needed while the agent checks turn ends" in out
+           and "no Keychain item for anthropic" not in out, "doctor: the provider not called, the missing key not a problem")
+    finally:
+        L.preflight, L.herdr_checks = saved
+        shutil.rmtree(root)
+    # A first install whose answers say provider none: block-only, as before.
+    root, ctx, st = scratch()
+    saved = (L.preflight, L.herdr_checks)
+    try:
+        write(os.path.join(ctx.home, "AGENTS.md"), "x\n")
+        write(os.path.join(ctx.home, "keys.json"), '{"global": {}}\n')
+        L.preflight = lambda ctx, quiet=False: {"hard": [], "warn": [], "claude": None, "security": None, "layouts": [], "active": None,
+                                                "claude_configs": [], "repo_version": "0.1.0"}
+        L.herdr_checks = lambda ctx, mods: True
+        af = os.path.join(root, "answers.json")
+        write(af, json.dumps({"provider": "none", "threshold": "needed", "asks_handoff": "ledgr", "animations": True,
+                              "fold_asks_while_working": False, "mcp": False,
+                              "layout": {"name": None, "panel": "skip", "host": "none", "chip": "none"}}))
+        quiet(L.cmd_install, ctx, argparse.Namespace(answers=af, save_answers=None, no_tests=True), {})
+        ok(json.loads(read(os.path.join(ctx.data, "config.json")))["extract"]["mode"] == "block-only",
+           "mode: a first install with provider none writes block-only")
+    finally:
+        L.preflight, L.herdr_checks = saved
+        shutil.rmtree(root)
+
+
 def test_mcp():
     """The MCP server: `claude mcp add --scope user` per config folder (a fake claude here), and the
     allow entries; idempotent; a declined folder is left alone. Nothing under the real home."""
@@ -1656,7 +1782,7 @@ def test_layout_blocks():
 
 if __name__ == "__main__":
     for t in (test_dump, test_settings_write, test_mend_newline, test_restore_original, test_retire, test_settings_list, test_handoff,
-              test_keep_config_edits, test_mcp, test_recipe, test_writer_report, test_retention_migration, test_retention_report,
+              test_keep_config_edits, test_turn_end, test_mcp, test_recipe, test_writer_report, test_retention_migration, test_retention_report,
               test_cold_report, test_thaw_all, test_attachments_report, test_instruction_words, test_layout_panel, test_layout_host, test_host_width,
               test_layout_chip, test_layout_tree, test_layout_apply, test_clone_layout, test_install_new_layout,
               test_reinstall_after_uninstall, test_layout_blocks):
