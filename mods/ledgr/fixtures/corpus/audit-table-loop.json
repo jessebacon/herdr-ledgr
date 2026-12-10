@@ -204,9 +204,11 @@
   },
   "panel": {
    "asks": [
-    "A3",
-    "A5",
     "A7"
+   ],
+   "below": [
+    "A3",
+    "A5"
    ],
    "unconfirmed": [],
    "count": 1,

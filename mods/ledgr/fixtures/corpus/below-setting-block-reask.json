@@ -58,7 +58,8 @@
    "closed": []
   },
   "panel": {
-   "asks": [
+   "asks": [],
+   "below": [
     "A3"
    ],
    "closed": [],

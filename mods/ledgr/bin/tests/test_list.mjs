@@ -6,10 +6,13 @@
 // that names none). The asks in a turn's group (2026-12-08, chartr P-0011): askLook (a card for an open ask that
 // blocks, one line for the rest), the tick, a checklist's segments, the words in the tooltip and the accessible
 // name, the rows that stay as they were; panel.js askRow as text, and the card's cut (noteCut, rowCut) evaluated.
-// The turn's paste block and the quiet line (2026-12-08, chartr P-0013): sheetModel at none, some and all answered
+// The paste block and the quiet line (2026-12-08, chartr P-0013): sheetModel at none, some and all answered
 // with paste into the prompt on and off, the bar agreeing with the ticks; quietOf with each part empty and not; their
-// words; panel.js pasteBlock, pasteKey, cursorTurn, quietLines and quietShown as text or evaluated; views.js
+// words; panel.js pasteBlock, pasteKey, quietLines and quietShown as text or evaluated; views.js
 // shareBar and primaryButton line for line as askRail's; the threshold menu gone from the panel.
+// ASKED OF YOU as one flat list (2026-12-10, Detail.md 19): askList (the cards first, then the rest, the newest turn
+// first in each; asks of five turns all listed, none folded), manyTurns and the rows' turn tag, the one paste block
+// over every turn, the below-threshold fold behind the quiet line, laneOf over the list; no turn group left.
 // Candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): an `unconfirmed` ask and a lapsed one (glyph, state word,
 // pill, quick actions at every threshold), candidatesOf and the `unconfirmed` lane, the panel's fold as text.
 // Cold sessions (retention Phase 2, 2026-11-19): parseCold (a cold file checked as the writer's thaw checks
@@ -170,7 +173,7 @@ try {
   // ── rowModel ─────────────────────────────────────────────────────────────
   const M = (kind, x, c = ctx) => LS.rowModel(kind, x, c);
   let m = M("ask", ask("A5", { level: "blocking", kind: "decide" }));
-  A.deepEqual(Object.keys(m).sort(), ["bar", "drafted", "glyph", "handle", "id", "key", "kind", "look", "name", "pill", "quick", "sessionId", "state", "text", "tick", "tip"].sort(), "the model's fields (look, tick, bar and name since 2026-12-08)");
+  A.deepEqual(Object.keys(m).sort(), ["bar", "drafted", "glyph", "handle", "id", "key", "kind", "look", "name", "pill", "quick", "sessionId", "state", "tag", "text", "tick", "tip"].sort(), "the model's fields (look, tick, bar and name since 2026-12-08; tag since 2026-12-10)");
   A.equal(m.key, "item:rq_a5"); A.equal(m.kind, "ask"); A.equal(m.id, "rq_a5"); A.equal(m.sessionId, SID); A.equal(m.handle, "Ask 5");
   A.deepEqual(m.pill, { text: "blocking", tone: "blocked" }, "blocking pill");
   A.deepEqual(m.glyph, ["◆", "blocked", null]);
@@ -346,6 +349,30 @@ try {
     A.equal(WD.askRowName("OK to bake it tonight?", "Needed, a yes or no. Ask 3, open"), "OK to bake it tonight? Needed, a yes or no. Ask 3, open", "a request that ends in its own stop keeps it");
     A.equal(WD.askRowName("", "x"), "x"); A.equal(WD.askRowName("y", null), "y");
     A.equal(WD.TICK_DRAFTED, "Answered, not pasted yet"); A.equal(WD.TICK_SENT, "Answered, sent to the agent"); A.equal(WD.checklistBarWords(1, 4), "1 of 4 answered"); }
+  // ── the turn tag (2026-12-10, Detail.md 19): a card or a line names its turn when the list holds asks of more than one
+  // turn (ctx.turnTag, which the panel works out over the whole list: manyTurns); its tooltip, the row's tooltip and its
+  // accessible name say the same; no tag on any other row, nor when the list is of one turn ──
+  { const WD = await import(`${dir}/words.js`), many = { ...ctx, turnTag: true };
+    const at = (h, turn, o = {}) => ask(h, { anchor: { sessionId: SID, turn, quote: `the quote of ${h}`, settled: true }, ...o });
+    const card = M("ask", at("A3", 172, { level: "blocking", kind: "confirm" }), many), line = M("ask", at("A4", 9, { kind: "provide" }), many);
+    A.deepEqual(card.tag, { text: "turn 172", tip: "Asked at turn 172" }, "several turns: a card's tag names its turn, its tooltip says when");
+    A.deepEqual(line.tag, { text: "turn 9", tip: "Asked at turn 9" }, "...and a line's");
+    A.equal(card.tip.split("\n")[0], "Blocking, a yes or no. Ask 3, turn 172, open", "...the row's tooltip names the turn after the handle");
+    A.ok(card.name.endsWith("Blocking, a yes or no. Ask 3, turn 172, open"), "...and so does its accessible name");
+    A.equal(M("ask", at("A4", 9, { status: "answered", answer: "Rye", draft: "Rye" }), many).tag?.text, "turn 9", "an answered line: tagged too");
+    A.equal(M("ask", at("A4", 9, { status: "rejoin_pending" }), many).tag?.text, "turn 9", "...and a rejoining one");
+    const one = M("ask", at("A3", 172, { level: "blocking", kind: "confirm" }));
+    A.deepEqual([one.tag, one.tip.split("\n")[0]], [null, "Blocking, a yes or no. Ask 3, open"], "one turn (no turnTag): no tag, and the words as before");
+    A.equal(M("ask", at("A3", 172), { ...ctx, turnTag: false }).tag, null, "turnTag false: no tag");
+    for (const [what, x] of [["a suggestion", at("A5", 4, { level: "optional" })], ["a candidate", at("A6", 4, { status: "unconfirmed", levelHint: "needed", level: undefined })],
+      ["a deferred ask", at("A7", 4, { status: "deferred" })], ["a closed ask", at("A8", 4, { status: "resolved" })], ["an archived record", at("A9", 4, { archiveFile: "items-1-aaaaaa.jsonl" })]])
+      A.equal(M("ask", x, many).tag, null, `${what}: no tag (it is not on the list)`);
+    A.equal(M("question", q("Q2"), many).tag, null, "a question: no tag"); A.equal(M("pin", pins["pn_test-pin-0001"], many).tag, null, "a pin: none");
+    A.equal(M("branch", branches.br_1, many).tag, null, "a branch: none");
+    A.equal(M("ask", ask("A2", { anchor: { sessionId: SID, settled: true } }), many).tag, null, "no turn known: no tag");
+    A.equal(WD.turnTagWords(17), "turn 17"); A.equal(WD.turnTagTip(17), "Asked at turn 17");
+    A.equal(WD.askRowWords({ level: "needed", kind: "decide", handle: "A2", turn: 5, state: "answer ready" }), "Needed, a decision. Ask 2, turn 5, answer ready");
+    A.equal(WD.askRowWords({ level: "needed", kind: "decide", handle: "A2", turn: 0, state: "open" }), "Needed, a decision. Ask 2, turn 0, open", "turn 0 is a turn"); }
   // pins
   m = M("pin", pins["pn_test-pin-0001"]);
   A.equal(m.key, "pin:pn_test-pin-0001"); A.equal(m.kind, "pin"); A.equal(m.handle, "Pin 1"); A.equal(m.pill, null); A.equal(m.text, "Pinned passage P1");
@@ -396,7 +423,7 @@ try {
     A.deepEqual(C(ask("A5", { kind: "confirm" })).options, ["Yes", "No"], "...and YES_NO untouched"); }
 
   // ── the row at 280 px (Detail.md 6.1): the state word capped and truncated, the text kept ───────
-  A.deepEqual(LS.ROW, { stateMaxW: 104, textMinW: 48, stateChars: 20, cardLines: 2, cardLineH: 18 }, "ROW (sheetHowMinW went with the words beside the paste button, chartr P-0013)");
+  A.deepEqual(LS.ROW, { stateMaxW: 104, textMinW: 48, stateChars: 20, cardLines: 2, cardLineH: 18, tagTextMinW: 120 }, "ROW (sheetHowMinW went with the words beside the paste button, chartr P-0013; tagTextMinW, the request's least width beside a turn tag, 2026-12-10)");
   const words = new Set();
   const addW = (kind, x, c = ctx) => words.add(S(kind, x, c).word);
   for (const status of ["open", "answered", "resolved", "dismissed", "deferred", "unconfirmed"]) {
@@ -433,6 +460,19 @@ try {
   A.ok(/m\.bar \? h_flex\(\)[^\n]*\n\s*\.role\("progress_indicator"\)\.accessibility_label\(m\.bar\.tip\)\.tooltip\(m\.bar\.tip\)/.test(arow), "askRow: the segments, their words their name and tooltip");
   A.ok(/this\.put\(out, this\.listRow\(t, st, s, m, x, \{ \.\.\.o, dup: this\.entrySeen\.has\(m\.key\) \}\), m\.key, /.test(psrc0), "rowEntry: a card or a line is one entry of the cursor, as any row");
   A.ok(!/qpaste|copyAnswer\(/.test((psrc0.match(/^  listRow\([\s\S]*?^  rowCut\(/m) ?? ["qpaste"])[0]), "no row pastes: no qpaste, no copyAnswer in listRow or askRow");
+  // The turn tag (2026-12-10, Detail.md 19), as text: small and dim, cut first (it shrinks to nothing, min_w 0), at the
+  // right of the row after Done and before the tick's column, its tooltip the model's; the request keeps
+  // ROW.tagTextMinW beside it.
+  A.ok(/const tag = m\.tag \? div\(\)\.id\(`row-turn-\$\{m\.id\}`\)\.flex_shrink_1\(\)\.min_w\(0\)\.h\(lineH\)\.line_height\(`\$\{lineH\}px`\)\.truncate\(\)\s*\.text_size\(t\.ts\(10\.5\)\)\.text_color\(t\.dim\)\.tooltip\(m\.tag\.tip\)\.child\(m\.tag\.text\) : null;/.test(arow),
+    "askRow: the tag, its words the model's, dim at 10.5, on the first line, shrinking and cut with an ellipsis, its tooltip the model's");
+  A.ok(/\.when\(Boolean\(done\), \(el\) => el\.child\(done\)\)\s*\.when\(Boolean\(tag\), \(el\) => el\.child\(tag\)\)\s*\.child\(tick\);/.test(arow), "...at the right, after Done and before the tick's column");
+  A.ok(/const main = v_flex\(\)\.flex_1\(\)\.min_w\(m\.tag \? ROW\.tagTextMinW : 0\)/.test(arow), "...the request's column keeps ROW.tagTextMinW beside a tag (unscaled), so the tag gives way before the request does");
+  { // ...and the row fits the panel's 280 px minimum with it, at text scale 1.6, a hovered card the widest case: the
+    // panel's border (2), the list's padding (16), the card's padding and line (22), the marker (t.ts(12)), Done (24),
+    // the tick (14), four gaps of 8, and the request's 120.
+    const fixed = 2 + 16 + 22 + 12 * 1.6 + 24 + 14 + 4 * 8;
+    A.ok(fixed + LS.ROW.tagTextMinW <= 280, `a hovered card at 280 px and text scale 1.6: ${fixed + LS.ROW.tagTextMinW} px fit, the tag cut first`); }
+  A.ok(!/m\.tag/.test(lrow), "listRow draws no tag (no row of its has one)");
   { // The cut's rule, evaluated from the source: noteCut and rowCut as one class.
     const nc = (psrc0.match(/^  noteCut\(id, key, h, cx\) \{[\s\S]*?^  \}$/m) ?? [""])[0], rc = (psrc0.match(/^  rowCut\(id\) \{[^\n]*\}$/m) ?? [""])[0];
     A.ok(nc && rc, "panel.js noteCut and rowCut");
@@ -446,9 +486,11 @@ try {
     A.equal(k.rowCut("never"), false, "never measured: not cut");
     for (let i = 0; i < 250; i++) k.noteCut(`x${i}`, "box", 1, cx);
     A.equal(k.cutFit.size, 200, "the newest 200 cards' measures are kept"); A.ok(k.cutFit.has("x249") && !k.cutFit.has("a")); }
-  // ── the turn's paste block (2026-12-08, chartr P-0013; Detail.md 12): the bar and the one button, no words beside it ──
+  // ── the paste block (2026-12-08, chartr P-0013; Detail.md 12; one for the list since 2026-12-10, section 19): the bar
+  // and the one button, no words beside it ──
   // listing.js sheetModel at none, some and all answered, paste into the prompt on and off; the bar agrees with the
-  // rows' ticks; then panel.js pasteBlock, pasteKey and views.js shareBar / primaryButton as text.
+  // rows' ticks; the rows of several turns in one block; then panel.js pasteBlock, pasteKey and views.js shareBar /
+  // primaryButton as text.
   { const WD = await import(`${dir}/words.js`), SM = LS.sheetModel;
     const open = (h, o = {}) => ask(h, { anchor: { sessionId: SID, turn: 12, settled: true }, ...o });
     const a = open("A21"), b = open("A22", { level: "blocking" }), dr = open("A23", { draft: "Reassign them to the editor" }), sent = open("A24", { status: "answered", draft: "Yes", answer: "Yes" });
@@ -488,32 +530,52 @@ try {
     A.deepEqual([rj.n, rj.done], [0, 1], "rejoining with a draft: ticked as the row is, not pasted (not open)");
     A.deepEqual(SM(), { show: false, n: 0, done: 0, of: 0, share: 0, bar: null, button: { label: "Paste 0", name: "Paste 0 answers", keycap: "⌘↵", disabled: true, tip: WD.SHEET_NOTHING } }, "nothing given");
     A.equal(WD.sheetBarWords(3, 7), "3 of 7 answered"); A.equal(WD.sheetButtonTip(2, "t9", true), "Paste 2 answers into pane t9 (⌘Enter): pasted into the prompt, never sent");
+    // One block for the list (2026-12-10, Detail.md 19): the rows of every turn, the answers of every turn. Five turns'
+    // asks, two drafted in different turns, one sent, an old suggestion drafted (in OLDER THAN A DAY, its answer
+    // waiting too): the bar over the five rows, the button over every waiting answer.
+    const tn = (h, turn, o = {}) => ask(h, { anchor: { sessionId: SID, turn, settled: true }, ...o });
+    const five = [tn("A41", 41, { level: "blocking" }), tn("A40", 40, { draft: "Bake at 220" }), tn("A39", 39), tn("A38", 38, { draft: "Rye" }),
+      tn("A37", 37, { status: "answered", draft: "Yes", answer: "Yes" })];
+    const oldSug = tn("A30", 30, { level: "optional", draft: "Later", updatedAt: Date.now() - 2 * DAY });
+    const across = SM({ rows: five, below: [oldSug], terminal: "t3" });
+    A.deepEqual([across.show, across.n, across.done, across.of, across.bar.tip, across.button.label], [true, 3, 3, 5, "3 of 5 answered", "Paste 3"],
+      "five turns: one bar over the five rows (two drafted and one sent ticked), one button pasting the three answers waiting, the old suggestion's included");
     // As text: the block draws the model, nothing beside the button; the views.js parts are askRail's own.
     const ps = src("panel.js"), vs = src("views.js");
     const meth = (sig) => (ps.match(new RegExp(`^  ${sig} \\{[\\s\\S]*?^  \\}$`, "m")) ?? [""])[0];
-    const pb = meth("pasteBlock\\(out, t, s, turn, sm\\)"), bd = meth("body\\(t, st, s\\)");
-    A.ok(/const sm = sheetModel\(\{ rows: g, below: sug, paste: this\.pasteOn\(\), terminal: s\.terminal \}\);\s*if \(sm\.show\) this\.pasteBlock\(out, t, s, turn, sm\);/.test(bd),
-      "body: each turn's paste block from sheetModel, under its cards and lines (g) with its suggestions' answers (sug)");
-    A.ok(bd.indexOf("this.pasteBlock(") < bd.indexOf("this.suggestions(out, t, st, s, turn, sug)"), "...before the turn's below-threshold line");
-    A.ok(/v_flex\(\)\.id\(`sheet-\$\{turn\}`\)/.test(pb) && /`sheet:\$\{turn\}`, paste\);/.test(pb), "pasteBlock: one block, the cursor's entry sheet:<turn> (Enter pastes)");
-    A.ok(/\.when\(Boolean\(sm\.bar\), \(el\) => el\.child\(shareBar\(t, `sheet-bar-\$\{turn\}`, sm\.share, sm\.bar\?\.tip\)\)\)/.test(pb), "...the bar (views.js shareBar) when the turn has a card or a line");
-    A.ok(/primaryButton\(t, \{ \.\.\.sm\.button, id: `copy-\$\{turn\}`, icon: "paste", onClick: \(_e, cx\) => paste\(cx\) \}\)/.test(pb), "...the dialog rail's button (views.js primaryButton) with the paste icon");
-    A.ok(/if \(sm\.n > 0\) this\.copyAnswers\(s, turn, cx\);/.test(pb), "...which stages the turn's sheet through Reader copyAnswers, only with something to paste");
-    A.ok(!/L\.how|sheetHowMinW|flex_wrap|text_size/.test(pb), "...and no words of its own beside the button (the fault ROW.sheetHowMinW was for cannot recur)");
+    const pb = meth("pasteBlock\\(out, t, s, sm\\)"), bd = meth("body\\(t, st, s\\)");
+    A.ok(/const below = items\.filter\(\(it\) => isAgentAsk\(it\) && isSuggestion\(it, th\) && \(placed\("asks"\)\(it\) \|\| placed\("older"\)\(it\)\)\);\s*const sm = sheetModel\(\{ rows: listed, below, paste: this\.pasteOn\(\), terminal: s\.terminal \}\);\s*if \(sm\.show\) this\.pasteBlock\(out, t, s, sm\);/.test(bd),
+      "body: one paste block from sheetModel, over the listed asks (every turn's) and the answers of the asks below the threshold, the fold's and the old ones");
+    A.ok(bd.indexOf("this.pasteBlock(") > bd.indexOf("for (const it of listed)") && bd.indexOf("this.pasteBlock(") < bd.indexOf("this.quietLines("), "...under the list's last row, before the quiet line");
+    A.ok(!/this\.suggestions\(/.test(bd), "...no below-threshold line in the list (it is behind the quiet line)");
+    A.ok(/v_flex\(\)\.id\("sheet"\)/.test(pb) && /, "sheet", paste\);/.test(pb), "pasteBlock: one block, the cursor's entry sheet (Enter pastes)");
+    A.ok(/\.when\(Boolean\(sm\.bar\), \(el\) => el\.child\(shareBar\(t, "sheet-bar", sm\.share, sm\.bar\?\.tip\)\)\)/.test(pb), "...the bar (views.js shareBar) when an ask is drawn as a card or a line");
+    A.ok(/primaryButton\(t, \{ \.\.\.sm\.button, id: "copy-sheet", icon: "paste", onClick: \(_e, cx\) => paste\(cx\) \}\)/.test(pb), "...the dialog rail's button (views.js primaryButton) with the paste icon");
+    A.ok(/if \(sm\.n > 0\) this\.copyAnswers\(s, null, cx\);/.test(pb), "...which stages every answer waiting through Reader copyAnswers (no turn), only with something to paste");
+    A.ok(!/L\.how|sheetHowMinW|flex_wrap|text_size|turn/.test(pb), "...no words of its own beside the button (the fault ROW.sheetHowMinW was for cannot recur), and no turn");
     A.ok(!/sheetHowMinW/.test(ps) && !("sheetHowMinW" in LS.ROW), "ROW.sheetHowMinW is gone (nothing in panel.js reads it)");
     const pk = meth("pasteKey\\(cx\\)");
     A.ok(/try \{ mine = this\.keys\.is_focused\(\); \}/.test(pk) && /if \(!mine\) return;/.test(pk) && pk.indexOf("if (!mine) return;") < pk.indexOf("this.copyAnswers("),
       "pasteKey: ⌘Enter pastes only while the list itself holds the keyboard");
-    A.ok(/this\.cursorTurn\(st\) \?\?/.test(pk) && /this\.copyAnswers\(s, turn, cx\);/.test(pk), "...the cursor's turn, else the newest with an answer, through copyAnswers");
+    A.ok(/if \(!this\.answersWaiting\(st, sid\)\) \{ this\.flash = "No answer waiting to paste in this session\."; return; \}\s*this\.copyAnswers\(s, null, cx\);/.test(pk),
+      "...every answer waiting, whatever its turn, through copyAnswers (as the block's click); with none, it says so");
     A.ok(/else if \(c === "btw"\) this\.pasteKey\(cx\);/.test(ps) && !/PANEL_IGNORES = new Set\(\[[^\]]*"btw"/.test(ps), "the command btw (⌘Enter) is the panel's pasteKey now, no longer ignored");
-    { // cursorTurn, evaluated from the source with listing.js placeOf.
-      const ct = meth("cursorTurn\\(st\\)");
-      const K = new Function("placeOf", "isAgentAsk", `return class { ${ct} };`)(LS.placeOf, (it) => it?.direction === "agent_to_human");
-      const k = new K(), byId = { [a.id]: a, [sug.id]: sug, rq_q: q("Q9", { anchor: { sessionId: SID, turn: 12, settled: true } }), rq_old: open("A31", { level: "optional", updatedAt: Date.now() - 2 * DAY }) };
-      const st0 = { threshold: "needed", item: (id) => byId[id] ?? null };
-      for (const [cur, want] of [["group:12", 12], ["sheet:7", 7], ["sug:3", 3], ["err:4", 4], [`item:${a.id}`, 12], [`item:${sug.id}`, 12], ["item:rq_q", null], ["item:rq_old", null], ["quiet", null], ["unc", null], [null, null], ["item:gone", null]]) {
-        k.cursor = cur; A.equal(k.cursorTurn(st0), want, `cursorTurn ${cur}: ${want}`);
-      } }
+    A.ok(!/cursorTurn/.test(ps), "cursorTurn is gone: ⌘Enter no longer picks a turn");
+    // The flat list as text (2026-12-10, Detail.md 19): no turn group heads, no fold by turn, store.js groupOpen gone.
+    A.ok(!/grp-|`group:|groupOpen|this\.unfolded|this\.folded\b/.test(ps), "panel.js: no turn group head, no group fold state, no groupOpen");
+    A.ok(!("groupOpen" in (await import(`${dir}/store.js`))), "store.js: groupOpen is gone (nothing else used it)");
+    A.ok(/const \{ listed \} = askList\(\[\.\.\.asks, \.\.\.gh\.filter\(isAgentAsk\)\], th\);/.test(bd) && /this\.ctx = \{ \.\.\.this\.ctx, turnTag: manyTurns\(listed\) \};/.test(bd)
+      && /for \(const it of listed\) \{\s*draw\(it\);/.test(bd), "body: every listed ask drawn in askList's order (a fading row in its place), the tag decided over the whole list");
+    A.ok(bd.indexOf("this.errorLine(") > 0 && bd.indexOf("this.errorLine(") < bd.indexOf("for (const it of listed)"), "...a turn's error line, a line of its own at the top of the list, before the rows");
+    A.ok(/if \(!listed\.length && !errTurns\.length\) put\(/.test(bd), "...\"Nothing asked of you\" only with no row and no error line");
+    A.ok(/else if \(c === "copy-answers"\) \{[^}]*if \(s && this\.answersWaiting\(st, sid\)\) this\.copyAnswers\(s, null, cx\);/.test(ps), "the command copy-answers: every answer waiting, as the block");
+    { // answersWaiting, evaluated from the source: an open ask with an answer, whatever its turn; a deferred one or a blank draft is none.
+      const aw = meth("answersWaiting\\(st, sid\\)");
+      const K = new Function("isAgentAsk", `return class { answerOf(it) { return String(it?.draft ?? "").replace(/\\s+/g, " ").trim(); } ${aw} };`)((it) => it?.direction === "agent_to_human");
+      const k = new K(), st0 = (list) => ({ itemsOf: () => list });
+      A.equal(k.answersWaiting(st0([tn("A1", 3, { draft: "Rye" }), tn("A2", 9)]), SID), true, "answersWaiting: an older turn's answer counts");
+      A.equal(k.answersWaiting(st0([tn("A1", 3, { status: "deferred", draft: "Rye" }), tn("A2", 9, { draft: "  " })]), SID), false, "...a deferred one's or a blank one does not");
+      A.equal(k.answersWaiting(st0([q("Q1", { draft: "x" })]), SID), false, "...nor a question's"); }
     // views.js: shareBar and primaryButton draw what askRail draws, line for line (askRail itself untouched).
     const vm = (sig) => (vs.match(new RegExp(`^export function ${sig} \\{[\\s\\S]*?^\\}$`, "m")) ?? [""])[0];
     const rail = vm("askRail\\(host, t, rail, primary\\)"), sb = vm("shareBar\\(t, id, share, tip\\)"), pbn = vm("primaryButton\\(t, p\\)");
@@ -544,14 +606,16 @@ try {
   A.equal(LS.entryKey("pin", "pn_1"), "pin:pn_1"); A.equal(LS.entryKey("branch", "br_1"), "branch:br_1");
 
   // ── moveCursor ───────────────────────────────────────────────────────────
-  const K = ["lane:pins", "pin:a", "lane:mine", "item:1", "item:2", "branch:b", "lane:asks", "group:7", "item:3", "sheet:7", "sug:7", "item:4"];
+  // The keys of a list as drawn since 2026-12-10 (Detail.md 19): an error line, the asks, the one paste block, the quiet line's
+  // below-threshold fold (the turn group heads `group:<turn>` and their `sheet:<turn>`, `sug:<turn>` are gone).
+  const K = ["lane:pins", "pin:a", "lane:mine", "item:1", "item:2", "branch:b", "lane:asks", "err:7", "item:3", "sheet", "sug", "item:4"];
   A.equal(LS.moveCursor(K, null, 1), "lane:pins", "down from none: the first");
   A.equal(LS.moveCursor(K, null, -1), "item:4", "up from none: the last");
   A.equal(LS.moveCursor(K, "gone", 1), "lane:pins", "a cursor no longer listed counts as none");
   A.equal(LS.moveCursor(K, "item:1", 1), "item:2"); A.equal(LS.moveCursor(K, "item:1", -1), "lane:mine");
   A.equal(LS.moveCursor(K, "lane:pins", -1), "lane:pins", "clamped at the top"); A.equal(LS.moveCursor(K, "item:4", 1), "item:4", "clamped at the bottom");
-  A.equal(LS.moveCursor(K, "pin:a", 8), "sheet:7"); A.equal(LS.moveCursor(K, "item:2", 8), "item:4", "+8 clamped");
-  A.equal(LS.moveCursor(K, "sheet:7", -8), "pin:a"); A.equal(LS.moveCursor(K, "item:2", -8), "lane:pins", "-8 clamped");
+  A.equal(LS.moveCursor(K, "pin:a", 8), "sheet"); A.equal(LS.moveCursor(K, "item:2", 8), "item:4", "+8 clamped");
+  A.equal(LS.moveCursor(K, "sheet", -8), "pin:a"); A.equal(LS.moveCursor(K, "item:2", -8), "lane:pins", "-8 clamped");
   A.equal(LS.moveCursor(K, "item:2", "home"), "lane:pins"); A.equal(LS.moveCursor(K, null, "end"), "item:4");
   A.equal(LS.moveCursor([], null, 1), null, "no entries"); A.equal(LS.moveCursor([], "x", "home"), null);
 
@@ -559,8 +623,8 @@ try {
   A.equal(LS.keepPlace(K, K, "item:2"), "item:2", "still present");
   A.equal(LS.keepPlace(K, ["item:2", ...K.filter((k) => k !== "item:2")], "item:2"), "item:2", "a key that moved keeps itself");
   A.equal(LS.keepPlace(K, K.filter((k) => k !== "item:2"), "item:2"), "branch:b", "removed: the next one present");
-  A.equal(LS.keepPlace(K, K.filter((k) => !["item:2", "branch:b", "lane:asks"].includes(k)), "item:2"), "group:7", "the first of the following still present");
-  A.equal(LS.keepPlace(K, K.filter((k) => k !== "item:4"), "item:4"), "sug:7", "the last one gone: the one before");
+  A.equal(LS.keepPlace(K, K.filter((k) => !["item:2", "branch:b", "lane:asks"].includes(k)), "item:2"), "err:7", "the first of the following still present");
+  A.equal(LS.keepPlace(K, K.filter((k) => k !== "item:4"), "item:4"), "sug", "the last one gone: the one before");
   A.equal(LS.keepPlace(K, ["lane:pins"], "item:4"), "lane:pins", "only an earlier one left");
   A.equal(LS.keepPlace(K, [], "item:2"), null, "everything gone");
   A.equal(LS.keepPlace(K, K, null), null, "no cursor");
@@ -611,10 +675,14 @@ try {
     A.equal(lane("A1").lane, "asks");
     // Asks.md 7.1 (commit 7): a counted ask stays in its lane however old (A9, needed, two days old); OLDER THAN A DAY
     // holds old suggestions and, as before, old parked questions.
-    A.deepEqual(H_(lane("A1")), ["A2", "A3", "A1", "A5", "A9", "A8", "A4", "A6", "A7"], "asks: newest turn first; blocking first, then the message's order; a promoted ask counts; answered stays; below the threshold last in its turn; A9, counted and two days old, in its turn");
-    A.deepEqual(H_(lane("A4")), H_(lane("A1")), "a suggestion steps through the same lane");
+    // One flat list (2026-12-10, Detail.md 19): the cards first, then the rest, the newest turn first in each, a turn's
+    // own order inside it; the suggestions are not in it but in the one below-threshold fold ("below").
+    A.deepEqual(H_(lane("A1")), ["A2", "A3", "A1", "A5", "A9", "A8", "A6"], "asks: the card first; then turn 9's in the message's order (a promoted ask counts, answered stays, A9 counted and two days old), then turn 8's; no suggestion");
+    A.deepEqual([lane("A4").lane, H_(lane("A4"))], ["below", ["A4", "A7"]], "a suggestion steps through the below-threshold fold: the newest turn first, then the message's order");
     A.deepEqual(H_(lane("A1", { threshold: "optional", now: NOW })), ["A2", "A3", "A1", "A4", "A5", "A9", "A8", "A6", "A7"], "threshold optional: no suggestions, the message's order");
-    A.deepEqual(H_(lane("A1", { threshold: "blocking", now: NOW })), ["A2", "A5", "A3", "A1", "A4", "A8", "A6", "A7"], "threshold blocking: the needed ones are suggestions, after the open rows (A5 promoted stays one); A9 is then an old suggestion, not here");
+    A.deepEqual(H_(lane("A2", { threshold: "blocking", now: NOW })), ["A2", "A5"], "threshold blocking: the needed ones are suggestions, out of the list (A5 promoted stays); A9 is then an old suggestion, not here");
+    A.deepEqual([lane("A1", { threshold: "blocking", now: NOW }).lane, H_(lane("A1", { threshold: "blocking", now: NOW }))], ["below", ["A3", "A1", "A4", "A8", "A6", "A7"]],
+      "...and the needed ones (A8 answered too) in the below-threshold fold, turn 9's then turn 8's");
     A.deepEqual(H_(lane("Q1")), ["Q2", "Q3", "Q1"], "YOUR QUESTIONS: newest first, rejoin_pending and a child question too; the old Q6 not here");
     A.equal(lane("Q1").lane, "mine");
     A.equal(lane("A9").lane, "asks", "A9 (counted, two days old): ASKED OF YOU");
@@ -629,10 +697,45 @@ try {
     A.deepEqual(LS.laneOf(ls, "branch", ls.d.branches.br_b, { now: NOW }).ids, ["br_a", "br_c", "br_b"], "...unless it is the one shown");
     A.deepEqual(LS.laneOf(null, "item", its[0]), { lane: null, ids: [] }); A.deepEqual(LS.laneOf(ls, "item", null), { lane: null, ids: [] });
     const ids = lane("A1").ids;
-    A.deepEqual(LS.neighbors(ids, ids[2]), { at: 3, of: 9, prev: ids[1], next: ids[3] }, "the third of nine");
-    A.deepEqual(LS.neighbors(ids, ids[0]), { at: 1, of: 9, prev: null, next: ids[1] }, "the first: no previous (no wrap)");
-    A.deepEqual(LS.neighbors(ids, ids[8]), { at: 9, of: 9, prev: ids[7], next: null }, "the last: no next (no wrap)");
-    A.deepEqual(LS.neighbors(ids, "rq_none"), { at: 0, of: 9, prev: null, next: null }, "not in the lane"); A.deepEqual(LS.neighbors(null, "x"), { at: 0, of: 0, prev: null, next: null });
+    A.deepEqual(LS.neighbors(ids, ids[2]), { at: 3, of: 7, prev: ids[1], next: ids[3] }, "the third of seven");
+    A.deepEqual(LS.neighbors(ids, ids[0]), { at: 1, of: 7, prev: null, next: ids[1] }, "the first: no previous (no wrap)");
+    A.deepEqual(LS.neighbors(ids, ids[6]), { at: 7, of: 7, prev: ids[5], next: null }, "the last: no next (no wrap)");
+    A.deepEqual(LS.neighbors(ids, "rq_none"), { at: 0, of: 7, prev: null, next: null }, "not in the lane"); A.deepEqual(LS.neighbors(null, "x"), { at: 0, of: 0, prev: null, next: null });
+  }
+
+  // ── ASKED OF YOU as one flat list (2026-12-10, Detail.md 19): askList and manyTurns; asks of five turns all listed,
+  // none folded, in order; laneOf walks the same list ──
+  {
+    const L5 = "dddddddd-1111-4222-8333-000000000005", T0 = NOW - 3600e3;
+    const mk = (h, turn, o = {}) => ({ id: `rq_f${h.toLowerCase()}`, handle: h, direction: "agent_to_human", kind: "confirm", status: "open", level: "needed", text: `Flat ${h}`,
+      anchor: { sessionId: L5, turn, settled: true }, createdAt: T0, updatedAt: T0, seq: 0, ...o });
+    // Five turns, each with an open ask: the oldest (turn 3) blocks, as does one of turn 11; turn 7 holds two, in its
+    // message's order; turn 9 one answered; a suggestion of turn 11 and one of turn 5.
+    const its = [mk("A1", 3, { level: "blocking" }), mk("A2", 5), mk("A3", 7, { seq: 1 }), mk("A4", 7, { seq: 0 }), mk("A5", 9, { status: "answered", answer: "Yes", draft: "Yes" }),
+      mk("A6", 11, { level: "blocking", seq: 1 }), mk("A7", 11, { seq: 0 }), mk("A8", 11, { level: "optional", seq: 2 }), mk("A9", 5, { level: "optional", seq: 3 })];
+    const fl = LS.askList(its, "needed"), hs = (l) => l.map((it) => it.handle);
+    A.deepEqual(hs(fl.listed), ["A6", "A1", "A7", "A5", "A4", "A3", "A2"],
+      "five turns, every ask listed, none folded: the cards first (turn 11's, then turn 3's: the newest turn first), then the rest, newest turn first, a turn's own order inside it");
+    A.deepEqual(hs(fl.below), ["A8", "A9"], "the suggestions apart (the below-threshold fold): the newest turn first");
+    A.equal(new Set(fl.listed.map((it) => it.anchor.turn)).size, 5, "...asks of all five turns in the one list");
+    A.deepEqual(hs(LS.askList(its, "optional").listed), ["A6", "A1", "A7", "A8", "A5", "A4", "A3", "A2", "A9"], "threshold optional: no suggestion, each counted ask in its place");
+    A.deepEqual([hs(LS.askList(its, "blocking").listed), hs(LS.askList(its, "blocking").below)], [["A6", "A1"], ["A7", "A8", "A5", "A4", "A3", "A2", "A9"]],
+      "threshold blocking: the cards alone listed, the rest below the threshold (A5 answered too, as a turn's fold held it)");
+    // An answered blocking ask is a line, not a card: in its turn among the lines, first there (a turn's own order).
+    A.deepEqual(hs(LS.askList([mk("B1", 4, { level: "blocking", status: "answered", answer: "x" }), mk("B2", 4, { seq: -1 }), mk("B3", 2, { level: "blocking" })], "needed").listed), ["B3", "B1", "B2"],
+      "an answered blocking ask is a line: after the cards, first in its turn as a turn's group had it");
+    A.deepEqual(hs(LS.askList([...its, { ...mk("A10", 6, { level: "blocking" }), __ghost: true }], "needed").listed).slice(0, 3), ["A6", "A10", "A1"], "a row drawn for its fade keeps its place");
+    A.deepEqual(LS.askList(null, "needed"), { listed: [], below: [] }); A.deepEqual(LS.askList([q("Q1")], "needed"), { listed: [], below: [] }, "a question is not on it");
+    A.equal(LS.manyTurns(fl.listed), true, "manyTurns: five turns"); A.equal(LS.manyTurns(fl.listed.filter((it) => it.anchor.turn === 7)), false, "...one turn: no");
+    A.equal(LS.manyTurns([mk("C1", 3), { ...mk("C2", 4), __ghost: true }]), false, "...a row drawn for its fade counts for nothing");
+    A.equal(LS.manyTurns([]), false); A.equal(LS.manyTurns(null), false);
+    const fs5 = new Store({ v: 1, items: Object.fromEntries(its.map((it) => [it.id, it])), sessions: { [L5]: { sessionId: L5, turn: 12 } } });
+    const fl5 = LS.laneOf(fs5, "item", fs5.byHandle(L5, "A2"), { threshold: "needed", now: NOW });
+    A.deepEqual([fl5.lane, fl5.ids.map((id) => fs5.item(id).handle)], ["asks", ["A6", "A1", "A7", "A5", "A4", "A3", "A2"]], "laneOf: an ask of the list walks the whole list, every turn's, in the panel's order");
+    A.deepEqual(LS.laneOf(fs5, "item", fs5.byHandle(L5, "A9"), { threshold: "needed", now: NOW }).ids.map((id) => fs5.item(id).handle), ["A8", "A9"], "...a suggestion its fold");
+    // The quiet line counts the fold (quietOf "below"): the suggestions placeOf keeps in ASKED OF YOU, not the old ones.
+    const qo = LS.quietOf([...its, mk("A11", 1, { level: "optional", updatedAt: NOW - 2 * DAY })], { threshold: "needed", now: NOW });
+    A.deepEqual([qo.counts.below, qo.counts.older, qo.words], [2, 1, "2 below threshold · 1 older than a day"], "quietOf: two below the threshold, one older than a day");
   }
 
   // ── candidates (2026-12-07, docs/design/Asks.md 7.2, 7.3): an `unconfirmed` ask and a lapsed one ──
@@ -689,7 +792,8 @@ try {
       A.ok(!uh(LS.laneOf(us, "item", us.byHandle(L3, "A7"), c)).some((h) => ["A1", "A2", "A3", "A4", "A5"].includes(h)), `...and no candidate is in the asks lane (${th})`);
       A.deepEqual([LS.laneOf(us, "item", us.byHandle(L3, "A6"), c).lane, uh(LS.laneOf(us, "item", us.byHandle(L3, "A6"), c))], ["closed", ["A6"]], `a lapsed one: CLOSED (${th})`);
     }
-    A.deepEqual(uh(LS.laneOf(us, "item", us.byHandle(L3, "A7"), { threshold: "needed", now: NOW })), ["A7", "A8"], "the asks lane: the open ask, then its suggestion");
+    A.deepEqual(uh(LS.laneOf(us, "item", us.byHandle(L3, "A7"), { threshold: "needed", now: NOW })), ["A7"], "the asks lane: the open ask (its suggestion in the below-threshold fold since 2026-12-10)");
+    A.deepEqual(uh(LS.laneOf(us, "item", us.byHandle(L3, "A8"), { threshold: "needed", now: NOW })), ["A8"], "...the suggestion's own lane: the fold");
     // The words (words.js), as the contract writes them.
     const WD = await import(`${dir}/words.js`);
     A.equal(WD.dismissedByWords("lapse"), "not confirmed"); A.equal(WD.dismissedByWords("clear"), "cleared"); A.equal(WD.dismissedByWords(undefined), null);
@@ -703,10 +807,22 @@ try {
     const bd = methodOf("body\\(t, st, s\\)"), uf = methodOf("unconfirmedFold\\(out, t, st, s, list\\)"), co = methodOf("classOf\\(st, it, now\\)"), ob = methodOf("observe\\(st, shown, fallback, cx\\)");
     const ql = methodOf("quietLines\\(out, t, st, s, items, at\\)");
     A.ok(bd.indexOf("this.quietLines(out, t, st, s, items, at);") > bd.indexOf('"Nothing asked of you in this session."') && bd.indexOf("this.quietLines(") > bd.lastIndexOf("if (asksOpen) {")
-      && /\n    \}\n[^\n]*\n[^\n]*\n    this\.quietLines\(out, t, st, s, items, at\);\n    return out;/.test(bd), "body: the quiet line after the turn groups and the empty line, outside the asks lane's fold (drawn whether it is open or not, as the footer was), last");
-    A.ok(!/candidatesOf\(|this\.unconfirmedFold\(|"OLDER THAN A DAY"|this\.archivedLines\(/.test(bd), "body: no fold of its own any more (all behind the quiet line)");
+      && /\n    \}\n[^\n]*\n[^\n]*\n    this\.quietLines\(out, t, st, s, items, at\);\n    return out;/.test(bd), "body: the quiet line after the list and the empty line, outside the asks lane's fold (drawn whether it is open or not, as the footer was), last");
+    A.ok(!/candidatesOf\(|this\.unconfirmedFold\(|"OLDER THAN A DAY"|this\.archivedLines\(|this\.suggestions\(/.test(bd), "body: no fold of its own any more (all behind the quiet line, the below-threshold one too since 2026-12-10)");
     A.ok(ql.indexOf("if (!open) return;") > 0 && ql.indexOf("const unc = candidatesOf(items);") > ql.indexOf("if (!open) return;") && ql.indexOf("if (unc.length) this.unconfirmedFold(out, t, st, s, unc);") > 0
       && ql.indexOf("this.unconfirmedFold(") < ql.indexOf('["older", placed("older")]'), "quietLines: open, the candidates' line first (only when there are candidates), then the footer's folds");
+    // The below-threshold fold (2026-12-10, Detail.md 19): one per session, behind the quiet line after the candidates'
+    // line and before OLDER THAN A DAY, its rows askList's below; its key `sug`, its words quietFoldWords("below").
+    const sg = methodOf("suggestions\\(out, t, st, s, sug\\)");
+    A.ok(/const sug = askList\(items\.filter\(placed\("asks"\)\), at\.threshold\)\.below;\s*if \(sug\.length\) this\.suggestions\(out, t, st, s, sug\);/.test(ql)
+      && ql.indexOf("this.unconfirmedFold(") < ql.indexOf("this.suggestions(") && ql.indexOf("this.suggestions(") < ql.indexOf('["older", placed("older")]'),
+      "quietLines: open, the below-threshold fold after the candidates' line and before the footer's folds, only when it holds an ask");
+    A.ok(/this\.put\(out, h_flex\(\)\.id\("sug-line"\)/.test(sg) && /, "sug", \(\) => tog\(\)\);/.test(sg) && /quietFoldWords\("below", n\)/.test(sg)
+      && /const sid = s\.sessionId, open = this\.sugOpen\.has\(sid\)/.test(sg) && /this\.fxOf\(`sug:\$\{sid\}`\)/.test(sg),
+      "suggestions: one line, the cursor key sug (Enter toggles it), its words below threshold (N), per session, lit by sug:<session>");
+    A.ok(/else if \(c === "suggestions" \|\| c === "below-threshold"\) \{/.test(ps) && /else \{ this\.sugOpen\.add\(sid\); this\.openQuiet\(st, st\.d\.sessions\[sid\]\); \}/.test(ps),
+      "the command suggestions (below-threshold): the one fold, opening the quiet line it sits behind");
+    A.ok(/this\.fx\.set\(`sug:\$\{n\.sid\}`, \{ kind: "sug"/.test(ps) && !/sug:\$\{n\.sid\}:\$\{n\.turn\}/.test(ps), "observe: a new suggestion lights the session's fold (no turn in its key)");
     // Asks.md 7.1 (commit 7): every place is placeOf's; body, classOf and the quiet line hold no age rule of their own.
     A.ok(/const at = \{ threshold: st\.threshold, now \}, placed = \(p\) => \(it\) => placeOf\(it, at\) === p;/.test(bd)
       && /const asks = items\.filter\(placed\("asks"\)\);/.test(bd) && /const mine = items\.filter\(placed\("mine"\)\);/.test(bd),
@@ -720,7 +836,8 @@ try {
       && /if \(!list\.length && !\(key === "closed" && arch\.n\)\) continue;/.test(ql) && /const fold = this\.foldOpen\(key, st, s\), togF = \(\) => this\.toggleFold\(key, st, s\);/.test(ql),
       "...open, a fold line per part that holds something (CLOSED while the archive holds rows), each an entry fold:<key>, as the person left it (foldOpen, toggleFold)");
     A.ok(/if \(key === "closed"\) this\.archivedLines\(out, t, st, s\);/.test(ql) && /for \(const it of list\) this\.rowEntry\(out, t, st, s, "item", it\);/.test(ql), "...each with today's rows, CLOSED with its archived line");
-    A.ok(/const open = this\.quietShown\(st, s\), f = open \? null : this\.fxOf\(`unc:\$\{sid\}`\);/.test(ql) && /this\.glow\("quiet-glow"/.test(ql), "...closed, it takes the candidates' light (unc:<session>)");
+    A.ok(/const open = this\.quietShown\(st, s\), f = open \? null : this\.fxOf\(`unc:\$\{sid\}`\) \?\? this\.fxOf\(`sug:\$\{sid\}`\);/.test(ql) && /this\.glow\("quiet-glow"/.test(ql),
+      "...closed, it takes the candidates' light (unc:<session>) and, since 2026-12-10, a new suggestion's (sug:<session>)");
     A.ok(/this\.put\(out, h_flex\(\)\.id\("unc-line"\)/.test(uf) && /\.tooltip\(UNCONFIRMED_TIP\)/.test(uf) && /, "unc", \(\) => tog\(\)\);/.test(uf), "unconfirmedFold: one line, its tooltip, the cursor key unc (Enter toggles it)");
     A.ok(/const sid = s\.sessionId, open = this\.uncOpen\.has\(sid\);/.test(uf) && /if \(open\) for \(const it of list\) this\.rowEntry\(out, t, st, s, "item", it\);/.test(uf), "...per session, its rows only when open");
     A.ok(/this\.fxOf\(`unc:\$\{sid\}`\)/.test(uf) && /unconfirmedLineWords\(list\.length\)/.test(uf), "...lit by unc:<session>, saying unconfirmed (N)");
@@ -735,7 +852,8 @@ try {
       && co.indexOf('return "unc"') < co.indexOf('return "stale"'), "classOf: unc and stale from placeOf");
     A.ok(/else if \(n\.c === "unc" && !p\) \{\s*\/\/[^\n]*\n[^\n]*\n\s*this\.fx\.set\(`unc:\$\{n\.sid\}`, \{ kind: "sug"/.test(ob), "observe: a new candidate lights its line once, as a suggestion's");
     const qo = (src("listing.js").match(/^export function quietOf\([\s\S]*?^\}$/m) ?? [""])[0];
-    A.ok(/const p = placeOf\(it, \{ threshold, now \}\); if \(p in counts && p !== "archived"\) counts\[p\]\+\+;/.test(qo), "the quiet line's counts are placeOf's (no counted ask in older)");
+    A.ok(/const p = placeOf\(it, \{ threshold, now \}\);\s*if \(p === "asks"\) \{ if \(isSuggestion\(it, threshold\)\) counts\.below\+\+; \}\s*else if \(p in counts && p !== "archived"\) counts\[p\]\+\+;/.test(qo),
+      "the quiet line's counts are placeOf's (no counted ask in older); in ASKED OF YOU only the suggestions count, as below (2026-12-10)");
     for (const [name, text] of [["body", bd], ["classOf", co], ["quietLines", ql], ["listing.js quietOf", qo]]) A.ok(!/now - \(?[\w.?]*updatedAt|> DAY\b|86400/.test(text), `${name}: no age rule of its own`);
     { // quietOf at each part empty and not empty (listing.js), and the words.
       const Q = (its, o = {}) => LS.quietOf(its, { threshold: "needed", now: NOW, ...o });
@@ -744,24 +862,28 @@ try {
         ask("A43", { status: "resolved", updatedAt: NOW }), lapsed("A44"), ask("A45", { updatedAt: old }), ask("A46", { level: "optional", updatedAt: NOW })];
       A.deepEqual(parts.map(place), ["unconfirmed", "older", "older", "deferred", "closed", "closed", "asks", "asks"], "the fixture's places");
       const full = Q(parts, { archived: 5 });
-      A.deepEqual(full.counts, { unconfirmed: 1, older: 2, deferred: 1, closed: 2, archived: 5 }, "every part: the candidate, OLDER THAN A DAY (an old suggestion, an old question), deferred, closed (a lapsed one too), archived; not a counted ask however old, nor a fresh suggestion");
-      A.equal(full.any, true); A.equal(full.words, "1 unconfirmed · 2 older than a day · 1 deferred · 2 closed · 5 archived", "the line's words: each part with its count, in the folds' order");
+      A.deepEqual(full.counts, { unconfirmed: 1, below: 1, older: 2, deferred: 1, closed: 2, archived: 5 }, "every part: the candidate, below the threshold (a fresh suggestion, since 2026-12-10), OLDER THAN A DAY (an old suggestion, an old question), deferred, closed (a lapsed one too), archived; not a counted ask however old");
+      A.equal(full.any, true); A.equal(full.words, "1 unconfirmed · 1 below threshold · 2 older than a day · 1 deferred · 2 closed · 5 archived", "the line's words: each part with its count, in the folds' order");
       for (const [key, its, o, words] of [
-        ["unconfirmed", [cand("A40")], {}, "1 unconfirmed"], ["older", [ask("A41", { level: "optional", updatedAt: old })], {}, "1 older than a day"],
+        ["unconfirmed", [cand("A40")], {}, "1 unconfirmed"], ["below", [ask("A46", { level: "optional", updatedAt: NOW })], {}, "1 below threshold"],
+        ["older", [ask("A41", { level: "optional", updatedAt: old })], {}, "1 older than a day"],
         ["deferred", [ask("A42", { status: "deferred", updatedAt: NOW })], {}, "1 deferred"], ["closed", [ask("A43", { status: "resolved", updatedAt: NOW }), lapsed("A44")], {}, "2 closed"],
         ["archived", [], { archived: 4 }, "4 archived"]]) {
         const r = Q(its, o);
         A.equal(r.words, words, `${key} alone: "${words}"`); A.equal(r.any, true);
         A.deepEqual(Object.entries(r.counts).filter(([k, n]) => k !== key && n).length, 0, `...the other parts empty (${key})`);
       }
-      const empty = Q([ask("A45", { updatedAt: old }), ask("A46", { level: "optional", updatedAt: NOW }), q("Q41", { updatedAt: NOW })]);
-      A.deepEqual([empty.any, empty.words], [false, ""], "nothing quiet (a counted ask, a fresh suggestion, a fresh question): no line");
+      const empty = Q([ask("A45", { updatedAt: old }), q("Q41", { updatedAt: NOW }), ask("A48", { status: "answered", answer: "Yes", updatedAt: old })]);
+      A.deepEqual([empty.any, empty.words], [false, ""], "nothing quiet (a counted ask, a fresh question, an answered ask): no line");
+      A.deepEqual(Q([ask("A46", { level: "optional", updatedAt: NOW }), ask("A49", { level: "optional", status: "answered", answer: "x", updatedAt: old })]).counts.below, 2,
+        "a fresh suggestion and an answered one below the threshold (in ASKED OF YOU however old, as before): both in the fold, which is quiet since 2026-12-10");
       A.deepEqual(Q([ask("A47", { level: "needed", updatedAt: old })], { threshold: "blocking" }).counts.older, 1, "a needed ask two days old below a blocking threshold: OLDER THAN A DAY");
       A.equal(Q(null).any, false); A.equal(Q([], { archived: -3 }).counts.archived, 0, "a count that is no count: 0");
       A.equal(WD.quietLineWords({}), ""); A.equal(WD.quietLineWords({ closed: 3, unconfirmed: 1 }), "1 unconfirmed · 3 closed", "the board's example");
       A.equal(WD.quietLineWords({ closed: "x", older: 2.7, deferred: -1 }), "2 older than a day", "...counts read as whole numbers, nothing for a bad one");
-      A.deepEqual([WD.quietFoldWords("older", 2), WD.quietFoldWords("deferred", 1), WD.quietFoldWords("closed", 0), WD.quietFoldWords("unconfirmed", 3)],
-        ["older than a day (2)", "deferred (1)", "closed (0)", "unconfirmed (3)"], "a fold line's words; unconfirmed reads as unconfirmedLineWords");
+      A.deepEqual([WD.quietFoldWords("older", 2), WD.quietFoldWords("deferred", 1), WD.quietFoldWords("closed", 0), WD.quietFoldWords("unconfirmed", 3), WD.quietFoldWords("below", 2)],
+        ["older than a day (2)", "deferred (1)", "closed (0)", "unconfirmed (3)", "below threshold (2)"], "a fold line's words; unconfirmed reads as unconfirmedLineWords; below as the turn group's line did");
+      A.deepEqual([...WD.QUIET_PARTS], ["unconfirmed", "below", "older", "deferred", "closed", "archived"], "the parts in the folds' order, below the threshold second");
       A.equal(WD.quietFoldWords("unconfirmed", 3), WD.unconfirmedLineWords(3));
       A.ok(Object.keys(WD.QUIET_FOLD_TIPS).join() === "older,deferred,closed" && Object.values(WD.QUIET_FOLD_TIPS).every((s) => s.length > 20), "each fold line's tooltip");
       A.ok(WD.QUIET_TIP.length > 40, "the quiet line's tooltip"); }
@@ -1053,7 +1175,7 @@ try {
     } else sheetNote = "; the layout-blocks.json width check skipped (not in the repo)";
   }
 
-  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, choicesOf, the asks in a turn's group (card, line, tick, segments, words; askRow as text, the card's cut evaluated), the row's widths at 280 px, the turn's paste block (sheetModel at none, some and all answered, paste on and off; pasteBlock, pasteKey and cursorTurn; shareBar and primaryButton as askRail's), the threshold menu gone, entryKey, moveCursor, keepPlace, placeOf (the lanes' one age rule, Asks.md 7.1); laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the quiet line (quietOf at each part empty and not, its words, quietLines as text, quietShown evaluated); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
+  console.log(`OK: list, ${checks} checks (firstLine, glyphOf, every state word, rowModel pills, text, quick actions and tooltips (the summary's line too), the drafted mark, choicesOf, the asks of ASKED OF YOU (card, line, tick, segments, the turn tag and its words; askRow as text, the card's cut evaluated), the row's widths at 280 px, the list's one paste block (sheetModel at none, some and all answered, paste on and off, five turns in one block; pasteBlock, pasteKey and answersWaiting; shareBar and primaryButton as askRail's), the flat list (askList and manyTurns: five turns all listed, none folded, the order; laneOf over it; the below-threshold fold behind the quiet line; no group head or groupOpen left), the threshold menu gone, entryKey, moveCursor, keepPlace, placeOf (the lanes' one age rule, Asks.md 7.1); laneOf and neighbors; candidates (unconfirmed and lapsed: glyph, word, pill, quick actions, the fold's order and lane, the panel's fold as text); the quiet line (quietOf at each part empty and not, its words, quietLines as text, quietShown evaluated); the archive's reading rule, rows, count and lane; parseCold and touchedOf; Reader and panel contract as text, cold reading too; the bare panel and the sheet bar's host as text, its button's estimate evaluated${sheetNote}), 0 failure(s)`);
 } finally {
   if (own) fs.rmSync(dir, { recursive: true, force: true });
 }

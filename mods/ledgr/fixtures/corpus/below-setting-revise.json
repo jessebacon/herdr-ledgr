@@ -92,7 +92,8 @@
    "closed": []
   },
   "panel": {
-   "asks": [
+   "asks": [],
+   "below": [
     "A2"
    ],
    "count": 0,

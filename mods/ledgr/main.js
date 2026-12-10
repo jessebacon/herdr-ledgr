@@ -33,7 +33,7 @@
 //   (the session menu); Phase 3: conclude (Conclude… on the newest branch that can), conclude-edit:<text>
 //   (the dialog's: append a line to the open editor), send-to-trunk (the dialog's Paste into trunk),
 //   ask-conclusion, copy-confluence (Paste confluence again), close-branch (twice: the two clicks), copy-answers
-//   (Paste answers: the newest turn with typed answers). The paste commands paste into the prompt only as the
+//   (Paste answers: every answer waiting, whatever its turn, as the list's paste block; the newest turn's until 2026-12-10). The paste commands paste into the prompt only as the
 //   clicks do (ui.pasteIntoPrompt, focus confirmed; never Enter). expand-all and expand-branches are gone
 //   (rows open in the detail dialog).
 //   For scripted looks: fold-mine, fold-asks (fold or unfold a lane), collapse-all (closes the open dialog),
@@ -42,7 +42,7 @@
 //   go:<handle> (its ⋯ Go to anchor), session:<terminal|sid prefix> (show that session, as the session
 //   menu does).
 //   Severity and motion: act:<handle>:<resolve|dismiss|reopen|promote>, below-threshold (alias
-//   suggestions: open or fold every "below threshold (N)" line), whole:<handle> (its whole message),
+//   suggestions: open or fold the one "below threshold (N)" fold behind the quiet line, opening the quiet line too), whole:<handle> (its whole message),
 //   menu:<handle>:<defer|more> (the dialog's menu, as a click opens it), menu:threshold (opens Settings), menu:off (nothing),
 //   threshold:<blocking|needed|optional> (for scripts: writes extract.threshold; a person sets it in Settings),
 //   demo-ask:<blocking|needed|optional> and demo-answer:<handle> (demo only),
@@ -64,7 +64,7 @@
 //   detail:close, detail:done, detail:whole, detail:pick:<n>, detail:answer:<text>, and launch-branch,
 //   branch-split, branch-agent, send-to-trunk, conclude-edit:<text> (they need its state). It takes tab and
 //   backtab for its own fields only; btw (⌘Enter, the capture box's /btw) on an ask, while it holds the
-//   keyboard, as the turn's answers pasted (its answer box is multi-line: Enter is a new line); detail-next
+//   keyboard, as every answer waiting pasted (its answer box is multi-line: Enter is a new line); detail-next
 //   and detail-prev (⌘↓ / ⌘↑, keys.json mod:ledgr; detail:next, detail:prev for scripts): the next or
 //   previous record of the lane in the panel's order, in place (2026-11-11). It ignores pin, submit and
 //   escape (the capture box's); the panel ignores detail-next and detail-prev.

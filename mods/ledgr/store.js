@@ -268,11 +268,8 @@ const isGuess = (it) => isAgentAsk(it) && (it.origin === "extract_model" || (it.
 // "asked again" note (an answered ask raised again), a handle renumbered by the archive's restore.
 const touchedByPerson = (it) => it.promoted === true || it.promotedAt !== undefined || Boolean(it.answer) || (it.answeredTurn !== undefined && it.answeredTurn !== null)
   || Boolean(it.answeredBy) || Boolean(it.draft) || it.btwStagedAt !== undefined || Boolean(it.note) || it.handleWas !== undefined;
-// A turn group of the asks lane (panel.js): open when the person opened it; else when it is the newest
-// group or holds an open blocking ask (`blocking`, a count), unless the person folded it. Folds are the
-// person's: a click always wins over both defaults.
-export const groupOpen = ({ newest = false, blocking = 0, unfolded = false, folded = false } = {}) =>
-  Boolean(unfolded || ((newest || blocking > 0) && !folded));
+// (groupOpen, the fold rule of the asks lane's turn groups, went with the groups on 2026-12-10: ASKED OF YOU is one
+// flat list, docs/design/Detail.md 19, listing.js askList.)
 
 // Spec 3.4 norm(): strip markdown and list numbering, lower-case, collapse whitespace,
 // drop trailing punctuation, first 160 characters.

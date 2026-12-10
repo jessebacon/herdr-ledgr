@@ -103,13 +103,24 @@ export function answerLines(handle, text) {
   return [`${handle}: ${lines[0].trim()}`, ...lines.slice(1).map((l) => `  ${l}`)];
 }
 
-// The answer sheet (spec 6.4), keyed by handle in ask order: marker, one line for the model, then
+// The answer sheet (spec 6.4), keyed by handle in the order given: marker, one line for the model, then
 // "A5: <answer>" (an answer of several lines goes on indented: answerLines). Asks without a typed answer
-// are left out.
-export function answersSheet(sessionId, turn, items) {
+// are left out. turns: the turn the answers are from, or (2026-12-10, Detail.md 19: the list's paste pastes every
+// answer waiting, whatever its turn) a list of them: "from turn 17", "from turns 12 and 17", "from turns 9, 12 and
+// 17", each named once, in order; none known, no turn named. One marker carries them all: the landing parser
+// (bin/lib/ledgr_landing.py) reads only the marker and the A<n>: lines, never this line, and a handle names one
+// ask of the session whatever its turn, so every answer lands once, from one answers_landed event.
+export function answersSheet(sessionId, turns, items) {
   const lines = (items ?? []).filter((it) => squash(it.draft)).flatMap((it) => answerLines(it.handle, it.draft));
   if (!lines.length) return "";
-  return [`${ANSWERS_MARK} ${sessionId}`, `Answers to your asks from turn ${turn}:`, ...lines].join("\n");
+  return [`${ANSWERS_MARK} ${sessionId}`, `Answers to your asks${turnsWords(turns)}:`, ...lines].join("\n");
+}
+// " from turn 17", " from turns 12 and 17", " from turns 9, 12 and 17"; "" when no turn is known.
+function turnsWords(turns) {
+  const ts = [...new Set((Array.isArray(turns) ? turns : [turns]).filter((n) => n !== null && n !== undefined && n !== "").map(Number).filter(Number.isFinite))].sort((a, b) => a - b);
+  if (!ts.length) return "";
+  if (ts.length === 1) return ` from turn ${ts[0]}`;
+  return ` from turns ${ts.slice(0, -1).join(", ")} and ${ts[ts.length - 1]}`;
 }
 
 // What "Ask for a conclusion" stages for the branch: no [Q1]-style refs (a ref in a prompt marks items).
@@ -272,5 +283,5 @@ export function pinsOverCap(chars, { branch = false } = {}) {
 export function sheetOverCap(chars) {
   const max = pinsCap();
   if (!(num(chars, 0) > max)) return null;
-  return `the turn's answers are ${thousands(chars)} characters, over the ${thousands(max)} one message carries: paste fewer at once`;
+  return `the answers are ${thousands(chars)} characters, over the ${thousands(max)} one message carries: paste fewer at once`;
 }

@@ -53,14 +53,19 @@ export function dismissedByWords(by) {
 // which puts the request first (askRowName). The tick says why it is there: an answer typed or picked that the
 // turn's sheet will carry (TICK_DRAFTED, the board's words), or one the sheet already took to the agent
 // (TICK_SENT). A checklist's segments say how many of its lines are answered (checklistBarWords, as the rail's
-// bar says its asks).
-export function askRowWords({ level = null, kind = null, handle = null, state = null } = {}) {
+// bar says its asks). turn (2026-12-10, Detail.md 19): named after the handle when the row carries its turn tag
+// ("Blocking, a decision. Ask 15, turn 17, open"), so the tooltip and the accessible name say what the tag says.
+export function askRowWords({ level = null, kind = null, handle = null, turn = null, state = null } = {}) {
   const up = (s) => (s ? `${s[0].toUpperCase()}${s.slice(1)}` : s);
   const said = Object.prototype.hasOwnProperty.call(KIND_WORDS, String(kind)) ? KIND_WORDS[kind] : kind ? String(kind) : null;
   const what = level ? [up(level), said].filter(Boolean).join(", ") : up(said);
-  const facts = [handle ? handleWords(handle) : null, state].filter(Boolean).join(", ");
+  const facts = [handle ? handleWords(handle) : null, turn != null ? turnTagWords(turn) : null, state].filter(Boolean).join(", ");
   return [what, facts].filter(Boolean).join(". ");
 }
+// A row's turn tag (2026-12-10, Detail.md 19): the turn the ask was made in, drawn small and dim at the right of the row
+// when the listed asks come from more than one turn; its tooltip says when.
+export const turnTagWords = (turn) => `turn ${turn}`;
+export const turnTagTip = (turn) => `Asked at turn ${turn}`;
 export function askRowName(text, head) {
   const t = String(text ?? "").trim();
   if (!t || !head) return t || head || "";
@@ -70,9 +75,10 @@ export const TICK_DRAFTED = "Answered, not pasted yet";
 export const TICK_SENT = "Answered, sent to the agent";
 export const checklistBarWords = (n, of) => `${n} of ${of} answered`;
 
-// ── the turn's paste block and the quiet line (2026-12-08, chartr P-0013; Detail.md 12) ──────────────
-// The paste block under a turn's asks says nothing beside its button: its bar's name and tooltip say how many of
-// the turn's asks drawn there are answered (sheetBarWords, as the rail's bar says it), and the button is the dialog
+// ── the paste block and the quiet line (2026-12-08, chartr P-0013; Detail.md 12; one block for the list since
+// 2026-12-10, section 19) ──────────────────────────────────────────────────────────────────────────────
+// The paste block under the list's asks says nothing beside its button: its bar's name and tooltip say how many of
+// the asks drawn there are answered (sheetBarWords, as the rail's bar says it), and the button is the dialog
 // rail's own (primaryPasteWords, PRIMARY_KEYCAP; its name stageLabels(paste).sheet(n)), its tooltip what a click
 // does and how (sheetButtonTip), or, with nothing to paste, why (SHEET_NOTHING).
 export const sheetBarWords = (n, of) => `${n} of ${of} answered`;
@@ -83,15 +89,16 @@ export const sheetButtonTip = (n, terminal = null, paste = true) => {
 export const SHEET_NOTHING = "No answer waiting to paste: open an ask to type one or pick an option";
 // The quiet line at the bottom of ASKED OF YOU: what is behind it, each part with its count, in the order its folds
 // are drawn ("1 unconfirmed · 3 closed"; a part with none is not said). Opened, a fold line per part that has some
-// (quietFoldWords: "closed (3)"), each with its tooltip.
-export const QUIET_PARTS = Object.freeze(["unconfirmed", "older", "deferred", "closed", "archived"]);
-const QUIET_SAID = Object.freeze({ unconfirmed: "unconfirmed", older: "older than a day", deferred: "deferred", closed: "closed", archived: "archived" });
+// (quietFoldWords: "closed (3)"), each with its tooltip. Since 2026-12-10 (Detail.md 19) the asks below the threshold
+// are one of its parts ("2 below threshold"), the fold each turn's group ended with before.
+export const QUIET_PARTS = Object.freeze(["unconfirmed", "below", "older", "deferred", "closed", "archived"]);
+const QUIET_SAID = Object.freeze({ unconfirmed: "unconfirmed", below: "below threshold", older: "older than a day", deferred: "deferred", closed: "closed", archived: "archived" });
 export function quietLineWords(counts = {}) {
   return QUIET_PARTS.map((k) => [k, Math.max(0, Math.floor(Number(counts?.[k]) || 0))]).filter(([, n]) => n > 0)
     .map(([k, n]) => `${n} ${QUIET_SAID[k]}`).join(" · ");
 }
 export const quietFoldWords = (key, n) => `${QUIET_SAID[key] ?? key} (${Math.max(0, Math.floor(Number(n) || 0))})`;
-export const QUIET_TIP = "Out of the way: the extractor's unconfirmed guesses, suggestions and parked questions untouched for over a day, deferred and closed items, and the archive. A click shows or hides them.";
+export const QUIET_TIP = "Out of the way: the extractor's unconfirmed guesses, the asks below the threshold, suggestions and parked questions untouched for over a day, deferred and closed items, and the archive. A click shows or hides them.";
 export const QUIET_FOLD_TIPS = Object.freeze({
   older: "Suggestions below the threshold and parked questions untouched for over a day",
   deferred: "Put off until later: each comes back on its own",
@@ -192,7 +199,7 @@ export function stageLabels(paste) {
 // Its surface carries no word of its own but the primary button's; every icon-only control has its word as its
 // accessible name, and as its tooltip with its key when it has one. FRAME_WORDS: the names; frameTip: the tooltip.
 export const FRAME_WORDS = Object.freeze({ done: "Done", defer: "Defer", dismiss: "Not needed", ask: "Ask about this", more: "More",
-  prev: "Previous ask", next: "Next ask", close: "Close", paste: "Paste the answers", rail: "This turn's asks" });
+  prev: "Previous ask", next: "Next ask", close: "Close", paste: "Paste the answers", rail: "Asks of you" });
 export const FRAME_KEYS = Object.freeze({ prev: "⌘↑", next: "⌘↓", close: "Esc", paste: "⌘Enter" });
 export const frameTip = (k) => (FRAME_KEYS[k] ? `${FRAME_WORDS[k]} (${FRAME_KEYS[k]})` : FRAME_WORDS[k] ?? "");
 // What More holds that no icon does (the actions today's dialog had as buttons or under ⋯): the text copied whole.
@@ -210,16 +217,18 @@ export function tileWords({ level = null, kind = null, handle = null, turn = nul
   const facts = [handle ? handleWords(handle) : null, turn != null ? `turn ${turn}` : null, originWords(origin) || null].filter(Boolean).join(", ");
   return facts ? `${what}. ${facts}` : what;
 }
-// A rail entry's tooltip and name: the ask whole, then its handle, level and state, and "current" on the one shown.
-export function railEntryWords(text, { handle = null, level = null, state = null, current = false } = {}) {
-  const facts = [handle ? handleWords(handle) : null, level, state, current ? "current" : null].filter(Boolean).join(", ");
+// A rail entry's tooltip and name: the ask whole, then its handle, its turn (2026-12-10, Detail.md 19: the rail lists
+// every turn's asks), level and state, and "current" on the one shown.
+export function railEntryWords(text, { handle = null, turn = null, level = null, state = null, current = false } = {}) {
+  const facts = [handle ? handleWords(handle) : null, turn != null ? turnTagWords(turn) : null, level, state, current ? "current" : null].filter(Boolean).join(", ");
   const what = String(text ?? "").trim();
   return facts ? `${what} (${facts})` : what;
 }
 // The rail's name (its accessible name), by what it holds (detailing.js railOf's lane, the frame's review fix 8): in
-// ASKED OF YOU the turn's asks, else the asks of the fold it was opened from (listing.js laneOf's lanes).
-const RAIL_NAMES = Object.freeze({ asks: FRAME_WORDS.rail, unconfirmed: "Unconfirmed asks", closed: "Closed asks", archive: "Archived asks",
-  deferred: "Deferred asks", older: "Asks older than a day" });
+// ASKED OF YOU its asks, every turn's since 2026-12-10 (Detail.md 19; "This turn's asks" before), else the asks of the
+// fold it was opened from (listing.js laneOf's lanes; "below", the asks below the threshold, since then too).
+const RAIL_NAMES = Object.freeze({ asks: FRAME_WORDS.rail, below: "Asks below the threshold", unconfirmed: "Unconfirmed asks", closed: "Closed asks",
+  archive: "Archived asks", deferred: "Deferred asks", older: "Asks older than a day" });
 export const railNameWords = (lane) => (Object.prototype.hasOwnProperty.call(RAIL_NAMES, String(lane)) ? RAIL_NAMES[lane] : FRAME_WORDS.rail);
 // The rail's bar (its name and tooltip): how many of the rail's asks are done (detailing.js railDone), said by what
 // done means there: answered, or closed in a fold of closed asks (CLOSED, the archived rows), where an ask closed as not
@@ -231,8 +240,8 @@ export const primaryPasteWords = (n, paste = true) => `${paste ? "Paste" : "Copy
 export const PRIMARY_KEYCAP = "⌘↵";
 export const NOTHING_TO_PASTE = "Type an answer or pick an option first";
 // The rail's toggle (2026-12-09, Detail.md 18): an icon at the left end of the ask's header whose name and tooltip say
-// what a click does, by what the rail holds (railNameWords): "Show this turn's asks", "Hide this turn's asks"; for a
-// fold's rail its own name, "Show closed asks", "Hide asks older than a day".
+// what a click does, by what the rail holds (railNameWords): "Show asks of you", "Hide asks of you" ("this turn's asks"
+// before 2026-12-10, Detail.md 19); for a fold's rail its own name, "Show closed asks", "Hide asks older than a day".
 export const RAIL_TOGGLE_WORDS = Object.freeze({ show: "Show", hide: "Hide" });
 export function railToggleWords(lane, shut) {
   const n = railNameWords(lane);
@@ -270,7 +279,8 @@ export const checkRowName = (line, filled) => {
 };
 export const checkNoRoom = (max) => `Not added: your answer would pass ${max} characters. Shorten what you typed first.`;
 // The answer field's icon's tooltip: what the old hint under the box said, less the image's (the attach control's).
-export const fieldTip = (turn, paste = true) => `${BODY_WORDS.field}: what you type, or the option you pick, is your answer. ⌘Enter ${paste ? "pastes" : "copies"} the answers for turn ${turn ?? "?"} (Enter starts a new line); answers reach the agent only that way, and Done only records it here.`;
+// Since 2026-12-10 (Detail.md 19) ⌘Enter pastes every answer waiting, whatever its turn, so the tooltip names no turn.
+export const fieldTip = (paste = true) => `${BODY_WORDS.field}: what you type, or the option you pick, is your answer. ⌘Enter ${paste ? "pastes" : "copies"} every answer waiting, whatever its turn (Enter starts a new line); answers reach the agent only that way, and Done only records it here.`;
 // The attach control's tooltip (the clipboard's image, as Paste image did; the other ways an image arrives).
 export const attachTip = (busy = false) => (busy ? "Attaching…"
   : "Attach the image on the clipboard: saved as a PNG in ledgr-data/attachments/ and named in the answer. ⌘V in the box does the same when the clipboard holds no text; pasting or dropping an image file attaches it too.");

@@ -193,7 +193,7 @@ export function askRail(host, t, rail, primary) {
 }
 
 // The rail's bar and its primary button as parts of their own (2026-12-08, chartr P-0013): the panel's paste block
-// under a turn's asks draws them as askRail draws its own, the same code, so the two read alike; askRail itself is
+// under the list's asks draws them as askRail draws its own, the same code, so the two read alike; askRail itself is
 // unchanged. shareBar: 4 px, the track raised, the fill in the done colour by `share` (0 to 1), `tip` its name and
 // tooltip (fill id `${id}-fill`). primaryButton: p as askRail's primary ({id, label, icon, keycap, name, tip,
 // disabled, onClick}): the solid button, full width, the icon, the words, the keycap; off, half opacity, no click.
@@ -300,7 +300,7 @@ export function optionChips(host, t, it) {
 
 // The answer field (2026-12-08, chartr P-0006; docs/design/Asks-UX.md 3 part 4; Detail.md 10.4): today's answer box
 // (host.answer, a TextareaState that grows with its text, one or three rows to eight, then scrolls: detail.js
-// makeAnswer; Enter is a new line, ⌘Enter stages the turn's answer sheet) in one raised frame, the body's full width:
+// makeAnswer; Enter is a new line, ⌘Enter stages the answer sheet, every answer waiting since 2026-12-10) in one raised frame, the body's full width:
 // at its left the note icon (its tooltip what the field is and how an answer reaches the agent, the old hint's words:
 // words.js fieldTip), the textarea ("Add to your answer" its placeholder), then at its right o.attach (the attach
 // control, attachRow's) and Paste answer (this ask's answer alone, an icon, off until there is one); under the frame
@@ -316,7 +316,7 @@ export function answerBox(host, t, st, s, it, o = {}) {
       .when(typeof o.onFrame === "function", (el) => el.on_click((e, cx) => o.onFrame(e, cx)))
       .when(typeof o.onDrop === "function", (el) => el.on_drop((ev, cx) => o.onDrop(ev, cx)))
       .child(slot(div().id(`dt-answer-icon-${it.id}`).flex_none().text_color(t.dim).role("image").accessibility_label(BODY_WORDS.field)
-        .tooltip(fieldTip(it.anchor?.turn, paste)).child(icon("note"))))
+        .tooltip(fieldTip(paste)).child(icon("note"))))
       .child(host.answer ? Textarea.new(host.answer).flex_1().min_w(0).text_size(t.ts(14)).text_color(t.foreground) : div().flex_1().min_w(0))
       .when(Boolean(o.attach), (el) => el.child(slot(o.attach)))
       .child(slot(iconButton(t, `dt-copy1-${it.id}`, "paste", (_e, cx) => host.copyAnswer(it, s, cx), { size: 28, bare: true, word: L.one, disabled: !ans,

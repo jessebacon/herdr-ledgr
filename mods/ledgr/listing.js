@@ -8,7 +8,7 @@
 // files; this decides which line counts). Not an engine file.
 import { isAgentAsk, isHuman, isClosed, isSuggestion, isBlocking, levelOf, coldRecordError, itemVerdict } from "./store.js";
 import { handleWords, branchWords, agoWords, pinsWords, dismissedByWords, YES_NO, askRowWords, askRowName, TICK_DRAFTED, TICK_SENT, checklistBarWords,
-  sheetBarWords, sheetButtonTip, SHEET_NOTHING, primaryPasteWords, PRIMARY_KEYCAP, stageLabels, quietLineWords } from "./words.js";
+  sheetBarWords, sheetButtonTip, SHEET_NOTHING, primaryPasteWords, PRIMARY_KEYCAP, stageLabels, quietLineWords, turnTagWords, turnTagTip } from "./words.js";
 
 // A branch's live word (branch.js liveStatus, or the demo's), as the list and the dialog say it.
 export const BR_WORD = { working: "working", blocked: "needs you", done: "done", idle: "idle", starting: "starting", launching: "launching…",
@@ -25,7 +25,10 @@ const BR_SPIN = new Set(["working", "launching", "launched", "starting"]);
 // cardLineH px at text scale 1 (t.ts(cardLineH)); Herdr has no line clamp, so the panel caps the height at that and
 // draws the "…" itself (panel.js askRow, rowCut). (sheetHowMinW, the least width the words beside a turn's Paste
 // button kept, went with those words: chartr P-0013's paste block has none beside its button.)
-export const ROW = { stateMaxW: 104, textMinW: 48, stateChars: 20, cardLines: 2, cardLineH: 18 };
+// tagTextMinW (2026-12-10, Detail.md 19): with a row's turn tag drawn, its request keeps at least this many px before
+// the tag gives way: the tag shrinks and is cut first, so it never pushes the request narrower. Not scaled with the text,
+// so the row still fits the panel's 280 px minimum at text scale 1.6 (panel.js askRow).
+export const ROW = { stateMaxW: 104, textMinW: 48, stateChars: 20, cardLines: 2, cardLineH: 18, tagTextMinW: 120 };
 
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -226,10 +229,11 @@ function tipOf(text, quote, note, summary = "") {
     w ? `What to do: ${cut(w, 300)}` : null].filter(Boolean).join("\n");
 }
 
-// The look of an agent ask's row in its turn's group (2026-12-08, chartr P-0011; docs/design/Detail.md 11): the list
+// The look of an agent ask's row in ASKED OF YOU's list (2026-12-08, chartr P-0011; docs/design/Detail.md 11; one
+// flat list since 2026-12-10, section 19: askList): the list
 // is for orienting and the dialog for deciding, so such a row says what is asked and whether it is answered, nothing
 // else. "card": an open ask that blocks (counted, blocking): its request on at most two lines. "line": any other
-// ask drawn in a turn's group, an open one that counts, or one whose answer landed (answered) or that is rejoining:
+// ask drawn in the list, an open one that counts, or one whose answer landed (answered) or that is rejoining:
 // its request on one line. null: every other row, drawn as before (a suggestion below the threshold, a candidate, a
 // deferred, closed or archived ask, a question, a pin, a branch): where a row is drawn stays placeOf's, and these
 // are the asks placeOf puts in ASKED OF YOU that are no suggestion, so they never sit in a fold.
@@ -260,10 +264,14 @@ export function askLook(it, threshold) {
 // how many lines the draft answers (checklistAnswered: the dialog's reading of its head); else null. The
 // pill, handle and state word stay in the model: the dialog's sub-rows (views.js subRow) and the other rows
 // draw them.
+// tag (2026-12-10, Detail.md 19): {text, tip} on a card or a line when ctx.turnTag says the listed asks come from more
+// than one turn (the panel works that out over the whole list), naming the ask's turn ("turn 172"; its tooltip
+// "Asked at turn 172"); else null. With a tag the tooltip's first line and the accessible name name the turn too
+// (askRowWords), so the row still says it where the panel is too narrow for the tag.
 export function rowModel(kind, x, ctx = {}) {
   const k = rowKind(x, kind);
   const none = { done: false, promote: false };
-  const plain = { look: null, tick: null, bar: null, name: null };
+  const plain = { look: null, tick: null, bar: null, name: null, tag: null };
   if (k === "pin") {
     const p = x ?? {};
     return { key: entryKey("pin", p.id), kind: "pin", id: p.id, sessionId: p.sessionId ?? null, handle: handleWords(p.handle), pill: null,
@@ -302,8 +310,10 @@ export function rowModel(kind, x, ctx = {}) {
   const drafted = ask && draftPending(it);
   const state = stateOf(k, it, ctx), text = itemText(it);
   const look = ask ? askLook(it, ctx.threshold) : null;
-  // A card or a line: the level, kind, handle and state in words, first in the tooltip (askRowWords).
-  const head = look ? askRowWords({ level: shownLevel(it), kind: it.kind, handle: it.handle, state: state.word }) : null;
+  // The turn tag: only on a card or a line, and only when the list says its asks come from more than one turn.
+  const turn = it.anchor?.turn ?? null, tagged = Boolean(look && ctx.turnTag && turn != null);
+  // A card or a line: the level, kind, handle (its turn when tagged) and state in words, first in the tooltip (askRowWords).
+  const head = look ? askRowWords({ level: shownLevel(it), kind: it.kind, handle: it.handle, turn: tagged ? turn : null, state: state.word }) : null;
   const tip = [head, tipOf(it.text, it.anchor?.quote, null, summaryOf(it)), drafted ? `Your answer, not sent yet: ${cut(squash(it.draft), 120)}` : null].filter(Boolean).join("\n");
   const answered = look && ticked(it);
   const lines = look ? checklistOf(it).length : 0, answeredLines = lines ? checklistAnswered(it) : 0;
@@ -313,24 +323,48 @@ export function rowModel(kind, x, ctx = {}) {
     drafted, tip, look,
     tick: answered ? { tip: it.status === "answered" ? TICK_SENT : TICK_DRAFTED } : null,
     bar: lines ? { of: lines, filled: answeredLines, tip: checklistBarWords(answeredLines, lines) } : null,
-    name: look ? askRowName(cut(squash(it.text), 300) || text, head) : null };
+    name: look ? askRowName(cut(squash(it.text), 300) || text, head) : null,
+    tag: tagged ? { text: turnTagWords(turn), tip: turnTagTip(turn) } : null };
 }
 
 // Whether an ask drawn as a card or a line has an answer (the tick, and the paste block's bar): its sheet landed
-// (answered), or an answer typed or picked that is not blank, which the turn's sheet carries (detailing.js railDone,
-// the dialog rail's rule, less the closed asks, which are never in a turn's group).
+// (answered), or an answer typed or picked that is not blank, which the sheet carries (detailing.js railDone,
+// the dialog rail's rule, less the closed asks, which are never in the list).
 const ticked = (it) => it?.status === "answered" || Boolean(squash(it?.draft));
 
-// ── the turn's paste block (2026-12-08, chartr P-0013; docs/design/Detail.md 12) ──────────────────────
-// What the block under a turn's asks shows: a thin bar, the share of the turn's asks drawn as cards and lines that
+// ── ASKED OF YOU as one flat list (2026-12-10, docs/design/Detail.md 19) ──────────────────────────────
+// The asks placeOf puts in "asks" (and a row the panel draws only for its fade, __ghost, where it stood), as the panel
+// lists them and the dialog's rail walks them: no group by turn, so an older open ask is never folded under its
+// turn's head. {listed, below}. listed: the asks drawn as cards and lines (no suggestion): the cards first (askLook
+// "card": open, counted, blocking), then the rest; inside each the newest turn first, and inside a turn the order a
+// turn's group had (blocking first, then the message's order, seq). below: the suggestions (below the threshold, not
+// promoted; open, answered or rejoining), the one "below threshold (N)" fold behind the quiet line: the newest turn
+// first, then the message's order. Where an item belongs stays placeOf's; this is only the order it is drawn in.
+export function askList(items, threshold) {
+  const asks = (Array.isArray(items) ? items : []).filter(isAgentAsk);
+  const turnOf = (it) => Number(it?.anchor?.turn) || 0, seqOf = (it) => it?.seq ?? 0;
+  const card = (it) => (askLook(it, threshold) === "card" ? 1 : 0);
+  const listed = asks.filter((it) => !isSuggestion(it, threshold))
+    .sort((a, b) => card(b) - card(a) || turnOf(b) - turnOf(a) || (isBlocking(b) ? 1 : 0) - (isBlocking(a) ? 1 : 0) || seqOf(a) - seqOf(b));
+  const below = asks.filter((it) => isSuggestion(it, threshold)).sort((a, b) => turnOf(b) - turnOf(a) || seqOf(a) - seqOf(b));
+  return { listed, below };
+}
+// Whether the listed asks come from more than one turn (the rows' turn tag is drawn only then), a row drawn only for its
+// fade counting for nothing.
+export const manyTurns = (listed) => new Set((Array.isArray(listed) ? listed : []).filter((it) => it && !it.__ghost).map((it) => Number(it.anchor?.turn) || 0)).size > 1;
+
+// ── the list's paste block (2026-12-08, chartr P-0013; docs/design/Detail.md 12; one block for the list since
+// 2026-12-10, section 19) ──────────────────────────────────────────────────────────────────────────────
+// What the block under the list's last row shows: a thin bar, the share of the asks drawn as cards and lines that
 // are answered (the ticked ones: the bar agrees with the ticks above it), and the one button, the dialog rail's own,
-// that pastes the turn's answer sheet. rows: the turn's asks drawn as cards and lines (askLook); below: its asks below
-// the threshold (the "below threshold (N)" line's), whose answers the sheet carries too; a row the panel draws only
-// for its fade (__ghost) counts for nothing. paste: ui.pasteIntoPrompt; terminal: the session's pane. {show, n, done,
-// of, share, bar: {tip} | null, button: {label, name, keycap, tip, disabled}}: show as the sheet line was (a row not
-// closed, or an answer below the threshold); n the answers the sheet carries (Reader copyAnswers: the turn's open
-// asks with an answer typed or picked); no bar when no ask is drawn as a card or a line; with nothing to paste the
-// button is off and its tooltip says why. No word stands beside the button.
+// that pastes every answer waiting, whatever its turn. rows: the asks drawn as cards and lines (askList's listed);
+// below: the session's asks below the threshold, whose answers the sheet carries too (the "below threshold (N)" fold's
+// and the old ones in OLDER THAN A DAY); a row the panel draws only for its fade (__ghost) counts for nothing. paste:
+// ui.pasteIntoPrompt; terminal: the session's pane. {show, n, done, of, share, bar: {tip} | null, button: {label, name,
+// keycap, tip, disabled}}: show as the sheet line was (a row not closed, or an answer below the threshold); n the
+// answers the sheet carries (Reader copyAnswers: the session's open asks with an answer typed or picked, every one
+// of them in rows or below); no bar when no ask is drawn as a card or a line; with nothing to paste the button is
+// off and its tooltip says why. No word stands beside the button.
 export function sheetModel({ rows = [], below = [], paste = true, terminal = null } = {}) {
   const real = (l) => (Array.isArray(l) ? l : []).filter((it) => it && !it.__ghost);
   const r = real(rows), b = real(below);
@@ -344,12 +378,18 @@ export function sheetModel({ rows = [], below = [], paste = true, terminal = nul
 
 // ── the quiet line (2026-12-08, chartr P-0013; docs/design/Detail.md 12) ──────────────────────────────
 // What sits behind the one line at the bottom of ASKED OF YOU, counted by where placeOf draws each item: the
-// candidates ("unconfirmed"), OLDER THAN A DAY ("older"), "deferred" and "closed"; and the archive's rows
-// (`archived`: the caller's count, the store's or the rows read: archivedCount). {counts, any, words}: any, whether
-// anything is behind it (none: no line); words, quietLineWords (a part with none is not said).
+// candidates ("unconfirmed"), the asks below the threshold that placeOf keeps in ASKED OF YOU ("below": the one fold
+// they are drawn in since 2026-12-10, Detail.md 19, askList's below), OLDER THAN A DAY ("older"), "deferred" and
+// "closed"; and the archive's rows (`archived`: the caller's count, the store's or the rows read: archivedCount).
+// {counts, any, words}: any, whether anything is behind it (none: no line); words, quietLineWords (a part with none is
+// not said).
 export function quietOf(items, { threshold, now = Date.now(), archived = 0 } = {}) {
-  const counts = { unconfirmed: 0, older: 0, deferred: 0, closed: 0, archived: Math.max(0, Math.floor(Number(archived) || 0)) };
-  for (const it of Array.isArray(items) ? items : []) { const p = placeOf(it, { threshold, now }); if (p in counts && p !== "archived") counts[p]++; }
+  const counts = { unconfirmed: 0, below: 0, older: 0, deferred: 0, closed: 0, archived: Math.max(0, Math.floor(Number(archived) || 0)) };
+  for (const it of Array.isArray(items) ? items : []) {
+    const p = placeOf(it, { threshold, now });
+    if (p === "asks") { if (isSuggestion(it, threshold)) counts.below++; }
+    else if (p in counts && p !== "archived") counts[p]++;
+  }
   return { counts, any: Object.values(counts).some((n) => n > 0), words: quietLineWords(counts) };
 }
 
@@ -432,15 +472,16 @@ export function archivedCount(count, list = null) {
 
 // ── the panel's lanes as sequences (the dialog's previous and next, 2026-11-11) ──
 // The record ids of the lane x is drawn in, in the order panel.js draws them (body, pinsLane,
-// suggestions), whatever is folded there: the asks lane by turn, newest first, each turn's asks blocking
-// first then in the message's order, then its asks below the threshold; YOUR QUESTIONS newest first; the
+// suggestions), whatever is folded there: the asks lane as one flat list (2026-12-10, Detail.md 19: askList's listed,
+// the cards first, then the rest, the newest turn first in each), and an ask below the threshold the one fold its kind
+// is drawn in ("below": askList's below, the newest turn first); YOUR QUESTIONS newest first; the
 // session's branches newest first (a refused or failed one an hour old is not drawn); a session's pins
 // newest first, the archived ones apart; the OLDER THAN A DAY, DEFERRED and CLOSED folds, asks and
 // questions together, the most recently changed first. Which lane an item is in is placeOf's (Asks.md 7.1). Child questions are in YOUR QUESTIONS only. An
 // archived record (archiveFile, retention 2026-11-19): the Closed fold's archived rows, as read (opts.archive,
 // archiveRecords' order: newest first; without it, the record alone). A candidate (unconfirmed, 2026-12-07):
 // the session's candidates in the fold's order (candidatesOf); a lapsed one is closed.
-// {lane, ids}: lane "asks", "mine", "branches", "pins", "archived", "older", "deferred", "unconfirmed",
+// {lane, ids}: lane "asks", "below", "mine", "branches", "pins", "archived", "older", "deferred", "unconfirmed",
 // "closed", "archive", or null (nothing to step through). opts: {threshold, now, archive}.
 export function laneOf(store, kind, x, { threshold, now = Date.now(), archive = null } = {}) {
   if (!store || !x) return { lane: null, ids: [] };
@@ -462,14 +503,8 @@ export function laneOf(store, kind, x, { threshold, now = Date.now(), archive = 
   if (place === "older" || place === "deferred" || place === "closed") return { lane: place, ids: ids(inPlace(place).sort(changed)) };
   if (place === "unconfirmed") return { lane: "unconfirmed", ids: ids(candidatesOf(items)) };
   if (place === "mine") return { lane: "mine", ids: ids(inPlace("mine").sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))) };
-  const asks = inPlace("asks");
-  const out = [];
-  for (const turn of [...new Set(asks.map((it) => it.anchor?.turn))].sort((a, b) => b - a)) {
-    const all = asks.filter((it) => it.anchor?.turn === turn);
-    out.push(...all.filter((it) => !isSuggestion(it, threshold)).sort((a, b) => (isBlocking(b) ? 1 : 0) - (isBlocking(a) ? 1 : 0) || (a.seq ?? 0) - (b.seq ?? 0)),
-      ...all.filter((it) => isSuggestion(it, threshold)).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)));
-  }
-  return { lane: "asks", ids: ids(out) };
+  const { listed, below } = askList(inPlace("asks"), threshold);
+  return isSuggestion(x, threshold) ? { lane: "below", ids: ids(below) } : { lane: "asks", ids: ids(listed) };
 }
 
 // Where id stands in a lane's ids: {at, of, prev, next} (at counts from 1; prev and next null at the
