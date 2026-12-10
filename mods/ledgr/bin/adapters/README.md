@@ -8,7 +8,7 @@ declares it or the person promotes it (2026-12-07, `docs/design/Asks.md`). So an
 to get the ledgr-asks instruction into the engine's context and to report its turns. Everything else in
 ledgr is agent-neutral.
 
-## The contract: five capabilities
+## The contract: six capabilities
 
 Each adapter folder holds an `adapter.json` that names its mechanism for each capability, or `false`.
 The panel reads it to say, per agent, how asks arrive: **declares asks**, **extractor only** or
