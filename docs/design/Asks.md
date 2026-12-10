@@ -1898,7 +1898,13 @@ indented code, block quotes, inline code and a closing pointer line. Two rules:
   price list", "Please confirm the launch date", "I cannot continue until you choose a flour").
 - `question`: in the reply's closing part, a sentence ending in a question mark that is put to the user and is not
   an offer ("Want me to also add the tests?", "Would you like a summary?" and "Should I also tidy the menu page?"
-  are offers, and the instruction's rule is that an offer is not an ask).
+  are offers, and the instruction's rule is that an offer is not an ask) nor a courtesy ("What do you think?", "How
+  does that sound?", "Did I miss anything?"). A request for leave before a step that cannot be undone is an ask, not an
+  offer ("Can I delete the old starters table?", "May I force-push the menu branch?"; the instruction tells the agent
+  to stop before such a step and ask for a go-ahead), unless it offers more ("Can I also delete ...?").
+
+A status idiom is neither ("Give me a moment while I rerun the suite.", "Please find the summary below.", "I'm
+waiting for your CI run to finish."). These examples joined after the outside review (19.9).
 
 The exact patterns are the builder's, written down in its notes, to this bar: the test fires on no text the corpus
 and the extraction fixtures hold as a negative (every corpus case's `live.reply` that expects no ask, every fixture
@@ -1986,6 +1992,11 @@ Two rows under "Asks below the threshold" (`settings.js`, `words.js`, `config.js
   the agent's answer to it.
 - Claude Code only, and only a version whose Stop hook can continue a turn.
 - Nothing is seen live: not the hook's output taking effect, not how an agent answers it.
+- The test reads English only, and only the end of a reply (its last 20,000 characters and 300 sentences, 19.9).
+- Without `last_assistant_message` in the input, the text tested is the transcript's last assistant text of the turn,
+  which can be an earlier block of the turn than the final one when the transcript lags.
+- When another Stop hook continues turns, every Stop after its continuation carries `stop_hook_active`, so the final
+  Stop of such a turn is never checked.
 
 ### 19.9 As built
 
@@ -2008,7 +2019,8 @@ Built 2026-12-10 on branch `asks-hand-back`, all of 19 but 19.6 (the settings di
   names; the transcript's final message, used when the input has none, is the transcript's last assistant text of the
   turn whose prompt id is the record's, else none.
 - 19.3: `bin/lib/ledgr_handback.py` as written, plus `has_block` and `fill`. It also drops table rows and masks
-  double-quoted spans and links' URLs before testing, and reads the last 60,000 characters only. On the table every
+  double-quoted spans and links' URLs before testing, and reads the last 60,000 characters only (20,000 and 300
+  sentences since the outside review, below). On the table every
   negative by its text is quiet; the fixture `reask` fires, a negative only because its asks are recorded (the test
   reads text alone); the corpus's `live-step-split` ("Let me know what comes up.") is the one positive missed. A
   request for a go-ahead ("Shall I proceed with the migration?") counts as a question put to the user, an offer does not.
@@ -2022,8 +2034,9 @@ Built 2026-12-10 on branch `asks-hand-back`, all of 19 but 19.6 (the settings di
   `mode_written: {wrote, said}`, read by `keep_mode` with `keep_config_edits`' rule (what the answers "say" is their
   provider's mode); `apply_config` writes `mode_to_write`'s: the kept mode, else provider `none` is `block-only` unless
   the mode is `agent`, and another provider turns `block-only` into `block-first` and leaves `agent` alone. There is no
-  answers key for the mode, so after an uninstall that deletes `ledgr-data/` a reinstall is back at `block-first`.
-  The adapter contract and `adapter.json` gained `hand_back`.
+  answers key for the mode, so after an uninstall that deletes `ledgr-data/` a reinstall is back at `block-first`
+  (`block-only` for answers that said provider `none`, since the outside review, below). The adapter contract and
+  `adapter.json` gained `hand_back`.
 - 19.7: `tests/test_handback.py` (200 checks, in `run-all.sh`), `test-hooks.sh` 303 to 338, the corpus's
   `agent-mode-no-model`, `agent-mode-audit-off`, `agent-mode-then-model` (green from 17, each failing on cc83b3a),
   `setup/tests` 395 to 416. `test_settings.mjs` is the JavaScript builder's.
@@ -2031,3 +2044,24 @@ Built 2026-12-10 on branch `asks-hand-back`, all of 19 but 19.6 (the settings di
   a user record that is not meta, the turn file of the Stop after the continuation holds only the continuation's
   text). A Claude Code that ignored the output would leave that turn without records and the session `working` until
   the next prompt.
+- After an outside review (2026-12-10, no blocker; branch `asks-hand-back-fixes`, `BUILD-NOTES-hooks.md` "The outside
+  review"):
+  - 19.2: the reading of `extract.mode` moved inside the decision's `try`, so an exception there leaves an ordinary
+    Stop in any mode, logged once; a claim refused because the record is gone or at another turn logs `why=stale`
+    (it logged `again`, which stays for a turn another Stop of it claimed first).
+  - 19.3: the test as first built could backtrack without bound (a run of backticks inside a line was cubic, a run of
+    `.!?` or of a question's trailing marks quadratic; a 1.4 KB reply passed the hook's 5 s limit), against this
+    section's last sentence. It is now linear by construction (hand-written passes for inline code, sentence ends and
+    trailing marks) and reads at most the last 20,000 characters (60,000 before), with runs of one character cut to
+    16, and the last 300 sentences: the worst case found costs about 15 ms. The rules gained a request for leave before
+    a step that cannot be undone (delete, drop, remove, overwrite, wipe, reset, force, push, deploy, publish, release,
+    merge, send, migrate, pay, in their forms), lost status idioms and three courtesy closers, and read "please" after
+    an opening bracket or an unspaced dash.
+  - 19.5: the doctor's N counts turns checked, not Stops, and "then declared" needs `asks=` 1 or more (`tool asks=0`
+    is nothing to declare); in agent mode it says when the `claude` it finds is older than 2.1.163 (a problem) or its
+    version cannot be read (a note), from the version its preflight already reads. `derive` keeps provider `none`
+    through agent mode, from what the last install's answers said (install-state `mode_written.said`), so the next
+    `./install.sh --yes` neither saves a provider nor asks for a key, and a reinstall after an uninstall that deletes
+    `ledgr-data/` writes `block-only`, not `block-first`.
+  - 19.7: `tests/test_handback.py` 200 to 278, `test-hooks.sh` 371 to 373 (the race of several Stops of one turn,
+    part A's exit status, and a "no detached part" check that sees a detached part), `setup/tests` 416 to 448.
