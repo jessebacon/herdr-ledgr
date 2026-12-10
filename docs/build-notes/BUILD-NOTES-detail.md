@@ -3170,3 +3170,187 @@ calibrated counts come to the drawn lines at 692 and 940 px. Not tried live: tha
 `detail.rail` across opens (BUILD-NOTES-mod.md 6 says an overlay's does; not tried for this key), whether the toggle's
 tooltip shows over a dialog. `tests/run-all.sh` was not run (the lead runs it after the merge); `node tests/test_list.mjs`
 ran inside `test-detail.sh` (what the panel passes is unchanged).
+
+## 34. ASKED OF YOU as one flat list (2026-12-10; branch `asks-flat-list`)
+
+The owner found the older turns' open asks buried: only the newest turn's group was open, every older one folded to a
+line. ASKED OF YOU is now one list with no group by turn; a row names its turn on a small dim tag when the list holds
+more than one turn; one paste block under the list pastes every answer waiting, as one answer sheet naming its turns;
+the asks below the threshold are one fold behind the quiet line; the dialog's rail walks the same list. The spec as
+built: `Detail.md` 19. Nothing of it is seen drawn.
+
+### 34.1 Where it lives
+
+- `listing.js`: `askList(items, threshold)` ({listed, below}: the one order the panel draws and the rail walks) and
+  `manyTurns(listed)`; `laneOf`'s asks lane is `askList`'s listed, and a suggestion's lane is the fold, "below" (its ids
+  `askList`'s below); `rowModel` gains `tag` ({text, tip} on a card or a line when `ctx.turnTag`, else null) and puts the
+  turn in the tooltip's first line and the name when tagged; `quietOf` counts a new part, `below` (a suggestion `placeOf`
+  keeps in "asks"); `ROW.tagTextMinW` (120); `sheetModel` unchanged (its doc: rows the whole list, below every suggestion
+  whose answer the sheet carries).
+- `words.js`: `turnTagWords`, `turnTagTip`; `askRowWords` and `railEntryWords` take `turn`; `QUIET_PARTS` and the quiet
+  words gain `below` ("below threshold"), `QUIET_TIP` names it; `FRAME_WORDS.rail` "Asks of you"; `RAIL_NAMES` gains
+  `below`, "Asks below the threshold"; `fieldTip(paste)` names no turn.
+- `panel.js`: `body`'s ask lane (the flat list, the error lines at its top, `ctx.turnTag`, one paste block); `askRow`
+  draws the tag; `pasteBlock(out, t, s, sm)` (ids `sheet`, `sheet-bar`, `copy-sheet`, key `sheet`); `pasteKey` and the
+  commands `copy-answers` and `suggestions` (alias `below-threshold`); `answersWaiting`; `suggestions(out, t, st, s, sug)`
+  drawn by `quietLines`, after the candidates' line; `observe` lights `sug:<session>`, and the quiet line takes that light
+  while it is closed. Gone: the group heads, `this.unfolded`, `this.folded`, `cursorTurn`, the `groupOpen` import.
+- `store.js`: `groupOpen` removed (the panel was its only user; `test_store.mjs` held it).
+- `reader.js`: `copyAnswers(s, turn, cx, own)` stages every open ask with an answer whatever its turn, in the order asked
+  (turn, then `seq`); `stageAnswers(s, group, cx)` (no turn) hands the answers' turns to the sheet.
+- `confluence.js`: `answersSheet(sessionId, turns, items)` takes a turn or a list ("from turns 12 and 17"); `sheetOverCap`
+  names no turn.
+- `detailing.js`: `railOf` no longer keeps only the shown ask's turn; `sheetCount(items, own)` (no turn).
+- `detail.js`: `primaryOf` (sheetCount), `railView` (each entry's turn), `pasteSheet`'s and the `btw` command's words,
+  comments. `views.js`: `answerBox` calls `fieldTip(paste)`. `main.js`: the command list's words.
+- Tests: `test_list.mjs`, `test_detail.mjs`, `test_store.mjs`, `test_seams.mjs`, `test_corpus.mjs` (its doc), five
+  corpus cases, `test-detail.sh` (its comment). `ledgr_landing.py`, the hooks, the writer and the MCP server are
+  unchanged.
+
+### 34.2 UI methods
+
+None new to the mod. The tag is `div().id().flex_shrink_1().min_w(0).h().line_height(px).truncate().text_size()
+.text_color().tooltip().child()`, each already called in `panel.js` (`listRow`'s state word: `flex_shrink_1`, `min_w(0)`,
+`truncate`; `askRow`'s card: `line_height` with a px string, `h`); the paste block, the fold line and the rows are the
+methods they had. `test_detail.mjs`'s stub checks every method against `~/.config/herdr-app/gpui-kit.d.ts`.
+
+`herdr-app check` reached it: a scratch copy of the mod (in the session's scratchpad, outside the repository and Herdr's
+home) with `config.js` `FORCE_DEMO` true built the panel on the demo, whose list holds two turns (turn 17's nine asks
+and turn 12's A3), so ten tags are drawn: its `--print-spec` holds `row-turn-<id>` ten times ("turn 17" nine times,
+"turn 12" once, each with "Asked at turn N"), the one block (`sheet`, `sheet-bar`, `copy-sheet`), the quiet line and no
+`grp-` id. A method no element has (`not_a_method_xyz`), put on the tag's chain, failed the check ("unknown element
+method", at `askRow` from `listRow` from `rowEntry`), so the check builds the tag. It builds; it does not lay out or paint.
+
+### 34.3 Decisions (the brief left them open, or the code made them)
+
+- The order. The brief: the cards first, then the rest; the newest turn first in each; inside a turn today's order. A
+  card is `askLook`'s "card" (open, counted, blocking); inside a turn today's order is blocking first, then `seq`, so an
+  answered ask that blocked (a line) stands first among its turn's lines, as it did in its group.
+- Where the suggestions' rows belong for the rail. `placeOf` still says "asks" for a fresh suggestion, but its row is now
+  drawn in a fold, so `laneOf` gives it that fold's lane, "below", and its rail is the fold's asks ("An ask in a fold keeps
+  its fold's rail"). The list's rail leaves the suggestions out (they are not on the list); before, a turn's rail held its
+  suggestions last. Five corpus cases read `laneOf`'s lanes as `panel.asks`; their suggestions are now `panel.below`
+  (below, Tests).
+- The fold's place behind the quiet line: second, after the candidates' line and before OLDER THAN A DAY, so the
+  suggestions' two folds (fresh and old) sit side by side and "unconfirmed (N)" stays the first fold, as 12.3 has it. Its
+  open state is per session (`sugOpen` holds session ids), as the candidates' is, since the turn groups' lines were per
+  session and turn; closed by default, as they were.
+- The tag decided over the whole list (`manyTurns`), handed to `rowModel` as `ctx.turnTag` (the panel sets it in `body`
+  before it draws the list), so a ghost row fading out carries the same look and a row of another lane never gets one. A
+  ghost does not count towards "more than one turn", so a list does not gain tags for a fading row.
+- The tag's words: "turn 17", its tooltip "Asked at turn 17"; the row's tooltip and name gain ", turn 17" after the
+  handle only when the tag is drawn, so a one-turn list reads as before.
+- The tag's place: after Done (when shown) and before the tick's column, so the tags line up as the ticks do and Done
+  takes its room from the request as before.
+- Narrow rows. The tag shrinks first: it is `flex_shrink_1().min_w(0).truncate()`, and the request's column takes
+  `min_w(ROW.tagTextMinW)` only while a tag is drawn (its flex basis 0 freezes it at that minimum when the row shrinks,
+  so only the tag gives). First written as `t.ts(120)` (scaled with the text); changed to 120 px unscaled because at text
+  scale 1.6 a hovered card at the panel's 280 px minimum would then overflow its row by about 50 px, where it fits with
+  120 (a check in `test_list.mjs` adds it up). The cost: a tag cut to "tu…" at the narrowest.
+- How several turns' answers travel: one sheet, one marker, its second line naming the turns, the answers in the order
+  asked. `ledgr_landing.py` never reads that line and finds asks by handle, unique per session, so one `answers_landed`
+  lands each once; nothing in the hook, the parser, the store or the writer changes. One sheet per turn was the brief's
+  example: `detect_all` would read it as several messages and several events, and the composer, the cap and the flash's
+  words would have to deal in sheets; nothing it would add.
+- What "every answer waiting" holds: Reader `copyAnswers`' old rule without the turn (every open ask with an answer,
+  those below the threshold too), so an old suggestion in OLDER THAN A DAY with an answer is pasted, as its turn's paste
+  pasted it before. `sheetModel` is given it among `below`, so the button's N counts exactly what is pasted (before, the
+  block's N left such an answer out while its paste carried it).
+- `copyAnswers` keeps its `turn` argument, which now picks nothing: `test_no_keystrokes.py` rule 7 pins `pasteSheet`'s
+  call as the text `this.copyAnswers(s, it.anchor?.turn, cx, id)`, and the brief forbids changing that file; the panel
+  passes null. Dropping it is a one-line change there and in `detail.js`, left to the lead.
+- `stageAnswers(s, group, cx)` and `sheetCount(items, own)` lose their turn (no test pinned them); `answersSheet` keeps
+  taking a number, so its old callers and checks are unchanged, and takes a list too.
+- The error lines: at the top of the list, newest first; the last ten turns' as before, and an older turn's whose ask is
+  still in the lane (its group drew it under the head before, whatever its age).
+- "Nothing asked of you in this session." when no ask is listed and no error line is drawn; with only suggestions, the
+  quiet line names them.
+- The command `copy-answers` pastes what the block pastes (it pasted the newest turn with a typed answer); `suggestions`
+  opens or closes the one fold and, opening, the quiet line (as `unconfirmed` does), since the fold is behind it.
+- The rail's names: "Asks of you" (the lane is ASKED OF YOU; the toggle reads "Show asks of you"), "Asks below the
+  threshold" for a suggestion's. Every rail entry's tooltip names its turn, a fold's too, since a fold's asks were of any
+  turn already.
+- The tests' rail of one. Turn 12's A3 was the demo's ask alone on its rail; on the one list it has company, so the
+  checks of a rail of one (shut by default, the toggle, the primary in the footer, the kept choice, the panel's sizing)
+  use the deferred A4, alone in its fold; for "Paste 0" the demo's A5 draft is cleared too, since the button now counts
+  every turn's answers.
+- `test_detail.mjs` runs `python3 -I -B` once (the landing parser, as `test_body_checklist.mjs` does); `test-detail.sh`'s
+  comment says so.
+
+### 34.4 Tests
+
+`node tests/test_list.mjs`: 1019 (was 965). `bash tests/test-detail.sh`: list 1019, detail 4234 (was 4172), settings 966,
+links 476, clip 38, body-choice 127, body-checklist 130, 0 failures. `bash tests/test-seams.sh`: 240, unchanged (section i:
+every counted ask drawn as `row-<id>`, the lane's count, the chip and `open_asks` agree at needed and blocking). `node
+tests/test_corpus.mjs`: 53 cases at 15, 53 passing. `bash tests/test-store.sh`: store 2417, writer 1226. `bash
+tests/test-nav.sh`: nav 364, unchanged. `python3 -I -B tests/test_no_keystrokes.py`: 1220, unchanged, no rule changed.
+`herdr-app check "$PWD/mods/ledgr"` passes (the scheduler warning as before), and so does the scratch copy of 34.2.
+`tests/run-all.sh` and `test-hooks.sh` were not run (the landing is unchanged).
+
+New checks:
+- `test_list.mjs`: the tag on a card and a line with several turns (its words, tooltip, the row's tooltip and name), none
+  with one turn or turnTag false, none on a suggestion, candidate, deferred, closed or archived ask, a question, a pin, a
+  branch, or an ask with no turn; `turnTagWords`, `turnTagTip`, `askRowWords` with a turn; the tag as text (its chain,
+  after Done and before the tick, the request's minimum beside it, none in `listRow`) and the 280 px fit at scale 1.6;
+  `askList` over five turns (every ask listed, none folded, the order, the suggestions apart, at three thresholds, an
+  answered blocking ask, a ghost's place, nothing given), `manyTurns`, `laneOf` over five turns, `quietOf`'s `below`;
+  `sheetModel` with five turns' rows and an old suggestion's answer; the body as text (no group head, no group state, no
+  `groupOpen` in `store.js`, the list drawn in `askList`'s order with `ctx.turnTag`, the error lines first, the empty
+  line's condition, one block over the list and its `below`, under the last row, before the quiet line); `pasteKey`,
+  `copy-answers` and `answersWaiting` (evaluated); `cursorTurn` gone; the fold behind the quiet line as text (after the
+  candidates', before the footer's folds, its key, words, per session, its light), the `suggestions` command, `observe`'s
+  key; `QUIET_PARTS`, `quietFoldWords("below")`.
+- `test_detail.mjs`: `railEntryWords` with a turn; the rail's names for `below`, no name saying "turn"; the rail of A15
+  across turns (turn 17's and turn 12's A3, each entry naming its turn, ⌘↓ walking into turn 12, a click across turns);
+  the suggestion A12's own rail (the fold, its name, drafted); A3 the last of ten; the deferred A4 a rail of one; the
+  panel on the demo with five turns (every listed ask drawn and tagged, in `askList`'s order, one block), one turn left
+  (no tag, nor in a name), A3 drawn at once with its tag, tooltip and name; the below-threshold fold drawn (out of the
+  list, the quiet line's words, its line second, its tooltip, Enter, its rows newest turn first with Promote, the
+  commands, its light, the quiet line's light); the panel's one block (under the last row, no turn's block, its entry,
+  every turn's rows on the bar, an answer of turn 12 joining turn 17's: Paste 2, one sheet naming both turns in the order
+  asked, by the click, ⌘Enter and `copy-answers`); live, ⌘Enter on A15 staging A3's, A5's and A15's answers as one sheet
+  through the one door, `ledgr_landing.py` `detect_all` reading one message with each handle once and each answer whole,
+  and a `Store` given that `answers_landed` marking each of the three answered once at turn 19 and nothing else.
+- `test_store.mjs`: `answersSheet` with a list of turns (two, three, one, none, nothing that is a turn).
+
+Checks changed, each because the change moves what it pinned:
+- `test_list.mjs`: the model's fields (`tag`); `ROW` (`tagTextMinW`); the paste block as text (the body's `sheetModel`
+  call over the list, `pasteBlock`'s ids and key, `copyAnswers(s, null, cx)`; "before the turn's below-threshold line"
+  now "under the last row, before the quiet line"); `pasteKey`'s "the cursor's turn, else the newest" now every answer
+  waiting; `cursorTurn`'s twelve evaluated cases removed with it (replaced by `answersWaiting`'s three); `moveCursor` and
+  `keepPlace`'s keys `group:7`, `sheet:7`, `sug:7` renamed `err:7`, `sheet`, `sug` (keys the list draws now; the pure
+  checks are as they were); `laneOf`'s asks lane (seven ids, the suggestions out, neighbours of seven), a suggestion's lane
+  (the fold), threshold blocking (the list and the fold), the candidates' asks lane (`A7` alone, `A8` its fold); the quiet
+  line's light (`sug:` too), `quietOf`'s source, its counts and words (`below`), the empty case (a fresh suggestion is
+  quiet now: an answered ask in its place), the body's messages ("after the list").
+- `test_detail.mjs`: `railOf` (the asks lane every turn's: five entries, the last one turn 3's); `sheetCount` (no turn;
+  "another turn: none" now "another turn's answer counts"); the rail names and toggle words ("Asks of you", `below`);
+  `frameTip`'s list; the field's tooltip and `fieldTip(true)`; next and previous (A3 in the suggestion A12's place on
+  A15's rail, A3's rail ten, the rail of one A4's); the frame's rail order (no turn filter), its `sheetCount` and "nothing
+  to paste" (every draft cleared); fix 5's ninth entry (A3); fix 8's rail name; fix 2's sizing (the rail of one A4, the
+  list's asks every turn's, A3 sized for the whole list); the rail-shut section's rail of one (A4, its toggle words, A5's
+  draft cleared for Paste 0, the click's sheet with A4); A15's toggle words; the sheet cap's words; a candidate's and a
+  lapsed ask's rail entry (with "turn 17"); the panel's paste block (ids, rows, key, ⌘Enter's words); A3's panel block
+  (drawn at once, no group to unfold); the cold session's order (no `group:6`, no `sug` key); a counted ask drawn as a row,
+  not "a row or its group"; the unused stub Reader's `copyAnswers` and `stageAnswers`.
+- `test_seams.mjs`: two checks that read `grp-<turn>` (each counted ask's group drawn) now read `row-<id>` (each counted
+  ask drawn): stronger, since nothing folds.
+- `test_store.mjs`: `groupOpen`'s seven checks (the fold rule) now two (`groupOpen` gone; turn 1 still holds the
+  blocker); the import; `sheetOverCap`'s words.
+- The corpus: `audit-table-loop`, `below-setting-block-reask`, `below-setting-fold`, `below-setting-revise`,
+  `below-setting-threshold-lag` expected their suggestions in `panel.asks`; they are in `panel.below` now (`laneOf`'s
+  lane for them), the counted asks still in `panel.asks`. Their counts, chips and `open_asks` are unchanged.
+Nothing was removed without a replacement.
+
+### 34.5 Not verified
+
+Nothing is seen drawn: the tag beside the tick, its dim colour on a card, a tag cut to "tu…" at the narrowest, the
+request's 120 px at scale 1.6 (computed, not seen), the block under a long list, the fold behind the quiet line. Not
+tried live: a sheet of several turns pasted into a real Claude Code prompt and landing through the hook (the landing is
+tested through `ledgr_landing.py` itself, not through `claude_hook.py`), and how an agent reads "from turns 12 and 17";
+⌘Enter reaching the panel (as 27.5). Stale words outside this piece's files, left for the lead: `README.md` 99, 103, 107
+and 176 ("the turn's answers", "A turn's asks end with a bar", "an ask's turn"), `RECIPE.md` 201, 227 and 470, CLAUDE.md
+(Architecture line 8's turn groups, paste block, `cursorTurn`, `sheet:<turn>`; the key bindings' "the turn its cursor
+stands in"; the design log's `groupOpen`), `CHANGELOG.md`, `docs/preview-recipe.md` 54 and 132 (`ledgr.below-threshold`
+now opens the one fold behind the quiet line), `BUILD-NOTES-mod.md` 534 and `Herdr ledger mod design.md` 1219
+(`groupOpen`).
