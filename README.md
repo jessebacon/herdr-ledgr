@@ -12,7 +12,7 @@ A [Herdr](https://herdr.dev) mod for long conversations with coding agents.
 
 ![ledgr](preview.png)
 
-The frame above is the detail dialog open on Ask 2 (retaken 2026-12-09). The panel on its own, the scan list beside the pane: [docs/preview-list.png](docs/preview-list.png). Both show the dialog and the list as redrawn on 2026-12-08.
+The frame above is the detail dialog open on an ask with two answers, one picked, the session's other asks at its left (the demo, retaken 2026-12-10). The panel on its own, its asks one list with a tag for each one's turn: [docs/preview-list.png](docs/preview-list.png).
 
 ## Status
 
