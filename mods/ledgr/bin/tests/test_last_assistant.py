@@ -160,7 +160,10 @@ os.unlink(p)
 
 # Real transcript: the newest finished one under any local Claude project, read independently.
 # Bounded: only the 20 newest *.jsonl files by mtime are considered, skipping any under 3 MB that
-# is still being written (touched in the last minute) or holds no assistant text.
+# is still being written (touched in the last minute) or holds no assistant text, and any whose last assistant text is
+# followed by a prompt of the person's (a local command run after the last reply, a prompt never answered): that is
+# not a transcript as a Stop finds it, and whole_turn rightly reads its last turn as holding no text (2026-12-10: the
+# newest idle transcript on the machine ended in a local command, and the check failed on it).
 def last_main_text(path):
     last = None
     with open(path, encoding="utf-8", errors="replace") as fh:
@@ -174,6 +177,10 @@ def last_main_text(path):
                 txt = "".join(b.get("text", "") for b in m.get("content") or [] if isinstance(b, dict) and b.get("type") == "text")
                 if txt.strip():
                     last = (rr.get("uuid"), m.get("id"), txt)
+            elif rr.get("type") == "user" and not rr.get("isSidechain"):
+                c = (rr.get("message") or {}).get("content")
+                if isinstance(c, str) or (isinstance(c, list) and not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c)):
+                    last = None                     # a prompt after the last text: not as a Stop finds it
     return last
 
 
