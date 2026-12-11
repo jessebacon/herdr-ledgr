@@ -7,7 +7,8 @@
 // only the Python side acts on it), Who checks a reply for undeclared asks (extract.mode, docs/design/Asks.md 19.6,
 // 2026-12-10: a small model, the agent or nobody; only the Python side acts on it; while it shows a small model, its
 // line says where the key of the provider extract.provider names is read from, and for one that reads a key the
-// command that stores it is drawn under it as code to select: providerKeyOf, keyCommand) and, while that row shows the
+// command that stores it is drawn under it as code to select, with a copy button: providerKeyOf, keyCommand,
+// copyKeyCommand) and, while that row shows the
 // agent, What the agent is told (extract.handbackText: the person's own words for the hand-back, else ledgr's, in a
 // field that grows with its text; written once typing pauses and when the dialog closes), Who owns the closing
 // list (asks.handoff, with instruct_block as the installer writes it), Paste into the prompt, Animations, Fold asks while the agent works (ui.*), Open the panel on new asks (surface.openPanelOnAsks),
@@ -25,8 +26,9 @@
 // changes: watchStore) and writes it only through Reader saveConfig (reader.js editConfig, the one
 // compare-and-swap writer the panel's space switch and threshold: command use too). Every click writes at once and
 // shows at once; a write that finds the file changed under it writes nothing, reads the file again and says
-// so. It reads no store.json, posts no spool event, stages nothing, copies nothing to the clipboard and runs
-// no command (bin/tests/test_no_keystrokes.py holds it to that).
+// so. It reads no store.json, posts no spool event, stages nothing, copies to the clipboard only the command that
+// stores a small model's key (copyKeyCommand, on its button) and runs no command (bin/tests/test_no_keystrokes.py
+// holds it to that).
 // One dialog at a time: it writes shared("ledgr.detail") as the detail dialog does (open, then closed, kind
 // "settings", no id), so whoever opens one dialog closes the other first (the panel's closeDetail), and its
 // closed record gives the list the keyboard back and the panel's status line its last words.
@@ -47,7 +49,7 @@ import { DEMO_SPACES, DEMO_OFF } from "./fixtures.js";
 import { THRESHOLD_WORDS, BELOW_THRESHOLD_WORDS, BELOW_THRESHOLD_LINES, SETTING_WORDS, scaleWords, savedWords, handoffSavedWords, staleSpaceWords, droppedSpaceWords, NO_SPACES,
   settingsFootWords, SETTINGS_DEMO, EDITOR_PLACEHOLDER, EDITOR_CUSTOM_HINT, editorRefusedWords, daysWords, coldDaysWords,
   TURN_END_WORDS, TURN_END_LINES, turnEndModelLine, keyCommandWords, KEY_COMMAND_TIP, HANDBACK_TEXT, HANDBACK_EMPTY, HANDBACK_RESET, HANDBACK_RESET_OFF,
-  handbackCutWords, handbackSavedWords } from "./words.js";
+  handbackCutWords, handbackSavedWords, CODE_WORDS, codeCopiedWords } from "./words.js";
 import { ICON, btn, pill, segment, keyHints, iconButton } from "./views.js";
 // The caret after a write of a field's text (Detail.md 15): the detail dialog's own reading, pure, kept in detail.js.
 import { caretAfter } from "./detail.js";
@@ -529,12 +531,27 @@ export class Settings extends Reader {
 
   // A small model's key (2026-12-10): under its line, the command that stores it (settingRows' `command`), as code the
   // person can select, in a TextView as the detail dialog's reading text is (Herdr's own selection copies it); its
-  // tooltip says what it does and that ./install.sh --check says whether a key is stored. No copy button: this dialog
-  // copies nothing to the clipboard (bin/tests/test_no_keystrokes.py rule 12), and it cannot see the Keychain, so it never
-  // says whether a key is there. cmd is words.js keyCommandWords of a provider's name, never typed text.
+  // tooltip says what it does and that ./install.sh --check says whether a key is stored. Beside it the copy button
+  // (the owner, the same day: the icon a fenced block's has, words.js CODE_WORDS.copy its tooltip and accessible name,
+  // no word on the surface), whose click is copyKeyCommand. The dialog cannot see the Keychain, so it never says
+  // whether a key is there. cmd is words.js keyCommandWords of a provider's name, never typed text.
   keyCommand(t, cmd) {
-    return div().id("st-key-command").w_full().min_w(0).text_size(t.ts(11)).text_color(t.foreground).tooltip(KEY_COMMAND_TIP)
-      .child(TextView.markdown("st-key-command-md", `\`${cmd}\``).selectable(true));
+    return h_flex().id("st-key-command-row").w_full().min_w(0).gap(4).items_start()
+      .child(div().id("st-key-command").flex_1().min_w(0).text_size(t.ts(11)).text_color(t.foreground).tooltip(KEY_COMMAND_TIP)
+        .child(TextView.markdown("st-key-command-md", `\`${cmd}\``).selectable(true)))
+      .child(iconButton(t, "st-key-command-copy", "copy", (_e, cx) => this.copyKeyCommand(cx), { size: 24, bare: true, word: CODE_WORDS.copy }));
+  }
+
+  // The one thing this dialog puts on the clipboard (bin/tests/test_no_keystrokes.py rule 12, relaxed for it alone): the
+  // command that stores the configured provider's key, built here from words.js keyCommandWords and the provider
+  // config.json names (providerKeyOf), nothing typed or read; none when that provider reads no key. The status line says
+  // so as the detail dialog's copy of code does (words.js codeCopiedWords, "(demo) " first in the demo).
+  copyKeyCommand(cx) {
+    const prov = providerKeyOf(this.cfg);
+    if (!prov.command) return;
+    cx.write_to_clipboard(keyCommandWords(prov.name));
+    this.flash = `${this.demo ? "(demo) " : ""}${codeCopiedWords(keyCommandWords(prov.name))}`;
+    cx.notify();
   }
 
   // What the agent is told: its label; the field the row's width, outlined in the accent colour while it holds words of

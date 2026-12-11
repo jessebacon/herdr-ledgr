@@ -1978,9 +1978,14 @@ Two rows under "Asks below the threshold" (`settings.js`, `words.js`, `config.js
   -s ledgr -a <provider> -w` (README's and the doctor's; `-w` last, so `security` asks for the key), drawn as code the
   person can select (`st-key-command`: a selectable `TextView` holding it as a code span, no link handler), its
   tooltip "Run it in a terminal: security asks for the key and stores it. ./install.sh --check says whether one is
-  stored." No copy button: the settings dialog copies nothing to the clipboard (`test_no_keystrokes.py` rule 12), so
-  the person selects it. The dialog runs nothing and cannot see the Keychain, so nothing it draws says whether a key is
-  stored. `cli`, any other value, The agent and Nobody: no command. Nothing of this writes `config.json` or runs.
+  stored." Beside it a copy button (`st-key-command-copy`, since 2026-12-10 on the owner's request: the copy icon of a
+  code block's, its word "Copy" its tooltip and accessible name only); a click puts the command on the clipboard and
+  the status line says so in the words a copy of code uses (`settings.js` `copyKeyCommand`, `words.js`
+  `codeCopiedWords`; "(demo) " first in the demo). It is the one thing the settings dialog copies: rule 12 of
+  `test_no_keystrokes.py` allows `write_to_clipboard(` there once, in that method, whose body it pins whole, so what it
+  writes is `keyCommandWords` of the configured provider and nothing else. The command stays selectable text too. The
+  dialog runs nothing and cannot see the Keychain, so nothing it draws says whether a key is stored. `cli`, any other
+  value, The agent and Nobody: no command and no button. Nothing of this writes `config.json` or runs.
 - "What the agent is told" (key `handbackText`, path `extract.handbackText`), drawn only while the first row shows
   "The agent": a text field holding the person's words, or ledgr's when they have none (`words.js` `HANDBACK_TEXT`,
   held equal to `bin/lib/asks-handback.txt` by a test), growing with its text; an icon button that puts ledgr's

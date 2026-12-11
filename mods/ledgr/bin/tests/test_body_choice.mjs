@@ -203,6 +203,39 @@ try {
     A.deepEqual(draw(it), [], `no choices, nothing: ${it.kind}${it.direction === "human_to_agent" ? " (a question)" : ""}`);
     A.notEqual(D.bodyOf(it), "choice", "...and bodyOf does not name a choice");
   }
+  // Code in a card (2026-12-10, Detail.md 20.7): with the dialog's link handler (o.onLink), a label or a consequence
+  // holding a code span is drawn through views.js readable, its span a copy link whose click notes the card
+  // (host.cardLinked) and goes to the handler; such a card's click goes to host.pickCardSoon, never straight to
+  // pickChoice; a card without code is drawn and picks as before; without o.onLink the code is plain text.
+  { const LK = await import(`${dir}/links.js`), linked = [], soon = [], links = [];
+    const tvIn = (node, vid) => { if (!node || typeof node !== "object") return null; if (node._tv === vid) return node; for (const k of node._kids ?? []) { const f = tvIn(k, vid); if (f) return f; } return null; };
+    const h = { answerHead: () => "", pickChoice: (it, label, cx) => { picks.push([it.id, label, cx]); }, pickCardSoon: (it, label, key) => soon.push([it.id, label, key]), cardLinked: (key) => linked.push(key) };
+    const onLink = (url) => links.push(url), SEED = "Run `npm run seed` first", COPY = LK.copyLinkFor("npm run seed");
+    const it = ask({ options: [SEED, "Skip the seed"], recommended: SEED, leadsTo: ["The menu fills with `starters`.", "An empty menu."] });
+    fresh(); const out = B.choiceBody(h, T(), it, { onLink });
+    A.ok(UI().md.get("dt-card-rq_b1-0-label-md")?.includes(`[\`npm run seed\`](${COPY})`), "a label with code: markdown, its span a copy link");
+    A.ok(UI().md.get("dt-card-rq_b1-0-leads-md")?.includes(`[\`starters\`](${LK.copyLinkFor("starters")})`), "...and its consequence");
+    A.equal(node("dt-card-rq_b1-0-leads-md-box")._color, colorOf("muted"), "...the consequence muted, as before");
+    A.ok((node("dt-card-rq_b1-0-label")._calls ?? []).some(([k]) => k === "flex_1"), "...the label takes the line, the star and the tick at its end");
+    A.deepEqual(kidIds(node("dt-card-rq_b1-0-head")).filter(Boolean), ["dt-card-rq_b1-0-label", "dt-card-rq_b1-0-star"], "...the star after it");
+    A.deepEqual(texts(card(1)), ["Skip the seed", "An empty menu."], "a card without code: plain text, as before");
+    A.ok(!UI().md.has("dt-card-rq_b1-1-label-md") && !UI().md.has("dt-card-rq_b1-1-leads-md"), "...no markdown");
+    const tv = tvIn(out[0], "dt-card-rq_b1-0-label-md"), cx = { stop_propagation() {} };
+    A.equal(tv?._selectable, true, "the label's code selectable");
+    tv._h.on_link_click(COPY, cx);
+    A.deepEqual([linked, links], [["dt-card-rq_b1-0"], [COPY]], "a click on its code: the card noted (cardLinked), then the dialog's handler");
+    const n = picks.length; card(0)._h.on_click({}, cx);
+    A.deepEqual(soon, [["rq_b1", SEED, "dt-card-rq_b1-0"]], "a card with code: its click to pickCardSoon, the label as declared"); A.equal(picks.length, n, "...never straight to pickChoice");
+    card(1)._h.on_click({}, cx); A.deepEqual(picks.at(-1).slice(0, 2), ["rq_b1", "Skip the seed"], "a card without code: pickChoice at once");
+    fresh(); B.choiceBody(h, T(), it, {});
+    A.deepEqual(texts(card(0)), [SEED, "The menu fills with `starters`."], "without the dialog's handler: plain text");
+    card(0)._h.on_click({}, cx); A.equal(picks.at(-1)[1], SEED, "...and its click picks at once");
+    fresh(); B.choiceBody({ pickChoice: h.pickChoice }, T(), it, { onLink }); card(0)._h.on_click({}, cx); A.equal(picks.at(-1)[1], SEED, "a host without pickCardSoon: picked at once");
+    fresh(); B.choiceBody(h, T(), { ...it, status: "unconfirmed", level: undefined, levelHint: "needed" }, { onLink });
+    A.equal(card(0)._h.on_click, undefined, "a candidate's card with code: no click");
+    A.ok(UI().md.get("dt-card-rq_b1-0-label-md")?.includes(COPY), "...its code still a copy link");
+    A.deepEqual([SEED, "Edit `menu/spring.json`", "Skip", "a ` b", "", null].map(B.holdsCode), [true, true, false, false, false, false], "holdsCode: a copy span or a path span; not plain text or a lone backtick");
+    A.equal(B.CARD_CLICK_MS, 40, "CARD_CLICK_MS"); }
   // The words (words.js, directly after BODY_WORDS).
   A.deepEqual(W.CARD_WORDS, { recommended: "Recommended by the agent", picked: "Picked: the first line of your answer. Click the card again to take it back." });
   A.equal(W.cardName("Rye"), "Rye"); A.equal(W.cardName("Rye", { leads: "Dense.", recommended: true, picked: true }), "Rye: Dense.. Recommended by the agent. Picked");
@@ -217,7 +250,7 @@ try {
     A.ok(one.length >= 5, `${one.length} sizes drawn`); A.deepEqual(big, one.map((n) => scaleText(n, 1.6)), "every size at 160 % is its 100 % size scaled"); }
   // Only detail.js draws it, by bodyOf; the cards no longer use the chips (views.js optionChips stays the checklist's).
   { const src = fs.readFileSync(path.join(MOD, "detail.js"), "utf8"), own = fs.readFileSync(path.join(MOD, "body-choice.js"), "utf8");
-    A.match(src, /import \{ choiceBody \} from "\.\/body-choice\.js";/, "detail.js imports choiceBody");
+    A.match(src, /import \{ choiceBody, CARD_CLICK_MS \} from "\.\/body-choice\.js";/, "detail.js imports choiceBody (and the card's wait)");
     A.match(src, /const BODIES = Object\.freeze\(\{ choice: choiceBody, checklist: checklistBody \}\);/, "...and names it as bodyOf's choice");
     A.match(src, /const make = BODIES\[bodyOf\(it\)\];/, "...drawing the body bodyOf names");
     A.ok(!own.includes("optionChips(") && !/import \{[^}]*optionChips/.test(own), "body-choice.js draws no option chips");

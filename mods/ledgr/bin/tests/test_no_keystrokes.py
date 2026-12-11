@@ -5,8 +5,8 @@ nav.js stageIntoPrompt, with no arguments. One door leads there (docs/design/Det
 nav.js stageIntoPrompt <- nav.js stageMessage <- reader.js `stage` (the Reader the panel and the
 detail dialog both extend) <- `this.stage(` in the staging methods (Paste answer(s), Paste into trunk,
 the confluence again, Ask here with pins). A copy only copies. The settings dialog (settings.js,
-2026-11-10) stages, copies, runs and opens nothing: it only writes config.json through Reader
-saveConfig (rule 12). A process starts only from opener.js, and only on a click in the detail dialog
+2026-11-10) stages, runs and opens nothing: it only writes config.json through Reader saveConfig, and
+copies one thing, the command that stores a small model's key, on its copy button (rule 12, 2026-12-10). A process starts only from opener.js, and only on a click in the detail dialog
 (2026-11-10, rule 13): a link or path the person clicks opens in the browser or the chosen editor (open,
 zed, code or their own command), never a shell, never a terminal, never with a line break. Only the writer
 writes under ledgr-data/archive/, each file new (spool.js writeNew), and the dialog's Reopen on an archived
@@ -496,13 +496,32 @@ holds(b, lambda b: "closeOverlay(" not in b, "rule 11: detail.js afterStage clos
 # settings.js is held to the dialog's rules and more: no staging of any kind, nothing copied to or read from
 # the clipboard, no command run, no overlay opened, no spool event; its one effect is config.json, through
 # Reader saveConfig (reader.js editConfig, the compare-and-swap writer).
+# One exception, pinned (2026-12-10, the owner asked for a copy button beside the command that stores a small model's
+# key): settings.js holds write_to_clipboard( exactly once, in the method copyKeyCommand, whose body is KEY_COPY_BODY
+# whole (whitespace aside): what it writes is words.js keyCommandWords of the provider config.json names
+# (providerKeyOf(this.cfg)), nothing typed, read or taken from elsewhere. copyKeyCommand is named twice in settings.js,
+# its definition and the one call, the copy button's click in keyCommand, and in no other file; keyCommandWords stays
+# the fixed command. Still no clipboard read, and nothing else copied.
+KEY_COPY_BODY = ('const prov = providerKeyOf(this.cfg); if (!prov.command) return; cx.write_to_clipboard(keyCommandWords(prov.name)); '
+                 'this.flash = `${this.demo ? "(demo) " : ""}${codeCopiedWords(keyCommandWords(prov.name))}`; cx.notify();')
+KEY_COPY_BUTTON = 'iconButton(t, "st-key-command-copy", "copy", (_e, cx) => this.copyKeyCommand(cx), { size: 24, bare: true, word: CODE_WORDS.copy })'
+KEY_COMMAND_WORDS = 'export const keyCommandWords = (account) => `security add-generic-password -s ledgr -a ${account} -w`;'
 settings = files.get("settings.js")
 ok(settings is not None, "rule 12: settings.js present")
 if settings is not None:
     for bad in ("stage(", "stageMessage(", "stageIntoPrompt(", "stageText(", "stageQuestion(", "stageAnswers(", "copyAnswer", "copyText(",
-                "write_to_clipboard(", "read_from_clipboard(", "goToAnchor(", "hc(", "run(", "exec(", "openOverlay(", "this.post(", "writeEvent(",
+                "read_from_clipboard(", "goToAnchor(", "hc(", "run(", "exec(", "openOverlay(", "this.post(", "writeEvent(",
                 "writeTextFile(", "terminal."):
         ok(bad not in settings, f"rule 12: settings.js calls {bad}")
+    ok(settings.count("write_to_clipboard(") == 1, f"rule 12: settings.js holds write_to_clipboard( once, copyKeyCommand's, not {settings.count('write_to_clipboard(')}")
+    kc = method(settings, "copyKeyCommand")
+    ok(re.search(r"^  copyKeyCommand\(cx\) \{$", settings, flags=re.M) is not None and kc is not None and " ".join(kc.split()) == KEY_COPY_BODY,
+       "rule 12: settings.js copyKeyCommand(cx) is the pinned body: it writes keyCommandWords of the configured provider, nothing else")
+    ok(settings.count("copyKeyCommand") == 2 and KEY_COPY_BUTTON in (method(settings, "keyCommand") or "") and settings.count("this.copyKeyCommand(cx)") == 1,
+       f"rule 12: copyKeyCommand is named twice in settings.js, its definition and the key command's copy button: {settings.count('copyKeyCommand')}")
+    elsewhere = sorted(rel for rel, t in files.items() if rel != "settings.js" and "copyKeyCommand" in t)
+    ok(elsewhere == [], f"rule 12: copyKeyCommand named in no other file: {elsewhere}")
+    ok((files.get("words.js") or "").count(KEY_COMMAND_WORDS) == 1, "rule 12: words.js keyCommandWords is the fixed command, the provider's name its one part")
     ok(re.search(r"^  (?:async )?stage\(", settings, flags=re.M) is None, "rule 12: settings.js defines no stage( method")
     herdr = re.search(r"^import \{([^}]*)\} from \"herdr\";", settings, flags=re.M)
     names = {n.strip() for n in herdr.group(1).split(",")} if herdr else set()

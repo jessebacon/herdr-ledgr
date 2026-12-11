@@ -109,7 +109,7 @@ import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptCon
   checkAnswer, CHECK_FIELD, outlinedRow, RAIL_KEY, railPref, railStartsShut } from "./detailing.js";
 import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, answerBox, confirmBox,
   branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail, quoteLine, primaryButton } from "./views.js";
-import { choiceBody } from "./body-choice.js";
+import { choiceBody, CARD_CLICK_MS } from "./body-choice.js";
 import { checklistBody, checklistSegments } from "./body-checklist.js";
 import { parseLink, resolvePath, isRelative, shownPath, editorOf, openerArgv, codeToCopy } from "./links.js";
 import { openPath, revealPath, gitToplevel, statAt, clipboardImage } from "./opener.js";
@@ -287,6 +287,7 @@ export class Detail extends Reader {
     this.linkHit = null;           // the path a link click found: {path, shown, flash} (Reveal, Copy path)
     this.linkSeq = 0;              // the newest link click (an older one's answer is dropped)
     this.linkFn = (url, cx) => this.openLink(url, cx);
+    this.cardLinks = new Map();    // a choice's card id -> when a link in it was last clicked (cardLinked, pickCardSoon)
     this.brMsg = new Map();        // branch id -> {k, turn, text}: its newest finished turn
     this.preOpen = new Set();      // branches showing their preamble
     this.whole = false;            // the message whole, else around the passage
@@ -1390,6 +1391,25 @@ export class Detail extends Reader {
     if (it.archiveFile) { this.flash = ARCHIVED_READONLY; cx.notify(); return false; }
     if (!answerable(it)) { this.flash = `${H(it)} is closed: Reopen it to answer it.`; cx.notify(); return false; }
     return this.setHead(it, this.answerHead(it) === label ? "" : label, cx);
+  }
+
+  // A card whose label or consequence holds code (2026-12-10, body-choice.js, Detail.md 20.5): a click on its code is a
+  // link click (copyCode, through openLink) and may also reach the card, in an order Herdr does not say. cardLinked notes
+  // when a link of the card was clicked; pickCardSoon picks CARD_CLICK_MS after the card's click, through this dialog's
+  // timer, unless a link of that card was clicked within CARD_CLICK_MS before or after it, the dialog has closed, or it
+  // no longer shows that ask (then the record shown now is the one picked from, as a click would).
+  cardLinked(key) {
+    this.cardLinks.set(key, Date.now());
+  }
+  pickCardSoon(it, label, key, cx) {
+    const at = Date.now(), id = it?.id;
+    cx.timer.after(CARD_CLICK_MS, (cx) => {
+      const l = this.cardLinks.get(key);
+      if (this.released || (l !== undefined && Math.abs(l - at) <= CARD_CLICK_MS)) return;
+      const r = this.resolve(this.viewStore());
+      if (!r || r.x?.id !== id) return;
+      this.pickChoice(r.x, label, cx);
+    });
   }
 
   // A command's pick (detail:pick:<n>, the panel's pick:<h>:<n>): a choice's card picked, not toggled, so a second

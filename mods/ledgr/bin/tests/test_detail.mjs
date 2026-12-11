@@ -3586,6 +3586,48 @@ try {
   // Verbatim text (a question's own words, an answer, a pin's passage) is never split and takes no click.
   { reset(); const { d, cx } = await open(ids.Q8, { width: 900 }); d.viewStore().item(ids.Q8).text = "Run `x`\n\n```\ny\n```"; draw(d, cx);
     A.ok(UI().md.has(`dt-text-${ids.Q8}`) && !UI().ids.has(`dt-text-${ids.Q8}-parts`) && !UI().md.get(`dt-text-${ids.Q8}`).includes("ledgr.invalid"), "a question's verbatim text: one TextView, no copy link, no block of its own"); }
+  // Code in an answer card (2026-12-10, Detail.md 20.5): a label or a consequence holding a code span is drawn as
+  // markdown with the dialog's link handler, so the span copies (copyCode) and the status line says so; the card's click
+  // picks CARD_CLICK_MS later through the dialog's timer, and not at all when a link of that card was clicked within that
+  // window, before or after it; a card without code is drawn as before and picks at once; what a pick writes is the label
+  // as declared.
+  { const BC = await import(`${dir}/body-choice.js`), LKc = await import(`${dir}/links.js`);
+    const tvIn = (node, vid) => { if (!node || typeof node !== "object") return null; if (node._tv === vid) return node; for (const k of node._kids ?? []) { const f = tvIn(k, vid); if (f) return f; } return null; };
+    const SEED = "Run `npm run seed` first", COPY = LKc.copyLinkFor("npm run seed");
+    reset(); const id = ids.A15, { d, cx } = await open(id, { width: 900 }), it = () => d.viewStore().item(id);
+    it().options = [SEED, "Skip the seed"]; it().leadsTo = ["The menu fills with `starters`.", "An empty menu."]; delete it().recommended; d.setDraft(it(), "", cx);
+    let { tree } = draw(d, cx);
+    A.ok(UI().md.get(`dt-card-${id}-0-label-md`)?.includes(`[\`npm run seed\`](${COPY})`), "a label with code: drawn as markdown, its code span a copy link");
+    A.ok(UI().md.get(`dt-card-${id}-0-leads-md`)?.includes(`[\`starters\`](${LKc.copyLinkFor("starters")})`), "...and a consequence with code too");
+    A.ok(!UI().md.has(`dt-card-${id}-1-label-md`) && !UI().md.has(`dt-card-${id}-1-leads-md`), "a card without code: plain text, as before");
+    A.equal(tvIn(tree, `dt-card-${id}-0-label-md`)?._selectable, true, "...the label selectable");
+    // A click on the code: copied, said, nothing picked, whichever handler runs first.
+    const tv = () => tvIn(draw(d, cx).tree, `dt-card-${id}-0-label-md`);
+    tv()._h.on_link_click(COPY, cx); click(`dt-card-${id}-0`, cx); await drain(cx);
+    A.equal(cx.clip, "npm run seed", "the link first, then the card: the code copied"); A.equal(d.flash, `(demo) ${W.codeCopiedWords("npm run seed")}`, "...the status line says so");
+    A.equal(it().draft ?? "", "", "...and the card not picked");
+    cx.clip = null; click(`dt-card-${id}-0`, cx); A.equal(it().draft ?? "", "", "the card first: nothing picked at once");
+    A.ok(cx.timers.some(([ms]) => ms === BC.CARD_CLICK_MS), `...its pick waits CARD_CLICK_MS (${BC.CARD_CLICK_MS} ms) on the dialog's timer`); A.equal(BC.CARD_CLICK_MS, 40);
+    tv()._h.on_link_click(COPY, cx); await drain(cx);
+    A.equal(cx.clip, "npm run seed", "...then the link: copied"); A.equal(it().draft ?? "", "", "...and still not picked");
+    // A plain click on that card: picked once the wait is over, its label as declared; a link click long before does not stop it.
+    d.cardLinks.set(`dt-card-${id}-0`, Date.now() - 10 * BC.CARD_CLICK_MS);
+    draw(d, cx); click(`dt-card-${id}-0`, cx); A.equal(it().draft ?? "", "", "a plain click on a card with code: not yet");
+    await drain(cx); A.equal(it().draft, SEED, "...picked once the wait is over: its label as declared (backticks kept)");
+    draw(d, cx); A.ok(UI().ids.has(`dt-card-${id}-0-tick`), "...drawn picked");
+    // A card without code picks at once.
+    draw(d, cx); click(`dt-card-${id}-1`, cx); A.equal(it().draft, "Skip the seed", "a card without code: picked at once");
+    // The dialog moved on before the wait was over: nothing picked.
+    d.setDraft(it(), "", cx); draw(d, cx); click(`dt-card-${id}-0`, cx); d.target = { ...d.target, id: "rq_gone" }; await drain(cx);
+    A.equal(it().draft ?? "", "", "the dialog no longer showing that ask when the wait ends: nothing picked"); }
+  // A candidate's cards take no click; their code still copies.
+  { const LKc = await import(`${dir}/links.js`);
+    reset(); const id = ids.A15, { d, cx } = await open(id, { width: 900 }), it = d.viewStore().item(id);
+    Object.assign(it, { options: ["Run `npm run seed` first", "Skip the seed"], status: "unconfirmed", levelHint: it.level, unconfirmedAt: Date.now() }); delete it.level;
+    const { tree } = draw(d, cx);
+    A.equal(UI().ids.get(`dt-card-${id}-0`)?._h.on_click, undefined, "a candidate's card with code: no click");
+    const find = (node) => { if (!node || typeof node !== "object") return null; if (node._tv === `dt-card-${id}-0-label-md`) return node; for (const k of node._kids ?? []) { const f = find(k); if (f) return f; } return null; };
+    find(tree)?._h.on_link_click(LKc.copyLinkFor("npm run seed"), cx); A.equal(cx.clip, "npm run seed", "...its code still copies"); }
 
   // ── the archive (retention, 2026-11-19) ────────────────────────────────
   // Reader.loadArchive over real files (the scratch ledgr-data/archive/), the panel's CLOSED line and its rows
