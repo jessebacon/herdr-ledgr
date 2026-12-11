@@ -4,7 +4,19 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Copy everywhere, and the preview images retaken (2026-12-10)
+### Published: copy everywhere, and the preview images (2026-12-10)
+
+- No code changed. `main` pushed on the owner's word ("Push as they are", his answer on the two images): four
+  commits as a fast-forward, ee79429 to 65ed879, after the lead's scan and the independent auditor's read of the
+  range and of both images (their words traced to the demo's fixtures, their edges measured, their files'
+  metadata read). The auditor could not read one faint word in the header of the first, uncropped list image,
+  which sat in an intermediate commit; the two image commits were folded into one before the push, so only the
+  cropped image is in the history. The installed copy was brought level first (the day's fifth install, one test
+  file, the installer's whole suite passing).
+- Known and not fixed: in the demo, at the panel's width, the header draws the pane's label and the turn's words
+  over each other.
+
+### 65ed879: copy everywhere, and the preview images retaken
 
 - On the owner's word, three things by one builder, the tests run once at the end.
 - aeb41d2: a copy icon beside the key's command in the settings dialog (`settings.js` `copyKeyCommand`, the icon
@@ -29,7 +41,7 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
   header row: in the demo, at that width, the header draws the pane's label and the turn's words over each other,
   a fault not fixed here. `README.md` describes the frames as they are.
 - Installed the same evening, the day's fourth install (7 files written). Not seen drawn: the copy icon in
-  Settings, a card with code in it. Not pushed.
+  Settings, a card with code in it.
 
 ### 4fbb0ee: published, the agent keeping its own list and code that copies
 
