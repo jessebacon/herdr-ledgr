@@ -3531,11 +3531,17 @@ Nothing of it is seen drawn.
 - `words.js`: `TURN_END_MODEL_LINES` (one per provider), `turnEndModelLine(provider)` (an unknown value's line, the
   value cut at 40), `keyCommandWords(account)`, `KEY_COMMAND_TIP`; `TURN_END_LINES["block-first"]` is now the
   `anthropic` line, so `SETTING_WORDS.turnEnd` carries the default's.
-- The copy button the brief asked for is not built: rule 12 of `test_no_keystrokes.py` bans `write_to_clipboard(` and
-  `copyText(` in `settings.js` ("nothing copied to or read from the clipboard"), and routing the write through
-  `views.js` would be a way round the rule, not a change to it. The command is selectable text; whether to open rule 12
-  for one copy of a fixed command is the lead's call. With it gone, the status line's words (`codeCopiedWords`) are not
-  used here.
+- The copy button the brief asked for was not built at first: rule 12 of `test_no_keystrokes.py` banned
+  `write_to_clipboard(` in `settings.js`. Built the same day (branch `copy-everywhere`) once the owner asked for it and
+  for the rule to be relaxed for exactly this: `keyCommand` is now a row (`st-key-command-row`) of the command
+  (`st-key-command`, unchanged, still selectable) and `iconButton` `st-key-command-copy` (bare, 24 px, the `copy` icon,
+  `CODE_WORDS.copy` its tooltip and name), whose click is `copyKeyCommand(cx)`: `cx.write_to_clipboard(keyCommandWords(
+  providerKeyOf(this.cfg).name))` when that provider reads a key, the status line `codeCopiedWords` ("(demo) " first in
+  the demo, as `detail.js` `copyCode`). Rule 12 now allows `write_to_clipboard(` once in `settings.js`, pins
+  `copyKeyCommand`'s body whole (whitespace aside), requires `copyKeyCommand` named twice there (its definition and the
+  button's `iconButton(…)` call, pinned as text inside `keyCommand`) and in no other file, and pins `words.js`
+  `keyCommandWords`; `read_from_clipboard(` stays banned. No UI method is new to `settings.js` (`h_flex`, `gap`,
+  `items_start`, `flex_1` and `iconButton` were used there already).
 - The words: each line stays one sentence, what the value does first, where the key is read from after it; the
   tooltip carries the rest (`security` asks for the key; `./install.sh --check` says whether one is stored), so the
   dialog never says whether a key is there. The command is the one `README.md` and the doctor give; it does not carry
@@ -3666,8 +3672,9 @@ or paint.
   links now, so the demo shows the inline copy; no demo ask holds a fenced block, since adding one moves checks that
   pin the demo asks' summaries, sizes and rails. Whether to add one, so the button can be seen in `ledgr.demo`, is the
   lead's call.
-- An answer card's label and consequence (`body-choice.js`) are plain text in a `div`, not markdown: unchanged, no copy.
-  A checklist's line is drawn through `readable` with `onLink`: its code spans copy with no change to `body-checklist.js`.
+- An answer card's label and consequence (`body-choice.js`) were plain text in a `div`, not markdown: unchanged here, no
+  copy (they copy since 36.6). A checklist's line is drawn through `readable` with `onLink`: its code spans copy with no
+  change to `body-checklist.js`.
 
 ### 36.4 Tests
 
@@ -3721,3 +3728,21 @@ demo's look changes (its code spans are links), so the preview images differ onc
 piece's files, left for the lead: `docs/design/Detail.md` 2.3 (every reading text one `TextView`) and its links section,
 `CLAUDE.md` (Architecture line 8's links, `views.js` `readable`), `README.md` and `RECIPE.md` where they describe the
 dialog's links, `CHANGELOG.md`.
+
+### 36.6 Code in an answer card (2026-12-10; branch `copy-everywhere`)
+
+The spec as built: `Detail.md` 20.7. `body-choice.js`: `holdsCode(text)` (`links.js` `findCode`, or `findPaths` with a
+whole code span), `CARD_CLICK_MS` (40); with `o.onLink`, a label or consequence that holds code is drawn through
+`readable` (`<card>-label-md`, `<card>-leads-md`; the label then `flex_1` and the line's spacer dropped, as the checklist's
+line sits in a `flex_1` div), its link clicks wrapped to call `host.cardLinked(<card id>)` first; such a card's click
+goes to `host.pickCardSoon(it, label, <card id>, cx)` when the host has it, else `pickChoice` at once, as every card
+without code does. `detail.js`: `cardLinks` (a Map), `cardLinked`, `pickCardSoon` (a `cx.timer.after(CARD_CLICK_MS)`
+that picks unless a link of that card was clicked within 40 ms either side, the dialog has closed, or it no longer shows
+that ask; it picks from the record shown then). Decisions: only a card with code waits, so a card without code is drawn
+and picks as before and its tests are unchanged; a path span counts as code (it is a link everywhere else in the
+dialog); a label with code is read as markdown, so other markdown in it (a leading `1. `, `*`) is drawn as markdown
+too. No UI method is new to `body-choice.js` or `detail.js` (`flex_1`, `w_full` were in the file; `readable` is views').
+Tests from `mods/ledgr/bin`, after (not run before): `test_settings.mjs` 1365, `test_body_choice.mjs` 146 (127 on the
+first run, before the body's unit checks were added), `test_detail.mjs` 4330, `test_no_keystrokes.py` 1240;
+`herdr-app check "$PWD/mods/ledgr"` passes (the scheduler warning as before). Not verified: nothing is seen drawn, and
+which of the link's and the card's handlers Herdr runs first is not known (both orders are tested on stubs).

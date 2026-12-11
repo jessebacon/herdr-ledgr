@@ -19,7 +19,8 @@
 //     nothing written, invalid JSON, another failure) and Reader saveConfig (queued clicks, a stale write
 //     read again and said);
 //   the dialog (settings.js): rows drawn, every control writes config.json through its own clicks, the
-//     demo writes nothing, its commands, Esc and its closed record, and it never stages, copies or runs;
+//     demo writes nothing, its commands, Esc and its closed record, and it never stages or runs, and copies only
+//     the command that stores a small model's key, on its copy button (2026-12-10);
 //   the panel (panel.js): the gear and ledgr.settings open it with an open detail dialog closed first, a
 //     detail dialog opened closes it, its closed record comes back, the threshold and the space switch
 //     write through the same saveConfig;
@@ -692,7 +693,8 @@ try {
     A.ok(r.all.includes(W.TURN_END_LINES["block-first"]) && !r.all.includes(W.TURN_END_LINES.agent) && !r.all.includes(W.TURN_END_LINES["block-only"]), "a small model: its line alone");
     A.ok(!UI().ids.has("st-row-handbackText") && !r.all.includes(W.HANDBACK_LINE), "no field while a small model checks a reply");
     // A small model's key (2026-12-10): the line says where it is read from; under it the command that stores it, as
-    // code to select (a TextView, selectable, no link click), its tooltip the doctor; no button, nothing copied.
+    // code to select (a TextView, selectable, no link click), its tooltip the doctor; beside it a copy button whose
+    // click copies that command and nothing else.
     { const KC = "security add-generic-password -s ledgr -a anthropic -w", cmd = () => UI().ids.get("st-key-command");
       A.ok(r.all.includes("using your API key from the macOS Keychain (service ledgr, account anthropic)"), "the line names the Keychain item");
       A.ok(cmd(), "the command drawn"); const tv = kidsOf(cmd(), "textview");
@@ -701,9 +703,27 @@ try {
       A.equal(cmd()._tooltip, W.KEY_COMMAND_TIP, "its tooltip: what it does and ./install.sh --check");
       A.equal(cmd()._h.on_click, undefined, "the command is not a button"); A.equal(cmd()._size, C.scaleText(11, 1), "its text at the scale");
       const row = UI().ids.get("st-row-turnEnd"), kids = (row._kids ?? []).filter((k) => k && typeof k === "object");
-      A.equal(kids.length, 3, "the row: its head, its line, the command"); A.ok(texts(kids[1]).includes(W.TURN_END_LINES["block-first"]), "...the line second"); A.equal(kids[2]?._id, "st-key-command", "...the command under it");
-      A.deepEqual(kidsOf(row, "svg"), [], "no icon in the row (no copy button: rule 12)");
-      A.equal(cx.clip, null, "nothing on the clipboard"); A.deepEqual(H().runs, [], "nothing run"); }
+      A.equal(kids.length, 3, "the row: its head, its line, the command"); A.ok(texts(kids[1]).includes(W.TURN_END_LINES["block-first"]), "...the line second"); A.equal(kids[2]?._id, "st-key-command-row", "...the command under it");
+      A.deepEqual((kids[2]._kids ?? []).map((k) => k?._id), ["st-key-command", "st-key-command-copy"], "...the command, then its copy button beside it");
+      // The copy button (2026-12-10, Asks.md 19.6): the copy icon, its word Copy its tooltip and accessible name only.
+      const btn = UI().ids.get("st-key-command-copy");
+      A.deepEqual([btn?._role, btn?._label, btn?._tooltip], ["button", W.CODE_WORDS.copy, W.CODE_WORDS.copy], "its copy button: a button, Copy its tooltip and name");
+      A.deepEqual(kidsOf(btn, "svg").map((s) => s._src), ["mods/ledgr/icons/copy.svg"], "...the copy icon"); A.ok(!texts(btn).includes(W.CODE_WORDS.copy), "...no word on the surface");
+      A.deepEqual(kidsOf(row, "svg").length, 1, "the button's icon the row's only one");
+      A.equal(cx.clip, null, "nothing on the clipboard before a click"); A.deepEqual(H().runs, [], "nothing run");
+      const n = H().writes.length; v.flash = "";
+      click("st-key-command-copy", cx); await drain(cx);
+      A.equal(cx.clip, KC, "a click copies the command"); A.equal(v.flash, W.codeCopiedWords(KC), "...and the status line says so (codeCopiedWords)");
+      A.deepEqual(H().runs, [], "...nothing run"); A.equal(H().writes.length, n, "...nothing written"); A.deepEqual(H().overlays, [], "...nothing opened");
+      A.equal(tv[0]._selectable, true, "the command stays selectable text");
+      // Its command is the configured provider's, read from config.json, never typed: openai-compatible's account.
+      const cfg0 = v.cfg;
+      v.cfg = { ...cfg0, extract: { ...cfg0.extract, provider: "openai-compatible" } }; draw(v, cx); click("st-key-command-copy", cx);
+      A.equal(cx.clip, W.keyCommandWords("openai-compatible"), "openai-compatible: its account's command");
+      // A provider that reads no key: no command, no button, and the method copies nothing.
+      v.cfg = { ...cfg0, extract: { ...cfg0.extract, provider: "cli" } }; draw(v, cx); cx.clip = null; v.copyKeyCommand(cx);
+      A.ok(!UI().ids.has("st-key-command-copy"), "cli: no button"); A.equal(cx.clip, null, "...and copyKeyCommand copies nothing");
+      v.cfg = cfg0; cx.clip = null; r = draw(v, cx); }
     A.deepEqual(v.hbInput._grow, [S.HANDBACK_FIELD.minRows, S.HANDBACK_FIELD.maxRows], "it grows with its text (set_auto_grow)"); A.deepEqual(S.HANDBACK_FIELD, { minRows: 3, maxRows: 12 });
     A.equal(v.hbInput._o.placeholder, W.HANDBACK_EMPTY, "its placeholder says what an empty field means"); A.equal(v.hbInput._o.rows, 3);
     const n0 = H().writes.length;
@@ -838,7 +858,11 @@ try {
   // The demo (the defaults): the command drawn.
   reset({ files: { ...AGENTS } });
   { const { v, cx } = await open({ demo: true }); draw(v, cx);
-    A.equal(kidsOf(UI().ids.get("st-key-command"), "textview")[0]?._md, "`security add-generic-password -s ledgr -a anthropic -w`", "the demo: anthropic's command"); }
+    A.equal(kidsOf(UI().ids.get("st-key-command"), "textview")[0]?._md, "`security add-generic-password -s ledgr -a anthropic -w`", "the demo: anthropic's command");
+    // Its copy button copies as the detail dialog's code does in the demo: the clipboard, "(demo) " first on the line.
+    click("st-key-command-copy", cx); await drain(cx);
+    A.equal(cx.clip, W.keyCommandWords("anthropic"), "the demo's button copies the command"); A.equal(v.flash, `(demo) ${W.codeCopiedWords(W.keyCommandWords("anthropic"))}`, "...the demo's mark first");
+    A.equal(H().writes.length, 0, "...nothing written"); A.deepEqual(H().runs, [], "...nothing run"); }
   // release waits for a write still queued.
   reset({ files: { ...AGENTS, [CFG_PATH]: "{}" } });
   { const { v, cx } = await open();

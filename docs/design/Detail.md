@@ -2766,8 +2766,8 @@ lines (`body-checklist.js` draws each through `readable` with `onLink`, so their
 it never holds a fenced block), the ask's whole reply opened under its quote line, and the message view of a question, a
 pin and a branch (the same `messageBlocks`). Not: text shown verbatim (a question's own words and quote, a pin's passage
 and note, an answer, a conclusion, `it.note`: escaped, so no code span or fence is drawn as one), a branch's preamble
-(drawn without the dialog's handler, so it keeps today's markdown and copies nothing), and an answer card's label and
-consequence (`body-choice.js`: plain text in a `div`, not markdown; unchanged here).
+(drawn without the dialog's handler, so it keeps today's markdown and copies nothing). An answer card's label and
+consequence copy too since the same day's second change (20.7).
 
 ### 20.2 A code span
 
@@ -2845,3 +2845,15 @@ was written before his look.
 - The demo's own code spans (`orders_legacy`, `public`, `release/5.4` and the rest) are links now, so the preview images
   differ once retaken. No demo ask holds a fenced block (`fixtures.js` unchanged): the build's check put one in a scratch
   copy only.
+
+### 20.7 Code in an answer card
+
+An answer card's label or its consequence that holds a code span (Run `npm run seed` first) is drawn through `readable`
+with the dialog's link handler, so the span copies with a click as everywhere else (`body-choice.js` `holdsCode`); one
+without a code span is drawn as plain text exactly as before. The label then takes the card's line, so the star and the
+tick sit at its end. A card is clickable too, and Herdr does not say whether the link's handler or the card's runs
+first, so the order is made not to matter: a link click in a card notes its moment (`detail.js` `cardLinked`), and such
+a card's click picks only 40 ms later through the dialog's timer (`pickCardSoon`, `CARD_CLICK_MS`), and not when a link
+of that card was clicked within 40 ms before or after it. A card without code picks at once, as before. What a pick
+writes is the label as declared, backticks included. A candidate's, a closed and an archived ask's cards still take no
+click; their code still copies. Not seen drawn, and the handlers' order not known (`BUILD-NOTES-detail.md` 36.6).
