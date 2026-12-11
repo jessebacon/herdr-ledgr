@@ -4,7 +4,34 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Published: the agent keeping its own list, and code that copies (2026-12-10)
+### Copy everywhere, and the preview images retaken (2026-12-10)
+
+- On the owner's word, three things by one builder, the tests run once at the end.
+- 57073be: a copy icon beside the key's command in the settings dialog (`settings.js` `copyKeyCommand`, the icon
+  `copy`, its word in its tooltip and accessible name, the status line saying what was copied). `test_no_keystrokes.py`
+  rule 12 is relaxed for exactly that: `settings.js` may write the clipboard once, in that method, whose body is
+  pinned whole and whose only caller is the button; a clipboard read, a second write or another caller still fails
+  it. And code in an answer card: a label or a consequence that holds a code span is drawn through the dialog's
+  link route, so the span copies with a click; such a card's own click picks after 40 ms (`body-choice.js`
+  `CARD_CLICK_MS`, `detail.js` `pickCardSoon`, `cardLinked`) and only if no link of that card was clicked within
+  that time before or after, since which handler Herdr runs first is not known; a card without code is drawn and
+  picks as before. The builder's decisions the lead accepted: in a card with code the label takes the line's free
+  width, so the star and the tick sit at the line's end; a path in a card opens the file, as elsewhere. Settings
+  1,365 checks, the cards 146, detail 4,330, no keystrokes 1,240.
+- a7abc41: the install's run of the suite failed one check the change did not touch. `test_last_assistant.py`
+  also reads the newest idle transcript on the machine, and that one ended in a local command run after its last
+  reply, which is not a transcript as a Stop finds it; the test now skips such a transcript. No product code
+  changed.
+- This commit: the preview images retaken from the demo in the owner's window, not resized
+  (`docs/preview-recipe.md`, the 2026-12-10 take): `docs/preview-list.png`, the panel alone, the asks one list with
+  turn tags; `preview.png`, the dialog on an ask with two answer cards, one picked. The lead looked at each frame
+  before it was kept (demo content only), chose the cards' frame for the gallery, and cropped the list frame's
+  header row: in the demo, at that width, the header draws the pane's label and the turn's words over each other,
+  a fault not fixed here. `README.md` describes the frames as they are.
+- Installed the same evening, the day's fourth install (7 files written). Not seen drawn: the copy icon in
+  Settings, a card with code in it. Not pushed.
+
+### 491cec6: published, the agent keeping its own list and code that copies
 
 - No code changed. `main` pushed on the owner's word ("yes", the last line of the checklist ask): 23 commits as a
   fast-forward, 069ff85 to 3c175cf. Before it, the lead's scan of every added line and an independent audit of the

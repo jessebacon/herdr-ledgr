@@ -11,6 +11,37 @@ archived and deleted and the session forgotten afterwards through the panel's ow
 (History: until 2026-11-06 the shot was the demo mode's fixtures; on 2026-11-06 the block path; on
 2026-11-07 the tool path with expanded rows; on 2026-11-10 the list and the dialog.)
 
+## The 2026-12-10 take (the flat list, its turn tags, code as links)
+
+Both images were retaken on 2026-12-10 to show the list as one flat list with turn tags (`Detail.md` 19) and code spans
+drawn as links in the dialog (`Detail.md` 20). What differs from the 2026-12-09 take:
+
+- **Staged from the demo, not a throwaway session.** The take was limited to the panel's demo and open commands,
+  `herdr-app shot` and cropping in the owner's running window: no session started, nothing read under `ledgr-data`, no
+  key sent. So both frames show the demo's invented store (`ledgr.demo`), whose asks come from turns 17 and 12, so the
+  rows carry turn tags.
+- **The list frame is the panel alone** (`docs/preview-list.png`, 358 x 1280): the pane beside it was the owner's own
+  work, so it is left out. The window, not resized, was 1419 x 1359 at zoom 1.1; the panel card's border, read from one
+  row and one column of the shot's pixels (the colour 58,56,77), runs x 1068 to 1409 and y 55 to 1318, and the crop
+  keeps 8 px of window round it: `sips --cropToHeightWidth 1280 358 --cropOffset 47 1060`. The list scrolls, so its
+  paste block and quiet line are below the frame. At this width the header's session and pane labels overlap (ledgr's
+  own look, not staged).
+- **The dialog frame is the dialog alone** (`preview.png`, 1034 x 599), on Ask 8 of the demo (`ledgr.open:A8`), whose
+  title and explanation hold a path and a code span drawn as links: the rail of the flat list with `Paste 1`, the title,
+  the explanation, the quote line, the answer field, the footer's icons. The window behind it was the owner's work, so
+  the crop is the dialog's border box (x 192 to 1225, y 380 to 978): `sips --cropToHeightWidth 599 1034 --cropOffset
+  380 192`; its rounded corners hold only dark, dimmed pixels. Ask 15 with a card picked (`ledgr.open:A15`,
+  `ledgr.pick:A15:1`: the cards, the star, the tick) was shot too, in the same box, and not kept.
+- **The undo:** `ledgr.detail:close`, `ledgr.demo` (leaving it), `pane.focus` on the pane that had the keyboard (closing
+  a dialog gives the list the keyboard); `herdr-app status` as before. Leaving the demo clears the panel's status line.
+  Every full-window shot was deleted once cropped.
+- **The lead's two choices, after looking at the frames.** The gallery's `preview.png` is the frame the first pass
+  set aside: the dialog on the demo's Ask 15 with a card picked (the two answer cards, the star, the tick, `Paste 2`),
+  in the same box, 1034 x 599; it shows more of what the dialog is for than Ask 8 does. Ask 8's frame is not kept.
+  And `docs/preview-list.png` loses its first 58 px, the panel's header row, so it is 358 x 1222: in the demo, at
+  that width, the header draws the pane's label and the turn's words over each other (a fault of the demo's header
+  with its "demo · leave" pill, not fixed in this take). `README.md` describes both frames as they now are.
+
 ## The 2026-12-09 take (the ask's new dialog and the list's new rows)
 
 Both images were retaken on 2026-12-09, after the dialog and the list were rebuilt (`docs/design/Detail.md` 9 to 15).
@@ -40,8 +71,7 @@ What differs from the sections below, which still describe the staging as it was
 Since 2026-12-10 (`docs/design/Detail.md` 19) ASKED OF YOU is one list, not grouped by turn, so the list frame of a
 new take has no `turn 1 · 3 asks` head: the cards, then the line, then the bar and `Paste 1` under the last row. With
 the three asks all of turn 1 no row carries a turn tag. The asks below the threshold are one fold behind the quiet
-line, which `ledgr.below-threshold` opens. `docs/preview-list.png` in the repository still shows the head until the
-next retake.
+line, which `ledgr.below-threshold` opens. Retaken the same day from the demo (the 2026-12-10 take, above).
 
 ## The state
 
