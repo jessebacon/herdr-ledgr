@@ -18,9 +18,8 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
   which is no longer true, now say what the signal writes and which programs a Stop runs for it (`ps`, `hc get`).
   `RECIPE.md`: the hooks' one status report and `asks.attention`, and the sentence that said the only write into a
   terminal is `terminal.paste` (62,362 bytes, from 62,124; the gallery drops it at 65,536).
-- Not updated here, since they are outside this round's brief: `docs/design/Asks.md` Section 20 (its 20.10 says what
-  the Python side built and nothing of the writer's half, 8e37a37, the paste fix or the live result, and the section's
-  opening says 20.9 will say what was built where 20.10 does) and the design doc's Section 11.
+- `docs/design/Asks.md` 20.10 brought up to date by the lead in the commit after this one: the writer's half, the
+  loop's fix, the paste, the live result. The design doc's Section 11 has no entry for this round.
 - Built, installed and seen live by the owner on 2026-12-24 (the signal on the Mac and in the phone app; the paste
   through it). Not pushed.
 
