@@ -2282,7 +2282,7 @@ there. He liked a switch ("that way I could \"/ledgr away\" and that would tell 
 mechanic"), asked that asks then keep to that prompt's limits ("maybe if I'm away, ledgr should try to follow the
 contraints of the question prompt"), and said "A list is almost _never_ blocking in my experience". Asked whether the
 command file harms anything, he chose: "do both", the command and the plain line. This section is the contract the
-build follows; 21.9 will say what was built.
+build followed; 21.9 says what was built.
 
 ### 21.1 The switch
 
@@ -2417,3 +2417,11 @@ builder.
   because the Stop's settle re-emits the turn's own declaration of it, which counts as raising it again; it shows
   answered, uncounted, meanwhile. The lead decides whether the hook marks the entry settled or the store learns the
   source.
+- The installer's part (974a1a3, `BUILD-NOTES-mod.md` 25): the command file `ledgr-command.md`, marked
+  `disable-model-invocation` so that it costs no session any context, written to each chosen config folder's
+  `commands/`, a foreign file of that name left alone; the PostToolUse entry with matcher `AskUserQuestion`; the
+  doctor's lines for both and for away.
+- The lead's decision on the late close: accepted as a known limit for this round. An ask answered through the question
+  prompt shows answered at once and closes at the end of the next turn; neither fix above is built.
+- Installed 2026-12-25 (14 files, the command file in each chosen config folder, the hook entry registered, the doctor
+  healthy, "away: here"). Not tried live.
