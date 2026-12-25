@@ -2093,3 +2093,127 @@ Built 2026-12-10 on branch `asks-hand-back`, all of 19 but 19.6 (the settings di
     `ledgr-data/` writes `block-only`, not `block-first`.
   - 19.7: `tests/test_handback.py` 200 to 278, `test-hooks.sh` 371 to 373 (the race of several Stops of one turn,
     part A's exit status, and a "no detached part" check that sees a detached part), `setup/tests` 416 to 448.
+
+## 20. A blocking ask raises Herdr's own attention signal
+
+Date: 2026-12-24. The owner started using Herdr mobile, which shows terminals and no mods, so a blocking ask in
+ledgr is invisible there: "when I have a blocking issue there's no way to proceed". He asked that ledgr use Herdr's
+own mechanic for "an agent needs you", and after the probes below said "please build this". This section is the
+contract the build follows; 20.9 will say what was built.
+
+### 20.1 The mechanic, as probed
+
+Herdr reads an agent's status from a report the program in the terminal writes, the escape sequence OSC 7501:
+
+    ESC ] 7501 ; state=<word> : kind=<word> : app=<word> : msg=<base64> : title=<base64> : progress=<n> : id=<word> ESC \
+
+Fields are separated by `:`. `state` is `idle`, `working`, `done`, `blocked` or `error` (`clear` removes a record);
+`kind`, with `blocked` only, is `permission`, `question` or `auth`; `msg` and `title` are base64, and a report whose
+`msg` is not is dropped whole; `app` is a plain word. A tab and a space show the most urgent of their agents (blocked,
+then done, working, idle), and the attention sound and the phone app's cue follow that. Found on 2026-12-24 with
+Herdr's core (`hc`) and Claude Code 2.1.352, in throwaway terminals and on the lead's own session:
+
+- Claude Code writes the report itself, with no hook: `working` at a prompt; `done` at a Stop, within milliseconds of
+  the Stop hooks starting; and `done` again about 3 s later, now with its one-line summary of the turn as `msg`. While
+  one of its own background tasks runs it stays `working` after the turn ends.
+- Only the main record counts. A record with an `id` of its own is stored by the core (`hc get <t> --json`,
+  `records`) and ignored by the app. Setting the main record to `blocked` shows the terminal as blocked at once
+  (`herdr-app ls`).
+- A `blocked` written 1.7 s after a turn's end was replaced 1.2 s later by Claude Code's second `done`. One written
+  45 s after held for 95 s, on every one of 31 checks, until the next prompt set `working`.
+- A process under Claude Code has no controlling terminal (`/dev/tty` fails), but a report written to the terminal
+  device of the Claude process above it (`ps -o tty= -p <pid>`) is taken by the core.
+- The owner, watching: no iPhone system notification, a visual cue in the phone app, the attention sound on the Mac.
+
+### 20.2 When ledgr raises it
+
+At a Stop, in the detached part (`claude_extract.py`, after the turn's `asks` event is spooled), when all of these
+hold:
+
+1. `asks.attention` is not exactly `false` (20.6), the space is on, and the mode is not `prose`;
+2. the session has an open, counted, blocking ask: one this turn's `asks` event carries at level `blocking`, or one
+   `snapshot.json` holds for the session whose verdict is `open` with level `blocking` (a candidate never counts);
+3. the terminal's main record, read with `hc get <terminal> --json`, says the agent has stopped: `done` or `idle`.
+   `working` (a new prompt, or a background task of the agent's), `blocked` (the agent's own permission prompt or
+   question) and `error` are left alone, and so is a terminal `hc` cannot read.
+
+Then it waits for Claude Code's second write: until the main record is `done` or `idle` with a non-empty `msg`, or
+`ATTENTION_WAIT_MS` (12,000) after the Stop, whichever comes first, checking condition 3 again; writes the report;
+looks once more `ATTENTION_RECHECK_MS` (3,000) later and, if the record is `done` again (a late write of the
+agent's), writes it a second and last time.
+
+### 20.3 What is written
+
+`state=blocked:kind=question:app=<the app word the record held>:msg=<base64>`, the message "ledgr: " and the
+blocking ask's one-line text, cut at 80 characters (the oldest blocking ask's when there are several, then
+" (+N more)"). Nothing else ever goes into the sequence: the only free text is inside the base64, so no ask can
+carry an escape sequence into the terminal.
+
+It goes to the terminal device of the agent's process: the session record's `owner_pid` (the hooks' owner guard
+records it), through `ps -o tty= -p <pid>`, and only to a path that is a character device named `/dev/ttys<digits>`
+or `/dev/pts/<digits>`. No device, or a refusal to open it: nothing is written, one `hook.log` line says why.
+
+### 20.4 The reusable piece
+
+`mods/ledgr/bin/lib/herdr_attention.py`: the standard library only, no import from ledgr, usable by another mod or
+script as a module or from the command line:
+
+    herdr_attention.py show  --terminal <t>
+    herdr_attention.py raise --terminal <t> --pid <agent pid> --msg "<text>" [--kind question] [--settle]
+    herdr_attention.py clear --terminal <t> --pid <agent pid> --msg "<text>"
+
+`report(fields)` builds the sequence (the one place it is built), `tty_of(pid)` finds the device, `read(terminal)`
+reads the main record through `hc`, `raise_blocked(...)` does 20.2's wait, write and recheck when asked to settle,
+and `clear_blocked(...)` writes `state=idle` with the record's app word, only when the main record is still
+`blocked`, `question` and carries exactly the message given (so it never clears the agent's own prompt or another
+tool's signal). The `hc` binary is found as the hooks find it (`LEDGR_HC`, then `PATH`); every `hc` and `ps` call is
+bounded at 2 s. Each command prints one JSON line saying what it did and exits 0.
+
+### 20.5 How it clears
+
+- The next prompt: the agent reports `working`, which replaces the record. The UserPromptSubmit hook drops the
+  session record's `attention` field; it writes nothing to the terminal.
+- The ask closed with no prompt (Done, Not needed or Defer in the panel): when an event the writer applies leaves a session that had an open
+  counted blocking ask with none, the writer runs the helper's `clear` for that session once
+  (`writer.js`, its own `exec`, bounded; `mods/ledgr/bin/adapters/claude/attention-clear.sh <session id>`, which
+  reads the session record's `attention` and `owner_pid` and calls `clear`). The helper clears only its own report
+  (20.4), so a run with nothing to clear does nothing.
+
+The session record keeps `attention: {turn, at, msg}` from the raise until a prompt or a clear.
+
+### 20.6 The switch, the log, the doctor
+
+`config.json` `asks.attention`: on unless it is exactly `false` (`ledgr_config.attention(cfg)`); not among the
+defaults written; no settings row in this round. `hook.log`: `attention <sid> turn=<n> raised` (with `again` for the
+second write), `attention <sid> turn=<n> skipped why=<off|none|working|blocked|error|unread|notty>`, and
+`attention <sid> cleared` or `clear skipped why=<…>`. The doctor (`--check`) says whether it is on and how many of
+the log's last turns raised it.
+
+### 20.7 The rule it touches
+
+ledgr sends no keystrokes into any terminal, and until now its only write into one was `terminal.paste` after a
+confirmed focus. This is a second write, of another kind: a status report into the terminal's output, read by Herdr,
+never into the prompt and never seen by the agent. The owner was told so before he asked for the build.
+`test_no_keystrokes.py` gains a rule (17): among the mod's files only `bin/lib/herdr_attention.py` opens a terminal
+device for writing, in one function, whose payload comes from `report()` alone; `report()` puts no field into the
+sequence but the fixed words, a number and base64; `writer.js` starts `attention-clear.sh` in one place with the
+session id as its only argument; no JavaScript file writes a report.
+
+### 20.8 Tests
+
+Written by the builders and run once by the lead on the merged tree. `tests/test_attention.py` (new, in
+`run-all.sh`): `report()` on every field and on hostile text (escape characters, line breaks, a 10 KB message), the
+device rule, `raise_blocked` and `clear_blocked` against a fake `hc` and a file standing in for the device (stopped,
+working, blocked by the agent, unreadable, a late second `done`, the wait's two exits, clear only on its own
+message). `test-hooks.sh`: a Stop with a blocking ask raises it and records `attention`; with a needed ask, the
+switch off, `prose`, an off space, a working terminal, it does not; a prompt drops the field. `test_writer.mjs`: the
+transition that runs the clear, and the ones that do not. `setup/tests`: the doctor's line.
+
+### 20.9 Limits, said plainly
+
+- It does not wake a closed phone: Herdr mobile shows its cue only while the app is open.
+- ledgr writes into the agent's own status record. Herdr treats that record as the program's own word, so a change in
+  Claude Code or in Herdr can break this, and the wait in 20.2 rests on timing seen on one machine.
+- While it shows, `hc send` to that terminal refuses without `--force`, as for any blocked agent.
+- With a background task of the agent's still running the terminal stays `working` and nothing is raised.
+- Claude Code only: `owner_pid` and the Stop's detached part are the Claude adapter's.
