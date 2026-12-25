@@ -87,6 +87,13 @@ the session's open, counted asks whose createdTurn is below the call's turn, old
 session's cold file cannot be read), `still_open_more` (the rest) and, when still_open is not empty,
 `still_open_rule` (STILL_OPEN_RULE), read from what the call already read after its wait. With config
 asks.listBack false no such key. open_asks is unchanged.
+Away (docs/design/Asks.md 21.3): every declare_asks result carries `away` (ledgr-data/away.json, ledgr_config.away). While
+away, the asks the call recorded at level blocking (effect new, same_turn, revised, confirmed, reopened or raised_again;
+state open, or pending while the writer is behind) go into `ask_now` ({questions, handles}: the first four with two to
+four choices, listing.js choicesOf's rule, shaped for the agent's question prompt, away_question) or `ask_in_reply`
+([{handle, text}]: the rest); needed asks into neither; do_next then begins with AWAY_DO_NEXT, and the turn file keeps
+`ask_now.handles` (keep_ask_now) for the PostToolUse hook that records the answers (adapters/claude/post-tool.sh). With
+away off no key but `away: false`.
 
 Cold sessions (retention Phase 2): a session nobody touched for retention.coldDays has its items in
 ledgr-data/cold/<file>, named by snapshot.json's `cold` map, and its record in store.json. Every read here
@@ -667,9 +674,113 @@ def still_open_words(data):
             + ([data["still_open_rule"]] if data.get("still_open_rule") else []))
 
 
+# ---------- away (docs/design/Asks.md 21.3): a blocking ask goes through the agent's own question prompt ----------
+
+AWAY_MAX = 4                          # the question prompt's own limits: at most 4 questions, 2 to 4 options each
+AWAY_LABEL = 60                       # an option's label, cut
+AWAY_RECOMMENDED = " (Recommended)"   # the recommended option's label ends so (claude_hook.RECOMMENDED_MARK takes it off)
+AWAY_NO_DETAIL = "No detail given."   # an option's description when it says nothing of what it leads to
+AWAY_HEADERS = {"decide": "Decide", "confirm": "Confirm", "provide": "Provide", "review": "Review", "do": "Do"}
+# What a declaration does that records the ask as declared (the result's `effect`); a held-back (below_setting) or
+# rejected item never reaches the prompt.
+AWAY_EFFECTS = ("new", "same_turn", "revised", "confirmed", "reopened", "raised_again")
+AWAY_STATES = ("open", "pending")     # the row's verdict: waiting on the user (pending: the writer has not applied it yet)
+YES_NO = ("Yes", "No")                # mods/ledgr/words.js YES_NO: a confirm's choices when it names none
+AWAY_DO_NEXT = ("The user is away and cannot see ledgr. Put ask_now.questions to them now with your question tool, "
+                "exactly as given; ledgr records their answers, so do not resolve those asks yourself. Write each ask "
+                "in ask_in_reply plainly in your reply.")
+
+
+def away_on():
+    """Whether the user is away (ledgr-data/away.json, ledgr_config.away; Asks.md 21.1). Never raises: an error reads
+    as here."""
+    try:
+        return K.away()["away"] is True
+    except Exception:                          # an older ledgr_config, an unreadable file: here
+        return False
+
+
+def choices_of(a):
+    """mods/ledgr/listing.js choicesOf on the Python side, over an ask as declared (validated: `options` its labels,
+    `recommended` one of them or None, `leads_to` beside them or absent): (labels, recommended, leads). Its own options
+    with their recommendation and consequences; else, for a confirm that names none, Yes and No (implied, with no
+    recommendation); else none."""
+    own = [o for o in a.get("options") or [] if isinstance(o, str) and o]
+    if own:
+        leads = a.get("leads_to") if isinstance(a.get("leads_to"), list) and len(a["leads_to"]) == len(own) else None
+        return own, (a.get("recommended") if a.get("recommended") in own else None), leads
+    if a.get("kind") == "confirm":
+        return list(YES_NO), None, None
+    return [], None, None
+
+
+def away_question(a):
+    """One ask as the question prompt takes it (Asks.md 21.3), or None when it does not fit: {question: the ask's text,
+    header: its kind as one word (Decide, Confirm, Provide, Review, Do), options: [{label, description}], multiSelect:
+    false}. It fits with two to four choices (choices_of) whose labels, cut at AWAY_LABEL, are all different. A label
+    is the option's cut at AWAY_LABEL characters; its description what it leads to, else AWAY_NO_DETAIL; the
+    recommended option first, its label ending " (Recommended)"."""
+    labels, rec, leads = choices_of(a)
+    if not 2 <= len(labels) <= AWAY_MAX:
+        return None
+    order = list(range(len(labels)))
+    if rec is not None:
+        i = labels.index(rec)
+        order = [i] + [j for j in order if j != i]
+    opts = []
+    for j in order:
+        lab = labels[j][:AWAY_LABEL].rstrip()
+        if not lab:
+            return None
+        opts.append({"label": lab + (AWAY_RECOMMENDED if rec is not None and j == order[0] else ""),
+                     "description": leads[j] if leads and isinstance(leads[j], str) and leads[j].strip() else AWAY_NO_DETAIL})
+    if len({o["label"] for o in opts}) < len(opts):
+        return None
+    return {"question": a["text"], "header": AWAY_HEADERS.get(a.get("kind"), "Do"), "options": opts, "multiSelect": False}
+
+
+def away_sort(pairs):
+    """Asks.md 21.3: a call's recorded asks at level blocking, sorted into (ask_now, ask_in_reply). `pairs`: (row, ask)
+    for each item the call recorded, in item order: the result's row (effect, handle, state) and the ask as spooled.
+    Taken: effect one of AWAY_EFFECTS, level blocking, state open or pending (a deferred or answered one is not put to
+    the user again). The first AWAY_MAX that fit (away_question) are ask_now: {questions: [...], handles: {<question
+    text>: <handle, or None while pending>}}; every other one is ask_in_reply, [{handle, text}]. A needed ask is in
+    neither."""
+    qs, hs, reply = [], {}, []
+    for row, a in pairs:
+        if row.get("effect") not in AWAY_EFFECTS or a.get("level") != "blocking" or row.get("state") not in AWAY_STATES:
+            continue
+        q = away_question(a) if len(qs) < AWAY_MAX else None
+        if q is None or q["question"] in hs:
+            reply.append({"handle": row.get("handle"), "text": a["text"]})
+        else:
+            qs.append(q)
+            hs[q["question"]] = row.get("handle")
+    return {"questions": qs, "handles": hs}, reply
+
+
+def away_words(data):
+    """The text's lines for a declare_asks result while away (Asks.md 21.3): the questions as one line of JSON, the
+    handles they answer, and the asks to write in the reply. None when neither has any."""
+    if not data.get("away"):
+        return []
+    an = data.get("ask_now") if isinstance(data.get("ask_now"), dict) else {}
+    qs, hs, rp = an.get("questions") or [], an.get("handles") or {}, data.get("ask_in_reply") or []
+    out = []
+    if qs:
+        out.append("The user is away: put these questions to them now with your question tool, exactly as given "
+                   "(ask_now.questions):")
+        out.append(json.dumps(qs, ensure_ascii=False))
+        out.append("ledgr records the answers to " + ", ".join(hs.get(q.get("question")) or "(handle pending)" for q in qs) + ".")
+    if rp:
+        out.append("Write these in your reply (ask_in_reply): " + "; ".join(
+            f"{r.get('handle') or '(handle pending)'}: {r.get('text')}" for r in rp) + ".")
+    return out
+
+
 # ---------- the turn file (docs/design/Asks.md 5.1) ----------
 
-TOOL_NAMES = ("declare_asks", "resolve_asks", "open_asks", "parked_questions")
+TOOL_NAMES =("declare_asks", "resolve_asks", "open_asks", "parked_questions")
 
 
 def new_turn_state(sid, terminal, turn, synthetic):
@@ -905,12 +1016,14 @@ def warning(code, text):
 def result(name, data, error=False):
     """A tool's answer: `data` is the structured content, whole, and the text is rendered from it alone
     (render), so nothing exists only in the text (Asks.md 5.6, R8). Every declare_asks result carries
-    `below_setting` (empty when none) and `setting` (Asks.md 13)."""
+    `below_setting` (empty when none), `setting` (Asks.md 13) and `away` (Asks.md 21.3: true or false)."""
     data.setdefault("warnings", [])
     if name == "declare_asks":
         data.setdefault("below_setting", [])
         if "setting" not in data:
             data["setting"] = setting_now()
+        if "away" not in data:
+            data["away"] = away_on()
     return text_result(render(name, data), data, error)
 
 
@@ -1021,6 +1134,7 @@ def render_declare(data):
     if data.get("unconfirmed"):
         lines.append(unconfirmed_words(data["unconfirmed"], data.get("unconfirmed_more") or 0))
     lines += still_open_words(data)                  # Asks.md 18.2: before do_next and the pointer, which stays last
+    lines += away_words(data)                        # Asks.md 21.3: likewise
     if data.get("do_next"):
         lines.append(data["do_next"])
     if data.get("pointer"):
@@ -1604,7 +1718,7 @@ class Server:
         unc, unc_more = unconfirmed_of(sid, sa["rows"], UNCONFIRMED_SHORT)
         by_h = rows_by_handle(sa["rows"])
         hmap = {id(a): h for a, h in zip(asks, handles)}
-        rows, hinted = [], {}
+        rows, hinted, recorded = [], {}, []
         for n, a in accepted:
             x = extra[id(a)]
             if id(a) in held:
@@ -1638,6 +1752,7 @@ class Server:
                 notes += [hint_note(n, code, tok, h) for code, tok in hints]
                 hinted[n] = row["text_hints"]
             rows.append(row)
+            recorded.append((row, a))                # Asks.md 21.3: what away sorts (a held-back item never)
         if hinted:
             log(f"declare {sid} turn={turn}: text_hints {hinted} (recorded as declared)")
         # Asks.md 15: many open asks in one turn (held-back and closed ones are never in turn_declared).
@@ -1681,6 +1796,17 @@ class Server:
                    else DO_NEXT["both"] if mode == "both" else DO_NEXT["ledgr"])
         if below_rows:
             do_next = DO_NEXT_BELOW.format(threshold=setting["threshold"]) + " " + do_next
+        # Asks.md 21.3: while the user is away, this call's blocking asks go through the agent's own question prompt
+        # (ask_now) or into its reply (ask_in_reply); the questions' handles are kept in the turn file (keep_ask_now),
+        # where the PostToolUse hook finds them when the answers come back.
+        away = away_on()
+        ask_now, ask_in_reply = away_sort(recorded) if away else ({"questions": [], "handles": {}}, [])
+        if away and (ask_now["questions"] or ask_in_reply):
+            do_next = AWAY_DO_NEXT + " " + do_next
+            if ask_now["handles"]:
+                self.keep_ask_now(sid, turn, state_path, ask_now["handles"])
+            log(f"declare {sid} turn={turn}: away, ask_now={list(ask_now['handles'].values())} "
+                f"ask_in_reply={[r['handle'] for r in ask_in_reply]}")
         data = {"ok": bool(accepted) or not rejected, "session_id": sid, "terminal": t, "turn": turn,
                 "synthetic": ctx["synthetic"], "call": calls, "event_id": ev_id, "replaces_turn": False,
                 "threshold": threshold, "items": rows, "handles": [r["handle"] for r in rows],
@@ -1690,7 +1816,9 @@ class Server:
                 "pointer": pointer, "pointer_counts": {"items": n_counted, "blocking": blocking}, "handoff": mode,
                 "do_next": do_next, "unconfirmed": unc, "unconfirmed_more": unc_more,
                 "totals": totals_of(sa["rows"], sa["threshold"]), "writer": applied, "warnings": warnings,
-                "below_setting": below_rows, "setting": setting}
+                "below_setting": below_rows, "setting": setting, "away": away}
+        if away:
+            data.update(ask_now=ask_now, ask_in_reply=ask_in_reply)
         if turn_hints:
             data["turn_hints"] = turn_hints
         if wstat:
@@ -1878,6 +2006,30 @@ class Server:
                 st["asks"] = []
             C.write_json(path, st)
             self.prune(os.path.dirname(path))
+
+    def keep_ask_now(self, sid, turn, path, handles):
+        """Asks.md 21.3, 21.4: the turn file keeps the questions this declare_asks call put to the user and the handle
+        each answers, `ask_now: {handles: {<question text>: <handle or None>}}`, merged with the turn's earlier calls' (a
+        known handle is never replaced by a pending one), under the lock declare_asks writes the file under. The
+        PostToolUse hook for the agent's question tool reads it when the answers come back. A file of another turn or
+        session (the turn moved on) is left alone. Never raises: a failure is logged, and the answers are then not
+        recorded by that hook."""
+        try:
+            with C.Lock("mcp-" + sid):
+                st = C.read_json(path)
+                if not (isinstance(st, dict) and st.get("turn") == turn and st.get("session_id") == sid):
+                    log(f"declare {sid} turn={turn}: ask_now not kept, the turn file is another turn's or gone")
+                    return
+                an = st.get("ask_now") if isinstance(st.get("ask_now"), dict) else {}
+                was = an.get("handles") if isinstance(an.get("handles"), dict) else {}
+                merged = dict(was)
+                for q, h in handles.items():
+                    if h or not merged.get(q):
+                        merged[q] = h
+                st["ask_now"] = dict(an, handles=merged)
+                C.write_json(path, st)
+        except Exception as ex:
+            log(f"declare {sid} turn={turn}: ask_now not kept: {ex!r}")
 
     def prune(self, d):
         try:

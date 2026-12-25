@@ -37,7 +37,10 @@ confluence_landed  UserPromptSubmit whose prompt starts  turn (the trunk's new t
                 <item id>" (lib/ledgr_landing.py)     prompt was submitted in. Emitted after prompt
 answers_landed  UserPromptSubmit whose prompt starts  turn, for_session (the marker's session id),
                 (Phase 3)                             handles ["A3"], answers {"A3": text (4000)},
-                with "ledgr answers <session id>"     prompt_id. Emitted after prompt
+                with "ledgr answers <session id>"     prompt_id. Emitted after prompt. Also from the
+                                                      PostToolUse hook for AskUserQuestion (Asks.md
+                                                      21.4): the person's answers to the turn's ask_now
+                                                      questions, mid-turn, with source "question"
 pins_asked      UserPromptSubmit whose prompt carries turn (the session's new turn), for_session (the
                 (pins)                                marker's session id), item_id (the parked
                 "ledgr pins <session id> <item id>"   question's rq_ id), prompt_id; the envelope's
@@ -147,9 +150,14 @@ def confluence_landed(t, sid, *, turn, branch_id, item_id, prompt_id=None, concl
                                               "prompt_id": prompt_id, "conclusion_head": conclusion_head}, at)
 
 
-def answers_landed(t, sid, *, turn, for_session, handles, answers, prompt_id=None, at=None):
-    return emit("answers_landed", t, sid, {"turn": turn, "for_session": for_session, "handles": list(handles),
-                                           "answers": dict(answers), "prompt_id": prompt_id}, at)
+def answers_landed(t, sid, *, turn, for_session, handles, answers, prompt_id=None, source=None, at=None):
+    """`source` (docs/design/Asks.md 21.4): "question" when the answers came through the agent's own question prompt
+    (the PostToolUse hook for AskUserQuestion), else the key is left out (an answer sheet the person pasted)."""
+    p = {"turn": turn, "for_session": for_session, "handles": list(handles), "answers": dict(answers),
+         "prompt_id": prompt_id}
+    if source:
+        p["source"] = source
+    return emit("answers_landed", t, sid, p, at)
 
 
 def pins_asked(t, sid, *, turn, for_session, item_id, prompt_id=None, at=None):

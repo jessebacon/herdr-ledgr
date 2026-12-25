@@ -7,6 +7,10 @@
 # found any, and once at the session's first real prompt; never in prose. In a disabled space (config spaces.disabled, the
 # terminal's herdr.space from one `hc get`): no event, no landing; asks-instruction-space-off.txt once
 # when the space was turned off, the mode's wording once when it is on again.
+# Away (docs/design/Asks.md 21): a prompt that is exactly "/ledgr away", "/ledgr here", "/ledgr" or "/ledgr status" (or
+# the three without the slash) is a command to ledgr: no turn, no event; the hook's only output is Claude Code's block
+# form, {"decision": "block", "reason": ...}, which passes through here on stdout with exit 0. Once after away turned on
+# or off, a real prompt prints lib/asks-away-on.txt or -off.txt.
 # Always exits 0. Does nothing unless HC_TERMINAL_ID (or LEDGR_TERMINAL) is set, or when LEDGR_INNER is set.
 case "$0" in */*) . "${0%/*}/_env.sh" ;; *) . ./_env.sh ;; esac || exit 0
 ledgr_active || exit 0

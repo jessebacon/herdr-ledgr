@@ -177,6 +177,13 @@ class Client:
                 if not (isinstance(sc.get("below_setting"), list) and isinstance(st, dict) and set(st) == {"threshold", "below"}
                         and st["threshold"] in A.LEVELS and st["below"] in ("fold", "drop")):
                     setting_bad.append([sc.get("below_setting"), st, text(res)[:120]])
+                # Asks.md 21.3: every declare_asks result carries away (true or false); ask_now and ask_in_reply only
+                # while away, and then always both.
+                aw = sc.get("away")
+                if not isinstance(aw, bool) or (not aw and ("ask_now" in sc or "ask_in_reply" in sc)) \
+                        or (aw and "items" in sc and not sc.get("off") and sc.get("ok") is not False
+                            and not (isinstance(sc.get("ask_now"), dict) and isinstance(sc.get("ask_in_reply"), list))):
+                    away_bad.append([aw, sorted(k for k in sc if k.startswith("ask_")), text(res)[:120]])
         return res
 
     def init(self, version="2025-06-18"):
@@ -214,6 +221,7 @@ def _server_module():
 MCP = _server_module()
 rendered, render_bad = [0], []
 declared, setting_bad = [0], []
+away_bad = []
 resolve_example, declare_example, below_example, declare_hint_example, many_example = [None], [None], [None], [None], [None]
 
 
@@ -2079,6 +2087,242 @@ def list_back_section():
             wjson(p_, v)
 
 
+def away_section():
+    """Asks.md 21.3: declare_asks while the user is away. The switch (ledgr_config.away, set_away: ledgr-data/away.json,
+    here unless `away` is exactly true). Every declare_asks result carries `away`; while away, the asks the call recorded
+    at level blocking (open, or pending while the writer is behind) are sorted: the first four with two to four choices
+    (their own options, or Yes and No for a confirm with none: listing.js choicesOf) go into ask_now, shaped for the
+    question prompt (the recommended first and marked, labels cut at 60, descriptions what each leads to or "No detail
+    given."), the rest into ask_in_reply; a needed ask into neither. do_next then begins with AWAY_DO_NEXT, the text adds
+    the questions before it, the pointer stays last, and the turn file keeps ask_now.handles, merged over the turn's
+    calls. With away off nothing but away: false."""
+    print("== away (Asks.md 21.3: declare_asks while the user is away)")
+    import ledgr_config as K
+    snap_path, cfg_path, away_path = (os.path.join(DATA, n) for n in ("snapshot.json", "config.json", "away.json"))
+    saved, saved_cfg = rjson(snap_path), rjson(cfg_path)
+    SA = "abababab-cdcd-efef-0101-232323232323"
+    now = int(time.time() * 1000)
+    lead = "A sour loaf by Friday."
+    EVENT_KEYS = {"text", "kind", "level", "options", "recommended", "blocking", "quote", "repeat_of", "repeat_of_handle",
+                  "hash", "origin", "summary", "quote_verified", "leads_to", "repeat_status", "repeat_match"}
+
+    # The switch.
+    if os.path.exists(away_path):
+        os.unlink(away_path)
+    check("ledgr_config.away: no away.json reads as here, with no time and no session",
+          K.away() == {"away": False, "at": None, "session": None}, K.away())
+    vals = []
+    for raw in ("not json", "[true]", '{"away": "yes"}', '{"away": 1}', '{"away": false, "at": 5}', '{"away": true}'):
+        with open(away_path, "w") as f:
+            f.write(raw)
+        vals.append(K.away()["away"])
+    check("...unreadable, not an object, away not exactly true: here; away exactly true: away",
+          vals == [False, False, False, False, False, True], vals)
+    w = K.set_away(True, SA)
+    got = rjson(away_path)
+    check("ledgr_config.set_away: writes {away, at, session} whole, and away() reads it back",
+          got == w and set(got) == {"away", "at", "session"} and got["away"] is True and got["session"] == SA
+          and isinstance(got["at"], int) and K.away() == {"away": True, "at": got["at"], "session": SA}, got)
+    check("...no temp file left beside it", not [n for n in os.listdir(DATA) if n.startswith(".tmp.")])
+
+    # The shape (away_question, away_sort).
+    def ask(text_, kind="decide", options=(), rec=None, leads=None, level="blocking"):
+        a = {"text": text_, "kind": kind, "level": level, "options": list(options), "recommended": rec}
+        if leads is not None:
+            a["leads_to"] = leads
+        return a
+    q = MCP.away_question(ask("Pick the flour for the sourdough starter", options=["Spelt", "Rye"], rec="Rye", leads=["", lead]))
+    check("away_question, a decide with two options: the ask's text, header Decide, the recommended first and marked, its "
+          "description what it leads to, the other's 'No detail given.', multiSelect false",
+          q == {"question": "Pick the flour for the sourdough starter", "header": "Decide",
+                "options": [{"label": "Rye (Recommended)", "description": lead},
+                            {"label": "Spelt", "description": "No detail given."}], "multiSelect": False}, q)
+    q3 = MCP.away_question(ask("Choose the order of the starters", options=["Soup", "Tart", "Salad"]))
+    q4 = MCP.away_question(ask("Choose the launch day", options=["Mon", "Tue", "Wed", "Thu"], rec="Thu"))
+    check("...three and four options fit: in their own order with no recommendation, the recommended first with one",
+          [o["label"] for o in q3["options"]] == ["Soup", "Tart", "Salad"]
+          and [o["label"] for o in q4["options"]] == ["Thu (Recommended)", "Mon", "Tue", "Wed"], [q3, q4])
+    qc = MCP.away_question(ask("Confirm the spring menu can go live", kind="confirm"))
+    check("a confirm with no options: Yes and No (listing.js choicesOf), header Confirm, nothing recommended",
+          qc == {"question": "Confirm the spring menu can go live", "header": "Confirm",
+                 "options": [{"label": "Yes", "description": "No detail given."},
+                             {"label": "No", "description": "No detail given."}], "multiSelect": False}, qc)
+    qo = MCP.away_question(ask("Confirm the tasting menu's price", kind="confirm", options=["As listed", "Lower it"]))
+    check("...a confirm with options of its own uses them", [o["label"] for o in qo["options"]] == ["As listed", "Lower it"], qo)
+    check("does not fit: no choices (a provide, a decide with none), one option, five options",
+          [MCP.away_question(a) for a in (ask("Send the price list", kind="provide"), ask("Pick a starter"),
+                                           ask("Pick a starter", options=["Soup"]),
+                                           ask("Pick a starter", options=["a", "b", "c", "d", "e"]))] == [None] * 4)
+    long_ = "A" * 59 + "  and the rest of a very long option label"
+    qL = MCP.away_question(ask("Choose the header photo", options=[long_, "Short"], rec=long_))
+    check("a label cut at 60 characters (a trailing space with it), the mark after the cut",
+          qL["options"][0]["label"] == "A" * 59 + " (Recommended)" and qL["options"][1]["label"] == "Short", qL)
+    check("two labels the same once cut: does not fit",
+          MCP.away_question(ask("Choose a caption", options=["B" * 60 + "x", "B" * 60 + "y"])) is None)
+    check("headers: Decide, Confirm, Provide, Review, Do (an unknown kind Do)",
+          [MCP.away_question(ask("Pick", kind=k, options=["a", "b"]))["header"]
+           for k in ("decide", "confirm", "provide", "review", "do", "other")]
+          == ["Decide", "Confirm", "Provide", "Review", "Do", "Do"])
+
+    def row(h, eff="new", st="open"):
+        return {"handle": h, "effect": eff, "state": st}
+    an, rp = MCP.away_sort([
+        (row("A1"), ask("one", options=["a", "b"])), (row("A2"), ask("two", kind="provide")),
+        (row("A3"), ask("three", options=["a", "b"], level="needed")), (row("A4", "revised"), ask("four", kind="confirm")),
+        (row("A5", st="deferred"), ask("five", options=["a", "b"])), (row("A6", "reopened", "answered"), ask("six", options=["a", "b"])),
+        (row(None, "below_setting", "below_setting"), ask("seven", options=["a", "b"])),
+        (row(None, st="pending"), ask("eight", options=["a", "b"])), (row("A9", "raised_again"), ask("nine", options=["a", "b"])),
+        (row("A10", "confirmed"), ask("ten", options=["a", "b"]))])
+    check("away_sort: the first four blocking asks that fit (open or pending) in ask_now, a pending one with its handle "
+          "null; one without choices and the fifth that fits in ask_in_reply; a needed, a deferred, an answered and a "
+          "held-back one in neither",
+          [x["question"] for x in an["questions"]] == ["one", "four", "eight", "nine"]
+          and an["handles"] == {"one": "A1", "four": "A4", "eight": None, "nine": "A9"}
+          and rp == [{"handle": "A2", "text": "two"}, {"handle": "A10", "text": "ten"}], [an, rp])
+
+    # The server: the writer applied.
+    take_events()
+    wjson(cfg_path, {"extract": {"threshold": "needed"}, "asks": {"handoff": "ledgr"}})
+    wjson(snap_path, FakeWriter.judge({"v": 1, "updatedAt": now, "cold": {}, "asks": {SA: {"next": 2, "closed": []}}, "items": [
+        {"id": "rq_aw1", "handle": "A1", "direction": "agent_to_human", "text": "Choose the photo for the menu card",
+         "status": "open", "level": "needed", "kind": "decide", "origin": "tool", "createdTurn": 1,
+         "anchor": {"sessionId": SA, "turn": 1, "hash": "x"}, "createdAt": now, "updatedAt": now}]}))
+    class SeenWriter(FakeWriter):
+        """The fake writer, keeping each asks event it applied (it unlinks them, so take_events finds none)."""
+        def __init__(self):
+            super().__init__()
+            self.seen = []
+
+        def apply(self, ev):
+            self.seen.append(ev)
+            super().apply(ev)
+    fw = SeenWriter()
+    fw.start()
+    c = Client(wait_ms=3000)
+    c.init()
+    set_map("t99", SA, 3)
+    T = ["Pick the flour for the sourdough starter", "Confirm the spring menu can go live", "Choose the order of the starters",
+         "Choose the launch day", "Choose the dessert", "Send the supplier's flour price list", "Choose the font of the menu",
+         "Choose the wine for the tasting menu"]
+    r = c.call("declare_asks", {"items": [
+        {"level": "blocking", "kind": "decide", "text": T[0], "options": ["Spelt", {"label": "Rye", "leads_to": lead}],
+         "recommended": "Rye"},
+        {"level": "blocking", "kind": "confirm", "text": T[1]},
+        {"level": "blocking", "kind": "decide", "text": T[2], "options": ["Soup", "Tart", "Salad"]},
+        {"level": "blocking", "kind": "decide", "text": T[3], "options": ["Mon", "Tue", "Wed", "Thu"]},
+        {"level": "blocking", "kind": "decide", "text": T[4], "options": ["Tart", "Sorbet", "Cake", "Fruit", "Cheese"]},
+        {"level": "blocking", "kind": "provide", "text": T[5]},
+        {"level": "needed", "kind": "decide", "text": T[6], "options": ["Serif", "Sans"]},
+        {"level": "blocking", "kind": "decide", "text": T[7], "options": ["Red", "White"]},
+        {"level": "blocking", "kind": "decide"}]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    evs = list(fw.seen)
+    an, rp = sc.get("ask_now") or {}, sc.get("ask_in_reply")
+    check("away, the writer applied: away true; ask_now the four that fit, in item order, with their handles",
+          sc.get("away") is True and sc.get("writer") == "applied"
+          and [x.get("question") for x in an.get("questions") or []] == T[:4]
+          and an.get("handles") == {T[0]: "A2", T[1]: "A3", T[2]: "A4", T[3]: "A5"}, sc)
+    check("...the first question exactly: the recommended Rye first, marked, what it leads to; Spelt 'No detail given.'",
+          (an.get("questions") or [{}])[0] == {"question": T[0], "header": "Decide",
+                                              "options": [{"label": "Rye (Recommended)", "description": lead},
+                                                          {"label": "Spelt", "description": "No detail given."}],
+                                              "multiSelect": False}, an.get("questions"))
+    check("...ask_in_reply: five options, no choices, the fifth that fits; the needed ask and the rejected item in neither",
+          rp == [{"handle": "A6", "text": T[4]}, {"handle": "A7", "text": T[5]}, {"handle": "A9", "text": T[7]}]
+          and [x.get("item") for x in sc.get("rejected") or []] == [9], [rp, sc.get("rejected")])
+    check("...do_next begins with the away sentence, then the usual one",
+          sc.get("do_next") == MCP.AWAY_DO_NEXT + " " + MCP.DO_NEXT["ledgr"], sc.get("do_next"))
+    lines = tx.splitlines()
+    check("...the text: the questions as one line of JSON and the asks to write, before do_next; the pointer last; "
+          "render(structuredContent)",
+          json.dumps(an.get("questions"), ensure_ascii=False) in lines
+          and "ledgr records the answers to A2, A3, A4, A5." in lines
+          and f"Write these in your reply (ask_in_reply): A6: {T[4]}; A7: {T[5]}; A9: {T[7]}." in lines
+          and lines[-2] == sc.get("do_next") and lines[-1] == sc.get("pointer") == "ledgr: 8 items for you, 7 blocking"
+          and tx == MCP.render("declare_asks", sc), tx)
+    check("...totals, notes and turn_declared as without away (their own keys; no away key in them)",
+          set(sc.get("totals") or {}) == {"counted", "blocking", "unconfirmed"}
+          and all(set(x) == {"handle", "level", "state", "counted", "text"} for x in sc.get("turn_declared") or [{}])
+          and not any("away" in n or "ask_now" in n for n in sc.get("notes") or []), sc)
+    ea = (evs[0].get("asks") if len(evs) == 1 else None) or []
+    check("...the event: the eight asks as ever, no key of away's", len(ea) == 8 and all(set(a) <= EVENT_KEYS for a in ea),
+          [sorted(set(a) - EVENT_KEYS) for a in ea])
+    tf_path = os.path.join(DATA, "mcp", SA, "3.json")
+    tf = rjson(tf_path, {})
+    check("the turn file keeps ask_now.handles as the result gave them", (tf.get("ask_now") or {}).get("handles") == an.get("handles"),
+          tf.get("ask_now"))
+
+    # A second call in the turn: a needed ask revised to blocking joins ask_now, and the turn file merges.
+    r = c.call("declare_asks", {"items": [
+        {"level": "blocking", "kind": "decide", "text": "Choose the photo for the menu card", "options": ["Bread", "Soup"],
+         "repeat_of": "A1"}]})
+    sc = r.get("structuredContent") or {}
+    take_events()
+    tf = rjson(tf_path, {})
+    check("a second call: a needed ask revised to blocking (A1) is put to the user; do_next begins with the away sentence",
+          (sc.get("items") or [{}])[0].get("effect") == "revised"
+          and (sc.get("ask_now") or {}).get("handles") == {"Choose the photo for the menu card": "A1"}
+          and sc.get("ask_in_reply") == [] and str(sc.get("do_next")).startswith(MCP.AWAY_DO_NEXT + " "), sc)
+    check("...the turn file's ask_now.handles: the first call's and this one's",
+          (tf.get("ask_now") or {}).get("handles") == dict(an.get("handles"), **{"Choose the photo for the menu card": "A1"}),
+          tf.get("ask_now"))
+    r = c.call("declare_asks", {"items": [{"level": "needed", "kind": "do", "text": "Read the launch email draft"}]})
+    sc = r.get("structuredContent") or {}
+    take_events()
+    check("a call with a needed ask only: ask_now and ask_in_reply empty, do_next as without away, the turn file as it was",
+          sc.get("away") is True and sc.get("ask_now") == {"questions": [], "handles": {}} and sc.get("ask_in_reply") == []
+          and sc.get("do_next") == MCP.DO_NEXT["ledgr"] and rjson(tf_path, {}).get("ask_now") == tf.get("ask_now"), sc)
+    n_seen = len(fw.seen)
+    r = c.call("declare_asks", {"items": [{"level": "blocking", "kind": "decide", "text": "Choose the bread", "options": ["Rye", "Spelt"]}]},
+               raw=True)
+    sc = r.get("structuredContent") or {}
+    time.sleep(0.2)
+    check("a call refused (an item with no summary): away true, no ask_now, nothing spooled", r.get("isError")
+          and sc.get("away") is True and "ask_now" not in sc and "ask_in_reply" not in sc and len(fw.seen) == n_seen
+          and not take_events(), sc)
+
+    # Away off: nothing but away false.
+    K.set_away(False, SA)
+    set_map("t99", SA, 4)
+    r = c.call("declare_asks", {"items": [{"level": "blocking", "kind": "decide", "text": "Choose the bread for the tasting menu",
+                                           "options": ["Rye", "Spelt"]}]})
+    sc = r.get("structuredContent") or {}
+    take_events()
+    check("away off: away false, no ask_now or ask_in_reply key, do_next as before, no ask_now in the turn file",
+          sc.get("away") is False and "ask_now" not in sc and "ask_in_reply" not in sc and sc.get("do_next") == MCP.DO_NEXT["ledgr"]
+          and "ask_now" not in rjson(os.path.join(DATA, "mcp", SA, "4.json"), {}) and "away" not in text(r).lower(), sc)
+    os.unlink(away_path)
+    sc = c.call("declare_asks", {"items": [{"level": "blocking", "kind": "do", "text": "Taste the new sourdough"}]}).get("structuredContent") or {}
+    take_events()
+    check("no away.json: away false", sc.get("away") is False and "ask_now" not in sc, sc)
+    fw.stop = True
+    fw.join(2)
+    check("away server exits 0", c.close() == 0)
+    take_events()
+
+    # The writer behind: the handle is pending, the question still goes, its handle null in the result and the file.
+    K.set_away(True, SA)
+    c = Client(wait_ms=300)
+    c.init()
+    set_map("t99", SA, 5)
+    r = c.call("declare_asks", {"items": [{"level": "blocking", "kind": "confirm", "text": "Confirm the bakery opens at eight"}]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    check("the writer behind: the question in ask_now with its handle null, the text says the handle is pending",
+          sc.get("handles") == [None] and (sc.get("ask_now") or {}).get("handles") == {"Confirm the bakery opens at eight": None}
+          and "ledgr records the answers to (handle pending)." in tx.splitlines()
+          and (rjson(os.path.join(DATA, "mcp", SA, "5.json"), {}).get("ask_now") or {}).get("handles")
+          == {"Confirm the bakery opens at eight": None}, [sc, tx])
+    check("away server (the writer behind) exits 0", c.close() == 0)
+    take_events()
+    os.unlink(away_path)
+    for p_, v in ((snap_path, saved), (cfg_path, saved_cfg)):
+        if v is None:
+            if os.path.exists(p_):
+                os.unlink(p_)
+        else:
+            wjson(p_, v)
+
+
 def C_squash(s):
     return re.sub(r"\s+", " ", s or "").strip()
 
@@ -2848,6 +3092,7 @@ def main():
     leads_to_section()
     checklist_section()
     list_back_section()
+    away_section()
 
     print("== the writer not applying events (2026-11-19)")
     # The writer held a fresh claim and applied nothing for hours, and declare_asks still said the items
@@ -3196,6 +3441,8 @@ def main():
           rendered[0] > 100 and not render_bad, render_bad[:3])
     check(f"every declare_asks result carries below_setting and setting {{threshold, below}} ({declared[0]} calls: refused, "
           "off, cold and ordinary ones; Asks.md 13)", declared[0] > 40 and not setting_bad, setting_bad[:3])
+    check(f"every declare_asks result carries away, true or false, and ask_now and ask_in_reply only while away "
+          f"({declared[0]} calls; Asks.md 21.3)", declared[0] > 40 and not away_bad, away_bad[:3])
     if os.environ.get("LEDGR_TEST_EXAMPLES"):
         with open(os.environ["LEDGR_TEST_EXAMPLES"], "w") as f:
             json.dump({"resolve_asks": resolve_example[0], "declare_asks": declare_example[0],

@@ -7,6 +7,7 @@
   "turn_text": "Stop hook last_assistant_message; the whole turn and the uuid from the transcript JSONL",
   "hand_back": "Stop hook stdout hookSpecificOutput.additionalContext (Claude Code 2.1.163 or newer), with extract.mode agent; never with stop_hook_active, never twice in a turn",
   "attention": "Stop part B writes Herdr's OSC 7501 report state=blocked:kind=question to the terminal device of the agent's process (owner_pid, ps -o tty=) once the agent reported done or idle (hc get --json), for an open blocking ask; lib/herdr_attention.py; cleared by the agent's own working report at the next prompt, or by attention-clear.sh <sid>",
+  "away": "UserPromptSubmit hook answers a prompt that is exactly /ledgr away, /ledgr here, /ledgr or /ledgr status with {\"decision\": \"block\", \"reason\": ...} and writes ledgr-data/away.json; lib/asks-away-on.txt and -off.txt told once at the next real prompt (the record's away_told), the on text at SessionStart; PostToolUse hook post-tool.sh, matcher AskUserQuestion, spools answers_landed source question for the turn's ask_now questions",
   "fork": "claude --resume <sid> --fork-session",
   "resume": "claude --resume <sid>"
 }

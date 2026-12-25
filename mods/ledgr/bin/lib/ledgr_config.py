@@ -161,6 +161,35 @@ def handback_text(cfg):
     return (C.read_text(os.path.join(C.LIB, HANDBACK_FILE)) or "").strip()
 
 
+# Away (docs/design/Asks.md 21.1): whether the user is away from the desktop, so a blocking ask goes through the agent's
+# own question prompt. One file for every session, ledgr-data/away.json, {"away": true, "at": <ms>, "session": "<sid>"},
+# written whole and atomically by the prompt hook alone (set_away, on "/ledgr away" or "/ledgr here"). Not a config.json
+# key, so it never races the settings dialog's one writer of config.json (reader.js editConfig).
+AWAY_FILE = "away.json"
+
+
+def away():
+    """The away switch as ledgr-data/away.json holds it (Asks.md 21.1): {"away", "at", "session"}. `away` is True only
+    when the file is a JSON object whose `away` is exactly true; a missing or unreadable file, one that is not an
+    object, or any other value reads as here (False). `at` (ms, a positive whole number) and `session` (a string) as
+    the file holds them, else None. One small read; never raises."""
+    d = C.read_json(C.path(AWAY_FILE))
+    if not isinstance(d, dict):
+        return {"away": False, "at": None, "session": None}
+    at = d.get("at")
+    at = at if isinstance(at, int) and not isinstance(at, bool) and at > 0 else None
+    s = d.get("session")
+    return {"away": d.get("away") is True, "at": at, "session": s if isinstance(s, str) and s else None}
+
+
+def set_away(on, session=None):
+    """Writes ledgr-data/away.json whole and atomically (a temp file renamed over it): {"away": on, "at": now in ms,
+    "session": the session the command was typed in}. Returns what it wrote. Raises what the write raises."""
+    d = {"away": on is True, "at": C.now_ms(), "session": session if isinstance(session, str) and session else None}
+    C.write_json(C.path(AWAY_FILE), d)
+    return d
+
+
 def defaults():
     return json.loads(json.dumps(DEFAULT_CONFIG))
 

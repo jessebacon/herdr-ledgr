@@ -78,6 +78,17 @@ imports nothing more. Nothing else is ever printed.
 The attention signal (docs/design/Asks.md 20): a real prompt drops the session record's `attention` (the Stop's part B,
 claude_extract.attention_stop, set it when it raised Herdr's signal; the agent's own `working` report at the prompt
 has replaced that signal). This hook writes nothing to the terminal.
+Away (docs/design/Asks.md 21): a UserPromptSubmit whose prompt is exactly one of AWAY_COMMANDS ("/ledgr away", "/ledgr
+here", "/ledgr", "/ledgr status", and the three without the slash; trimmed, any case) is a command to ledgr, handled
+before anything else the hook does for a prompt (command): no turn, no prompt event, no record, no landing, no note.
+"away" and "here" write ledgr-data/away.json (ledgr_config.set_away); the hook's only output is Claude Code's block form,
+{"decision": "block", "reason": <words>}, so the prompt never reaches the agent and the person reads the words; in an off
+space the words say so and nothing changes. A running session learns of a change once, at its next real prompt, as it
+learns of a handoff change (the record's `away_told`, true or absent: away_told): lib/asks-away-on.txt when away turned
+on, lib/asks-away-off.txt when it turned off; a SessionStart prints the on text after the instruction while away is on.
+Never in prose or an off space. A PostToolUse for AskUserQuestion (post-tool.sh, post_tool) spools the person's answer to
+each of the turn's ask_now questions (bin/mcp declare_asks keeps them in the turn file) as an answers_landed event with
+source "question"; it prints nothing.
 Exit status for the shell entry: 0 handled,
 10 ignored or handed back (stop.sh starts the extractor only on 0). Never raises.
 """
@@ -85,6 +96,7 @@ import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -192,13 +204,16 @@ def prompt_turn(t, sid, rec, cfg, mode, off, prompt, pre=None):
             had = not new and (rec.get("instruct_mode") or "both") != "prose"
             told = had and instruct("space-off")
             C.log(f"{t} space-off {sid} turn={turn} space={rec.get('space')}" + (" (told to stop)" if told else ""))
-            upd.update(ledgr_off=True, unconfirmed_pending=None)
+            # Asks.md 21.2: what the session was told of away goes with the rest of ledgr's words; the prompt that
+            # finds the space on again tells it afresh.
+            upd.update(ledgr_off=True, unconfirmed_pending=None, away_told=None)
     elif prev_off:                                   # off -> on: the prompt event was written; the wording
         landing(t, sid, rec, prompt)
         told = mode != "prose" and instruct(mode)
         C.log(f"{t} space-on {sid} turn={turn} space={rec.get('space')}" + (f" (wording {mode})" if told else ""))
         upd.update(ledgr_off=False, off_skip_logged=None, unconfirmed_pending=None, instruct_mode=mode)
         upd.update(blocking_only_told(t, sid, rec, cfg, mode, fresh=told))
+        upd.update(away_told(t, sid, rec, mode, fresh=told))
     else:
         landing(t, sid, rec, prompt)
         last = rec.get("instruct_mode")
@@ -209,6 +224,7 @@ def prompt_turn(t, sid, rec, cfg, mode, off, prompt, pre=None):
         if switched or last is None:
             upd["instruct_mode"] = mode
         upd.update(blocking_only_told(t, sid, rec, cfg, mode, fresh=worded and mode != "prose"))
+        upd.update(away_told(t, sid, rec, mode, fresh=worded and mode != "prose"))      # Asks.md 21.2
         if rec.get("ledgr_off") is None:
             upd["ledgr_off"] = False
         if mode == "prose":
@@ -369,6 +385,273 @@ def blocking_only_told(t, sid, rec, cfg, mode, fresh=False):
     return {"instruct_blocking_only": True if want else None}
 
 
+# ---------- away (docs/design/Asks.md 21): a blocking ask goes through the agent's own question prompt ----------
+
+# The command lines (Asks.md 21.1), trimmed and in any case, a run of spaces or tabs inside read as one space. A bare
+# "ledgr" is not one: a person may type the word as a prompt.
+AWAY_COMMANDS = {"/ledgr away": "away", "/ledgr here": "here", "/ledgr": "status", "/ledgr status": "status",
+                 "ledgr away": "away", "ledgr here": "here", "ledgr status": "status"}
+AWAY_WORDS = {"away": "ledgr: away. A blocking ask now comes to you as a question in this terminal. /ledgr here ends it.",
+              "here": "ledgr: here. Asks are in the panel again.",
+              "off": "ledgr is off in this space."}
+AWAY_ON_TEXT, AWAY_OFF_TEXT = "asks-away-on.txt", "asks-away-off.txt"
+POST_TOOL = "PostToolUse"
+QUESTION_TOOL = "AskUserQuestion"
+RECOMMENDED_MARK = " (Recommended)"     # bin/mcp ledgr_mcp.AWAY_RECOMMENDED: the label's mark, not the person's words
+
+
+def away_command(prompt):
+    """The command a prompt is (Asks.md 21.1: "away", "here" or "status"), or None for any other prompt. Only a prompt
+    of at most 40 characters is looked at; it is trimmed, lower-cased, and a run of spaces or tabs inside it is read
+    as one space (a line break inside it is not: "/ledgr\\naway" is no command)."""
+    if not isinstance(prompt, str) or len(prompt) > 40:
+        return None
+    return AWAY_COMMANDS.get(re.sub(r"[ \t]+", " ", prompt.strip()).lower())
+
+
+def since_words(at):
+    """"Dec 25, 14:05": the local time of `at` (ms)."""
+    lt = time.localtime(at / 1000)
+    return time.strftime("%b ", lt) + str(lt.tm_mday) + time.strftime(", %H:%M", lt)
+
+
+def status_words(st):
+    """What /ledgr status answers (Asks.md 21.1): which of the two holds, and since when when away.json says."""
+    since = f" since {since_words(st['at'])}" if st.get("at") else ""
+    if st.get("away"):
+        return f"ledgr: away{since}. A blocking ask comes to you as a question in this terminal. /ledgr here ends it."
+    return f"ledgr: here{since}. Asks are in the panel."
+
+
+def command(t, sid, cfg, cmd):
+    """A prompt that is a command to ledgr (Asks.md 21.1), before anything else the hook does for a prompt: no turn,
+    no prompt event, no session record, no landing, no note. In an off space (the terminal's space from one `hc get`,
+    else the recorded one, as a prompt reads it) the words say so and nothing changes. Else "away" and "here" write
+    ledgr-data/away.json (ledgr_config.set_away; left as it is when it already holds that state with its time, so
+    "since" stays the moment it changed) and "status" reads it. The hook's only output: {"decision": "block", "reason":
+    <words>}, Claude Code's UserPromptSubmit decision control, so the prompt never reaches the agent and the person reads
+    the words. One hook.log line. Returns False, printing nothing, when another live agent owns the terminal (the
+    prompt then goes on as any other)."""
+    conflict = M.owner_conflict(t, sid)
+    if conflict:
+        C.log(f"{t} UserPromptSubmit {sid} ledgr {cmd} ignored: terminal owned by pid {conflict['pid']}")
+        return False
+    space = M.herdr_space()                          # one `hc get`; UNKNOWN keeps the recorded space
+    space = space if space is not M.UNKNOWN else recorded(sid).get("space")
+    did = ""
+    if M.space_off(cfg, space):
+        words, did = AWAY_WORDS["off"], " (ledgr is off in this space: nothing changed)"
+    elif cmd == "status":
+        words = status_words(K.away())
+    else:
+        on, now = cmd == "away", K.away()
+        words = AWAY_WORDS[cmd]
+        if now["away"] == on and now["at"]:
+            did = f" (already {cmd}: away.json left as it is)"
+        else:
+            try:
+                K.set_away(on, sid)
+                did = f" (away.json: away {str(on).lower()})"
+            except Exception as ex:                  # still a command: the agent never gets the line
+                words = f"ledgr: the switch could not be saved ({ex.__class__.__name__}); nothing changed."
+                did = f" (away.json not written: {ex!r})"
+    sys.stdout.write(json.dumps({"decision": "block", "reason": words}))
+    sys.stdout.flush()
+    C.log(f"{t} UserPromptSubmit {sid} ledgr {cmd}{did}: blocked, not a prompt for the agent")
+    return True
+
+
+def say(name):
+    """Print the text file lib/<name> into the model's context. True when printed."""
+    txt = C.read_text(os.path.join(C.LIB, name))
+    if not txt:
+        return False
+    sys.stdout.write(txt)
+    sys.stdout.flush()
+    return True
+
+
+def away_told(t, sid, rec, mode, fresh=False):
+    """At a real prompt, the space on (Asks.md 21.2): tell the session once that the user is away (lib/asks-away-on.txt)
+    or back (lib/asks-away-off.txt, one line), as blocking_only_told tells its change. The record's `away_told` (true,
+    or absent) is what the session was last told. On: the on text when the session was not told yet, or after a wording
+    printed at this prompt (`fresh`). Off again: the off line. Not in prose (nothing printed; the mark goes). Reads
+    ledgr-data/away.json once. Returns the record's update."""
+    want = mode != "prose" and K.away()["away"]
+    had = rec.get("away_told") is True
+    if want and (fresh or not had):
+        if say(AWAY_ON_TEXT):
+            C.log(f"{t} away {sid} turn={rec.get('turn')}: told")
+    elif had and not want and mode != "prose":
+        if say(AWAY_OFF_TEXT):
+            C.log(f"{t} away {sid} turn={rec.get('turn')}: back, told")
+    if want == had:
+        return {}
+    return {"away_told": True if want else None}
+
+
+def safe_sid(sid):
+    """A session id as bin/mcp names its folder under ledgr-data/mcp/ (ledgr_mcp.safe, ledgr_extract.safe_name)."""
+    return re.sub(r"[^A-Za-z0-9._-]", "_", sid)
+
+
+def response_of(inp):
+    """The tool's response as a dict, read tolerantly: the object itself, a JSON text of one, or a list of content
+    blocks one of whose texts is one; {} for anything else (a failed or dismissed call's response is its error text)."""
+    r = inp.get("tool_response")
+    if isinstance(r, str):
+        try:
+            r = json.loads(r)
+        except ValueError:
+            return {}
+    if isinstance(r, list):
+        for b in r:
+            s = b.get("text") if isinstance(b, dict) else None
+            try:
+                d = json.loads(s) if isinstance(s, str) else None
+            except ValueError:
+                d = None
+            if isinstance(d, dict):
+                return d
+        return {}
+    return r if isinstance(r, dict) else {}
+
+
+def answer_text(a):
+    """One answer as the person gave it: a string (a multi-select's labels comma-joined, as the tool joins them), or a
+    list of labels joined so; the label's " (Recommended)" mark taken off (ledgr added it); None when blank."""
+    if isinstance(a, list):
+        a = ", ".join(str(x) for x in a if isinstance(x, (str, int, float)) and not isinstance(x, bool))
+    if not isinstance(a, str) or not a.strip():
+        return None
+    a = a.strip()
+    if a.endswith(RECOMMENDED_MARK) and len(a) > len(RECOMMENDED_MARK):
+        a = a[:-len(RECOMMENDED_MARK)].rstrip()
+    return a
+
+
+def answers_of(inp):
+    """What the person gave in one AskUserQuestion call (Asks.md 21.4; Claude Code's hooks documentation: the response
+    carries `questions`, `answers` mapping each question's text to the answer, comma-joined for a multi-select,
+    `annotations` keyed by question text with the person's `notes`, `response` for a reply typed instead of answering,
+    and `afkTimeoutMs` when the dialog resolved itself after inactivity; the input may carry `answers` too). Read
+    tolerantly: the response's `answers`, else the input's. Returns {"pairs": [(question, answer)], "free": the typed
+    reply or None, "questions": [the call's question texts]}, or None when the call holds nothing of the person's (a
+    dismissed or failed call, whose response is its error text; a dialog that resolved itself). A note on an answer is
+    kept after it: "<answer> (note: <notes>)"."""
+    resp = response_of(inp)
+    if resp.get("afkTimeoutMs") is not None:
+        return None
+    ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
+    ans = resp.get("answers") if isinstance(resp.get("answers"), dict) and resp.get("answers") else \
+        ti.get("answers") if isinstance(ti.get("answers"), dict) else {}
+    notes = resp.get("annotations") if isinstance(resp.get("annotations"), dict) else \
+        ti.get("annotations") if isinstance(ti.get("annotations"), dict) else {}
+    pairs = []
+    for q, a in ans.items():
+        txt = answer_text(a)
+        if not isinstance(q, str) or txt is None:
+            continue
+        n = notes.get(q, {}).get("notes") if isinstance(notes.get(q), dict) else None
+        if isinstance(n, str) and n.strip():
+            txt = f"{txt} (note: {C.squash(n)})"
+        pairs.append((q, txt))
+    qs = resp.get("questions") if isinstance(resp.get("questions"), list) else ti.get("questions")
+    qs = [x.get("question") for x in qs or [] if isinstance(x, dict) and isinstance(x.get("question"), str)] \
+        if isinstance(qs, list) else []
+    free = resp.get("response") if isinstance(resp.get("response"), str) and resp["response"].strip() else None
+    if not pairs and not free:
+        return None
+    return {"pairs": pairs, "free": free.strip() if free else None, "questions": qs}
+
+
+def handle_by_text(sid, turn, q, st):
+    """The handle of the turn's ask whose text is the question `q` when ask_now kept none (the writer had not applied
+    the declaration when declare_asks returned): the turn file's entry with that text, else the session's agent ask
+    of this turn with that text, not closed, the newest (snapshot.json, as bin/mcp fill_handles finds it)."""
+    import ledgr_asks as A
+    k = A.norm_key(q)
+    for e in st.get("asks") or []:
+        if isinstance(e, dict) and isinstance(e.get("handle"), str) and e["handle"] and A.norm_key(e.get("text") or "") == k:
+            return e["handle"]
+    try:
+        import ledgr_extract as X
+        rows = X.session_items(sid)[0]
+    except Exception as ex:                          # never fails the hook: no handle
+        C.log(f"post-tool {sid} snapshot read failed: {ex!r}")
+        return None
+    c = [it for it in rows if it.get("direction") == "agent_to_human" and isinstance(it.get("handle"), str)
+         and it.get("status") not in ("resolved", "dismissed") and A.norm_key(it.get("text") or "") == k
+         and (it.get("anchor") or {}).get("turn") == turn]
+    return max(c, key=lambda it: it.get("updatedAt") or 0)["handle"] if c else None
+
+
+def post_tool(t, sid, inp):
+    """A PostToolUse for AskUserQuestion (Asks.md 21.4; post-tool.sh, registered with that matcher), the main
+    conversation's (run() has ignored a subagent's, `agent_id`). For each answered question whose text is one of the
+    turn's ask_now questions (the turn file bin/mcp writes, mcp/<sid>/<turn>.json, `ask_now.handles`, kept by the
+    declare_asks call that returned them; matched exactly, else by norm_key), one answers_landed event for the session,
+    handles and answers as an answer sheet's (each answer cut at ledgr_landing.MAX_ANSWER), source "question": the
+    writer marks each ask answered (store.js on_answers_landed). A reply typed instead of answering counts only when
+    exactly one of the call's questions is the turn's. Nothing for another tool, a session with no record, an off
+    space (the recorded space, or the record's ledgr_off), a turn with no ask_now, a dismissed or failed call, a question
+    that is not the turn's. Whether away is still on is not read. Prints nothing; one hook.log line. True when it
+    spooled."""
+    if inp.get("tool_name") != QUESTION_TOOL:
+        C.log(f"{t} {POST_TOOL} {sid} ignored: tool {inp.get('tool_name')!r}")
+        return False
+    rec = recorded(sid)
+    if not rec:
+        C.log(f"{t} {POST_TOOL} {sid} ignored: no session record")
+        return False
+    if M.space_off(K.load(), rec.get("space")) or rec.get("ledgr_off") is True:
+        C.log(f"{t} {POST_TOOL} {sid} ignored: ledgr is off in space {rec.get('space')}")
+        return False
+    turn = rec.get("turn") if isinstance(rec.get("turn"), int) and not isinstance(rec.get("turn"), bool) else 0
+    st = C.read_json(C.path("mcp", safe_sid(sid), f"{turn}.json"))
+    st = st if isinstance(st, dict) and st.get("session_id") == sid and st.get("turn") == turn else {}
+    asked = st.get("ask_now", {}).get("handles") if isinstance(st.get("ask_now"), dict) else None
+    asked = {q: h for q, h in asked.items() if isinstance(q, str)} if isinstance(asked, dict) else {}
+    if not asked:
+        C.log(f"{t} {POST_TOOL} {sid} turn={turn}: no ask_now in this turn, nothing recorded")
+        return False
+    got = answers_of(inp)
+    if got is None:
+        C.log(f"{t} {POST_TOOL} {sid} turn={turn}: no answer (dismissed, failed or timed out), nothing recorded")
+        return False
+    import ledgr_asks as A
+    by_key = {A.norm_key(q): q for q in asked}
+
+    def ours(q):
+        return q if q in asked else by_key.get(A.norm_key(q))
+    pairs = list(got["pairs"])
+    if not pairs and got["free"]:
+        mine = [q for q in got["questions"] if ours(q)]
+        if len(mine) == 1:
+            pairs = [(mine[0], got["free"])]
+    handles, answers, skipped = [], {}, 0
+    for q, a in pairs:
+        key = ours(q)
+        if key is None:
+            skipped += 1
+            continue
+        h = asked.get(key) if isinstance(asked.get(key), str) and asked.get(key) else handle_by_text(sid, turn, key, st)
+        if not h:
+            C.log(f"{t} {POST_TOOL} {sid} turn={turn}: no handle yet for an asked question, its answer not recorded")
+            continue
+        if h not in answers:
+            handles.append(h)
+            answers[h] = a[:L.MAX_ANSWER]
+    if not handles:
+        C.log(f"{t} {POST_TOOL} {sid} turn={turn}: no answer to the turn's questions (others: {skipped}), nothing recorded")
+        return False
+    S.answers_landed(t, sid, turn=turn, for_session=sid, handles=handles, answers=answers, prompt_id=rec.get("prompt_id"),
+                     source="question")
+    C.log(f"{t} {POST_TOOL} {sid} turn={turn} answers_landed handles={','.join(handles)} source=question"
+          + (f" (others: {skipped})" if skipped else ""))
+    return True
+
+
 def print_note(rows):
     """Print the note naming these unconfirmed asks (note_pre's rows; lib/ledgr_extract.note_text, imported here
     only, when the note is due). Nothing when there are none. Returns how many items it named."""
@@ -399,7 +682,7 @@ def start_session(t, sid, rec, mode, off, src, cfg=None):
         told = src in ("resume", "compact") and rec.get("instruct_mode") in ("ledgr", "both") \
             and instruct("space-off")
         C.log(f"{t} space-off {sid} at {src} space={rec.get('space')}" + (" (told to stop)" if told else ""))
-        upd.update(ledgr_off=True, unconfirmed_pending=None)
+        upd.update(ledgr_off=True, unconfirmed_pending=None, away_told=None)
     else:
         if mode != "prose":
             instruct(mode)
@@ -407,6 +690,13 @@ def start_session(t, sid, rec, mode, off, src, cfg=None):
                 instruct("blocking-only")
                 if rec.get("instruct_blocking_only") is not True:
                     upd["instruct_blocking_only"] = True
+            # Asks.md 21.2: while away, the on text after the instruction (an away that ended is told at the next real
+            # prompt, from the record's away_told, as blocking-only's end is).
+            if K.away()["away"]:
+                if say(AWAY_ON_TEXT):
+                    C.log(f"{t} away {sid} at {src}: told")
+                if rec.get("away_told") is not True:
+                    upd["away_told"] = True
             if src in ("compact", "resume") and K.list_back(cfg or {}):     # Asks.md 18.4: the list-back
                 upd.update(listback_start(t, sid, rec))
         if rec.get("instruct_mode") != mode:
@@ -531,7 +821,7 @@ def run(event, agent):
         inp = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except Exception:
         return False
-    if not isinstance(inp, dict) or event not in M.EVENTS:
+    if not isinstance(inp, dict) or event not in M.EVENTS + (POST_TOOL,):
         return False
     sid = inp.get("session_id")
     if not isinstance(sid, str) or not sid or "/" in sid:
@@ -539,7 +829,13 @@ def run(event, agent):
     if inp.get("agent_id") or (inp.get("hook_event_name") not in (None, event)):
         C.log(f"{t} {event} {sid} ignored: subagent or {inp.get('hook_event_name')}")
         return False
+    if event == POST_TOOL:                          # Asks.md 21.4: the answer to an ask put through the question prompt
+        return post_tool(t, sid, inp)
     cfg = K.load()
+    if event == "UserPromptSubmit":                 # Asks.md 21.1: a command to ledgr, before anything else for a prompt
+        cmd = away_command(inp.get("prompt"))
+        if cmd:
+            return command(t, sid, cfg, cmd)
     fields = {k: inp.get(k) for k in FIELDS}
     tp = inp.get("transcript_path") if isinstance(inp.get("transcript_path"), str) else None
     cdir = config_dir(tp)

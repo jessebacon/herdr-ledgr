@@ -1738,3 +1738,206 @@ when the switch is on and the mode is not prose, which a turn that skipped (shor
 not before; it starts no process unless there is a blocking ask and a recorded pid. Part B lives up to about 15 s
 longer when it raises. A prompt between the guard's read and the write could still leave the report over the agent's
 `working` until the agent's next report (a window of milliseconds; the guard narrows it, nothing closes it).
+
+## Away
+
+Built 2026-12-25 on branch `away-python`, the contract being `docs/design/Asks.md` 21 (the Python side: the switch,
+what a session is told, `declare_asks` while away, the answer recorded; 21.6, the command file `ledgr-command.md`, its
+install and the PostToolUse entry in each settings file and the doctor's lines, are another builder's). The owner
+follows the terminals from Herdr mobile, which draws no mod, so an ask in ledgr's panel cannot reach the owner there;
+while the owner is away a blocking ask goes through the agent's own question prompt (Claude Code's `AskUserQuestion`), which a
+terminal shows. Nothing of it was run by the builder: the tests are written, the lead runs them once on the merged
+tree. Every example in the tests is invented (the recipe site).
+
+### Where
+
+| Part | Where | What |
+|---|---|---|
+| The switch | `lib/ledgr_config.py` `away()`, `set_away(on, session)`, `AWAY_FILE` | `ledgr-data/away.json`, `{"away", "at", "session"}`; away only when `away` is exactly `true`; written whole and atomically (`ledgr_core.write_json`: a temp file renamed over it) |
+| The command | `adapters/claude/claude_hook.py` `AWAY_COMMANDS`, `AWAY_WORDS`, `away_command`, `command`, `status_words`, `since_words` | in `run()`, for a UserPromptSubmit, right after `K.load()` and before anything else of a prompt |
+| What a session is told | `claude_hook.away_told` (at a real prompt), `start_session` (SessionStart), `say`; `lib/asks-away-on.txt` (70 words), `lib/asks-away-off.txt` (one line) | the record's `away_told`, true or absent |
+| `declare_asks` while away | `bin/mcp/ledgr_mcp.py` `away_on`, `choices_of`, `away_question`, `away_sort`, `away_words`, `AWAY_*`, `YES_NO`; `Server.keep_ask_now`; `result()` (the `away` key), `render_declare` | the result's `away`, `ask_now`, `ask_in_reply`; the turn file's `ask_now.handles` |
+| The answer | `adapters/claude/post-tool.sh` (new), `claude_hook.post_tool`, `answers_of`, `response_of`, `answer_text`, `handle_by_text`, `safe_sid` | `answers_landed` with `source: "question"` (`lib/ledgr_spool.answers_landed` gained the optional `source`) |
+| The contract | `adapters/README.md` (`away`, optional; eight capabilities), `adapters/claude/adapter.json` (`away`), `bin/mcp/README.md` (the turn file's `ask_now`, "Away") | |
+
+### The command (21.1)
+
+A prompt is a command when, at most 40 characters long, trimmed and lower-cased with a run of spaces or tabs inside
+read as one space, it is `/ledgr away`, `/ledgr here`, `/ledgr`, `/ledgr status`, `ledgr away`, `ledgr here` or
+`ledgr status`; a line break inside it is not collapsed, so `/ledgr` on one line and `away` on the next is a prompt.
+The collapsing of inner spaces goes a little past the contract's "exactly … (trimmed, any case)": a double space typed
+on a phone's keyboard should not send the line to the agent. `run()` handles it after the subagent check and
+`K.load()` and before any field is built: no `M.handle` (no turn, no `prompt` event, no session record or terminal map
+for a session first seen through a command), no landing, no note, no list-back. `command`:
+
+- `M.owner_conflict`: another live agent owns the terminal: logged, nothing printed, `False` (the prompt goes on as
+  any other would; `M.handle` would have ignored it all the same).
+- The space: one `hc get` (`M.herdr_space`), else the recorded space, as a prompt reads it; off
+  (`M.space_off`): the reason "ledgr is off in this space." and nothing written.
+- `away` and `here`: `K.set_away(on, sid)`, unless `away.json` already holds that state with a time, which is then
+  left as it is, so the status's "since" stays the moment the state changed (a decision the contract leaves open: it
+  says the hook "writes the file"). The reasons are 21.1's words exactly.
+- `status` (`/ledgr`, `/ledgr status`, `ledgr status`): "ledgr: away since Dec 25, 14:05. A blocking ask comes to
+  you as a question in this terminal. /ledgr here ends it." or "ledgr: here since Dec 25, 14:05. Asks are in the
+  panel." (local time, `%b` in the C locale Python starts in); with no time in the file, the same words without
+  "since …". Nothing written.
+- The output: `json.dumps({"decision": "block", "reason": words})`, nothing else, no line break; the hook.log line
+  `<t> UserPromptSubmit <sid> ledgr <cmd> (<what was done>): blocked, not a prompt for the agent`.
+
+`user-prompt-submit.sh` already let stdout through (only stderr goes to `hook.err`) and exits 0, which Claude Code
+needs to read the JSON; only its header comment changed. Claude Code's hooks documentation (Context7,
+`/websites/code_claude`, read 2026-12-25), on the two points the lead asked to check:
+
+- UserPromptSubmit decision control: `{"decision": "block", "reason": …}` rejects the prompt; `reason` is "shown to
+  the user when decision is block. Not added to context" (an exception for Code Mode output before v2.1.328 does not
+  apply here). The same page names `suppressOriginalPrompt` (leaves the prompt's text out of the block message), which
+  the contract does not use and the hook does not send.
+- "When the prompt is a skill or custom command you typed, such as `/deploy staging`, the hook receives that line as
+  you typed it rather than the expanded skill content"; the changelog: "Changed `UserPromptSubmit` hooks to run before
+  a skill or custom slash command expands, so a hook that blocks the prompt now also stops its embedded shell
+  commands". So `/ledgr away` reaches the hook as typed, and the command file's text reaches the agent only where no
+  ledgr hook runs. The VS Code extension can put the open file's path before the command; the terminal does not.
+
+### What a session is told (21.2)
+
+`away_told(t, sid, rec, mode, fresh)` is `blocking_only_told`'s shape: `want` is the mode not prose and `K.away()`
+away; `had` the record's `away_told`. On and not told yet, or after a wording printed at this prompt (`fresh`: a
+handoff change, the space on again): `lib/asks-away-on.txt`; told and no longer away, the mode not prose:
+`lib/asks-away-off.txt`; prose: nothing printed, the mark goes. Called in `prompt_turn`'s on branch after
+`blocking_only_told` (so after the handoff wording and the blocking-only text, before the candidates' note and the
+list-back) and in its off-to-on branch with `fresh=told`; the on-to-off branch drops `away_told` with the other marks,
+so a space turned on again is told afresh (`start_session`'s off branch drops it too). At SessionStart, the space on
+and the mode not prose, the on text after the wording and the blocking-only text, before the list-back, whenever away
+is on (the record's mark set); an away that ended is told at the next real prompt, as blocking-only's end is. A
+command prompt prints none of these: the agent never sees it, so the session in which `/ledgr away` was typed learns
+of it at its next real prompt, like every other. With away off a prompt reads `away.json` once and prints nothing new.
+
+The on text (70 words, the limit): "The user is away from the desktop and cannot see ledgr's panel. Declare asks as
+always. When declare_asks returns ask_now, put those questions to the user at once with your question tool, exactly
+as given, and go on with their answers; ledgr records them. Write each ask in ask_in_reply plainly in your reply, and
+one line on each needed ask. With no question tool, write them all in your reply." The off line: "ledgr: the user is
+back at the desktop. Asks go to ledgr's panel as before."
+
+### `declare_asks` while away (21.3)
+
+`away_on()` reads `away.json` once per call (an error reads as here). `result()` gives every `declare_asks` result an
+`away` key when the call did not set one (refusals, an off space, an internal error), so every result carries it; the
+other tools' results do not (21.3 is `declare_asks`'s section). In `t_declare` the rows loop keeps `(row, ask)` for
+each item the call recorded (`recorded`: every accepted item not held back by the below-threshold setting; a rejected
+item never reaches it), and after the rows `away_sort` takes those whose effect is one of `AWAY_EFFECTS` (new,
+same_turn, revised, confirmed, reopened, raised_again), whose declared level is blocking and whose row's state is
+`open` or `pending` (the writer behind: the handle null). A deferred or answered one is left out: the store keeps a
+deferred ask deferred and an answered one answered on such a declaration (`store.js` `on_asks`), so putting it to the
+user again would ask what the person already set aside or answered (a departure in detail from "new, raised again,
+reopened or revised to blocking", which does not name the state; a reopened ask is open, so it goes). A same_turn
+re-declaration of an ask still open is put again: the agent declared it again.
+
+- `choices_of(a)`: `listing.js` `choicesOf`'s rule over the ask as declared (after the validator: `options` its
+  labels, `recommended` one of them, `leads_to` beside them): its own options, else Yes and No (`YES_NO`, `words.js`'s)
+  for a confirm, else none. The declaration's options are the item's after the writer applies it (a tool event always
+  carries `options`, so the store takes them whole).
+- `away_question(a)`: fits with 2 to 4 choices whose labels, cut at 60 (`[:60].rstrip()`), all differ (two labels
+  equal once cut would make the person's answer ambiguous: a rule the contract does not state); the recommended first,
+  " (Recommended)" after the cut label; the description the option's `leads_to` when not blank, else "No detail
+  given."; `header` from `AWAY_HEADERS`, an unknown kind "Do" (the validator already makes it `do`); keys `question`,
+  `header`, `options`, `multiSelect` (false), in the tool's own order.
+- `away_sort`: the first four that fit are `ask_now` `{questions, handles}` (`handles` the question text to the
+  row's handle); every other taken ask, a fifth that fits included, `ask_in_reply` `[{handle, text}]`, in item order.
+- While away, `ask_now` and `ask_in_reply` are in the result, empty when the call recorded no blocking ask; with
+  either not empty `do_next` begins with `AWAY_DO_NEXT` (21.3's sentence), before the below-threshold sentence when
+  both apply, then the usual one; `keep_ask_now` writes `ask_now: {handles}` into the turn file under the `mcp-<sid>`
+  lock, merged with the turn's earlier calls (a known handle is never replaced by a null), a third short write after
+  the call's two; one `mcp.log` line. With away off: `away: false` and nothing else.
+- The text (`away_words`, after the list-back and before `do_next`, so the pointer stays last): "The user is away: put
+  these questions to them now with your question tool, exactly as given (ask_now.questions):", the questions as one
+  line of JSON, "ledgr records the answers to A7, A8.", and "Write these in your reply (ask_in_reply): A9: …; A10:
+  …."; nothing when both are empty. `render(name, structuredContent)` stays the text.
+- No other key changes: `totals`, `notes`, `turn_declared`, `items`, the pointer and the event's asks are as without
+  away (the tests compare the event's ask keys and the rows' key sets).
+
+### The answer recorded (21.4)
+
+Claude Code's hooks documentation on `AskUserQuestion` (same source): PostToolUse input carries `tool_name`,
+`tool_input`, `tool_response`, `tool_use_id`, and `agent_id`/`agent_type` inside a subagent; "for a failed call,
+tool_response is the error text as a string". The tool's response (the Agent SDK's page of it): `questions`,
+`answers` ("maps question text to answer string; multi-select answers are comma-separated"), `response` ("freeform
+reply typed instead of answering the questions; when set, Claude receives 'The user responded: …' in place of the
+answer list"), `annotations` (per question: `preview`, `notes`), and `afkTimeoutMs` ("set when the dialog
+auto-resolved after this many milliseconds of user inactivity; absent when the user answered"). The input's `answers`
+is "populated by the permission system". So the lead's reading holds: the answers are a map from each question's text
+to the chosen answer, under `answers`.
+
+`post-tool.sh` runs `claude_hook.py PostToolUse` with stdout sent to `/dev/null` and exits 0. `run()` takes
+`PostToolUse` beside the four lifecycle events (`M.EVENTS + (POST_TOOL,)`, `ledgr_map` unchanged), ignores a
+subagent's call by its `agent_id` as it ignores every hook's (logged "ignored: subagent"), and hands it to
+`post_tool`, which reads tolerantly (`response_of`: the response as a dict, a JSON text of one, or a content block's
+JSON; `answers_of`: the response's `answers`, else the input's; a list answer comma-joined; `annotations` notes kept
+after an answer as "<answer> (note: <notes>)"; ledgr's own " (Recommended)" mark taken off the end of an answer;
+`afkTimeoutMs` set, or a response with no answer and no typed reply: nothing). Then: the tool must be
+`AskUserQuestion`; the session must have a record; the space must be on (the recorded space and the record's
+`ledgr_off`, as a Stop reads it: no `hc` call); the turn file of the record's turn must hold `ask_now.handles`; each
+answered question is matched to a key exactly, else by `ledgr_asks.norm_key`; a null handle (pending when the call
+returned) is found by its text in the turn file's entries, else in `snapshot.json` among the session's open asks
+anchored at this turn (`handle_by_text`, `fill_handles`' rule); a typed reply counts only when exactly one of the
+call's questions is the turn's (with several, whose answer it is cannot be told; a decision of the builder's). One
+`answers_landed` event for the turn: `for_session` the session itself, `handles`, `answers` (each cut at
+`ledgr_landing.MAX_ANSWER`, 4,000), `prompt_id` the record's, `source: "question"`. Whether away is still on is not
+read. Nothing printed, one `hook.log` line.
+
+`store.js` `on_answers_landed` (read, not changed) accepts it: `for_session` is the event's session, each handle an
+agent ask of the session not closed; it squashes the answer, sets `answer`, `answeredTurn` (the event's turn) and
+`answeredBy: "sheet"` (it reads no `source`, so the store says "sheet" for an answer that came through the question
+prompt; a JavaScript change if that matters), and the status `answered`; a candidate it adopts first. The writer
+counts `answers_landed` among the prompt's events (`writer.js` `PROMPT_EVENTS`), so the attention clear of Section 20
+leaves its own session alone; no attention signal is raised mid-turn, so nothing is missed by that.
+
+Not as the contract has it: 21.4 says the ask "closes at the turn's end as 'answered by you' unless the reply raises
+it again". With the store as it is, it closes at the end of the next turn. The answer lands mid-turn, in the turn in
+which `declare_asks` made the ask; at that turn's Stop the tool settle re-emits the turn's unsettled declarations
+(Asks.md 5.1), the answered ask among them, and `on_asks` puts an item a declaration names into `raised`, so
+`settleAnswered` leaves it answered; at the next turn's `asks` event, if that turn does not declare it again, it
+becomes `resolved`, `resolvedBy: "answer"`. Meanwhile it is answered: ticked, not counted on the chip, and no
+attention signal at the Stop. Two ways to make it close at this turn's end, neither built: the hook could mark the
+answered entry `settled` in the turn file (the Stop would then not re-emit it; its quote would stay
+`tool_unverified`), or `store.js` could leave out of `raised` an ask answered by `source: "question"` in the same
+turn. The lead's call.
+
+### Tests (written, not run by the builder)
+
+- `tests/test-hooks.sh`, the section "away" at the end (before the wait for detached extractors): the two texts'
+  shape; with no `away.json` the wording alone and nothing at a prompt; `/ledgr away` (the exact block JSON, the file
+  whole, no prompt event, no turn, no other event, the hook.log line); the on text once at the next real prompt; seven
+  command lines in other spellings (case, outer and inner spaces, no slash), a session seen only through commands
+  having no record, no map and no event; the same state twice leaving the file as it was; four status spellings
+  (since when), the status after here, with no file, an unreadable file and `away` not exactly true; the off line
+  once after another session's `/ledgr here`; SessionStart and a resume while away (the wording, then the on text);
+  eight prompts that are not commands (a longer line beginning with one, `ledgr` alone, a line break inside, a
+  hyphen, a colon) each a prompt with its event and turn; a handoff change while away (the wording, then the on text
+  again); a switch to prose (only the handoff's off text); prose (nothing told, the switch still answering); an off
+  space (the off words, nothing written, nothing told); the PostToolUse hook recording one answer (no output, exit 0,
+  the mark taken off, the record unchanged) and two in one call (a pending handle found by text, a note kept, a
+  question not the turn's left out); nothing for a question not the turn's, a dismissed dialog, an inactivity
+  timeout, a subagent's call, a typed reply over two of the turn's questions, another tool, the session's next turn,
+  an off space; a typed reply over one counted; no `hook.err`, no bytecode.
+- `tests/test_mcp.py` `away_section` (after the list-back's): `ledgr_config.away` on a missing, unreadable, non-object
+  and not-exactly-true file, `set_away`'s write; `away_question` for a decide with two, three and four options, a
+  confirm with none and with its own, what does not fit (no choices, one, five), the cut at 60 with the mark, two
+  labels equal once cut, the headers; `away_sort` over every effect and state; the server with the fake writer: four
+  in `ask_now` with their handles, the first question exactly, `ask_in_reply` for five options, no choices and the
+  fifth that fits, the needed ask and a rejected item in neither, `do_next`, the text's lines and the pointer last,
+  `totals`, `notes` and `turn_declared` unchanged, the event's ask keys, the turn file's `ask_now.handles`; a second
+  call in the turn (a needed ask revised to blocking joins, the file merges); a needed ask only (both empty, `do_next`
+  as without away); a refusal (`away` true, no `ask_now`); away off and no file (`away: false` alone); the writer
+  behind (a null handle, in the result, the text and the file). `Client.call` also holds every `declare_asks` result
+  to carrying `away` (and `ask_now` and `ask_in_reply` only while away), checked at the end.
+
+### Limits and what is not verified
+
+Nothing was run: no suite, no check, no hook, no live session; the Python files were parsed (`ast`) and the shell
+scripts read with `bash -n`. Not seen: Claude Code showing the block reason (the documentation says it is shown to the
+user); what a PostToolUse input for `AskUserQuestion` actually holds in this Claude Code (read from the documentation
+only: if the answers arrive elsewhere, `answers_of` reads nothing and records nothing, said in `hook.log`); whether an
+agent puts `ask_now.questions` to the user exactly as given; whether a dismissed dialog fires PostToolUse at all (the
+documentation's failed call, an error text, records nothing either way); the question prompt in Herdr mobile (21.8).
+The answer closes one turn late (above). `answeredBy` reads "sheet" (above). The command's status time is the local
+time in English month names. A command typed while another agent owns the terminal goes to that agent as a prompt.

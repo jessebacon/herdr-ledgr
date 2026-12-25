@@ -1603,6 +1603,152 @@ t "nothing under the stand-in devices but the cases' own files" test "$(ls "$ROO
 kill $ATPID 2>/dev/null
 t "the attention signal left no bytecode in the mod folder" test -z "$(find "$BIN" -name '__pycache__' -o -name '*.pyc')"
 
+echo "== away (Asks.md 21: /ledgr away and here, what a session is told, the answer through the question prompt)"
+# One data folder; each case its own terminal (t40 to t46, none with a fake hc record unless its space is off) and session.
+AW="$ROOT/away"; mkdir -p "$AW"
+SPAW=spaw0000000000000000000000000000000
+# aset [handoff] [a disabled space]
+aset() { printf '{"instruct_block": true, "asks": {"handoff": "%s"}, "extract": {"mode": "block-only"}, "spaces": {"disabled": [%s]}}\n' "${1:-ledgr}" "${2:+\"$2\"}" >"$AW/config.json"; }
+arun() { printf '%s' "$3" | LEDGR_DATA="$AW" HC_TERMINAL_ID="$1" bash "$(script "$2")"; }        # arun <t> <event> <json>
+astart() { arun "$1" SessionStart "{\"session_id\":\"$2\",\"cwd\":\"/tmp\",\"source\":\"${3:-startup}\"}"; }
+aprompt() { arun "$1" UserPromptSubmit "$(up "$2" "$3" "$4")"; }                                  # aprompt <t> <sid> <prompt id> <text>
+apost() { printf '%s' "$2" | LEDGR_DATA="$AW" HC_TERMINAL_ID="$1" bash "$AD/post-tool.sh"; }        # apost <t> <json>
+aev() { local n; n=$(rev "$AW" "$1" "$2" | jq length 2>/dev/null); echo "${n:-0}"; }
+arec() { jq -r "$2" "$AW/sessions/$1.json"; }
+aland() { rev "$AW" "$1" answers_landed; }
+adrop() { rm -f "$AW"/spool/*-answers_landed-*.json; }
+block() { $PYQ -I -c 'import json,sys; print(json.dumps({"decision": "block", "reason": sys.argv[1]}))' "$1"; }
+# stat_ok <hook output> <pattern>: the block answer, its reason matching the pattern whole
+stat_ok() { $PYQ -I -c 'import json,re,sys; d=json.loads(sys.argv[1]); sys.exit(0 if list(d)==["decision","reason"] and d["decision"]=="block" and re.fullmatch(sys.argv[2], d["reason"]) else 1)' "$1" "$2"; }
+# aq <sid> <questions JSON> <tool_response JSON> [more input JSON]: a PostToolUse input for AskUserQuestion
+aq() { $PYQ -I - "$@" <<'PY'
+import json, sys
+sid, qs, resp = sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3])
+extra = json.loads(sys.argv[4]) if len(sys.argv) > 4 else {}
+qs = [{"question": q, "header": "Decide", "options": [{"label": "Rye (Recommended)", "description": "A sour loaf by Friday."},
+      {"label": "Spelt", "description": "No detail given."}], "multiSelect": False} for q in qs]
+if isinstance(resp, dict):
+    resp = dict(resp, questions=qs)
+d = {"session_id": sid, "cwd": "/tmp", "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion",
+     "tool_input": {"questions": qs}, "tool_response": resp, "tool_use_id": "toolu_01away"}
+d.update(extra)
+print(json.dumps(d))
+PY
+}
+# aturn <sid> <t> <turn> <JSON of ask_now.handles> [JSON of the entries]: the turn file bin/mcp writes, with ask_now
+aturn() { mkdir -p "$AW/mcp/$1"; $PYQ -I -c 'import json,sys; sid,t,turn,hs,asks,path=sys.argv[1:7]; json.dump({"v":2,"session_id":sid,"terminal":t,"turn":int(turn),"calls":1,"asks":json.loads(asks),"withdrawn":[],"ask_now":{"handles":json.loads(hs)}}, open(path,"w"))' "$1" "$2" "$3" "$4" "${5:-[]}" "$AW/mcp/$1/$3.json"; }
+WAON="$(cat "$BIN/lib/asks-away-on.txt")"; WAOFF="$(cat "$BIN/lib/asks-away-off.txt")"
+WAWAY="ledgr: away. A blocking ask now comes to you as a question in this terminal. /ledgr here ends it."
+WHERE="ledgr: here. Asks are in the panel again."
+AWS='ledgr: away since [A-Z][a-z]{2} [0-9]{1,2}, [0-9]{2}:[0-9]{2}\. A blocking ask comes to you as a question in this terminal\. /ledgr here ends it\.'
+HRS='ledgr: here since [A-Z][a-z]{2} [0-9]{1,2}, [0-9]{2}:[0-9]{2}\. Asks are in the panel\.'
+W1=aaaaaaaa-0000-0000-0000-0000000008a1; W2=aaaaaaaa-0000-0000-0000-0000000008a2; W3=aaaaaaaa-0000-0000-0000-0000000008a3
+W4=aaaaaaaa-0000-0000-0000-0000000008a4; W5=aaaaaaaa-0000-0000-0000-0000000008a5; W6=aaaaaaaa-0000-0000-0000-0000000008a6
+W7=aaaaaaaa-0000-0000-0000-0000000008a7
+t "the on text: one line, at most 70 words, naming ask_now and ask_in_reply" test "$(wc -l <"$BIN/lib/asks-away-on.txt" | tr -d ' ')" = 1 -a "$(wc -w <"$BIN/lib/asks-away-on.txt" | tr -d ' ')" -le 70 -a "$(grep -c -F 'returns ask_now' "$BIN/lib/asks-away-on.txt")" = 1 -a "$(grep -c -F ask_in_reply "$BIN/lib/asks-away-on.txt")" = 1
+t "the off text, word for word, one line" test "$WAOFF" = "ledgr: the user is back at the desktop. Asks go to ledgr's panel as before." -a "$(wc -l <"$BIN/lib/asks-away-off.txt" | tr -d ' ')" = 1
+aset
+out=$(astart t40 $W1); t "away off (no away.json): SessionStart prints the wording alone, as before" test "$out" = "$WL" -a ! -e "$AW/away.json"
+out=$(aprompt t40 $W1 p1 "price the spring starters")
+t "...a real prompt prints nothing, and the record carries no away_told" test -z "$out" -a "$(arec $W1 'has("away_told")')" = false
+n0=$(aev $W1 prompt); tn=$(arec $W1 .turn)
+out=$(aprompt t40 $W1 c1 "/ledgr away")
+t "/ledgr away: the hook's only output is the block answer, exactly" test "$out" = "$(block "$WAWAY")"
+t "...away.json written whole: away true, this session, a time" jq -e --arg s $W1 'keys == ["at","away","session"] and .away==true and .session==$s and (.at|type)=="number"' "$AW/away.json"
+t "...no prompt event, no turn counted, no event of any other kind" test "$(aev $W1 prompt)" = "$n0" -a "$(arec $W1 .turn)" = "$tn" -a "$(ls "$AW/spool" | grep -c -v -E -- '-(session_start|prompt)-')" = 0
+t "...hook.log says it" test "$(grep -c "t40 UserPromptSubmit $W1 ledgr away (away.json: away true): blocked" "$AW/log/hook.log")" = 1
+out=$(aprompt t40 $W1 p2 "go on")
+t "the session's next real prompt: the on text; the record's away_told true" test "$out" = "$WAON" -a "$(arec $W1 .away_told)" = true
+out=$(aprompt t40 $W1 p3 "go on"); t "...once" test -z "$out"
+for c in "/ledgr here|here" "  /LEDGR Here  |here" "ledgr here|here" "Ledgr  Away|away" "ledgr away|away" "/ledgr here|here" "/ledgr away|away"; do
+  l="${c%|*}"; k="${c##*|}"
+  if [ "$k" = away ]; then w="$WAWAY"; v=true; else w="$WHERE"; v=false; fi
+  out=$(aprompt t41 $W2 "v$k" "$l")
+  t "\"$l\" is a command: the block answer for $k, away.json away $v" test "$out" = "$(block "$w")" -a "$(jq -r .away "$AW/away.json")" = "$v"
+done
+t "a session seen only through commands has no record, no map and no event (no turn, no note)" test ! -e "$AW/sessions/$W2.json" -a ! -e "$AW/terminals/t41.json" -a "$(aev $W2 prompt)" = 0
+f0=$(cat "$AW/away.json"); out=$(aprompt t41 $W2 v2 "/ledgr away")
+t "/ledgr away while away: the same answer, away.json left as it is (its time is when away began)" test "$out" = "$(block "$WAWAY")" -a "$(cat "$AW/away.json")" = "$f0"
+for l in "/ledgr" "/ledgr status" "ledgr status" " /Ledgr STATUS "; do
+  out=$(aprompt t41 $W2 s1 "$l"); t "\"$l\" is the status: away, since when" stat_ok "$out" "$AWS"
+done
+t "...the status writes nothing" test "$(cat "$AW/away.json")" = "$f0"
+aprompt t41 $W2 h1 "/ledgr here" >/dev/null
+out=$(aprompt t41 $W2 s2 "/ledgr status"); t "the status after /ledgr here: here, since when" stat_ok "$out" "$HRS"
+mv "$AW/away.json" "$AW/away.json.kept"
+out=$(aprompt t41 $W2 s3 "/ledgr status")
+t "the status with no away.json: here, with no time, and nothing written" test "$out" = "$(block "ledgr: here. Asks are in the panel.")" -a ! -e "$AW/away.json"
+printf 'not json' >"$AW/away.json"; out=$(aprompt t41 $W2 s4 "/ledgr")
+t "...with an unreadable away.json: here" test "$out" = "$(block "ledgr: here. Asks are in the panel.")"
+printf '{"away": "yes", "at": 1765000000000}\n' >"$AW/away.json"; out=$(aprompt t41 $W2 s5 "/ledgr")
+t "...with away not exactly true: here, since its time" stat_ok "$out" "$HRS"
+mv "$AW/away.json.kept" "$AW/away.json"
+out=$(aprompt t40 $W1 p4 "go on")
+t "away ended (by a command in another session): the next real prompt prints the off line; away_told gone" test "$out" = "$WAOFF" -a "$(arec $W1 'has("away_told")')" = false
+out=$(aprompt t40 $W1 p5 "go on"); t "...once" test -z "$out"
+aprompt t40 $W1 c2 "/ledgr away" >/dev/null
+out=$(astart t42 $W3); t "SessionStart while away: the wording, then the on text; away_told true" test "$out" = "$WL"$'\n'"$WAON" -a "$(arec $W3 .away_told)" = true
+out=$(aprompt t42 $W3 q1 "go"); t "...and its first real prompt prints nothing more" test -z "$out"
+out=$(astart t40 $W1 resume); t "a resume while away: the wording, then the on text, away_told true again" test "$out" = "$WL"$'\n'"$WAON" -a "$(arec $W1 .away_told)" = true
+f0=$(cat "$AW/away.json")
+for l in "/ledgr away now" "ledgr" "/ledgr here please" "please /ledgr away" $'/ledgr\naway' "/ledgr-away" "/ledgraway" "ledgr: away"; do
+  n0=$(aev $W3 prompt); tn=$(arec $W3 .turn)
+  out=$(aprompt t42 $W3 "n$n0" "$l")
+  t "not a command: \"${l//$'\n'/\\n}\" is a prompt for the agent (its event, turn $((tn + 1))), no block answer, away.json as it was" test "$(aev $W3 prompt)" = "$((n0 + 1))" -a "$(arec $W3 .turn)" = "$((tn + 1))" -a -z "$out" -a "$(cat "$AW/away.json")" = "$f0"
+done
+aset both; out=$(aprompt t42 $W3 hb1 "go")
+t "a handoff change while away: the new wording, then the on text again" test "$out" = "$WB"$'\n'"$WAON" -a "$(arec $W3 .away_told)" = true
+aset prose; out=$(aprompt t42 $W3 hb2 "go")
+t "a switch to prose while told: only the handoff's off text; the mark goes, nothing said of away" test "$out" = "$WO" -a "$(arec $W3 'has("away_told")')" = false
+out=$(astart t43 $W4); out+=$(aprompt t43 $W4 r1 "go")
+t "prose while away: nothing at SessionStart or a real prompt, no away_told" test -z "$out" -a "$(arec $W4 'has("away_told")')" = false
+out=$(aprompt t43 $W4 r2 "/ledgr status"); t "...the switch still answers there" stat_ok "$out" "$AWS"
+hcl t44 "$SPAW"; aset ledgr "$SPAW"; f0=$(cat "$AW/away.json")
+out=$(aprompt t44 $W5 o1 "/ledgr here")
+t "an off space: a command answers that ledgr is off here, and changes nothing" test "$out" = "$(block "ledgr is off in this space.")" -a "$(cat "$AW/away.json")" = "$f0" -a ! -e "$AW/sessions/$W5.json"
+out=$(astart t44 $W5); out+=$(aprompt t44 $W5 o2 "go")
+t "...nothing of away is told there, at SessionStart or a prompt" test -z "$out" -a "$(arec $W5 'has("away_told")')" = false
+aset
+# The answer (Asks.md 21.4): W6's turn 1 put three questions to the user (A3's handle was still pending when it returned).
+Q1="Pick the flour for the sourdough starter"; Q2="Choose the day the spring menu goes live"; Q3="Approve the banner text for the spring menu"
+astart t45 $W6 >/dev/null; aprompt t45 $W6 x1 "price the spring menu" >/dev/null
+aturn $W6 t45 1 "{\"$Q1\": \"A1\", \"$Q2\": \"A2\", \"$Q3\": null}" "[{\"text\": \"$Q3\", \"handle\": \"A3\"}]"
+aprompt t40 $W1 c3 "/ledgr here" >/dev/null               # away need not still be on when the answer comes
+out=$(apost t45 "$(aq $W6 "[\"$Q1\"]" "{\"answers\": {\"$Q1\": \"Rye (Recommended)\"}}")"); rc=$?
+t "PostToolUse, one answer to one of the turn's questions: prints nothing, exits 0" test -z "$out" -a "$rc" = 0
+t "...one answers_landed event: turn 1, for this session, A1, the answer without ledgr's (Recommended) mark, source question" jq -e --arg s $W6 'length==1 and (.[0] | .turn==1 and .session_id==$s and .for_session==$s and .handles==["A1"] and .answers=={"A1":"Rye"} and .source=="question" and .prompt_id=="x1")' <<<"$(aland $W6)"
+t "...the session record as it was (turn 1, still working)" test "$(arec $W6 .turn)" = 1 -a "$(arec $W6 .state)" = working
+adrop
+apost t45 "$(aq $W6 "[\"$Q2\", \"$Q3\", \"Which oven do you bake in?\"]" "{\"answers\": {\"$Q2\": \"Friday\", \"$Q3\": \"Approve it as written\", \"Which oven do you bake in?\": \"Gas\"}, \"annotations\": {\"$Q2\": {\"notes\": \"after the bakery opens\"}}}")"
+t "two answers in one call (A3's handle found by its text in the turn file), the note kept after its answer, a question not the turn's left out" jq -e 'length==1 and (.[0] | .handles==["A2","A3"] and .answers=={"A2":"Friday (note: after the bakery opens)","A3":"Approve it as written"} and .source=="question")' <<<"$(aland $W6)"
+adrop
+apost t45 "$(aq $W6 '["Which oven do you bake in?"]' '{"answers": {"Which oven do you bake in?": "Gas"}}')"
+t "a question that is not one of the turn's: nothing" test "$(aland $W6 | jq length)" = 0
+apost t45 "$(aq $W6 "[\"$Q1\"]" '"The user dismissed the question."')"
+t "a dismissed dialog (the response is the error text): nothing" test "$(aland $W6 | jq length)" = 0
+apost t45 "$(aq $W6 "[\"$Q1\"]" "{\"answers\": {\"$Q1\": \"Rye\"}, \"afkTimeoutMs\": 60000}")"
+t "a dialog that resolved itself after inactivity (afkTimeoutMs): nothing" test "$(aland $W6 | jq length)" = 0
+apost t45 "$(aq $W6 "[\"$Q1\"]" "{\"answers\": {\"$Q1\": \"Rye\"}}" '{"agent_id": "agent-7", "agent_type": "Explore"}')"
+t "a subagent's call (agent_id): nothing, and hook.log says it was ignored" test "$(aland $W6 | jq length)" = 0 -a "$(grep -c "t45 PostToolUse $W6 ignored: subagent" "$AW/log/hook.log")" = 1
+apost t45 "$(aq $W6 "[\"$Q1\"]" '{"answers": {}, "response": "Spelt, half and half"}')"
+t "a reply typed instead of answering, the call holding one of the turn's questions: that question's answer" jq -e 'length==1 and .[0].handles==["A1"] and .[0].answers=={"A1":"Spelt, half and half"}' <<<"$(aland $W6)"
+adrop
+apost t45 "$(aq $W6 "[\"$Q1\", \"$Q2\"]" '{"answers": {}, "response": "Ask me tomorrow"}')"
+t "...holding two of them: nothing (whose answer it is cannot be told)" test "$(aland $W6 | jq length)" = 0
+apost t45 "$(aq $W6 "[\"$Q1\"]" "{\"answers\": {\"$Q1\": \"Rye\"}}" '{"tool_name": "Bash"}')"
+t "another tool's PostToolUse: nothing" test "$(aland $W6 | jq length)" = 0
+aprompt t45 $W6 x2 "go on" >/dev/null
+apost t45 "$(aq $W6 "[\"$Q1\"]" "{\"answers\": {\"$Q1\": \"Rye\"}}")"
+t "the session at its next turn (the questions were turn 1's): nothing" test "$(aland $W6 | jq length)" = 0 -a "$(grep -c "t45 PostToolUse $W6 turn=2: no ask_now in this turn" "$AW/log/hook.log")" = 1
+hcl t46 "$SPAW"; aset ledgr "$SPAW"
+astart t46 $W7 >/dev/null; aprompt t46 $W7 y1 "go" >/dev/null
+aturn $W7 t46 1 "{\"$Q1\": \"A1\"}"
+apost t46 "$(aq $W7 "[\"$Q1\"]" "{\"answers\": {\"$Q1\": \"Rye\"}}")"
+t "an off space: nothing" test "$(aland $W7 | jq length)" = 0 -a "$(grep -c "t46 PostToolUse $W7 ignored: ledgr is off" "$AW/log/hook.log")" = 1
+aset
+t "no hook errors in the away runs" test ! -s "$AW/log/hook.err"
+t "away left no bytecode in the mod folder" test -z "$(find "$BIN" -name '__pycache__' -o -name '*.pyc')"
+
 for i in $(seq 60); do pgrep -f "$AD/claude_extract.py --input $ROOT" >/dev/null || break; sleep 0.25; done   # detached extractors
 echo
 echo "$P passed, $F failed   (data: $ROOT)"

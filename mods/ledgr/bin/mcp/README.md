@@ -205,6 +205,11 @@ session behind that change, seven of the ten asks the extractor made came from s
   handles, for older readers.
 - `withdrawn`: handles `resolve_asks` closed that an entry held (`withdraw`), and the closed handle an
   entry held when the same ask was raised again; the entry leaves `asks`, so the Stop re-emits it never.
+- `ask_now` (only while the user is away, Asks.md 21.3): `{"handles": {"<question text>": "A21"}}`, the
+  questions `declare_asks` calls of the turn put to the user through the agent's question prompt and the
+  handle each answers (null while the writer had not applied it; a later call never replaces a known
+  handle with null). Written by the call that returned them (`keep_ask_now`), read by the PostToolUse hook
+  for `AskUserQuestion` (`adapters/claude/post-tool.sh`, `claude_hook.post_tool`). Nothing else reads it.
 - A `v: 1` file (a server from before 2026-12-07 still running) has no `settled` and its handles only
   in `handles`: it is read as `v: 2` (`turn_entries`), its entries re-emitted at every Stop as before,
   and a later call of this server writes it back as `v: 2`.
@@ -447,6 +452,41 @@ until the agent (`resolve_asks`, which also withdraws it from the turn file) or 
 the earlier call's untouched asks; in the real session behind the change, a second call deleted a handle
 the first had returned, in a ledgr turn that was three replies (a `!` command starts a reply without a new
 prompt).
+
+### Away: a blocking ask through the agent's question prompt (Asks.md 21.3)
+
+The user switches away with `/ledgr away` in any Herdr terminal (the UserPromptSubmit hook writes
+`ledgr-data/away.json`; `/ledgr here` ends it), for when they follow the terminals from Herdr mobile and
+see no mod. Every `declare_asks` result carries `away` (true or false; `ledgr_config.away`). While away,
+the asks the call recorded at level `blocking` (effect `new`, `same_turn`, `revised`, `confirmed`,
+`reopened` or `raised_again`, its state `open`, or `pending` while the writer is behind; a deferred or
+answered one, a held-back or rejected item never) are sorted into two more keys:
+
+```json
+{"away": true,
+ "ask_now": {"questions": [{"question": "Pick the flour for the sourdough starter", "header": "Decide",
+                            "options": [{"label": "Rye (Recommended)", "description": "A sour loaf by Friday."},
+                                        {"label": "Spelt", "description": "No detail given."}],
+                            "multiSelect": false}],
+             "handles": {"Pick the flour for the sourdough starter": "A7"}},
+ "ask_in_reply": [{"handle": "A8", "text": "Send the supplier's flour price list"}]}
+```
+
+- An ask fits the question prompt when it has two to four choices: its own options, or Yes and No for a
+  `confirm` that names none (`choices_of`, `listing.js` `choicesOf`'s rule), whose labels, cut at 60
+  characters, all differ. Its question: the ask's text; `header` its kind as one word; each option's
+  label cut at 60, its description what it leads to (`leads_to`), else "No detail given."; the recommended
+  option first, its label ending " (Recommended)" (the hook takes that mark off the answer). At most four
+  questions (`away_question`, `away_sort`).
+- `ask_in_reply`: every other blocking ask (no choices, more than four, the fifth fitting one and after).
+  Needed asks are in neither: they stay in ledgr, and the session's on text asks for one line about them.
+- `do_next` begins with "The user is away and cannot see ledgr. Put ask_now.questions to them now with your
+  question tool, exactly as given; ledgr records their answers, so do not resolve those asks yourself.
+  Write each ask in ask_in_reply plainly in your reply." when either key is not empty; the text adds the
+  questions as one line of JSON and the asks to write, before `do_next`; the pointer stays the last line.
+- The turn file keeps `ask_now.handles`; the PostToolUse hook for `AskUserQuestion` spools each answer to
+  one of those questions as an `answers_landed` event (`source: "question"`), so the ask shows answered.
+- Nothing else in the result changes. With away off, no key but `away: false`.
 
 ## resolve_asks
 
