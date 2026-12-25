@@ -366,7 +366,8 @@ beside it).
   with `extract.mode` agent no provider is called: a reply that declared nothing and reads like a
   request (`ledgr_handback.py`) is handed back once by Stop's JSON (`asks-handback.txt`). While a
   blocking ask is open, part B also writes one status report (Herdr's `blocked`,
-  `lib/herdr_attention.py`) to the agent's terminal device.
+  `lib/herdr_attention.py`) to the agent's terminal device. A prompt that is exactly `/ledgr away` or `/ledgr here`
+  is answered by UserPromptSubmit itself (`ledgr-data/away.json`); PostToolUse records an answer to ledgr's question.
 - **The block**, one bullet per item: `- blocking · decide · Choose how many approvals a release
   needs · "the sentence it comes from" · options: one | two · summary: The gate is built and off; I
   recommend one.` (level and kind required; quote, options and the summary optional, the summary
@@ -484,7 +485,8 @@ retention.coldDays    7                 0 (never) to 60  [Idle sessions move out
 ```
 
 - **Hook entries**, one per event in each chosen Claude settings file (`UserPromptSubmit` runs
-  `user-prompt-submit.sh`, `Stop` runs `stop.sh`):
+  `user-prompt-submit.sh`, `Stop` runs `stop.sh`; a fourth, `PostToolUse` with matcher `AskUserQuestion`, runs
+  `post-tool.sh`):
 
 ```json
 "SessionStart": [{ "matcher": "*", "hooks": [{ "type": "command", "timeout": 5,
@@ -597,9 +599,9 @@ adding it):
   Enter. `bin/tests/test_no_keystrokes.py` and `test_nav.mjs` enforce it, and hold every `exec(` of
   the reading copies to `opener.js`.
 - **What the installer writes**: the chosen Claude settings files (hook and allow entries, backup
-  first), `.claude.json` through `claude mcp add`, the Keychain item, `keys.json`, one personal
-  layout, and its own state in `~/.local/state/ledgr/` (`install-state.json`, `pristine/`,
-  `backup-<stamp>/`). `./uninstall.sh` reverses all of it (restoring the saved originals when only
+  first) and `commands/ledgr.md` beside each, `.claude.json` through `claude mcp add`, the Keychain
+  item, `keys.json`, one personal layout, and its own state in `~/.local/state/ledgr/`
+  (`install-state.json`, `pristine/`, `backup-<stamp>/`). `./uninstall.sh` reverses all of it (restoring the saved originals when only
   ledgr's entries differ, removing the MCP server with `claude mcp remove --scope user ledgr`),
   deletes `ledgr-data/` only on a separate yes, and never touches the Keychain item.
 - **Platform**: macOS (Keychain, `security`), Herdr 0.1.13 or newer, Claude Code for the hooks,

@@ -4,7 +4,146 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Published: the attention signal (2026-12-25)
+### The documents for away (2026-12-25)
+
+- No code changed. `CLAUDE.md`: a status row for away, and the attention row's last sentence corrected (it said the
+  switch was not built); the architecture's lines 1 and 4 (the prompt hook answers ledgr's own command lines in Claude
+  Code's block form; a fourth hook, PostToolUse for `AskUserQuestion`; the away texts among what the hooks print; the
+  switch, what a session is told, `ask_now` and `ask_in_reply`, the answer recorded); the runtime locations
+  (`ledgr-data/away.json`, the session record's `away_told`, the turn file's `ask_now`, the command file in each
+  config folder's `commands/`, the PostToolUse entry, the install state's record of the command file); the key
+  bindings' paragraph (the command lines); the vocabulary (away, `ask_now`, `ask_in_reply`); a log entry dated
+  2026-12-25; and a clause in the 2026-12-24 entry, in two places, saying the switch was built the next day.
+- `README.md`: a row in the status table, a paragraph "When you are away" after Herdr's own signal, and What this mod
+  touches (the hooks bullet now says four entries and names the away texts, the config folders bullet names the command
+  file, and the agent-install sentence that said three hook entries now says four and the command file). `RECIPE.md`:
+  the fourth hook entry, the command file and the away file, in a few lines (62,364 bytes before, the gallery drops it
+  at 65,536; the new size is in the commit's report).
+- `docs/design/Asks.md` is not touched: its 21.9 describes the Python side as built, and says nothing of the installer's
+  part, the install or the live state.
+- Built and installed 2026-12-25; not pushed; nothing of it tried live (below).
+
+### 3a77a7a: away merged, its tests' JSON built before the substitution, installed
+
+- The two builders' branches merged (9aa5804 the hooks, the question shaping and the recorded answer; e1b0ecc the
+  installer's part). By the owner's rule the builders ran no tests; the lead ran them once on the merged tree.
+- One hooks check failed and the run printed JSON errors: two lines of the new tests nested JSON with braces and commas
+  inside a command substitution, which this machine's bash 3.2 misreads. 3a77a7a builds the JSON in a variable first
+  (`test-hooks.sh`, 5 lines added and 2 removed); no product code changed for it.
+- The run on the merged tree: the whole `tests/run-all.sh` passing but that one check; then hooks 461 after the fix; MCP
+  418, no keystrokes 1,432, the attention test 137, the hand-back's text test 278, the corpus 58 of 58 at 17, store
+  2,417, nav 382, list 1,019, seams 240; the installer's test 546; `herdr-app check` of the mod passing.
+- Installed 2026-12-25 with the maintainer's answers file: 14 files written to `mods/ledgr`, the `ledgr` command file
+  added to each chosen Claude config folder's `commands/`, the PostToolUse entry (matcher `AskUserQuestion`) registered
+  in each chosen settings file, the installed mod identical to the repository, the doctor healthy and saying "away:
+  here".
+- A running session keeps the MCP server it started with, so it gets `away` and `ask_now` after `/mcp` or a resume; the
+  hooks are new at once.
+- Known, accepted and not fixed in this round: an ask answered through the question prompt closes one turn later than
+  `Asks.md` 21.4 says (see 9c08d1b below). Not seen live: the command's answer in Claude Code, a session told, an agent
+  asking with `ask_now`, the recorded answer, the question prompt operated in Herdr mobile. Not pushed.
+
+### 9c08d1b: away, the Python side: /ledgr away and here, the told-once texts, ask_now, the answer recorded
+
+- `Asks.md` 21.1 to 21.4, by one Opus builder in its own worktree (the notes are `BUILD-NOTES-hooks.md` "Away"). The
+  switch: `ledgr_config.away()` and `set_away()` over `ledgr-data/away.json`, away only when `away` is exactly `true`,
+  written whole and atomically. The UserPromptSubmit hook takes a prompt that is exactly `/ledgr away`, `/ledgr here`,
+  `/ledgr`, `/ledgr status` or the three without the slash as a command before anything else of a prompt
+  (`claude_hook.py` `away_command`, `command`): no turn, no `prompt` event, no note, no record made for a session first
+  seen through a command, and its only output is Claude Code's block form with the contract's words, so the agent never
+  sees the line. In an off space it says so and changes nothing.
+- A session is told once, at its next real prompt, that the user is away (`lib/asks-away-on.txt`, 70 words) or back
+  (`asks-away-off.txt`, one line), and at a SessionStart while away; never in `prose` or an off space (the record's
+  `away_told`, `claude_hook.away_told`).
+- `declare_asks`: every result carries `away`. While away, the blocking asks the call recorded that fit Claude Code's
+  question prompt go into `ask_now` (`questions` shaped for it, at most four, and `handles`), the other blocking asks
+  into `ask_in_reply`, needed asks into neither; `do_next` begins with the away sentence; the text adds the questions
+  before it; the turn file keeps `ask_now.handles`. With away off nothing but `away: false` is added.
+- `adapters/claude/post-tool.sh` (PostToolUse, matcher `AskUserQuestion`) and `claude_hook.post_tool`: for each answered
+  question that is one of the turn's `ask_now`, one `answers_landed` event with `source: "question"` (`ledgr_spool`'s
+  `answers_landed` gained the optional `source`). The adapter contract gained an optional `away` capability.
+- The builder's decisions the lead accepted, where the contract was silent or went the other way: a run of spaces or
+  tabs inside a command line reads as one space (a double space typed on a phone's keyboard should not send the line to
+  the agent; a line break does not collapse); `away` or `here` typed again over the same state leaves the file as it is,
+  so the status's "since" is when it changed; an ask fits only when its labels, cut at 60 characters, all differ; only
+  an ask that is open (or pending, the writer behind) is put to the person, so a deferred or answered one that a
+  declaration names is not asked again; `away` is on every `declare_asks` result, not on the other tools'; the answers
+  are read from the response's `answers`, else the input's, matched to the turn's questions exactly or by their
+  normalized text, a typed reply counting only when the call held exactly one of the turn's questions, ledgr's
+  " (Recommended)" mark taken off an answer and the person's note on it kept after it. Claude Code's documentation
+  (read through Context7) says a hook runs before a custom command expands and gets the line as typed, and that a
+  block's `reason` is shown to the user and not added to the context.
+- Not as the contract has it, and not fixed: `store.js` reads no `source`, so the answer is recorded with `answeredBy:
+  "sheet"`; and the ask closes one turn later than 21.4 says. The answer lands mid-turn, in the turn in which
+  `declare_asks` made the ask; at that turn's Stop the tool settle re-emits the turn's unsettled declarations, the
+  answered ask among them, and the store counts a declaration that names it as raising it again, so it stays answered
+  (ticked, not counted on the chip, no attention signal) until the next turn's `asks` event closes it as "answered by
+  you". Two ways were named and neither built: the hook marking the turn file's entry settled, or `store.js` leaving an
+  ask answered by `source: "question"` in the same turn out of what it counts as raised again.
+- Tests written, not run by the builder: `test-hooks.sh` (a section "away"), `test_mcp.py` (`away_section`). Not
+  verified: Claude Code showing the block's reason; what a PostToolUse input for `AskUserQuestion` holds in this Claude
+  Code (read from the documentation only; if the answers arrive elsewhere the hook records nothing and says so in
+  `hook.log`); an agent putting `ask_now.questions` to the user as given; whether a dismissed dialog fires PostToolUse
+  at all; the question prompt in Herdr mobile. A command typed while another agent owns the terminal goes to that agent
+  as a prompt; the status's time is local, with English month names.
+
+### 974a1a3: away, the installer's part: the /ledgr command file and the PostToolUse entry
+
+- `Asks.md` 21.6, by one Opus builder in its own worktree, in `setup/ledgr_setup.py` (the notes are `BUILD-NOTES-mod.md`
+  25). New `mods/ledgr/bin/adapters/claude/ledgr-command.md`: a Claude Code custom command named `ledgr`, with the
+  frontmatter `description`, `argument-hint` ("away | here | status") and `disable-model-invocation: true`, then two
+  sentences telling an agent that the switch works only in a Herdr terminal where ledgr is on, so it changed nothing, to
+  say that in one line and do nothing else. By Claude Code's documentation the marked file keeps its description out of
+  every session's context until the person types it, and the prompt hook runs before the command expands, so inside
+  Herdr the body never reaches the agent.
+- The file is written to `<config folder>/commands/ledgr.md` beside each settings file the hooks go into, with no
+  answers key of its own. A file of that name that ledgr did not write, or one of its own that was edited, is left as it
+  is and said; ledgr's own older text is rewritten after a backup; a file byte for byte ledgr's text that the install
+  state does not record is recorded and not written. The install state records it (a `files` entry with `kind:
+  "command"`, the sha written and `made_dir` when ledgr made `commands/`, and the path in `commands`). A write that
+  fails is a warning in the summary, not a stop.
+- `HOOKS` gained `("PostToolUse", "post-tool.sh", "AskUserQuestion")`, the others keeping `"*"`; ledgr's entry is found
+  by its script and appended as an entry of its own, so a person's own PostToolUse entries stay, and the uninstall takes
+  only entries that hold ledgr's mark. An install from before has three entries and no command: the next run adds one
+  entry and the command, removes nothing, and the run after writes nothing.
+- `--check`: a hooks line per settings file that names a missing PostToolUse entry as a problem, a line for the command
+  file (an earlier text or a file that is not ledgr's is a note; missing is a problem only where that file carries
+  ledgr's hooks), and one line on away from `ledgr-data/away.json`: here, or on with the time and the session's first 8
+  characters, and a note when the closing list is `prose`, so no session is told. The uninstall removes the command file
+  only while the state records it and its sha is still the one recorded (and `commands/` with it when ledgr made it and
+  it is empty); otherwise it keeps it and says why.
+- Tests written, not run by the builder (`setup/tests/test_ledgr_setup.py`: `test_away_command_and_hook`,
+  `test_away_remove_command`, `test_away_doctor_lines`, `test_away_install_upgrade_uninstall`; `test_settings_write` now
+  counts four events). Not verified: that Claude Code lists a command marked `disable-model-invocation: true` in the
+  slash menu with its description; that `argument-hint` shows as written; that a `commands/` file is read from the
+  folder `CLAUDE_CONFIG_DIR` names (the documentation says that folder holds the personal settings, and the hooks rest
+  on the same rule).
+
+### be51dbc: the contract for away: a blocking ask through the agent's own question prompt
+
+- `docs/design/Asks.md` Section 21, contract only (21.9, as built, followed with the Python side in 9c08d1b). The owner
+  follows his terminals from Herdr mobile, which shows terminals and no mods. On 2026-12-24 he liked a switch: "I like
+  the "switch" idea. that way I could "/ledgr away" and that would tell ledgr to use the default question mechanic";
+  asked that asks then keep to that prompt's limits: "maybe if I'm away, ledgr should try to follow the contraints of the
+  question prompt (work limit, choice limit, etc)"; and said of lists "A list is almost _never_ blocking in my
+  experience". The attention signal (below) was built first. On 2026-12-25 he tried the command and asked "so is the
+  switch in place? I tried "/ledgr away" and it said unknown command": it was not built. Asked whether a command file
+  does any harm to the user experience, he was told what it adds (an entry in the slash menu, and nothing in a
+  session's context, since the file is marked `disable-model-invocation`) and that the plain line `ledgr away` needs no
+  file; he chose both: "do both and count this as my answer to the open question."
+- 21.1 to 21.8: the switch (`ledgr-data/away.json`, one file for every session, written by the prompt hook, in no
+  `config.json` key so it never races the settings dialog's writer), the command lines and the block answer, the command
+  file; what a session is told (70 words at most); `declare_asks` while away (`ask_now`, `ask_in_reply`; an ask fits
+  with two to four choices; needed asks stay in ledgr); the answer recorded by a PostToolUse hook; what does not change
+  (the panel, the store, the writer, the extractor, `resolve_asks`, the list-back, the hand-back, the attention signal);
+  the installer and the doctor; the tests; and the limits said plainly: that the question prompt can be operated in
+  Herdr mobile is not verified (a terminal dialog driven by arrow and number keys, where the mobile key bar has arrows,
+  Tab and Esc), the prompt holds less than an ask (no explanation, checklist or image; the summary does not travel), the
+  command file, the block answer and the recording hook are Claude Code only, it rests on the agent asking when told,
+  and the switch is one for the whole machine, so a session the owner is sitting at behaves as away too until `/ledgr
+  here`.
+
+### 02e6203: Published: the attention signal (2026-12-25)
 
 - No code changed. `main` pushed on the owner's word ("Audit on Fable, then push"): 11 commits as a fast-forward,
   65ed879 to b3d4ac6. Before it, the lead's scan of every added line and an independent read-only audit of the range
