@@ -17,13 +17,22 @@ answer (2026-11-23, rule 16): only attach.js writes or makes anything under ledg
 removes anything there, and only detail.js imports it; the clipboard's image is written by one pinned call,
 the owner's exception to rule 1's ban (rules 1 and 13): /usr/bin/osascript running opener.js CLIP_SCRIPT, a
 fixed script that reads the pasteboard and writes one PNG and can do nothing else, on the person's ⌘V in the
-answer box or click on Paste image. A static check over the mod's own source (comments are stripped first, so
-the rule may be written down); the runtime half is tests/test_nav.mjs, tests/test_links.mjs and
-tests/test_clip.mjs (the shipped script run on private named pasteboards).
+answer box or click on Paste image. Herdr's attention signal (2026-12-24, docs/design/Asks.md 20.7, rule 17): ledgr's
+second write into a terminal, of another kind, a status report (OSC 7501) into the agent's terminal device that
+Herdr reads, never into the prompt; only bin/lib/herdr_attention.py opens a terminal device for writing, in one
+function (write_report), whose payload comes from report() alone, the one place the sequence is built, the free text
+only as base64; no other file names a terminal device or builds an OSC sequence, no JavaScript file holds 7501, and
+writer.js starts bin/adapters/claude/attention-clear.sh in one place with the session id as its only argument. A
+static check over the mod's own source (comments are stripped first, so the rule may be written down); the runtime
+half is tests/test_nav.mjs, tests/test_links.mjs, tests/test_clip.mjs (the shipped script run on private named
+pasteboards), tests/test_attention.py (report() on hostile text, the device rule) and test_writer.mjs section 56.
+Seventeen rules.
 
 Every check runs and every failure is printed (a file not written yet is named once, with the rules
-that wait on it); the last line is the summary run-all.sh shows. An argument names another copy of the mod
-to check (its folder, holding opener.js), so an edited copy can be shown to fail.
+that wait on it); the last line is the summary run-all.sh shows. Rule 17's two Python-side files (the helper and
+attention-clear.sh) are another builder's: in a tree without them their checks are not run, a WARNING line names
+each, and the last line says "rule 17 NOT CHECKED" (a tree that has them runs every check). An argument names
+another copy of the mod to check (its folder, holding opener.js), so an edited copy can be shown to fail.
     python3 -I -B tests/test_no_keystrokes.py [mod folder]
 
 Comments are stripped with string literals respected (2026-11-23, the second review: the old regex cut a line
@@ -841,6 +850,191 @@ holds(body("detail.js", "attachPathLine", "16"), lambda b: b.count("copyIn(") ==
 holds(body("detail.js", "makeAnswer", "16"), lambda b: 'inp.on("paste_other", (_e, cx) => this.pasteImage(id, cx));' in b and b.count("pasteImage(") == 1 and "clipboardImage(" not in b,
       "rule 16: makeAnswer's paste_other only calls pasteImage")
 
+# ── rule 17: Herdr's attention signal (2026-12-24, docs/design/Asks.md 20.7) ────────────────────────
+# ledgr's second write into a terminal, of another kind than the paste: a status report, the escape sequence OSC 7501,
+# into the agent's terminal device, read by Herdr as the program's own word, never into the prompt and never seen by
+# the agent. Among the mod's files only bin/lib/herdr_attention.py opens a terminal device for writing, in one function,
+# write_report(device, fields): every open of the helper and every descriptor write is inside it, and what it writes
+# comes from report() alone (a direct report( call, or a name the function binds to one, which a slice, memoryview( or
+# .encode( may carry on). report() is the one place the sequence is built: the escape character (the introducer's and
+# the terminator's) stands in the helper's code (docstrings aside) only inside report or a top-level constant or
+# function nothing but report uses; and report (or a function it calls) puts the free text in as base64 (b64encode),
+# checks its words against a pattern or a fixed set, and makes its number one. No other file names a terminal device or
+# the way to find one (/dev/tty, /dev/pts, ps -o tty=, ttyname, openpty, termios) or builds an OSC introducer; no
+# JavaScript file holds 7501 or names the helper; writer.js names attention-clear.sh once, in the one exec that starts
+# it (clearAttention, the session id its only argument, a plain one), called once, from clearsDue, which applyPass
+# calls once, after the save. The runtime half: tests/test_attention.py (report() on hostile text, the device rule)
+# and test_writer.mjs section 56. The helper and the script are another builder's (Asks.md 20.8): where they are not
+# in the tree yet, their checks are not run and the output says so, here and in its last line.
+HELPER = os.path.join("bin", "lib", "herdr_attention.py")
+CLEAR_SH = os.path.join("bin", "adapters", "claude", "attention-clear.sh")
+not_checked17 = [rel for rel in (HELPER, CLEAR_SH) if rel not in files]
+for rel in not_checked17:
+    print(f"WARNING: rule 17 NOT CHECKED on {rel}: it is not in this tree (another builder's file: merge both branches, then run this again)")
+TTY_RX = re.compile(r"/dev/(?:tty|pts)|[\"']tty=[\"']|-o\s*tty=|\bttyname\b|\bopenpty\b|\bforkpty\b|\bctermid\b|\btermios\b|\btcsetattr\b")
+OSC_RX = re.compile(r"(?:\\x1[bB]|\\033|\\u001[bB]|\\u\{1[bB]\}|\\e|\\N\{ESCAPE\}|\x1b)\]|\\x9[dD]|\\u009[dD]|\x9d")
+for rel, text in files.items():
+    if rel == HELPER:
+        continue
+    m = TTY_RX.search(text)
+    ok(m is None, f"rule 17: {rel} names a terminal device or the way to find one (herdr_attention.py's alone): {m.group(0) if m else ''}")
+    m = OSC_RX.search(text)
+    ok(m is None, f"rule 17: {rel} builds an OSC sequence (a status report is herdr_attention.py report's alone): {m.group(0)!r}" if m else f"rule 17: {rel} builds no OSC sequence")
+    if rel.endswith(".js"):
+        ok("7501" not in text, f"rule 17: {rel} holds 7501 outside comments (no JavaScript file writes a status report)")
+        ok("herdr_attention" not in text, f"rule 17: {rel} names herdr_attention (the JavaScript starts only attention-clear.sh, from writer.js)")
+att_js = sorted(rel for rel, t in js.items() if "attention-clear.sh" in t)
+ok(att_js == ["writer.js"], f"rule 17: among the JavaScript only writer.js names attention-clear.sh: {att_js}")
+ATT_CALL = 'exec("bash", [`${binDir()}/adapters/claude/attention-clear.sh`, sid], { timeout: ATTENTION_CLEAR_MS })'
+ok(writer_js.count("attention-clear.sh") == 1 and writer_js.count(ATT_CALL) == 1,
+   f"rule 17: writer.js names attention-clear.sh once, in the one exec that starts it, the session id its only argument ({writer_js.count('attention-clear.sh')} named)")
+ca = method(writer_js, "clearAttention")
+ok(ca is not None and ATT_CALL in ca and "ATTENTION_SID.test(sid)" in ca and ca.index("ATTENTION_SID.test(sid)") < ca.index(ATT_CALL),
+   "rule 17: that exec is in writer.js clearAttention, after the check that the session id is a plain one (ATTENTION_SID)")
+ok("const ATTENTION_SID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;" in writer_js and "export const ATTENTION_CLEAR_MS = 10000;" in writer_js,
+   "rule 17: ATTENTION_SID (no option, no path, no line break) and the bound ATTENTION_CLEAR_MS are the pinned ones")
+ok(writer_js.count("this.clearAttention(") == 1 and "this.clearAttention(sid, cx)" in (method(writer_js, "clearsDue") or ""),
+   "rule 17: writer.js calls clearAttention once, from clearsDue")
+ok(writer_js.count("this.clearsDue(") == 1 and "this.clearsDue(cx);" in (method(writer_js, "applyPass") or ""),
+   "rule 17: writer.js calls clearsDue once, from applyPass (after the save)")
+
+
+def py_defs(text):
+    """The top-level definitions of a Python text: {name: (start, end)} for each `def`, `class` and assignment at
+    column 0, each from its first line up to the next line that starts at column 0 (a closing bracket of a long
+    signature or literal aside)."""
+    out = {}
+    end_rx = re.compile(r"^[^\s#)\]}]", flags=re.M)
+    for m in re.finditer(r"^(?:(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(|class\s+([A-Za-z_]\w*)\b|([A-Za-z_]\w*)\s*(?::[^=\n]+)?=(?!=))", text or "", flags=re.M):
+        name = m.group(1) or m.group(2) or m.group(3)
+        e = end_rx.search(text, m.end())
+        out.setdefault(name, (m.start(), e.start() if e else len(text)))
+    return out
+
+
+def strip_docstrings(text):
+    """Python with every string that stands alone as a statement (a docstring) made empty, so prose about the
+    sequence is not taken for the sequence; nothing else changes."""
+    try:
+        toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (tokenize.TokenError, SyntaxError):
+        return text
+    starts, at = [0], 0
+    for ln in text.split("\n"):   # tokenize's rows are lines ended by "\n" alone
+        at += len(ln) + 1
+        starts.append(at)
+    off = lambda rc: starts[rc[0] - 1] + rc[1]
+    sig = [t_ for t_ in toks if t_.type not in (tokenize.NL, tokenize.COMMENT)]
+    cut = []
+    for k, tok in enumerate(sig):
+        if tok.type != tokenize.STRING:
+            continue
+        prev, nxt = sig[k - 1] if k else None, sig[k + 1] if k + 1 < len(sig) else None
+        if (prev is None or prev.type in (tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING)) \
+                and (nxt is None or nxt.type in (tokenize.NEWLINE, tokenize.ENDMARKER)):
+            cut.append((off(tok.start), off(tok.end)))
+    for a_, b_ in reversed(cut):
+        text = text[:a_] + '""' + "\n" * text.count("\n", a_, b_) + text[b_:]
+    return text
+
+
+def call_args(text, i):
+    """The text inside the brackets whose opening one is text[i - 1], or None when it does not close."""
+    depth, j = 1, i
+    while j < len(text) and depth:
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(text[j], 0)
+        j += 1
+    return text[i:j - 1] if depth == 0 else None
+
+
+def top_args(s):
+    """A call's arguments split at its top-level commas."""
+    parts, depth, cur = [], 0, ""
+    for c in s or "":
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(c, 0)
+        if c == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += c
+    parts.append(cur)
+    return [p_.strip() for p_ in parts if p_.strip()]
+
+
+def from_report(arg, body, depth=0):
+    """A payload that is a report( call, or a name the body binds once to one (or to another such name), and
+    otherwise only to a slice, a memoryview or an encoding of itself; an .encode(…) after either allowed."""
+    a = re.sub(r"\.encode\([^()]*\)$", "", (arg or "").strip())
+    if re.match(r"report\(", a):
+        return True
+    if depth > 3 or not re.fullmatch(r"[A-Za-z_]\w*", a):
+        return False
+    rhs = [r_.strip() for r_ in re.findall(rf"(?<![\w.]){a}\s*(?::[^=\n]+)?=(?!=)([^\n]*)", body)]
+    origin = [r_ for r_ in rhs if not re.fullmatch(rf"{a}\[[^\]\n]*\]|memoryview\({a}\)|{a}\.encode\([^()]*\)", r_)]
+    return len(origin) == 1 and from_report(origin[0], body, depth + 1)
+
+
+# The escape character, however Python source writes it (the sequence's introducer and its terminator both hold it).
+ESC_RX = re.compile(r"\\x1[bB]|\\033|\\u001[bB]|\\U0000001[bB]|\\N\{ESCAPE\}|\\N\{ESC\}|\bchr\(\s*(?:27|0x1[bB]|0o33)\s*\)|\bbytes\(\s*\[\s*(?:27|0x1[bB])\b|\x1b|\\x9[dD]|\x9d")
+helper = files.get(HELPER)
+if helper is not None:
+    code = strip_docstrings(helper)
+    defs = py_defs(code)
+    ok(len(re.findall(r"^def report\(", code, flags=re.M)) == 1, "rule 17: herdr_attention.py defines report( once, at the top level")
+    ok(len(re.findall(r"^def write_report\(", code, flags=re.M)) == 1 and re.search(r"^def write_report\(\s*device\s*,\s*fields\b", code, flags=re.M),
+       "rule 17: herdr_attention.py defines write_report(device, fields) once, at the top level")
+    span = lambda name: defs.get(name, (-1, -1))
+    inside = lambda i, name: span(name)[0] <= i < span(name)[1]
+    text_of = lambda name: code[span(name)[0]:span(name)[1]] if name in defs else ""
+    line_of = lambda i: code[code.rfind("\n", 0, i) + 1:(code.find("\n", i) if code.find("\n", i) >= 0 else len(code))].strip()[:80]
+    wr = text_of("write_report")
+    # Opens: every one inside write_report, and one at least (os.open, open, io.open, os.fdopen, FileIO, pathlib's
+    # write_text and write_bytes, a pty). A descriptor-level write (os.write, os.writev): inside it too.
+    OPENS = re.compile(r"(?<![.\w])open\(|\bos\.open\(|\bio\.open\(|\bos\.fdopen\(|\bFileIO\(|\.write_(?:text|bytes)\(|\bos\.openpty\(|\bpty\.")
+    opens = [m.start() for m in OPENS.finditer(code)]
+    bad = [line_of(i) for i in opens if not inside(i, "write_report")]
+    ok(opens and not bad, f"rule 17: herdr_attention.py opens a file (the terminal device) only inside write_report: {bad if opens else 'no open at all'}")
+    fd_writes = [m.start() for m in re.finditer(r"\bos\.writev?\(", code)]
+    bad = [line_of(i) for i in fd_writes if not inside(i, "write_report")]
+    ok(not bad, f"rule 17: herdr_attention.py writes to a descriptor only inside write_report: {bad}")
+    # What write_report writes comes from report() alone.
+    ok(re.search(r"(?<![\w.])report\(", wr) is not None, "rule 17: write_report builds what it writes with report(")
+    WRITES = re.compile(r"\bos\.writev?\(|(?<!sys\.stdout)(?<!sys\.stderr)(?<!sys\.stdout\.buffer)(?<![\w.]os)\.write\(")
+    ws = [m for m in WRITES.finditer(wr)]
+    ok(ws, "rule 17: write_report writes (os.write, or a file object's write)")
+    for m in ws:
+        args = top_args(call_args(wr, m.end()))
+        payload = args[1] if m.group(0).startswith("os.write") and len(args) > 1 else (args[0] if args else "")
+        ok(from_report(payload, wr), f"rule 17: what write_report writes comes from report() alone: {m.group(0)}{payload[:60]})")
+    # The one place the sequence is built: the escape character (its introducer's and its terminator's) only inside
+    # report, or inside a top-level definition that nothing but report uses (a constant, a small function; followed
+    # through a chain of them).
+    only = {"report"}
+    for _ in range(len(defs)):
+        grew = False
+        for name, (a_, b_) in defs.items():
+            if name in only:
+                continue
+            uses = [u.start() for u in re.finditer(rf"(?<![\w.]){re.escape(name)}\b", code) if not (a_ <= u.start() < b_)]
+            if uses and all(any(inside(i, o) for o in only) for i in uses):
+                only.add(name)
+                grew = True
+        if not grew:
+            break
+    esc = [m.start() for m in ESC_RX.finditer(code)]
+    bad = [line_of(i) for i in esc if not any(inside(i, o) for o in only)]
+    ok(esc and not bad, f"rule 17: herdr_attention.py builds the sequence in report() alone (the escape character only there, or in what only report uses): {bad if esc else 'no escape at all'}")
+    # What report() puts in: the free text as base64, its words checked, its number made one (in report or a top-level
+    # function it calls).
+    called = {n_ for n_ in re.findall(r"(?<![\w.])([A-Za-z_]\w*)\s*\(", text_of("report")) if n_ in defs and n_ != "report"}
+    rep_all = text_of("report") + "".join(text_of(n_) for n_ in sorted(called))
+    ok(re.search(r"\bb64encode\(", rep_all) is not None, "rule 17: report() puts the free text (msg, title) in as base64 (b64encode)")
+    ok(re.search(r"(?:fullmatch|match)\(|\bisalnum\(|\bisascii\(|\bnot in\b|\bin\s+[A-Z_][A-Z0-9_]*\b|\bin\s+[({]", rep_all) is not None,
+       "rule 17: report() checks its words (a pattern or a fixed set) before they go into the sequence")
+    if "progress" in rep_all:
+        ok(re.search(r"\bint\(|\bisdigit\(|\bisdecimal\(", rep_all) is not None, "rule 17: report() makes progress a number")
+
+
 # ── the engine rule (Detail.md 5.2): engine files never import the reading or staging modules ──────
 m = re.search(r"export const ENGINE_FILES = (\[[^\]]*\])", files.get("writer.js", ""))
 engine = json.loads(m.group(1)) if m else None
@@ -852,7 +1046,9 @@ for f in engine or []:
     bad = sorted(set(imports) & NOT_ENGINE)
     ok(not bad, f"engine rule: {f} imports {bad}")
 
+# Rule 17's files of the other builder's not in this tree: said in the last line too, the one run-all.sh shows.
+pending17 = f"; rule 17 NOT CHECKED on {', '.join(not_checked17)} (not in this tree)" if not_checked17 else ""
 if failures:
-    print(f"FAIL: no keystrokes, {len(failures)} of {checks} checks failed (first: {failures[0]})")
+    print(f"FAIL: no keystrokes, {len(failures)} of {checks} checks failed (first: {failures[0]}){pending17}")
     sys.exit(1)
-print(f"OK: no keystrokes, {checks} checks")
+print(f"OK: no keystrokes, {checks} checks{pending17}")

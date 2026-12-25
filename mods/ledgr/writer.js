@@ -49,6 +49,9 @@
 //     (resumeSession, branch.js resumeArgs); the session's SessionStart hook re-maps it.
 //   - Pins: re-anchors a pin taken from the screen once its turn ends (reanchor); everything else a
 //     pin event does is the store's (store.js on_pin and the pin_* events).
+//   - Herdr's attention signal (docs/design/Asks.md 20.5, 2026-12-24): when an event it applies leaves a session
+//     that had an open, counted, blocking ask with none, it runs bin/adapters/claude/attention-clear.sh <session id>
+//     once, after the save, as its own task (clearAttention); the Stop's Python side raises the signal.
 //   - re-reads ledgr-data/config.json whenever it changes (watchConfig): extract.threshold (which
 //     asks count on the chips), spaces.disabled (no chip for a terminal in a space where ledgr is off:
 //     its space as the hooks recorded it, else config.js terminalSpace) and branch.maxDepth apply
@@ -64,7 +67,7 @@ import { randomUUID } from "crypto";
 import { shared, setShared, readTextFile, writeTextFile, watchFolder, agents, terminals, panes, run, exec, hc, openOverlay, appHome, home } from "herdr";
 import { DEFAULTS, LIMITS, loadConfig, dataDir, spoolDir, turnPath, storePath, binDir, agentLabel, panelPlace, panelShown, showPanel, liveHome, disabledSpaces, terminalSpace, textScaleOf, retentionDaysOf,
   coldDaysOf, coldDir, coldPath, heldDir, coldName, COLD_NAME, safeName } from "./config.js";
-import { Store, isHuman, thresholdOf, coldRecordError } from "./store.js";
+import { Store, isHuman, thresholdOf, coldRecordError, itemVerdict } from "./store.js";
 import { SpoolReader, readMap, writeAtomic, writeAtomicWith, writeNew, isThere, notFound, overCap, byteLength, archiveDir, archiveFileOf, archivedRecord, countFailed, listSpool, within, spanWords, ARCHIVE_ITEMS } from "./spool.js";
 import { maxDepthOf, hcRunArgs, claudeArgv, resumeArgs, transcriptPathOf } from "./branch.js";
 
@@ -254,6 +257,47 @@ export function writerWanted(w, fb, now = Date.now()) {
   return !w || claimStuck(w, now) > TAKEOVER_STUCK_MS;
 }
 
+// Herdr's attention signal (docs/design/Asks.md 20, 2026-12-24). At a Stop with an open, counted, blocking ask the
+// Claude adapter's detached part sets the agent's own status record to blocked (bin/lib/herdr_attention.py). When
+// an event this writer applies leaves a session that had such an ask with none (Done, Not needed or Defer in the
+// panel, the agent's resolve_asks, Forget), the writer runs the adapter's attention-clear.sh for it once (20.5,
+// clearAttention), which clears only ledgr's own report, so a session that never raised one costs a process and
+// changes nothing. Not for the session whose own turn's asks event it is (a Stop's, or the extractor's --retry:
+// the Stop's Python side raises or leaves the signal itself), nor for the session whose own prompt it is (the
+// prompt hook's events: the agent reports working, which replaces the record, and the hook drops the record's
+// `attention`; 20.5 first bullet), nor for a cold session's stub (its items are in its file, not the store's, so
+// blockingSessions never names it). ATTENTION_CLEAR_MS bounds the script (exec's own timeout, and within).
+export const ATTENTION_CLEAR_MS = 10000;
+// The events the UserPromptSubmit hook spools for the session whose prompt it is (bin/adapters/claude/claude_hook.py).
+const PROMPT_EVENTS = new Set(["prompt", "answers_landed", "confluence_landed", "pins_asked"]);
+// A session id the writer hands the script as its one argument: a Claude Code session id or a herdr: one, never an
+// option, a path or a line break.
+const ATTENTION_SID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+// The turn's own asks event: store.js on_asks's rule (every asks event but a declare_asks call's mid-turn one, source
+// "tool" with its call number).
+const isTurnAsks = (ev) => ev?.type === "asks" && !(ev.source === "tool" && Number.isFinite(Number(ev.tool_call)) && Number(ev.tool_call) > 0);
+// The sessions with an open, counted, blocking ask among the store's own items, by the one verdict (store.js
+// itemVerdict at the store's threshold; a blocking ask is never below one). Pure.
+export function blockingSessions(st) {
+  const out = new Set();
+  const th = st?.threshold;
+  for (const it of st?.items?.() ?? []) {
+    const sid = it?.anchor?.sessionId;
+    if (typeof sid !== "string" || !sid || out.has(sid)) continue;
+    const v = itemVerdict(it, th);
+    if (v.counted && v.level === "blocking") out.add(sid);
+  }
+  return out;
+}
+// blockingSessions, or `fallback` should it ever throw: never a reason to set an event aside (the clear is skipped).
+const blockingOr = (st, fallback) => { try { return blockingSessions(st); } catch { return fallback; } };
+// The sessions event `ev` left with no open, counted, blocking ask that had one before it (`before`, `after`:
+// blockingSessions around its apply), less the one whose own turn's asks event or prompt it is. Pure.
+export function attentionClears(ev, before, after) {
+  const own = isTurnAsks(ev) || PROMPT_EVENTS.has(ev?.type) ? sidOf(ev) : null;
+  return [...before].filter((sid) => !after.has(sid) && sid !== own);
+}
+
 export class Writer {
   constructor(role) {
     this.role = role;
@@ -321,6 +365,12 @@ export class Writer {
     // Reads of a session's cold file that got no answer, in a row: sid -> {n, at (the last)} (coldPhase;
     // COLD_TIMEOUT_MAX; forgotten after COLD_RETRY_MS without one).
     this.coldTimeouts = new Map();
+    // Herdr's attention signal (Asks.md 20.5): the sessions an applied event left with no open, counted, blocking ask,
+    // whose attention-clear.sh runs once store.json holds that event (applyPass, after the save); one whose save
+    // failed, or whose pass the watchdog gave up after it, waits here for the next pass that saves (its events are
+    // already in this store, so applying them again finds no change). Not in the claim: another host's takeover
+    // starts none of them.
+    this.attentionDue = new Set();
   }
 
   claim() {
@@ -878,19 +928,27 @@ export class Writer {
     for (;;) {
       done = [];
       let threw = false;
+      // Asks.md 20.5: the sessions with an open, counted, blocking ask before each event, so the ones an event leaves
+      // with none are known (attentionClears); again from `before` when an event threw.
+      let blockers = blockingOr(this.live, new Set());
       for (const b of entries) {
         if (failed.some((f) => f.name === b.name)) continue;
-        try { done.push({ ev: b.ev, r: this.live.apply(b.ev) }); }
+        let r;
+        try { r = this.live.apply(b.ev); }
         catch (e) {
           failed.push({ name: b.name, error: String(e?.message ?? e), stack: String(e?.stack ?? "") });
           threw = true;
           break;
         }
+        const now = blockingOr(this.live, blockers);
+        done.push({ ev: b.ev, r, unblocked: attentionClears(b.ev, blockers, now) });
+        blockers = now;
       }
       if (!threw) break;
       this.live.d = Store.fromText(before).d;
     }
-    for (const { ev, r } of done) {
+    for (const { ev, r, unblocked } of done) {
+      for (const sid of unblocked ?? []) this.attentionDue.add(sid);
       settles.push(...r.settle);
       retries.push(...(r.retry ?? []));
       launches.push(...(r.launch ?? []));
@@ -937,6 +995,7 @@ export class Writer {
     for (const id of launches) this.launchBranch(id, cx);
     for (const id of closes) this.closeBranch(id, cx);
     for (const sid of resumes) this.resumeSession(sid, cx);
+    this.clearsDue(cx);
     if (newAsks && this.cfg.surface?.openPanelOnAsks && this.panelShown() === false) showPanel(panelPlace(this.cfg));
     // Cold, now that store.json holds what this pass applied and held (coldDone).
     if (!(await this.coldDone(ps, failed, cx, gen, step))) return false;
@@ -1247,6 +1306,34 @@ export class Writer {
       if (!this.amWriter() || this.live.isCold(sid)) return;
       rec().retry = { at: Date.now(), state: ok ? "done" : "failed", note };
       this.commit(cx);
+    });
+  }
+
+  // Asks.md 20.5, from applyPass once store.json holds the pass's events: each session in attentionDue that still has
+  // no open, counted, blocking ask (a later event may have raised one) and is not cold gets one clearAttention, and
+  // the set is emptied. A copy that lost the role keeps the set and starts nothing.
+  clearsDue(cx) {
+    if (!this.attentionDue.size || !this.amWriter()) return;
+    const still = blockingOr(this.live, null), due = [...this.attentionDue];
+    this.attentionDue.clear();
+    if (!still) return;
+    for (const sid of due) if (!still.has(sid) && !this.live.isCold(sid)) this.clearAttention(sid, cx);
+  }
+
+  // Herdr's attention signal cleared (Asks.md 20.5): bin/adapters/claude/attention-clear.sh with the session id as
+  // its only argument; the script reads the hooks' session record (`attention`, `owner_pid`) and clears ledgr's own
+  // blocked report on the agent's terminal and nothing else (bin/lib/herdr_attention.py clear). Its own task, never
+  // awaited by the pass that applied the event; bounded by exec's timeout and by within (ATTENTION_CLEAR_MS); a
+  // failure is one writer.log line. The one place the mod starts the script (tests/test_no_keystrokes.py rule 17).
+  clearAttention(sid, cx) {
+    if (typeof sid !== "string" || !ATTENTION_SID.test(sid)) { this.log(`attention: no clear for a session id that is not a plain one (${squash(sid).slice(0, 40)})`); return; }
+    cx.spawn(async (cx) => {
+      let why = null;
+      try {
+        const r = await within(cx, ATTENTION_CLEAR_MS + 1000, exec("bash", [`${binDir()}/adapters/claude/attention-clear.sh`, sid], { timeout: ATTENTION_CLEAR_MS }), "the attention clear");
+        if (r?.code !== 0) why = `exited ${r?.code}${r?.stderr ? `: ${String(r.stderr).trim().slice(0, 160)}` : ""}`;
+      } catch (e) { why = String(e?.message ?? e); }
+      if (why) this.log(`attention: clear for ${sid.slice(0, 8)} failed: ${why}`);
     });
   }
 

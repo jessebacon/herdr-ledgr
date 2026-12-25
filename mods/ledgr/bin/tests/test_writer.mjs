@@ -83,6 +83,13 @@
 //   54. the start's migration: store.pre-asks-<ms>.json once, byte for byte, a named step, the marker; a later
 //       start converts what an older build added without a copy; nothing to convert changes nothing; a copy not
 //       written converts nothing; a start given up during the copy converts nothing; a model event opens no panel.
+// And Herdr's attention signal (2026-12-24, docs/design/Asks.md 20.5), with the writer's exec stubbed:
+//   56. attention-clear.sh <session id> runs once, after the save, when an event leaves a session that had an open,
+//       counted, blocking ask with none (Done, Not needed, Defer, a mid-turn declaration, Forget, a session brought
+//       back from cold/ for its event); never for a needed ask closed, a blocking ask closed while another stays
+//       open, a Stop's asks event, an answer sheet landing in its own prompt, or a cold session's stub (Forget); a
+//       save that failed keeps it for the next pass that saves; a failing script is one writer.log line; a script
+//       that never answers holds no pass; the pure parts (blockingSessions, attentionClears).
 //   node tests/test_writer.mjs <empty scratch folder>      (tests/test-store.sh)
 import assert from "node:assert/strict";
 import * as fsm from "node:fs";
@@ -2725,6 +2732,144 @@ let asksChecks = 0;
   asksChecks += checks - c0;
 }
 
+// ── 56. Herdr's attention signal (Asks.md 20.5): the writer's clear. Warm sessions 340 to 345, 347 and 349 to 351 (idle
+// 0) and two cold ones, 346 and 348 (idle 9, frozen by the tick's cold run); every session's A1 (item 0) blocking, and
+// 340's A2 blocking and A3 needed. The writer's exec is stubbed for the script alone (anything else goes to the real
+// one), and each run records the store.json on disk when it starts. ──
+let attentionChecks = 0;
+{
+  const c0 = checks;
+  const n = { A: 340, B: 341, C: 342, D: 343, E: 344, F: 345, G: 346, H: 347, I: 348, J: 349, K: 350, L: 351 };
+  const coldNs = new Set([346, 348]);
+  const { st, sids } = coldStore(Object.values(n).map((k) => [k, { idle: coldNs.has(k) ? 9 : 0, items: k === 340 ? 3 : 1, open: k === 340 ? 3 : 1, turns: 1 }]));
+  const S = Object.fromEntries(Object.keys(n).map((k, i) => [k, sids[i]]));
+  st.d.unconfirmed = { v: 1, at: NOW - 1000, n: 0 };   // the asks migration done: the start converts nothing
+  for (const sid of sids) Object.assign(st.d.items[itemId(sid, 0)], { level: "blocking", blocking: true });
+  Object.assign(st.d.items[itemId(S.A, 1)], { level: "blocking", blocking: true });
+  home3With(st, { ...CFG3, extract: { threshold: "needed" } });
+  const SCRIPT = `${home3}/mods/ledgr/bin/adapters/claude/attention-clear.sh`;
+  const runs = [];
+  const okRun = () => Promise.resolve({ code: 0, stdout: "", stderr: "" });
+  let answer = okRun;
+  globalThis.__herdr.exec = (cmd, args, opts, real) => {
+    if (cmd === "bash" && args?.[0] === SCRIPT) { runs.push({ args: [...args], opts, disk: fsm.readFileSync(store3, "utf8") }); return answer(); }
+    return real(cmd, args);
+  };
+  const ran = () => runs.map((r) => r.args[1]);
+  const drain = async (ev) => { const name = put3(ev); await w.reader.drain(cx); await sleep(30); return name; };
+  const w = await coldWriter("attention");
+  await coldRun(w);
+  A.ok(w.live.isCold(S.G) && w.live.isCold(S.I) && !w.live.isCold(S.A) && !w.live.isCold(S.L), "(346 and 348 cold, the rest warm)");
+  A.deepEqual([...WR.blockingSessions(w.live)].sort(), sids.filter((x) => x !== S.G && x !== S.I).sort(),
+    "blockingSessions: every warm session with an open blocking ask, no cold stub");
+  A.deepEqual(ran(), [], "(nothing run at the start or the freeze)");
+
+  // A needed ask closed, then a blocking ask closed while another stays open: no clear.
+  await drain(actEv(S.A, itemId(S.A, 2), "resolve"));
+  A.deepEqual(ran(), [], "a needed ask closed: no clear");
+  await drain(actEv(S.A, itemId(S.A, 0), "resolve"));
+  A.deepEqual(ran(), [], "a blocking ask closed while another stays open: no clear");
+  // Done on the last: one run, the session id its only argument, bounded, store.json already holding the Done.
+  await drain(actEv(S.A, itemId(S.A, 1), "resolve"));
+  A.deepEqual(ran(), [S.A], "Done on the session's last open blocking ask: attention-clear.sh runs for it");
+  A.deepEqual(runs[0].args, [SCRIPT, S.A], "...the Claude adapter's script, under the mod's bin, the session id its only argument");
+  A.equal(runs[0].opts?.timeout, WR.ATTENTION_CLEAR_MS, "...bounded by exec's own timeout"); A.equal(WR.ATTENTION_CLEAR_MS, 10000);
+  A.equal(Store.fromText(runs[0].disk).item(itemId(S.A, 1)).status, "resolved", "...started once store.json held the Done");
+  A.deepEqual(spool3Files(), [], "(the spool drained)");
+  await drain({ ...actEv(S.A, itemId(S.A, 1), "draft"), arg: "later words" });
+  A.deepEqual(ran(), [S.A], "once: a later event of the session that changes no count starts no second clear");
+  // Not needed, Defer.
+  await drain(actEv(S.B, itemId(S.B, 0), "dismiss"));
+  A.deepEqual(ran(), [S.A, S.B], "Not needed on the last open blocking ask: one clear");
+  await drain(actEv(S.C, itemId(S.C, 0), "defer"));
+  A.equal(store3Of().item(itemId(S.C, 0)).status, "deferred", "(Defer applied)");
+  A.deepEqual(ran(), [S.A, S.B, S.C], "Defer on the last open blocking ask: one clear");
+
+  // The turn's own asks event (a Stop's re-emit of a declaration: source tool, no call number) taking the last blocking
+  // ask to needed: the Stop's Python side raises or leaves the signal, the writer starts nothing. A mid-turn
+  // declare_asks (its call number) doing the same is any other event: one clear.
+  const asksEv = (sid, k, extra) => ({ v: 1, id: `att-asks-${++evn}`, type: "asks", at: Date.now(), terminal: `t${k}`, session_id: sid, turn: 1, source: "tool",
+    asks: [{ text: store3Of().item(itemId(sid, 0)).text, kind: "decide", level: "needed", summary: "Pick the recipe card layout for the home page." }], ...extra });
+  await drain(asksEv(S.D, n.D, {}));
+  A.equal(store3Of().item(itemId(S.D, 0)).level, "needed", "(the Stop's asks event took 343's ask to needed)");
+  A.deepEqual(ran(), [S.A, S.B, S.C], "a Stop's asks event that leaves the session with no blocking ask: no clear");
+  await drain(asksEv(S.H, n.H, { tool_call: 2 }));
+  A.equal(store3Of().item(itemId(S.H, 0)).level, "needed", "(the mid-turn declaration took 347's ask to needed)");
+  A.deepEqual(ran().slice(-1), [S.H], "a mid-turn declaration that leaves none: one clear");
+
+  // The answer sheet landing in its own session's prompt (answered, no longer counted): the prompt replaces the record
+  // (the agent reports working, the prompt hook drops `attention`), so the writer starts nothing.
+  await drain({ v: 1, id: `att-ans-${++evn}`, type: "answers_landed", at: Date.now(), terminal: `t${n.E}`, session_id: S.E, turn: 2, for_session: S.E,
+    handles: ["A1"], answers: { A1: "the two-column layout" } });
+  A.equal(store3Of().item(itemId(S.E, 0)).status, "answered", "(the sheet answered 344's ask)");
+  A.ok(!ran().includes(S.E), "an answer sheet landing in its own prompt: no clear");
+
+  // Forget: a warm session with a blocking ask, one clear; a cold session's stub that counts one, none (its items are in
+  // its file, not the store's).
+  await drain({ v: 1, id: `att-forget-${++evn}`, type: "forget", at: Date.now(), session_id: S.F });
+  A.equal(store3Of().d.sessions[S.F], undefined, "(345 forgotten)");
+  A.deepEqual(ran().slice(-1), [S.F], "Forget on a warm session with an open blocking ask: one clear");
+  const k0 = runs.length;
+  A.equal(w.live.countsOf(S.G).b, 1, "(346's stub counts its blocking ask)");
+  await drain({ v: 1, id: `att-forget-${++evn}`, type: "forget", at: Date.now(), session_id: S.G });
+  A.equal(store3Of().d.sessions[S.G], undefined, "(346 forgotten)");
+  A.equal(runs.length, k0, "Forget on a cold session's stub: no clear");
+  // A session brought back from cold/ for its event is warm when the event applies: Done on its last blocking ask is
+  // a clear like any other (the script finds nothing of ledgr's on a terminal idle a week).
+  await drain(actEv(S.I, itemId(S.I, 0), "resolve"));
+  A.ok(!w.live.isCold(S.I) && w.live.item(itemId(S.I, 0))?.status === "resolved", "(348 brought back, its ask done)");
+  A.deepEqual(ran().slice(-1), [S.I], "...and one clear");
+
+  // A script that fails: one writer.log line, nothing else. One that never answers holds no pass.
+  answer = () => Promise.resolve({ code: 3, stdout: "", stderr: "no record for the session\n" });
+  await drain(actEv(S.J, itemId(S.J, 0), "resolve"));
+  await w.logChain;
+  A.deepEqual(ran().slice(-1), [S.J], "(a script that fails was run once)");
+  A.match(log3(), new RegExp(`attention: clear for ${S.J.slice(0, 8)} failed: exited 3: no record for the session`), "a failing script: one writer.log line");
+  A.equal(w.fault, null, "...and no fault");
+  answer = () => new Promise(() => {});
+  await drain(actEv(S.K, itemId(S.K, 0), "resolve"));
+  A.deepEqual(ran().slice(-1), [S.K], "(the script started and never answers)");
+  answer = okRun;
+  await drain({ ...actEv(S.K, itemId(S.K, 0), "draft"), arg: "x" });
+  A.deepEqual(spool3Files(), [], "a script that never answers holds no pass: the pass returned, and the next event applied");
+  A.equal(store3Of().item(itemId(S.K, 0)).draft, "x");
+
+  // A save that fails: the Done waits in the spool and its clear with it; the next pass that saves starts it, once.
+  let refuse = true;
+  globalThis.__herdr.writeTextFile = (p, text, expected, real) => (refuse && p === store3 ? Promise.reject(new Error("disk full")) : real(p, text, expected));
+  const nL = await drain(actEv(S.L, itemId(S.L, 0), "resolve"));
+  A.deepEqual(spool3Files(), [nL], "(store.json not written: the Done waits in the spool)");
+  A.ok(!ran().includes(S.L), "a save that failed starts no clear");
+  refuse = false;
+  await w.reader.drain(cx); await sleep(30);
+  A.deepEqual(spool3Files(), [], "(written: the Done left the spool)");
+  A.equal(ran().filter((x) => x === S.L).length, 1, "the next pass that saves starts it, once");
+  A.equal(Store.fromText(runs[runs.length - 1].disk).item(itemId(S.L, 0)).status, "resolved", "...store.json holding the Done");
+  delete globalThis.__herdr.writeTextFile;
+
+  // The pure parts.
+  const ask = (sid, o) => ({ direction: "agent_to_human", text: `an ask of ${sid}`, level: "needed", status: "open", anchor: { sessionId: sid }, ...o });
+  const ps = Store.fromText(null);
+  ps.threshold = "blocking";
+  Object.assign(ps.d.items, { a: ask("s1", { level: "blocking" }), b: ask("s2"), c: ask("s3", { level: "blocking", status: "unconfirmed" }),
+    d: ask("s4", { level: "blocking", status: "deferred" }), e: ask("s5", { level: "blocking", status: "answered" }), f: ask("s6", { level: "blocking", status: "resolved" }),
+    g: { direction: "human_to_agent", text: "a parked question", status: "open", anchor: { sessionId: "s7" } } });
+  A.deepEqual([...WR.blockingSessions(ps)], ["s1"], "blockingSessions: open blocking asks alone (not needed, a candidate, deferred, answered, closed or a question)");
+  const both = new Set(["s1", "s2"]), one = new Set(["s2"]);
+  A.deepEqual(WR.attentionClears({ type: "act", session_id: "s1" }, both, one), ["s1"], "attentionClears: the session an event left with none");
+  A.deepEqual(WR.attentionClears({ type: "asks", source: "tool", session_id: "s1" }, both, one), [], "...not by its own turn's asks event (a Stop's re-emit)");
+  A.deepEqual(WR.attentionClears({ type: "asks", source: "block", session_id: "s1" }, both, one), [], "...nor a block's, nor the model's");
+  A.deepEqual(WR.attentionClears({ type: "asks", source: "tool", tool_call: 1, session_id: "s1" }, both, one), ["s1"], "...but by a mid-turn declaration");
+  A.deepEqual(WR.attentionClears({ type: "prompt", session_id: "s1" }, both, one), [], "...not by its own prompt");
+  A.deepEqual(WR.attentionClears({ type: "answers_landed", session_id: "s2", for_session: "s2" }, both, new Set()), ["s1"], "...a prompt's event leaves out its own session alone");
+  A.deepEqual(WR.attentionClears({ type: "forget", session_id: "s1" }, both, new Set()), ["s1", "s2"], "...every session an event left with none (a Forget and its branches)");
+
+  w.release();
+  unhook3();
+  attentionChecks = checks - c0;
+}
+
 Store.prototype.apply = realApply3;
 Writer.prototype.houseStep = realHouseStep;
 SP.SpoolReader.prototype.step = realPassStep;
@@ -2743,4 +2888,6 @@ console.log(`OK: writer, ${checks} checks (the 2026-11-12 stalled event past 1 M
   + `a 1.2 MiB file, the live-shape fixture; the integration's review: a store gone back in time (a corrupt start, a backup, a reset) keeps the `
   + `only copy, an orphan proven redundant goes, dot-led ids, only not-found is missing, one wanted read a pass, two masked guards; `
   + `${summaryChecks} on an ask's summary: in store.json, never in snapshot.json, kept by a later event, whole through a freeze and a thaw; `
-  + `${asksChecks} on the asks migration: the one-time copy, the marker, a later start without a copy, a copy not written, a start given up; a model event opens no panel), 0 failure(s)`);
+  + `${asksChecks} on the asks migration: the one-time copy, the marker, a later start without a copy, a copy not written, a start given up; a model event opens no panel; `
+  + `${attentionChecks} on the attention signal's clear: once after the save for the last blocking ask closed, none for a Stop's asks event, `
+  + `a prompt's own session or a cold stub, a failed save kept, a failing or silent script held by no pass), 0 failure(s)`);
