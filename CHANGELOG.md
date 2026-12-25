@@ -24,7 +24,10 @@ input."
   a client that checks it cannot refuse what ledgr reads as text; types out of step with the lines read as all text;
   the demo's cutover ask (A11) now carries a checklist with one line of each type, so the preview images will differ
   once retaken; there is no keyboard way to tick or pick.
-- Not seen drawn.
+- Seen by the owner the same day on a test ask: the rows work; the checkbox was not level with its text and the
+  Yes and No buttons were too small. Fixed and installed (`Detail.md` 21.6): the marks stand by the line's first
+  line of text, the square is 16 px, and Yes and No are 28 px high and at least 60 wide. Two buttons, not a switch,
+  because a row can also be unanswered.
 
 ### 2cfd1ce: away seen live; an answered ask closes at its own turn's end
 

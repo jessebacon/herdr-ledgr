@@ -2924,3 +2924,24 @@ Built as written (555289b), with these decisions of the builder's, accepted:
 
 The lead's run on the merged tree: detail 4,657 checks, the checklist body 181, list 1,019, `herdr-app check`
 passing. Not seen drawn; the checkbox's place rests on the negative-margin stretch, which nothing checked.
+
+### 21.6 After the owner's first look (2026-12-25)
+
+He answered a test ask with a step, two yes-or-no lines and a text line: the rows work as expected; the checkbox did
+not sit level with its line's text; and "the yes/no buttons could be a bit bigger", "or a toggle like mac". The
+photo he meant to attach did not arrive, so the lead looked at the demo's checklist ask in a frame of the window: a
+one-line row was level, and on a line that wraps the mark stood by the middle of the two lines while Yes and No
+stood by the first.
+
+- A step's and a yes-or-no's mark now stands by the line's first line of text: the row's line is laid out from the
+  top, 4 px down at text scale 1 (what centers one 22 px line in the 30 px band, so a one-line row stands where it
+  stood), and the mark sits in a box one line high (`body-checklist.js` `LINE_H`, `linePad`). The checkbox keeps its
+  hit area, the row's full height. A text row is unchanged.
+- The square is 16 px, radius 4 (was 14 and 3).
+- Yes and No are their own buttons (`yesNoButton`, in place of `views.js` `segment`): 28 px high, at least 60 wide,
+  their word at 13, 8 px apart, the picked one with an accent line, tint and word.
+- Not a switch: a switch has two states, and a yes-or-no row has three (not answered, yes, no). Two buttons keep
+  "not answered" visible; a click on the picked one still takes the answer back.
+
+Seen drawn by the lead in a frame of the demo after the install: the square level with its line, the ring and the
+buttons by the first line of a line that wraps. The checklist body's test is 184 checks.

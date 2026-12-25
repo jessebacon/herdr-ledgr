@@ -21,14 +21,14 @@
 // A line that is ticked or picked (2026-12-25, Detail.md 21; docs/design/Asks.md 22: listing.js checklistTypesOf, one
 // type a line): a step's row has no field, its line the row's whole width, and its mark is the checkbox (an empty
 // rounded square, then the tick in the done color), a click on it ticking or unticking the line (host.tickRow); a
-// yes-or-no's row keeps today's mark and has, in the field's column, two small buttons, Yes and No (views.js segment),
+// yes-or-no's row keeps today's mark and has, in the field's column, two buttons, Yes and No (yesNoButton),
 // the picked one in accent, a click on it again taking the answer back, on the other changing it (host.pickRow). Both
 // write through the dialog's one door for the head (detail.js markRow, setHead), as a row's typing does. A text row is
 // as it was. Rows that take no typing take no click either: they show their state.
 import { div } from "gpui-kit";
 import { h_flex, Textarea } from "gpui-base";
 import { checklistOf, checklistTypesOf, choicesOf } from "./listing.js";
-import { readable, optionChips, icon, segment } from "./views.js";
+import { readable, optionChips, icon } from "./views.js";
 import { draftParts, checklistValues, outlinedRow, stepTicked, yesNoOf, CHECK_FIELD, CHECK_MARKS } from "./detailing.js";
 import { CHECK_WORDS, STEP_WORDS, YES_NO, checkRowName, checklistBarWords, yesNoWords } from "./words.js";
 
@@ -38,6 +38,12 @@ const FIELD_W = `${Math.round(CHECK_FIELD.share * 100)}%`;
 // reaching STEP_OVER px past the mark's column on each side (so its line stands where a text row's does) and ROW_PY over
 // the row's padding above and below (so it is the row's full height). Layout px, kept at any text scale.
 const ROW_PY = 10, MARK_W = 20, STEP_HIT = 28, STEP_OVER = (STEP_HIT - MARK_W) / 2;
+// A step's and a yes-or-no's row after the owner's first look (2026-12-25, Detail.md 21.6): the mark stands by the
+// line's first line of text, not by the middle of a line that wraps. LINE_H: one line of the row's 14 px text, at the
+// text scale; linePad: what centers one such line in the band, so a one-line row stands exactly where it stood. The
+// square is STEP_BOX px; Yes and No are YESNO_H px high and at least YESNO_W wide (at the text scale), their text 13.
+const LINE_H = 22, STEP_BOX = 16, YESNO_H = 28, YESNO_W = 60;
+const linePad = (t) => Math.max(0, Math.round((t.ts(CHECK_FIELD.band) - t.ts(LINE_H)) / 2));
 
 // The answers as the dialog shows them: one per line, "" for a line not answered, read from the head the dialog holds
 // (host.answerHead: what the fields wrote), or, for a host without one, from the stored draft.
@@ -94,6 +100,7 @@ function row(t, it, i, line, value, c) {
   const ticked = step && stepTicked(value), picked = yesno ? yesNoOf(value) : null;
   const mark = step ? stepMark(t, id, ticked, c.tick ? (cx) => c.tick(i, cx) : null)
     : div().id(`${id}-mark`).w(MARK_W).flex_none().flex().items_center().justify_center()
+      .when(yesno, (el) => el.h(t.ts(LINE_H)))
       .role("image").accessibility_label(word).tooltip(word)
       .child(filled ? icon("done", t.done) : div().size(8).rounded(4).border_1().border_color(t.dim));
   const field = step ? null : yesno ? yesNoField(t, id, picked, c.pick ? (v, cx) => c.pick(i, v, cx) : null) : textField(t, id, value, filled, c);
@@ -108,6 +115,7 @@ function row(t, it, i, line, value, c) {
     .when(Boolean(typed && c.grew), (el) => el.on_size_change((size, cx) => c.grew(id, c.field, size, cx)))
     .child(h_flex().id(`${id}-line`).flex_1().min_w(0).min_h(t.ts(CHECK_FIELD.band)).gap(16).items_center()
       .when(typed, (el) => el.mt(CHECK_FIELD.inset))
+      .when(step || yesno, (el) => el.items_start().pt(linePad(t)))
       .child(mark)
       .child(div().flex_1().min_w(0).child(readable(t, `dt-check-text-${it.id}-${i}`, line, { size: 14, onLink: c.onLink }))))
     .when(Boolean(field), (el) => el.child(field));
@@ -132,24 +140,41 @@ function textField(t, id, value, filled, c) {
 function stepMark(t, id, ticked, onTick) {
   const live = typeof onTick === "function";
   const word = live ? (ticked ? STEP_WORDS.untick : STEP_WORDS.tick) : ticked ? STEP_WORDS.done : STEP_WORDS.open;
-  return div().id(`${id}-mark`).w(STEP_HIT).mx(-STEP_OVER).my(-ROW_PY).self_stretch().flex_none().flex().items_center().justify_center().rounded(6)
+  // The square or the tick in a box as high as one line of text, at the top of the hit area (under the ROW_PY the hit
+  // area reaches up), so it stands by the line's first line (Detail.md 21.6).
+  return div().id(`${id}-mark`).w(STEP_HIT).mx(-STEP_OVER).my(-ROW_PY).pt(ROW_PY).self_stretch().flex_none().flex().items_start().justify_center().rounded(6)
     .role("check_box").accessibility_label(word).tooltip(word)
     .when(live, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); onTick(cx); }))
-    .child(ticked ? icon("done", t.done) : div().id(`${id}-box`).size(14).rounded(3).border_1().border_color(t.muted));
+    .child(div().id(`${id}-glyph`).h(t.ts(LINE_H)).flex().items_center().justify_center()
+      .child(ticked ? icon("done", t.done) : div().id(`${id}-box`).size(STEP_BOX).rounded(4).border_1().border_color(t.muted)));
 }
 
 // A yes-or-no's two buttons (Detail.md 21.1), Yes then No (words.js YES_NO), in the field's column at the right of the
-// row (FIELD_W, at least CHECK_FIELD.minWidth px), standing in the line's band: views.js segment, the picked one
+// row (FIELD_W, at least CHECK_FIELD.minWidth px), standing in the line's band: yesNoButton, the picked one
 // (picked: "yes", "no" or null, detailing.js yesNoOf) in accent. onPick(v, cx): a click, v "yes" or "no" (the dialog
-// takes the answer back when v is the pick already: detailing.js pickYesNo); null: shown, no click (segment's disabled).
+// takes the answer back when v is the pick already: detailing.js pickYesNo); null: shown, no click (half opacity).
 // Each `${id}-yes` and `${id}-no`, a button named by what a click does (words.js yesNoWords).
 function yesNoField(t, id, picked, onPick) {
   const live = typeof onPick === "function";
-  return h_flex().id(`${id}-field`).flex_none().w(FIELD_W).min_w(CHECK_FIELD.minWidth).h(t.ts(CHECK_FIELD.band)).gap(6).items_center()
+  return h_flex().id(`${id}-field`).flex_none().w(FIELD_W).min_w(CHECK_FIELD.minWidth).h(t.ts(CHECK_FIELD.band)).gap(8).items_center()
     .children([CHECK_MARKS.yes, CHECK_MARKS.no].map((v, k) => {
       const on = picked === v, word = yesNoWords(YES_NO[k], on, live);
-      return segment(t, `${id}-${v}`, YES_NO[k], on, (_e, cx) => onPick(v, cx), { tip: word, disabled: !live }).role("button").accessibility_label(word);
+      return yesNoButton(t, `${id}-${v}`, YES_NO[k], on, live ? (_e, cx) => onPick(v, cx) : null, word);
     }));
+}
+
+// One of a yes-or-no's two buttons (2026-12-25, Detail.md 21.6: the owner found views.js segment's 22 px too small
+// here): YESNO_H high and at least YESNO_W wide at the text scale, its word centered at 13; the picked one an accent
+// line, tint and word; onClick null: shown at half opacity, no click.
+function yesNoButton(t, id, label, on, onClick, word) {
+  const live = typeof onClick === "function";
+  return div().id(id).flex_none().h(t.ts(YESNO_H)).min_w(t.ts(YESNO_W)).px(14).flex().items_center().justify_center().rounded(7).border_1()
+    .border_color(on ? t.accent : t.border).bg(on ? t.accent + "2e" : t.raised).text_size(t.ts(13))
+    .text_color(on ? t.accent : live ? t.foreground : t.dim).when(on, (el) => el.font_semibold())
+    .tooltip(word).role("button").accessibility_label(word)
+    .when(!live, (el) => el.opacity(0.5))
+    .when(live, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click((e, cx) => { cx.stop_propagation(); onClick(e, cx); }))
+    .child(label);
 }
 
 // The segments under the dialog's title (Asks-UX.md 3: "a bar of segments sits under the title"), where "2 of 4" would be

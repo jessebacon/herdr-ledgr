@@ -294,7 +294,7 @@ try {
   // ── a checklist row that is ticked or picked (2026-12-25, Detail.md 21; Asks.md 22: the item's checklistTypes, as long
   // as checklist): a step's row has no field (its line the row's whole width) and its mark is the checkbox, an empty
   // rounded square until ticked, then the done tick, a click on it host.tickRow; a yes-or-no's row keeps today's mark and
-  // has Yes and No (views.js segment) in the field's column, the picked one in accent, a click host.pickRow; a text row
+  // has Yes and No (yesNoButton) in the field's column, the picked one in accent, a click host.pickRow; a text row
   // as before; rows that take no typing take no click ──
   { const MX = ["Proof the dough overnight in the fridge", "Is the oven at the staging kitchen gas?", "The flour brand on the bag"];
     const mixed = (o = {}) => ask({ checklist: MX, checklistTypes: ["step", "yesno", "text"], ...o });
@@ -314,8 +314,15 @@ try {
       A.ok(!called(mark(0), "cursor_pointer").length, "...no pointer");
       A.deepEqual([called(mark(0), "mx"), called(mark(0), "my"), called(mark(0), "self_stretch").length, mark(0)._wpx], [[[-4]], [[-10]], 1, 28],
         "its hit area: 28 px wide (4 px past the 20 px mark's column each side, so the line stands where a text row's does), the row's full height (stretched, over the row's 10 px padding)");
-      A.ok(box() && JSON.stringify(called(box(), "size")) === "[[14]]" && JSON.stringify(called(box(), "rounded")) === "[[3]]" && box()._border === colorOf("muted") && svgs(mark(0)).length === 0,
-        "not ticked: an empty rounded square (14 px, radius 3, a muted line), no tick");
+      A.ok(box() && JSON.stringify(called(box(), "size")) === "[[16]]" && JSON.stringify(called(box(), "rounded")) === "[[4]]" && box()._border === colorOf("muted") && svgs(mark(0)).length === 0,
+        "not ticked: an empty rounded square (16 px, radius 4, a muted line), no tick");
+      // After the owner's first look (Detail.md 21.6): the marks by the line's first line of text, bigger Yes and No.
+      A.ok([0, 1].every((i) => called(lineOf(i), "items_start").length === 1 && JSON.stringify(called(lineOf(i), "pt")) === "[[4]]") && !called(lineOf(2), "items_start").length && !called(lineOf(2), "pt").length,
+        "a step's and a yes-or-no's line: its mark and text from the top, 4 px down (one line of text centered in the 30 px band); the text row's line as before");
+      A.deepEqual([called(mark(0), "pt"), called(mark(0), "items_start").length, called(mark(0), "items_center").length, UI().ids.get("dt-check-rq_c1-0-glyph")?._hpx, mark(1)._hpx, mark(2)._hpx], [[[10]], 1, 0, 22, 22, undefined],
+        "the checkbox at the top of its hit area, in a box one line of text high (22 px); the yes-or-no's ring in the same; the text row's ring as before");
+      A.deepEqual([yes()._hpx, called(yes(), "min_w"), called(yes(), "rounded"), called(field(1), "gap")], [28, [[60]], [[7]], [[8]]],
+        "Yes and No: 28 px high, at least 60 wide, 8 px apart");
       A.deepEqual([mark(1)._role, mark(1)._label, svgs(mark(1)).length], ["image", W.CHECK_WORDS.empty, 0], "the yes-or-no's mark: today's ring");
       A.deepEqual([field(1)._wpx, called(field(1), "min_w"), field(1)._hpx, called(field(1), "flex_none").length], ["40%", [[220]], D.CHECK_FIELD.band, 1],
         "the yes-or-no's buttons in the field's column (40 %, at least 220 px), in the line's band (30 px)");
@@ -323,7 +330,7 @@ try {
       A.deepEqual(kidIds(field(1)), ["dt-check-rq_c1-1-yes", "dt-check-rq_c1-1-no"], "...Yes, then No");
       A.deepEqual([texts(yes()), texts(no())], [[W.YES_NO[0]], [W.YES_NO[1]]], "...their words words.js YES_NO's");
       A.deepEqual([yes()._h.on_click, no()._h.on_click, called(yes(), "opacity"), yes()._role, yes()._label], [undefined, undefined, [[0.5]], "button", W.yesNoWords("Yes", false, false)],
-        "...no click when the rows take none (segment's disabled look), each a button named by what it shows");
+        "...no click when the rows take none (half opacity), each a button named by what it shows");
       A.ok(!called(lineOf(1), "mt").length, "the yes-or-no's line not moved down (no field that takes typing beside it)");
       A.ok(kinds(field(2)).includes("div") && field(2)._hpx === 30 && field(2)._bg === colorOf("raised"), "the text row: its field as before (one line, 30 px, raised)");
       A.deepEqual([0, 1, 2].map((i) => row(i)._label), [`${MX[0]}. ${W.STEP_WORDS.open}`, `${MX[1]} ${W.CHECK_WORDS.empty}`, `${MX[2]}. ${W.CHECK_WORDS.empty}`],
@@ -332,7 +339,7 @@ try {
         "...each a list item with the row's padding as before"); }
     // Answered: a step ticked by any answer, a yes-or-no picked by yes or no in any case, neither for another answer.
     { draw(mixed({ draft: "1. done\n2. yes\n3. Rye 1150" }));
-      A.deepEqual([svgs(mark(0)), mark(0)._kids[0]._color, box()], [["mods/ledgr/icons/done.svg"], colorOf("done"), undefined], "ticked: the done tick in the done color, no square");
+      A.deepEqual([svgs(mark(0)), mark(0)._kids[0]._kids[0]._color, box()], [["mods/ledgr/icons/done.svg"], colorOf("done"), undefined], "ticked: the done tick in the done color, no square");
       A.deepEqual([mark(0)._label, row(0)._label], [W.STEP_WORDS.done, `${MX[0]}. ${W.STEP_WORDS.done}`], "...named done");
       A.deepEqual([yes()._border, no()._border, called(yes(), "font_semibold").length], [colorOf("accent"), colorOf("border"), 1], "Yes picked: drawn in accent, No not");
       A.deepEqual([svgs(mark(1)).length, row(1)._label, yes()._label], [1, `${MX[1]} ${W.YES_NO[0]}`, W.yesNoWords("Yes", true, false)], "...its mark ticked, its row named by the pick");
