@@ -1547,7 +1547,7 @@ and none.
 
 | When | The note |
 |---|---|
-| A line is not a string | "item N: checklist line M is not a string, dropped" |
+| A line is neither a string nor an object (Section 22) | "item N: checklist line M is neither a string nor an object, dropped" |
 | A line is blank | "item N: checklist line M is blank, dropped" |
 | A line is cut | "item N: checklist line M cut at 160 characters" |
 | More than 8 lines are left | "item N: checklist cut to its first 8 lines" |
