@@ -115,7 +115,7 @@ beside it).
   labels: the summary, muted; a 32 px quote line (the quote cut to one line, a chevron opening the
   message under it, with around, whole, Go to anchor and Copy); cards two to a row (raised, radius
   8, the label at 15 px semibold, what it leads to muted, a star on the recommended one; picked, an
-  accent line and a tick); a checklist's rows, a field per line; the answer field ("Add to your answer", one
+  accent line and a tick); a checklist's rows, a field per line (a checkbox for a line the agent marks a step, Yes and No for a yes-or-no); the answer field ("Add to your answer", one
   row, three for a free ask, growing to eight, attach and paste icons inside; under it a chip per
   attached image, a PNG's or JPEG's thumbnail in 112 × 72, its name, Reveal and Remove); the result.
   Footer: the status line, then icons whose word is their tooltip (Done, Defer, Not needed, Ask
@@ -554,7 +554,7 @@ adding it):
 
 - **Claude Code hooks** in each Claude settings file the person chooses (the entries above). Outside
   a Herdr terminal (`HC_TERMINAL_ID` unset) they do nothing. Their only output into the model's
-  context is the instruction (about 829 words for `ledgr`, 767 for `both`, none for `prose`), a
+  context is the instruction (about 884 words for `ledgr`, 822 for `both`, none for `prose`), a
   note naming unconfirmed asks (95 words and a line an ask, at most 8), and, with
   `extract.belowThreshold` drop at threshold `blocking`, 32 words saying only blocking items are kept,
   at the moments listed under The hooks; in an off space the three-line off text, once.

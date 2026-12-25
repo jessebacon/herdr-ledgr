@@ -2905,3 +2905,22 @@ the landing read the draft and are unchanged.
 `test_body_checklist.mjs` (each row type drawn, ticked and not, taking clicks and not), `test_detail.mjs` (the head
 from mixed rows, read back per type, the round trip with the answer field's text, the refusal, `askSize`), and
 `listing.js`'s copy of the count still held equal.
+
+### 21.5 As built (2026-12-25)
+
+Built as written (555289b), with these decisions of the builder's, accepted:
+
+- The checkbox is the mark's column: role `check_box`, 28 px wide (a negative side margin over the 20 px column),
+  the row's full height (`self_stretch` with a negative vertical margin), a 14 px rounded square in the muted
+  color, then the `done` icon. Its checked state is in its accessible name; Herdr's `checked()` belongs to its own
+  `Checkbox` component.
+- Yes and No are drawn with `views.js` `segment` in the field's 40 % column, so the line keeps a text row's width.
+  On rows that take no click they use its disabled look.
+- A `checklistTypes` list not as long as `checklist` reads as all text (an older writer can replace the lines and
+  leave the types).
+- A declaration that changes only the types remakes the rows (`detail.js` `rowsKey`).
+- The demo had no checklist ask; its cutover ask (A11) now has one, with one line of each type.
+- There is no keyboard way to tick or pick: the rows have no field, and Tab skips them.
+
+The lead's run on the merged tree: detail 4,657 checks, the checklist body 181, list 1,019, `herdr-app check`
+passing. Not seen drawn; the checkbox's place rests on the negative-margin stretch, which nothing checked.

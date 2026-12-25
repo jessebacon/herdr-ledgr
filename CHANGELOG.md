@@ -4,7 +4,29 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Away seen live; an answered ask closes at its own turn's end (2026-12-25)
+### A checklist line the user ticks or picks instead of typing (2026-12-25)
+
+The owner: a checklist's lines are often steps to perform or yes-or-no questions, and typing "done" into each row is
+awkward. "If the agent determines that a list item is yes or no, make it a toggle or checkbox rather than a text
+input."
+
+- `declare_asks`: a checklist entry is a string or `{line, type}`, with `type` `step`, `yesno` or `text`
+  (`docs/design/Asks.md` 22). The lines stay strings; the types travel beside them (`checklist_types`, the store
+  item's `checklistTypes`). An unknown type reads as text with a note; nothing is refused. ledgr guesses no type.
+- The dialog (`docs/design/Detail.md` 21): a step row is a checkbox at the row's left and its line takes the full
+  width; a yes-or-no row has Yes and No buttons where the field stood; a text row is unchanged. A tick writes
+  `N. done`, a pick `N. yes` or `N. no`, so the answer sheet and the landing are unchanged.
+- The instruction files gain one sentence (884 and 822 words); the `checklist` field's description is 435
+  characters, was 235.
+- Built by two Opus builders against one contract (0d42583; 2255994, 31de7a3, 555289b), merged, tested once on the
+  whole (hooks 463, store 2,479, MCP 446, detail 4,657, the checklist body 181, the corpus 59 of 59 at 18) and
+  installed. The builders' decisions: types match exactly (`Step` is unknown); the schema puts no enum on `type`, so
+  a client that checks it cannot refuse what ledgr reads as text; types out of step with the lines read as all text;
+  the demo's cutover ask (A11) now carries a checklist with one line of each type, so the preview images will differ
+  once retaken; there is no keyboard way to tick or pick.
+- Not seen drawn.
+
+### 2cfd1ce: away seen live; an answered ask closes at its own turn's end
 
 - The owner tried the switch on the lead's session. `/ledgr away` was answered by the hook with no turn spent, the
   session was told at its next prompt, and the question prompt took his answer. Two things showed. A session

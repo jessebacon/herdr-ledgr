@@ -2490,3 +2490,25 @@ the types travel beside them.
 - The hooks' word counts for both instruction files.
 - The corpus: one new case, a declared checklist with a step, a yes-or-no and a text line, revised once to plain
   lines; `at.json` 18.
+
+### 22.5 As built (2026-12-25)
+
+Built as written (2255994, 31de7a3), with these decisions of the builder's, accepted:
+
+- `checklist_of` returns `(lines, types, problems)`; `types` is `None` unless a kept line is not `text`.
+- The notes: "checklist line M is neither a string nor an object, dropped" (in place of 17.2's "is not a string,
+  dropped"), "checklist line M is an object without a line, dropped", and "checklist line M: unknown type '…', read
+  as text" (also for a type that is not a string; a missing or null type is silent). A line dropped for its own
+  fault gets no note about its type.
+- Types match exactly, as `kind` does: `Step` is unknown.
+- The schema puts no enum on `type`, for 17.1's reason: a client that checks the schema must not refuse what ledgr
+  reads as text with a note.
+- The Stop's re-emit turns each typed line back into `{line, type}` so the one validator reads it again.
+- The instruction sentence, in both files: "Mark a line step when the user only does or checks it off, yesno for a
+  yes-or-no question; one that needs words stays plain." The files are 884 and 822 words. The `checklist` field's
+  description is 435 characters.
+- The corpus's new case is `checklist-typed-lines`; `at.json` is 18.
+
+The lead's run on the merged tree: hooks 463, store 2,479, MCP 446, the corpus 59 of 59 at 18. Installed the same
+day. A session started before the install keeps the older server, which drops an object entry with a note, until
+`/mcp` or a resume.
