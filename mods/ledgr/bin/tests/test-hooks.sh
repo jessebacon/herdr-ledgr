@@ -1719,14 +1719,17 @@ t "PostToolUse, one answer to one of the turn's questions: prints nothing, exits
 t "...one answers_landed event: turn 1, for this session, A1, the answer without ledgr's (Recommended) mark, source question" jq -e --arg s $W6 'length==1 and (.[0] | .turn==1 and .session_id==$s and .for_session==$s and .handles==["A1"] and .answers=={"A1":"Rye"} and .source=="question" and .prompt_id=="x1")' <<<"$(aland $W6)"
 t "...the session record as it was (turn 1, still working)" test "$(arec $W6 .turn)" = 1 -a "$(arec $W6 .state)" = working
 adrop
-apost t45 "$(aq $W6 "[\"$Q2\", \"$Q3\", \"Which oven do you bake in?\"]" "{\"answers\": {\"$Q2\": \"Friday\", \"$Q3\": \"Approve it as written\", \"Which oven do you bake in?\": \"Gas\"}, \"annotations\": {\"$Q2\": {\"notes\": \"after the bakery opens\"}}}")"
+AQQ="[\"$Q2\", \"$Q3\", \"Which oven do you bake in?\"]"
+AQR="{\"answers\": {\"$Q2\": \"Friday\", \"$Q3\": \"Approve it as written\", \"Which oven do you bake in?\": \"Gas\"}, \"annotations\": {\"$Q2\": {\"notes\": \"after the bakery opens\"}}}"
+apost t45 "$(aq $W6 "$AQQ" "$AQR")"       # the JSON built first: this bash misreads it nested inside the substitution
 t "two answers in one call (A3's handle found by its text in the turn file), the note kept after its answer, a question not the turn's left out" jq -e 'length==1 and (.[0] | .handles==["A2","A3"] and .answers=={"A2":"Friday (note: after the bakery opens)","A3":"Approve it as written"} and .source=="question")' <<<"$(aland $W6)"
 adrop
 apost t45 "$(aq $W6 '["Which oven do you bake in?"]' '{"answers": {"Which oven do you bake in?": "Gas"}}')"
 t "a question that is not one of the turn's: nothing" test "$(aland $W6 | jq length)" = 0
 apost t45 "$(aq $W6 "[\"$Q1\"]" '"The user dismissed the question."')"
 t "a dismissed dialog (the response is the error text): nothing" test "$(aland $W6 | jq length)" = 0
-apost t45 "$(aq $W6 "[\"$Q1\"]" "{\"answers\": {\"$Q1\": \"Rye\"}, \"afkTimeoutMs\": 60000}")"
+AQR="{\"answers\": {\"$Q1\": \"Rye\"}, \"afkTimeoutMs\": 60000}"
+apost t45 "$(aq $W6 "[\"$Q1\"]" "$AQR")"
 t "a dialog that resolved itself after inactivity (afkTimeoutMs): nothing" test "$(aland $W6 | jq length)" = 0
 apost t45 "$(aq $W6 "[\"$Q1\"]" "{\"answers\": {\"$Q1\": \"Rye\"}}" '{"agent_id": "agent-7", "agent_type": "Explore"}')"
 t "a subagent's call (agent_id): nothing, and hook.log says it was ignored" test "$(aland $W6 | jq length)" = 0 -a "$(grep -c "t45 PostToolUse $W6 ignored: subagent" "$AW/log/hook.log")" = 1
