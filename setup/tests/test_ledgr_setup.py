@@ -77,7 +77,7 @@ def test_settings_write():
             b = read(ctx.settings)
             d = json.loads(b)
             ok(b.endswith(b"}\n") and not b.endswith(b"\n\n"), f"settings ({name} a newline before): ends with one newline")
-            ok(d.get("model") == "opus" and len(d["hooks"]) == 3, f"settings ({name} a newline before): hooks added, the rest kept")
+            ok(d.get("model") == "opus" and len(d["hooks"]) == len(L.HOOKS) == 4, f"settings ({name} a newline before): hooks added, the rest kept")
         finally:
             shutil.rmtree(root)
     # no settings file at all
@@ -1961,12 +1961,328 @@ def test_layout_blocks():
        and "bare" in blocks["panel_in_stack"]["$where"], "the $where words name status, program_background and bare")
 
 
+def said(fn, *a, **k):
+    """Runs fn with L.say captured; (its result, what it said as one text)."""
+    out = []
+    say = L.say
+    L.say = lambda m="": out.append(m)
+    try:
+        return fn(*a, **k), "\n".join(out)
+    finally:
+        L.say = say
+
+
+def test_away_command_and_hook():
+    """Away's installer part (docs/design/Asks.md 21.6), at the level of apply_hooks: the /ledgr command file written to
+    each chosen config folder from the repo's text and recorded in the install state, left alone when it is not ledgr's,
+    rewritten when it is ledgr's older text (backed up first), edited by the person and then kept; the PostToolUse entry
+    with matcher AskUserQuestion registered once beside a person's own PostToolUse entry for another tool; a second
+    run writes nothing."""
+    root, ctx, st = scratch()
+    try:
+        src = read(L.COMMAND_SRC)
+        text = src.decode("utf-8")
+        ok(text.startswith("---\n") and "\ndisable-model-invocation: true\n" in text and "\ndescription: " in text
+           and "\nargument-hint: " in text and text.endswith("\n"), "command: the repo's file has its frontmatter and a final newline")
+        body = text.split("\n---\n", 1)[1].strip()
+        ok("Herdr" in body and "one line" in body and "nothing else" in body and len(body) < 400,
+           f"command: the body tells the agent to say it in one line and do nothing else ({body})")
+        main_s, work_s = ctx.settings, os.path.join(root, "home", ".claude-work", "settings.json")
+        mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine", "timeout": 3}]}
+        write(main_s, json.dumps({"model": "opus", "hooks": {"PostToolUse": [mine]}}, indent=2) + "\n")
+        write(work_s, "{}\n")
+        ctx.settings_all = [main_s, work_s]
+        changes, warn = [], []
+        quiet(L.apply_hooks, ctx, st, ANS, changes, warn)
+        cps = [L.command_path(p) for p in (main_s, work_s)]
+        ok(cps == [os.path.join(root, "claude", "commands", "ledgr.md"), os.path.join(root, "home", ".claude-work", "commands", "ledgr.md")],
+           f"command: <config folder>/commands/ledgr.md beside each settings file ({cps})")
+        ok(all(read(p) == src for p in cps), "command: written to both folders, byte for byte the repo's text")
+        ok(all(L.command_state(st, p) == "ours" and L.command_ours(st, p) for p in cps), "command: ledgr's by content and by the install state")
+        ok(st.d.get("commands") == [ctx.rel(p) for p in cps] and all(st.files[ctx.rel(p)].get("written") == L.sha(src) for p in cps)
+           and all(st.files[ctx.rel(p)].get("made_dir") for p in cps), "command: the install state records both, with what it wrote and that it made the folder")
+        ok(sum("the /ledgr command added" in c for c in changes) == 2 and warn == [], f"command: two change lines, no warning ({changes})")
+        post = json.loads(read(main_s))["hooks"]["PostToolUse"]
+        ok(len(post) == 2 and post[0] == mine, "hook: the person's own PostToolUse entry for another tool kept, first, as it was")
+        ours = post[1]
+        ok(ours.get("matcher") == "AskUserQuestion" and len(ours["hooks"]) == 1 and ours["hooks"][0]["type"] == "command"
+           and "mods/ledgr/bin/adapters/claude/post-tool.sh" in ours["hooks"][0]["command"] and ours["hooks"][0]["timeout"] == 5,
+           f"hook: ledgr's PostToolUse entry, matcher AskUserQuestion, post-tool.sh, timeout 5 ({ours})")
+        ok(set(json.loads(read(main_s))["hooks"]) == {"SessionStart", "UserPromptSubmit", "Stop", "PostToolUse"}
+           and json.loads(read(main_s))["model"] == "opus", "hook: the four events, the file's other keys kept")
+        ok(json.loads(read(work_s))["hooks"]["PostToolUse"] == [ours], "hook: the second file gets the same entry")
+        ok(L.hooks_report(ctx, main_s) == (f"  hooks in        {L.tilde(main_s)}: SessionStart, UserPromptSubmit, Stop, "
+                                            "PostToolUse (AskUserQuestion) registered", []), f"doctor: {L.hooks_report(ctx, main_s)}")
+        # A second run: nothing written.
+        before = {p: read(p) for p in [main_s, work_s] + cps}
+        changes = []
+        _, out = said(L.apply_hooks, ctx, st, ANS, changes, [])
+        ok(changes == [] and all(read(p) == b for p, b in before.items()), f"second run: nothing written ({changes})")
+        ok(out.count("command: /ledgr already in") == 2 and json.loads(read(main_s))["hooks"]["PostToolUse"].count(ours) == 1,
+           "second run: says the command is there, and the entry is registered once")
+        # ledgr's own older text (the install state says ledgr wrote it; the repo's text changed since): rewritten, backed up.
+        older = b"---\ndescription: an older text\n---\n\nAn older text.\n"
+        write(cps[1], older)
+        st.files[ctx.rel(cps[1])]["written"] = L.sha(older)
+        ok(L.command_state(st, cps[1]) == "older", "older: read as ledgr's older text")
+        changes = []
+        quiet(L.apply_hooks, ctx, st, ANS, changes, [])
+        ok(read(cps[1]) == src and changes == [f"{L.tilde(cps[1])}: the /ledgr command rewritten (ledgr's text changed)"],
+           f"older: rewritten with the repo's text, one change line ({changes})")
+        ok(ctx.backup_dir and read(os.path.join(ctx.backup_dir, ctx.rel(cps[1]))) == older, "older: the old text backed up first")
+        ok(st.files[ctx.rel(cps[1])]["written"] == L.sha(src) and st.files[ctx.rel(cps[1])].get("made_dir"),
+           "older: the record holds the new text, and still that ledgr made the folder")
+        # The person edits it: no longer ledgr's, so left as it is, and the run says so.
+        edited = src + b"\nA line of the person's own.\n"
+        write(cps[1], edited)
+        ok(L.command_state(st, cps[1]) == "foreign" and not L.command_ours(st, cps[1]), "edited: no longer ledgr's")
+        changes = []
+        _, out = said(L.apply_hooks, ctx, st, ANS, changes, [])
+        ok(read(cps[1]) == edited and changes == [] and f"command: {L.tilde(cps[1])} is not ledgr's; left as it is" in out,
+           f"edited: kept, and the run says so ({out})")
+        # A link or a folder of that name: left alone.
+        os.remove(cps[1])
+        os.makedirs(cps[1])
+        ok(L.command_state(st, cps[1]) == "unreadable", "a folder named ledgr.md: unreadable")
+        quiet(L.apply_hooks, ctx, st, ANS, [], [])
+        ok(os.path.isdir(cps[1]), "a folder named ledgr.md: left alone")
+        # A declined file gets neither hooks nor the command.
+        x_s = os.path.join(root, "home", ".claude-x", "settings.json")
+        write(x_s, "{}\n")
+        ctx.settings_all = [main_s, x_s]
+        quiet(L.apply_hooks, ctx, st, {**ANS, "_declined": [x_s]}, [], [])
+        ok(read(x_s) == b"{}\n" and not os.path.lexists(L.command_path(x_s)), "declined: no hooks and no command file")
+    finally:
+        shutil.rmtree(root)
+    # A file of that name before any install, ledgr's text or not.
+    root, ctx, st = scratch()
+    try:
+        cp = L.command_path(ctx.settings)
+        foreign = b"---\ndescription: someone else's ledgr command\n---\n\nDo something else.\n"
+        write(cp, foreign)
+        changes = []
+        _, out = said(L.apply_hooks, ctx, st, ANS, changes, [])
+        ok(read(cp) == foreign and not any("/ledgr command" in c for c in changes), "foreign: a file ledgr did not write is not overwritten")
+        ok(f"command: {L.tilde(cp)} is not ledgr's; left as it is" in out and "ledgr's own text:" in out, "foreign: the run says so")
+        ok(ctx.rel(cp) not in (st.d.get("commands") or []) and not st.rec(cp).get("written"), "foreign: not recorded as ledgr's")
+        write(cp, read(L.COMMAND_SRC))                     # byte for byte ledgr's text, not recorded: taken as ledgr's, nothing written
+        changes = []
+        quiet(L.apply_hooks, ctx, st, ANS, changes, [])
+        ok(changes == [] and st.rec(cp).get("written") == L.sha(read(L.COMMAND_SRC)) and not st.rec(cp).get("made_dir"),
+           "identical text: recorded, nothing written, the folder not claimed")
+        # A commands path that is a file: the command not written, a warning instead of a stop.
+        root2, ctx2, st2 = scratch()
+        try:
+            write(os.path.join(os.path.dirname(ctx2.settings), "commands"), "a file, not a folder\n")
+            warn = []
+            quiet(L.apply_hooks, ctx2, st2, ANS, [], warn)
+            ok(len(warn) == 1 and "was not written to" in warn[0] and L.hooks_in(ctx2.settings), f"unwritable: a warning, the hooks still in ({warn})")
+        finally:
+            shutil.rmtree(root2)
+    finally:
+        shutil.rmtree(root)
+
+
+def test_away_remove_command():
+    """remove_command (the uninstall's step): only a file the install state records and whose content is still what
+    ledgr wrote; its commands/ folder only when ledgr made it and nothing else is in it."""
+    root, ctx, st = scratch()
+    try:
+        a_s, b_s, c_s = (os.path.join(root, d, "settings.json") for d in ("a", "b", "c"))
+        write(os.path.join(root, "b", "commands", "other.md"), "the person's own command\n")
+        for s in (a_s, b_s, c_s):
+            write(s, "{}\n")
+        ctx.settings_all = [a_s, b_s, c_s]
+        quiet(L.apply_hooks, ctx, st, ANS, [], [])
+        a, b, c = (L.command_path(s) for s in (a_s, b_s, c_s))
+        write(c, read(c) + b"edited\n")
+        ok(L.command_candidates(ctx, st, [a_s]) == [a, b, c], "candidates: beside the settings given, then every one the state records, once")
+        notes = []
+        for p in (a, b, c):
+            L.remove_command(ctx, st, p, notes)
+        ok(not os.path.lexists(a) and not os.path.exists(os.path.dirname(a)), "a: removed, and the folder ledgr made")
+        ok(not os.path.lexists(b) and os.path.exists(os.path.join(root, "b", "commands", "other.md")), "b: removed; the folder and the person's file kept")
+        ok(os.path.exists(c) and read(c).endswith(b"edited\n"), "c: changed since ledgr wrote it, kept")
+        ok(notes == [f"{L.tilde(a)}: removed (the /ledgr command ledgr wrote) and its folder, which ledgr made",
+                     f"{L.tilde(b)}: removed (the /ledgr command ledgr wrote)",
+                     f"{L.tilde(c)}: kept (changed since ledgr wrote it)"], f"notes: {notes}")
+        ok(read(os.path.join(ctx.backup_dir, ctx.rel(a))) == read(L.COMMAND_SRC), "a: backed up first")
+        d = os.path.join(root, "d", "commands", "ledgr.md")
+        write(d, read(L.COMMAND_SRC))
+        notes = []
+        L.remove_command(ctx, st, d, notes)
+        ok(os.path.exists(d) and notes == [f"{L.tilde(d)}: kept (ledgr did not write it)"],
+           "d: ledgr's text but not in the install state: kept (by the install state and by content)")
+    finally:
+        shutil.rmtree(root)
+
+
+def test_away_doctor_lines():
+    """--check's lines for away (Asks.md 21.6): the command file in each state, the hooks line with PostToolUse missing,
+    and the away line from ledgr-data/away.json in each state."""
+    root, ctx, st = scratch()
+    try:
+        s = ctx.settings
+        write(s, "{}\n")
+        cp = L.command_path(s)
+        lines, problem = L.command_report(ctx, st, s)
+        ok(problem is None and "command" in lines[0] and "MISSING" in lines[0], "missing, no ledgr hooks in that file: a line, not counted (the hooks' line counts)")
+        quiet(L.apply_hooks, ctx, st, ANS, [], [])
+        lines, problem = L.command_report(ctx, st, s)
+        ok(problem is None and lines == [f"  command         {L.tilde(cp)}: ledgr's (/ledgr away, /ledgr here, /ledgr status)"], f"ours: {lines}")
+        os.remove(cp)
+        lines, problem = L.command_report(ctx, st, s)
+        ok(problem == f"the /ledgr command file missing in {L.tilde(os.path.dirname(cp))} (run ./install.sh again)" and "MISSING" in lines[0],
+           f"missing where the hooks are: counted, the way a missing hook is ({problem})")
+        older = b"older\n"
+        write(cp, older)
+        st.files[ctx.rel(cp)]["written"] = L.sha(older)
+        lines, problem = L.command_report(ctx, st, s)
+        ok(problem is None and "an earlier text" in lines[0], f"older: a note ({lines})")
+        write(cp, b"someone else's\n")
+        lines, problem = L.command_report(ctx, st, s)
+        ok(problem is None and "not ledgr's, left as it is" in lines[0], f"foreign: a note ({lines})")
+        # The hooks line: an install from before away lacks PostToolUse.
+        d = json.loads(read(s))
+        del d["hooks"]["PostToolUse"]
+        write(s, json.dumps(d, indent=2) + "\n")
+        line, missing = L.hooks_report(ctx, s)
+        ok(missing == ["PostToolUse"] and line.endswith("NOT registered: PostToolUse (AskUserQuestion)"), f"hooks: {line}")
+        ok(L.hook_label("Stop") == "Stop" and L.hook_names() == "SessionStart, UserPromptSubmit, Stop, PostToolUse (AskUserQuestion)", "hook labels")
+        # The away line.
+        ap = os.path.join(ctx.data, "away.json")
+        now = 1796935990.0
+        at = int((now - 7200) * 1000)
+        ok(L.away_state(ctx) == (False, None, None) and L.away_report(ctx, "ledgr", now)[0].startswith("  away            here: asks are in ledgr's panel"),
+           "away: no file means here")
+        write(ap, json.dumps({"away": True, "at": at, "session": "a0a0a0a0-0000-4000-8000-000000000001"}))
+        ok(L.away_state(ctx) == (True, at, "a0a0a0a0-0000-4000-8000-000000000001"), "away: on, with its time and session")
+        line = L.away_report(ctx, "ledgr", now)[0]
+        ok(line.startswith("  away            ON since ") and "(2 h ago), set from session a0a0a0a0:" in line and "/ledgr here ends it" in line
+           and "prose" not in line, f"away: on since when ({line})")
+        ok("the closing list is prose" in L.away_report(ctx, "prose", now)[0], "away: on in prose says no session is told")
+        for content, name in ((json.dumps({"away": "true", "at": at}), "a string"), (json.dumps({"away": 1}), "a number"),
+                              ("{not json", "unreadable"), (json.dumps([True]), "a list"), (json.dumps({"at": at}), "no away key")):
+            write(ap, content)
+            ok(L.away_state(ctx)[0] is False and L.away_report(ctx, "ledgr", now)[0].startswith("  away            here"), f"away: {name} means here")
+        write(ap, json.dumps({"away": False, "at": at, "session": "a0a0a0a0-0000-4000-8000-000000000001"}))
+        ok(L.away_report(ctx, "ledgr", now)[0].startswith("  away            here since ") and "(2 h ago)" in L.away_report(ctx, "ledgr", now)[0],
+           "away: here, since when the file says")
+        write(ap, json.dumps({"away": True, "at": True}))
+        ok(L.away_state(ctx) == (True, None, None) and L.away_report(ctx, "ledgr", now)[0].startswith("  away            ON: "), "away: on, no usable time")
+    finally:
+        shutil.rmtree(root)
+
+
+def test_away_install_upgrade_uninstall():
+    """The whole sequence through cmd_install, cmd_check and cmd_uninstall in a scratch home with three config folders
+    (preflight and the herdr-app checks stubbed; no tests, no MCP, no claude): the first install writes the command and
+    the entry; the doctor's lines; an install state from before this change gains both and loses nothing, and the run
+    after it writes nothing; the uninstall removes ledgr's files and entries and keeps the person's."""
+    root = tempfile.mkdtemp(prefix="ledgr-setup-test-")
+    saved = (L.preflight, L.herdr_checks, L.find_claude, L.hook_python)
+    try:
+        L.find_claude, L.hook_python = (lambda: None), (lambda: ("/opt/py3", "3.15.0"))   # the doctor's MCP line asks both
+        home = os.path.join(root, "herdr")
+        for d in ("mods/ledgr", "layouts"):
+            os.makedirs(os.path.join(home, d), exist_ok=True)
+        write(os.path.join(home, "AGENTS.md"), "x\n")
+        write(os.path.join(home, "keys.json"), '{"global": {}}\n')
+        main_s, work_s, x_s = (os.path.join(root, "cfg", d, "settings.json") for d in ("claude", "claude-work", "claude-x"))
+        mine = {"matcher": "Edit", "hooks": [{"type": "command", "command": "echo mine", "timeout": 3}]}
+        main_orig = json.dumps({"model": "opus", "hooks": {"PostToolUse": [mine]}}, indent=2) + "\n"
+        write(main_s, main_orig)
+        write(work_s, "{}\n")
+        write(x_s, "{}\n")
+        write(os.path.join(root, "cfg", "claude-work", "commands", "other.md"), "the person's own\n")
+        foreign = b"---\ndescription: the person's own ledgr command\n---\n\nTheirs.\n"
+        write(os.path.join(root, "cfg", "claude-x", "commands", "ledgr.md"), foreign)
+        ctx = L.Ctx(argparse.Namespace(herdr_home=home, claude_settings=[main_s, work_s, x_s], state_dir=os.path.join(root, "state"), yes=True))
+        f = {"hard": [], "warn": [], "claude": None, "security": None, "layouts": [], "active": None, "claude_configs": [],
+             "repo_version": "0.1.0", "running": False, "shared": {}, "home_ok": True}
+        L.preflight = lambda ctx, quiet=False: json.loads(json.dumps(f))
+        L.herdr_checks = lambda ctx, mods: True
+        af = os.path.join(root, "answers.json")
+        write(af, json.dumps({"provider": "none", "asks_handoff": "ledgr", "mcp": False, "agents": ["claude"], "hooks": True,
+                              "layout": {"name": None, "panel": "skip", "host": "none", "chip": "none"}}))
+        install = lambda: said(L.cmd_install, ctx, argparse.Namespace(answers=af, save_answers=None, no_tests=True), {})[1]  # noqa: E731
+        check = lambda: said(L.cmd_check, ctx, argparse.Namespace())[1]  # noqa: E731
+        src = read(L.COMMAND_SRC)
+        main_c, work_c, x_c = (L.command_path(p) for p in (main_s, work_s, x_s))
+        out = install()
+        ok(read(main_c) == src and read(work_c) == src, "install: the command in both folders that had none")
+        ok(read(x_c) == foreign and f"command: {L.tilde(x_c)} is not ledgr's; left as it is" in out, "install: the third folder's own file kept, and said")
+        ok("PostToolUse (AskUserQuestion)" in out and "command     /ledgr (away, here, status) in " in out, "install: the plan names the entry and the command")
+        state = json.loads(read(ctx.state_file))
+        ok(state.get("commands") == [ctx.rel(main_c), ctx.rel(work_c)], f"install: the state records the two ({state.get('commands')})")
+        for s in (main_s, work_s, x_s):
+            ok(L.hooks_report(ctx, s)[1] == [], f"install: every hook entry in {os.path.basename(os.path.dirname(s))}")
+        ok(json.loads(read(main_s))["hooks"]["PostToolUse"][0] == mine, "install: the person's own PostToolUse entry kept")
+        # The doctor.
+        out = check()
+        ok(f"  command         {L.tilde(main_c)}: ledgr's (/ledgr away, /ledgr here, /ledgr status)" in out
+           and f"  command         {L.tilde(x_c)}: not ledgr's, left as it is" in out, "check: the command line per folder")
+        ok("PostToolUse (AskUserQuestion) registered" in out and "  away            here: " in out, "check: the hooks line and away here")
+        ok("/ledgr command file missing" not in out and "hooks missing in" not in out, "check: nothing of away's counted")
+        write(os.path.join(ctx.data, "away.json"), json.dumps({"away": True, "at": int(time.time() * 1000) - 60000, "session": "s1"}))
+        ok("  away            ON since " in check(), "check: away on, since when")
+        os.remove(main_c)
+        d = json.loads(read(work_s))
+        d["hooks"]["PostToolUse"] = []
+        write(work_s, json.dumps(d, indent=2) + "\n")
+        out = check()
+        ok(f"X the /ledgr command file missing in {L.tilde(os.path.dirname(main_c))} (run ./install.sh again)" in out,
+           "check: a missing command counted, the way a missing hook is")
+        ok(f"X hooks missing in {L.tilde(work_s)}: PostToolUse (AskUserQuestion) (run ./install.sh again)" in out, "check: a missing entry counted")
+        # An install state from before this change: no command files, no `commands`, no PostToolUse entry.
+        sd = json.loads(read(ctx.state_file))
+        for k in sd.pop("commands", []):
+            sd["files"].pop(k, None)
+        write(ctx.state_file, json.dumps(sd, indent=2) + "\n")
+        os.remove(work_c)
+        shutil.rmtree(os.path.dirname(main_c), ignore_errors=True)
+        for s in (main_s, work_s, x_s):
+            d = json.loads(read(s))
+            d["hooks"]["PostToolUse"] = [e for e in d["hooks"].get("PostToolUse") or [] if e == mine]
+            if not d["hooks"]["PostToolUse"]:
+                del d["hooks"]["PostToolUse"]
+            write(s, json.dumps(d, indent=2) + "\n")
+        old = {s: json.loads(read(s)) for s in (main_s, work_s, x_s)}
+        out = install()
+        for s in (main_s, work_s, x_s):
+            d = json.loads(read(s))
+            ok(all(d["hooks"][ev] == old[s]["hooks"][ev] for ev in ("SessionStart", "UserPromptSubmit", "Stop"))
+               and [e for e in d["hooks"]["PostToolUse"] if e != mine] and L.hooks_report(ctx, s)[1] == [],
+               f"upgrade: {os.path.basename(os.path.dirname(s))} gains the entry and keeps the three")
+        ok(read(main_c) == src and read(work_c) == src and read(x_c) == foreign
+           and os.path.exists(os.path.join(root, "cfg", "claude-work", "commands", "other.md")), "upgrade: the command added, nothing else touched")
+        ok(out.count("1 hook entry added") == 3 and out.count("the /ledgr command added") == 2, "upgrade: the summary names what it added")
+        before = {p: read(p) for p in (main_s, work_s, x_s, main_c, work_c, x_c)}
+        out = install()
+        ok(all(read(p) == b for p, b in before.items()), "the run after: nothing written")
+        ok("hook entr" not in out and "/ledgr command added" not in out and "rewritten" not in out, "the run after: no change line for them")
+        # The uninstall.
+        last = os.path.join(root, "last-install.json")
+        out = said(L.cmd_uninstall, ctx, argparse.Namespace(answers_out=last, purge_data=False))[1]
+        ok(f"the /ledgr command {L.tilde(main_c)}, {L.tilde(work_c)}" in out, "uninstall: the plan names ledgr's two files")
+        ok(not os.path.lexists(main_c) and not os.path.exists(os.path.dirname(main_c)), "uninstall: removed, and the folder ledgr made")
+        ok(not os.path.lexists(work_c) and os.path.exists(os.path.join(root, "cfg", "claude-work", "commands", "other.md")),
+           "uninstall: removed; the person's folder and file kept")
+        ok(read(x_c) == foreign and f"{L.tilde(x_c)}: kept (ledgr did not write it)" in out, "uninstall: the person's own ledgr.md kept, and said")
+        ok(read(main_s).decode("utf-8") == main_orig, "uninstall: the settings file as it was, the person's PostToolUse entry in it")
+        ok(read(work_s) == b"{}\n" and read(x_s) == b"{}\n", "uninstall: the other settings files as they were")
+    finally:
+        L.preflight, L.herdr_checks, L.find_claude, L.hook_python = saved
+        shutil.rmtree(root)
+
+
 if __name__ == "__main__":
     for t in (test_dump, test_settings_write, test_mend_newline, test_restore_original, test_retire, test_settings_list, test_handoff,
               test_keep_config_edits, test_turn_end, test_attention_report, test_none_through_agent, test_mcp, test_recipe, test_writer_report, test_retention_migration, test_retention_report,
               test_cold_report, test_thaw_all, test_attachments_report, test_instruction_words, test_layout_panel, test_layout_host, test_host_width,
               test_layout_chip, test_layout_tree, test_layout_apply, test_clone_layout, test_install_new_layout,
-              test_reinstall_after_uninstall, test_layout_blocks):
+              test_reinstall_after_uninstall, test_layout_blocks, test_away_command_and_hook, test_away_remove_command,
+              test_away_doctor_lines, test_away_install_upgrade_uninstall):
         t()
     print(f"setup: {PASS} passed, {FAIL} failed" + ("" if FAIL else "  OK"))
     sys.exit(1 if FAIL else 0)
