@@ -2274,3 +2274,116 @@ the merged tree.
 - Seen live on 2026-12-24, on the lead's own session: two blocking asks raised the signal (`hook.log`, turns 160 and
   161); the owner saw it on the Mac and in the phone app, heard the agent's done sound and then the attention sound,
   and pasted an answer through it. Not seen: the clear from the panel, a second write, another machine or agent.
+
+## 21. Away: a blocking ask goes through the agent's own question prompt
+
+Date: 2026-12-25. The owner uses Herdr mobile, which shows terminals and no mods, so he cannot see or answer an ask
+there. He liked a switch ("that way I could \"/ledgr away\" and that would tell ledgr to use the default question
+mechanic"), asked that asks then keep to that prompt's limits ("maybe if I'm away, ledgr should try to follow the
+contraints of the question prompt"), and said "A list is almost _never_ blocking in my experience". Asked whether the
+command file harms anything, he chose: "do both", the command and the plain line. This section is the contract the
+build follows; 21.9 will say what was built.
+
+### 21.1 The switch
+
+`ledgr-data/away.json`, `{"away": true, "at": <ms>, "session": "<sid>"}`; missing, unreadable or `away` not exactly
+`true` means here. One file for every session, written whole and atomically by the prompt hook
+(`ledgr_config.away()` reads it; no `config.json` key, so it never races the settings dialog's writer).
+
+A prompt that is exactly one of these lines (trimmed, any case) is a command to ledgr, not a prompt for the agent:
+`/ledgr away`, `/ledgr here`, `/ledgr`, `/ledgr status`, and the same without the slash (`ledgr away`, `ledgr here`,
+`ledgr status`; a bare `ledgr` is not a command). The UserPromptSubmit hook, before anything else it does for a
+prompt (no turn counted, no `prompt` event, no note), writes the file for `away` and `here` and answers with Claude
+Code's block form, `{"decision": "block", "reason": "<words>"}`, so the prompt never reaches the agent and the person
+sees the words: "ledgr: away. A blocking ask now comes to you as a question in this terminal. /ledgr here ends it.",
+"ledgr: here. Asks are in the panel again.", or for status which of the two holds and since when. In a space where
+ledgr is off the hook answers "ledgr is off in this space." and changes nothing.
+
+So that Claude Code accepts the slash form, the installer puts a command file `ledgr.md` into each chosen config
+folder's `commands/` (21.6). Its text is what the agent gets only where no ledgr hook runs (outside Herdr): one line
+telling it to say that the switch works only in a Herdr terminal with ledgr on, and to do nothing else.
+
+### 21.2 What a session is told
+
+A running session learns of a change once, at its next real prompt, as it learns of a handoff change (the session
+record's `away_told`, true or absent): `bin/lib/asks-away-on.txt` when away turned on, `asks-away-off.txt` when it
+turned off; at a SessionStart, after the instruction, the on text when away is on. Never in `prose` or an off space.
+The on text, at most 70 words: the user is away from the desktop and cannot see ledgr's panel; declare asks as
+always; when `declare_asks` answers with `ask_now`, put those questions to the user at once with your question tool,
+exactly as given, and go on with their answers, which ledgr records; write each ask named in `ask_in_reply` plainly
+in your reply; with no question tool, write them all in the reply. The off text, one line: the user is back, asks go
+to ledgr's panel as before.
+
+### 21.3 `declare_asks` while away
+
+Every result carries `away` (true or false). While away, the asks this call recorded at level `blocking` (new,
+raised again, reopened or revised to blocking; a held-back or rejected item never) are sorted into two keys:
+
+| Key | Value |
+|---|---|
+| `ask_now` | `{questions: [...], handles: {<question text>: <handle>}}`: the asks that fit the question prompt, shaped for it, at most 4. |
+| `ask_in_reply` | `[{handle, text}]`: the blocking asks that do not fit, to be written in the reply. |
+
+An ask fits when it has two to four choices (`choicesOf`'s rule on the Python side: its own options, or Yes and No
+for a `confirm` with none). Its question: `question`, the ask's text; `header`, its kind as one word of at most 12
+characters (Decide, Confirm, Provide, Review, Do); `multiSelect` false; `options`, each `{label, description}`, the
+label the option's label cut at 60 characters, the description what it leads to (`leads_to`), else "No detail
+given."; the recommended option first, its label ending " (Recommended)". An ask with no choices, with more than
+four, or past the fourth fitting ask goes to `ask_in_reply`. Needed asks are in neither: they stay in ledgr, and the
+on text asks for one line about them in the reply.
+
+`do_next`, while away and when either key is not empty, begins: "The user is away and cannot see ledgr. Put
+ask_now.questions to them now with your question tool, exactly as given; ledgr records their answers, so do not
+resolve those asks yourself. Write each ask in ask_in_reply plainly in your reply." The pointer line is unchanged.
+Nothing else in the result changes, and with away off no key but `away: false` is added.
+
+### 21.4 The answer recorded
+
+A PostToolUse hook for the tool `AskUserQuestion` (`adapters/claude/post-tool.sh`, the installer registers it with
+that matcher): for each answered question whose text is a key of the turn's `ask_now.handles` (kept in the turn file
+by the call that returned them), it spools the person's answer for that handle the way a landed answer sheet does
+(`answers_landed`, the answer text as given, cut at the answer's limit; source `question`), so the ask shows
+answered and closes at the turn's end as "answered by you" unless the reply raises it again. A question that is not
+one of the turn's, a dismissed dialog, a subagent's call, an off space: nothing. The hook prints nothing and exits 0.
+Away need not still be on when the answer comes.
+
+An ask asked this way and not answered stays open and blocking; at the turn's end Section 20's signal is raised for
+it as for any other.
+
+### 21.5 What does not change
+
+The panel, the list, the dialog, the store, the writer, the extractor, `resolve_asks`, the list-back, the hand-back
+and the attention signal. Away has no surface in the panel in this round; `/ledgr status` and the doctor say which
+holds.
+
+### 21.6 The installer and the doctor
+
+- The command file: `<config folder>/commands/ledgr.md` for each chosen Claude config folder, written from
+  `mods/ledgr/bin/adapters/claude/ledgr-command.md`, recorded in the install state, left alone when a file of that
+  name exists that ledgr did not write (said, not overwritten), removed by uninstall only when it is still ledgr's.
+- The PostToolUse entry with matcher `AskUserQuestion` beside the three hook entries, in each chosen settings file,
+  registered and removed the way those are.
+- `--check`: the command file and the hook entry per config folder, and whether away is on (since when).
+
+### 21.7 Tests
+
+Written by the builders, run once by the lead on the merged tree. `test-hooks.sh`: each command line and each line
+that is not one (a longer prompt that begins with one, `ledgr` alone), the file written, the block answer's exact
+JSON, no event and no turn for a command, the off space, the told-once texts at a prompt and at a session start,
+`prose`; the PostToolUse hook recording one and two answers, ignoring a question that is not the turn's, a dismissed
+dialog and a subagent's. `test_mcp.py`: `away` on every result; `ask_now` for a decide with two, three and four
+options, a confirm with none, the recommended first and marked, the cuts; `ask_in_reply` for none, five options and
+a fifth fitting ask; a needed ask in neither; away off adds nothing; the turn file's `ask_now.handles`. `setup/tests`:
+the command file written, kept when foreign, removed on uninstall; the hook entry; the doctor's lines.
+
+### 21.8 Limits, said plainly
+
+- Not verified: that the question prompt can be operated in Herdr mobile (it is a terminal dialog driven by arrow
+  and number keys; the mobile key bar has arrows, Tab and Esc).
+- The question prompt holds less than an ask: no explanation, no checklist, no image; an ask's summary does not
+  travel, so the question's text and the options' consequences must carry it.
+- Claude Code only for the command file, the block answer and the recording hook. The on text and `ask_now` are
+  agent-neutral; an agent without a question tool writes the asks in its reply.
+- It rests on the agent asking when told to. One that does not leaves the ask open and blocking, which Section 20's
+  signal then shows.
+- The switch is one for the whole machine: a session you are sitting at behaves as away too until `/ledgr here`.
