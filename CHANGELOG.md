@@ -4,7 +4,23 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The documents for away (2026-12-25)
+### Away seen live; an answered ask closes at its own turn's end (2026-12-25)
+
+- The owner tried the switch on the lead's session. `/ledgr away` was answered by the hook with no turn spent, the
+  session was told at its next prompt, and the question prompt took his answer. Two things showed. A session
+  running since before the install keeps its older MCP server: it returned no `ask_now` and the hook recorded
+  nothing until `/mcp` reconnected it; after that `declare_asks` returned the question shaped and the answer landed
+  (`answers_landed`, source `question`). And the answered ask stayed answered past its turn's end, the limit the
+  builder had named; the owner: it should be completed in the same turn.
+- 83ddbdc: `claude_hook.settle_answered` marks the turn file's entry of an answered ask `settled`, so the Stop does
+  not re-emit the turn's own declaration and the store does not read it as raised again; `store.js` `on_asks`
+  settles answered asks at a turn's own `tool` or `block` event with no ask left, as it did only for `skip` (never
+  when the event carries asks, where the re-raise rules decide first, and never for an error). Store 2,425 checks,
+  hooks 462. Installed the same day (4 files, the engine file copied to the overlay host); the next test ask closed
+  at its own turn's end as answered by the person, and the earlier one with it.
+- Not tried: the question prompt in Herdr mobile, `ledgr status`, an ask that does not fit. Not pushed.
+
+### f32dd9d: the documents for away
 
 - No code changed. `CLAUDE.md`: a status row for away, and the attention row's last sentence corrected (it said the
   switch was not built); the architecture's lines 1 and 4 (the prompt hook answers ledgr's own command lines in Claude

@@ -2425,3 +2425,7 @@ builder.
   prompt shows answered at once and closes at the end of the next turn; neither fix above is built.
 - Installed 2026-12-25 (14 files, the command file in each chosen config folder, the hook entry registered, the doctor
   healthy, "away: here"). Not tried live.
+- The late close fixed on the owner's word after the live test (83ddbdc): the hook marks the answered entry settled
+  (`claude_hook.settle_answered`) and `store.js` settles answered asks at a turn's own declared event with no ask left.
+  Seen live the same day: an ask answered in the question prompt closed at its own turn's end, `how: answer`. A session
+  started before the install needs `/mcp` or a resume before its server returns `ask_now`.
