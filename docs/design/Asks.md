@@ -2264,11 +2264,11 @@ the merged tree.
   both); whether Herdr takes a blocked report without `app`. A Stop with the switch on and not in prose now reads
   `snapshot.json` once even when its turn skipped extraction; it starts no process unless there is a blocking ask and a
   recorded pid.
-- The writer's half (551621a, `BUILD-NOTES-mod.md` 24): `writer.js` `blockingSessions`, `attentionClears` and
+- The writer's half (38ff571, `BUILD-NOTES-mod.md` 24): `writer.js` `blockingSessions`, `attentionClears` and
   `clearAttention`, which starts `attention-clear.sh` once for a session whose last open, counted, blocking ask closed
   without a prompt; never at a prompt's own events, where the agent's `working` replaces the record anyway. Rule 17 of
-  `test_no_keystrokes.py` is there too; the helper's write loop was changed to fit it (8e37a37).
-- The paste (487bb60): `nav.js` `pasteBlock` refused an agent whose status is `blocked`, and the signal is that status,
+  `test_no_keystrokes.py` is there too; the helper's write loop was changed to fit it (498b4ee).
+- The paste (8a9b841): `nav.js` `pasteBlock` refused an agent whose status is `blocked`, and the signal is that status,
   so the owner found the Paste button dead while it showed. `ownAttention(t)` now reads the terminal's report: a blocked
   report whose message begins "ledgr: " is ledgr's own and the paste goes on; any other still refuses it.
 - Seen live on 2026-12-24, on the lead's own session: two blocking asks raised the signal (`hook.log`, turns 160 and

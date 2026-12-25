@@ -23,7 +23,7 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
 - Built, installed and seen live by the owner on 2026-12-24 (the signal on the Mac and in the phone app; the paste
   through it). Not pushed.
 
-### 487bb60: the paste goes through while ledgr's own attention signal shows the agent as blocked
+### 8a9b841: the paste goes through while ledgr's own attention signal shows the agent as blocked
 
 - The owner, with his answer on the first live test: "the "paste" button no longer works". The cause: `nav.js`
   `pasteBlock` refuses an agent whose status is `blocked` (its own permission prompt or question, not its input box),
@@ -37,12 +37,12 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
 - Installed the same day (2 files written). A second blocking ask raised the signal again (turn 161) and the owner
   answered "It pasted".
 
-### 8e37a37: the attention signal merged, its write loop made to fit rule 17, installed and seen live
+### 498b4ee: the attention signal merged, its write loop made to fit rule 17, installed and seen live
 
-- The two builders' branches merged (764b7b8 the Python side, 780e5c3 the writer's clear and rule 17). By the owner's
+- The two builders' branches merged (739eaea the Python side, 8a7ddf1 the writer's clear and rule 17). By the owner's
   rule the builders ran no tests; the lead ran them once on the merged tree.
 - The first full run failed three checks of rule 17, which rejected how the helper's write loop was written: what
-  `write_report` writes must come from `report()` alone, through a name bound to it or a slice of that name. 8e37a37
+  `write_report` writes must come from `report()` alone, through a name bound to it or a slice of that name. 498b4ee
   changed the loop to write such a name, a report cut short being ended with the report's own last two bytes (`ESC
   \`); `herdr_attention.py` only, 8 lines added and 4 removed. Four other suites each failed one to three checks in
   that run and passed alone and in the second full run; the cause was not established.
@@ -57,12 +57,12 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
 - The live test was a real blocking ask at the end of the lead's own turn: `hook.log` shows `attention … turn=160
   raised`. The owner answered "It showed", adding "ON the mac I hear the "completed" sound and then right after that
   the "needs attention" sound": the agent's own `done`, then ledgr's `blocked` a few seconds later, as built. With
-  that answer he reported the paste fault, fixed in 487bb60 above.
+  that answer he reported the paste fault, fixed in 8a9b841 above.
 - Not seen: the clear from the panel (Done, Not needed or Defer with no prompt), a second write after a late report of
   the agent's, another machine or agent, a session with a background task of the agent's still running (nothing is
   raised then). Not pushed.
 
-### 551621a: the attention signal's clear from the writer, and test_no_keystrokes rule 17
+### 38ff571: the attention signal's clear from the writer, and test_no_keystrokes rule 17
 
 - `Asks.md` 20.5 (its second bullet) and 20.7, the writer's half, by one Opus builder in its own worktree. When an
   event the writer applies leaves a session that had an open, counted, blocking ask with none (Done, Not needed,
@@ -87,7 +87,7 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
 - Cost: one pass over the store's items before a batch's first event and one after each event, and one `bash` and the
   script per transition. Written and not run by the builder.
 
-### a0cd64a: the attention signal, the Python side: a blocking ask raises Herdr's own "an agent needs you"
+### 7d1d76b: the attention signal, the Python side: a blocking ask raises Herdr's own "an agent needs you"
 
 - `bin/lib/herdr_attention.py` (new; the standard library only, no import from ledgr): `report(fields)`, the one place
   the OSC 7501 sequence is built (fixed words, a number and base64; the finished payload is checked against that
@@ -120,7 +120,7 @@ First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1
 - Cost: a Stop with the switch on and the mode not `prose` now reads `snapshot.json` once even when its turn skipped
   extraction; part B lives up to about 15 s longer when it raises.
 
-### e56be78: the contract for a blocking ask raising Herdr's own attention signal
+### b608b28: the contract for a blocking ask raising Herdr's own attention signal
 
 - `docs/design/Asks.md` Section 20, contract only, nothing of it built. The owner uses Herdr mobile, which shows
   terminals and no mods, so a blocking ask in ledgr was invisible there ("there's no way to see ledgr in it. so when I
