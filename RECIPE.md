@@ -364,7 +364,9 @@ beside it).
   from `mcp/<sid>/<turn>.json` (made by any ledgr tool call; each declared ask once), else a valid
   block, else the provider with forced JSON output, and spools `asks`. Stop prints nothing, but
   with `extract.mode` agent no provider is called: a reply that declared nothing and reads like a
-  request (`ledgr_handback.py`) is handed back once by Stop's JSON (`asks-handback.txt`).
+  request (`ledgr_handback.py`) is handed back once by Stop's JSON (`asks-handback.txt`). While a
+  blocking ask is open, part B also writes one status report (Herdr's `blocked`,
+  `lib/herdr_attention.py`) to the agent's terminal device.
 - **The block**, one bullet per item: `- blocking · decide · Choose how many approvals a release
   needs · "the sentence it comes from" · options: one | two · summary: The gate is built and off; I
   recommend one.` (level and kind required; quote, options and the summary optional, the summary
@@ -454,6 +456,7 @@ extract.cli_fallback  false             no key: use claude -p
 extract.audit_rate    0                 declared turns also sent, 0 to 1
 asks.handoff          ledgr             ledgr | both | prose  [Who owns the closing list]
 asks.listBack         true              false: no list of open asks to the agent
+asks.attention        true              false: no status report for a blocking ask
 instruct_block        true              the master switch; false means prose
 instruct_reinject     true
 ui.textScale          1                 0.8 to 1.6  [Text scale]
@@ -587,8 +590,8 @@ adding it):
   `python3`, `/usr/bin/security find-generic-password`, `/usr/bin/curl`, and
   `hc get $HC_TERMINAL_ID --json` (read only, killed after 300 ms) at session start and each prompt.
 - **The terminal and the clipboard.** The box reads the clipboard when it opens; a paste reads it
-  back first; the dialog reads its image on cmd-V or the attach icon. The only write into a terminal
-  is Herdr's `terminal.paste` after a confirmed focus (`ui.pasteIntoPrompt: false` turns it off).
+  back first; the dialog reads its image on cmd-V or the attach icon. The only write into a terminal's
+  input is Herdr's `terminal.paste` after a confirmed focus (`ui.pasteIntoPrompt: false` turns it off).
   Never `hc send` (it presses Enter and would submit a draft), never `hc keys` (Go to anchor once
   pressed `ctrl+o /`, which toggles Claude's transcript viewer), never `terminal.search`, never
   Enter. `bin/tests/test_no_keystrokes.py` and `test_nav.mjs` enforce it, and hold every `exec(` of

@@ -4,7 +4,145 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Published: copy everywhere, and the preview images (2026-12-10)
+### The documents for the attention signal (2026-12-24)
+
+- No code changed. `CLAUDE.md`: a status row for the signal, the architecture's lines 1, 4 and 6 (the Stop's detached
+  part now also writes one status report to the agent's terminal device; when it is raised, what is written and how it
+  clears; the paste and ledgr's own blocked report), the constraints' first bullet (writes into a terminal are now of
+  two kinds, the second pinned by `test_no_keystrokes.py` rule 17), the runtime locations (`asks.attention`, the
+  session record's `attention`, `hook.log`'s `attention` lines), testing (`tests/test_attention.py`; the keystroke
+  test holds 17 rules, and the two places that said 16 say 17), the vocabulary (attention signal) and a log entry
+  dated 2026-12-24.
+- `README.md`: a row in the status table, `asks.attention` among the config keys, a paragraph under How asks are
+  found, and the two statements of What this mod touches that said the one paste is all the mod does to a terminal,
+  which is no longer true, now say what the signal writes and which programs a Stop runs for it (`ps`, `hc get`).
+  `RECIPE.md`: the hooks' one status report and `asks.attention`, and the sentence that said the only write into a
+  terminal is `terminal.paste` (62,362 bytes, from 62,124; the gallery drops it at 65,536).
+- Not updated here, since they are outside this round's brief: `docs/design/Asks.md` Section 20 (its 20.10 says what
+  the Python side built and nothing of the writer's half, 8e37a37, the paste fix or the live result, and the section's
+  opening says 20.9 will say what was built where 20.10 does) and the design doc's Section 11.
+- Built, installed and seen live by the owner on 2026-12-24 (the signal on the Mac and in the phone app; the paste
+  through it). Not pushed.
+
+### 487bb60: the paste goes through while ledgr's own attention signal shows the agent as blocked
+
+- The owner, with his answer on the first live test: "the "paste" button no longer works". The cause: `nav.js`
+  `pasteBlock` refuses an agent whose status is `blocked` (its own permission prompt or question, not its input box),
+  and the attention signal is that same status.
+- `nav.js` `ownAttention(t)` reads the report Herdr keeps for the terminal (`report`, or `status` when that is the
+  record itself): a blocked report whose message begins "ledgr: ", as text or as base64 (`ATTENTION_PREFIX`,
+  `ATTENTION_PREFIX_B64`), is ledgr's own, the agent then sitting at its input box with a blocking ask open, so the
+  paste goes on. Any other blocked report still refuses it. `busy()` reads the same. A report that cannot be read
+  counts as not ledgr's own. It reads the message's beginning only.
+- `tests/test_nav.mjs`: 16 lines more, nav 382 checks (364 before). No other test or file changed.
+- Installed the same day (2 files written). A second blocking ask raised the signal again (turn 161) and the owner
+  answered "It pasted".
+
+### 8e37a37: the attention signal merged, its write loop made to fit rule 17, installed and seen live
+
+- The two builders' branches merged (764b7b8 the Python side, 780e5c3 the writer's clear and rule 17). By the owner's
+  rule the builders ran no tests; the lead ran them once on the merged tree.
+- The first full run failed three checks of rule 17, which rejected how the helper's write loop was written: what
+  `write_report` writes must come from `report()` alone, through a name bound to it or a slice of that name. 8e37a37
+  changed the loop to write such a name, a report cut short being ended with the report's own last two bytes (`ESC
+  \`); `herdr_attention.py` only, 8 lines added and 4 removed. Four other suites each failed one to three checks in
+  that run and passed alone and in the second full run; the cause was not established.
+- The lead read the helper's device and sequence code himself: nothing but fixed words, a number and base64 enters the
+  sequence, and only a checked terminal device is opened, never through a link, never created.
+- The second full run on the merged tree: the whole `tests/run-all.sh` passing; hooks 399, the attention test 137
+  (new, in `run-all.sh`), no keystrokes 1,424 (rule 17 new), the hand-back's text test 278, MCP 387, the corpus 58 of
+  58 at 17, store 2,417, nav 364, list 1,019, seams 240; the installer's test 466; `herdr-app check` of the mod
+  passing.
+- Installed 2026-12-24 with the maintainer's answers file: 13 files written to `mods/ledgr`, 1 engine file copied to
+  the overlay host, the installed mod identical to the repository, the doctor healthy and reporting attention on.
+- The live test was a real blocking ask at the end of the lead's own turn: `hook.log` shows `attention … turn=160
+  raised`. The owner answered "It showed", adding "ON the mac I hear the "completed" sound and then right after that
+  the "needs attention" sound": the agent's own `done`, then ledgr's `blocked` a few seconds later, as built. With
+  that answer he reported the paste fault, fixed in 487bb60 above.
+- Not seen: the clear from the panel (Done, Not needed or Defer with no prompt), a second write after a late report of
+  the agent's, another machine or agent, a session with a background task of the agent's still running (nothing is
+  raised then). Not pushed.
+
+### 551621a: the attention signal's clear from the writer, and test_no_keystrokes rule 17
+
+- `Asks.md` 20.5 (its second bullet) and 20.7, the writer's half, by one Opus builder in its own worktree. When an
+  event the writer applies leaves a session that had an open, counted, blocking ask with none (Done, Not needed,
+  Defer, a mid-turn declaration, Forget), `writer.js` runs `bin/adapters/claude/attention-clear.sh <session id>` once,
+  after the save, as its own task, bounded by `exec`'s timeout and `within` (`ATTENTION_CLEAR_MS`, 10 s); a failure is
+  one `writer.log` line. `blockingSessions` and `attentionClears` are pure and exported.
+- The builder's decisions the lead accepted: the pass takes `blockingSessions` before its first event and after each,
+  and the clear is not run for the session whose own turn's `asks` event it is (the Stop's Python side raises or
+  leaves the signal itself), for the session whose own prompt it is (the agent's `working` replaces the record and the
+  prompt hook drops the field), or for a cold stub (its items are in its file); the sessions wait in `attentionDue`
+  and are checked again after the save (one with a blocking ask again, or gone cold, is skipped); a save that fails
+  keeps them for the next pass that saves; the session id must match `ATTENTION_SID` (no leading dash, slash or line
+  break, at most 200 characters) or nothing runs; the script's path is the Claude adapter's, fixed, and a missing
+  script is a non-zero exit and one log line, with no `fs.exists` first. A takeover by another host loses the pending
+  clears; the next prompt replaces the record anyway.
+- `tests/test_no_keystrokes.py` rule 17: only `bin/lib/herdr_attention.py` opens a terminal device for writing, in
+  `write_report`, its payload from `report()` alone, `report()` the one place the sequence is built (base64 for the
+  free text); no other file names a terminal device or builds an OSC sequence; no JavaScript file holds 7501;
+  `writer.js` starts `attention-clear.sh` in one place with the session id as its only argument, from
+  `clearAttention`, called from `clearsDue` alone, called from `applyPass` alone. The helper's and the script's checks
+  are not run, and say so, in a tree without them. `test_writer.mjs` section 56. `BUILD-NOTES-mod.md` 24.
+- Cost: one pass over the store's items before a batch's first event and one after each event, and one `bash` and the
+  script per transition. Written and not run by the builder.
+
+### a0cd64a: the attention signal, the Python side: a blocking ask raises Herdr's own "an agent needs you"
+
+- `bin/lib/herdr_attention.py` (new; the standard library only, no import from ledgr): `report(fields)`, the one place
+  the OSC 7501 sequence is built (fixed words, a number and base64; the finished payload is checked against that
+  alphabet); `write_report(device, fields)`, the one function that opens a terminal device (a character device named
+  `/dev/ttys<n>` or `/dev/pts/<n>`, never a link, never created, `O_NOCTTY`, the write bounded); `tty_of`, `read`,
+  `raise_blocked` (the wait for the agent's own second report, the write, the recheck), `clear_blocked` (only its own
+  report); and a command line, `show`, `raise` and `clear`, one JSON line and exit 0 each. Every `hc` and `ps` call is
+  bounded at 2 s.
+- At a Stop, last in `claude_extract.py`'s detached part, `attention_stop`: off, `prose` or an off space reads
+  nothing; no blocking ask is one read of `snapshot.json` and no process; no recorded pid is no process. The session
+  record gets `attention: {turn, at, msg}`, one `hook.log` line is written, and the prompt hook drops the field.
+  `adapters/claude/attention-clear.sh <sid>` is the writer's way back (`claude_extract.py --attention-clear`).
+  `ledgr_config.attention`, the doctor's attention line, and an `attention` capability in the adapter contract
+  (optional; seven capabilities).
+- The builder's decisions the lead accepted: `app` and `id` go into the sequence only as a word of letters, digits,
+  `_` and `-`, and a record whose app is not such a word gets a report with no `app`; the device is found with `ps -o
+  tty=,comm= -p <pid>` and the recorded `owner_comm` must still be the program there, so a pid reused after the agent
+  exited is refused; the write is non-blocking and bounded at 1 s, a report cut short ended with `ESC \`; every text
+  is cleaned before base64 (control, format and separator characters a space, one line, at most 240 characters), so a
+  clear compares the cleaned message; the ask's text is cut at 80 characters with an ellipsis as the 80th, "oldest"
+  being by the turn asked and then the handle's number; this turn's `asks` event is reconciled with a snapshot the
+  writer may not have caught up with, by the event's time; before each write a guard reads the session record (another
+  turn, or `working`) and the asks again (none left); a terminal `hc` cannot address (a remote one, the
+  `LEDGR_TERMINAL` override) is `unread`; the record's `attention` is set at the first write, not after the recheck;
+  `attention-clear.sh` drops the field only when it is unchanged since it was read and clears whatever
+  `asks.attention` says now; test seams `HERDR_ATTENTION_TEST_DEV_DIR` and `HERDR_ATTENTION_PS`.
+- Tests written, not run by the builder: `tests/test_attention.py` (new, in `run-all.sh`), a section at the end of
+  `test-hooks.sh`, `setup/tests` `test_attention_report`. `BUILD-NOTES-hooks.md` "The attention signal", `Asks.md`
+  20.10.
+- Cost: a Stop with the switch on and the mode not `prose` now reads `snapshot.json` once even when its turn skipped
+  extraction; part B lives up to about 15 s longer when it raises.
+
+### e56be78: the contract for a blocking ask raising Herdr's own attention signal
+
+- `docs/design/Asks.md` Section 20, contract only, nothing of it built. The owner uses Herdr mobile, which shows
+  terminals and no mods, so a blocking ask in ledgr was invisible there ("there's no way to see ledgr in it. so when I
+  have a blocking issue there's no way to proceed"), and he asked that ledgr use Herdr's own mechanic for an agent
+  that needs the person ("we've never done that and some of my other mods would benefit from this"). Two ideas that
+  were talked through are not built: an "away" switch (`/ledgr away`) that has the agent put blocking asks through its
+  platform's own question prompt, and blocking asks said in the reply.
+- Probed on 2026-12-24 (20.1) with Herdr's core and Claude Code 2.1.352, in throwaway terminals and in the lead's own
+  session: the status report's syntax; that Claude Code writes the report itself, `done` at a Stop and again about 3 s
+  later with a summary; that only the main record counts; that a `blocked` written 1.7 s after a turn's end was
+  replaced 1.2 s later while one written 45 s after held for 95 s on all 31 checks; that a report written to the
+  terminal device of the Claude process is taken by the core, though a process under Claude Code has no controlling
+  terminal. The owner, watching the two-minute test: "it didn't show an iphone notification but my phone definitely
+  gave a visual cue of both scenarios. and I heard the signal on my mac that my attention was needed as well"; then
+  "please build this - thank you!".
+- 20.2 to 20.9: when it is raised (a counted blocking ask, the agent stopped, after Claude Code's second report), what
+  is written, the reusable helper, how it clears (the next prompt, or the writer when the last blocking ask closes),
+  the switch `asks.attention`, the rule it touches (a second kind of write into a terminal, which the owner was told
+  before he asked for the build; rule 17), the tests, and the limits said plainly.
+
+### ba07d04: Published: copy everywhere, and the preview images (2026-12-10)
 
 - No code changed. `main` pushed on the owner's word ("Push as they are", his answer on the two images): four
   commits as a fast-forward, ee79429 to 65ed879, after the lead's scan and the independent auditor's read of the
