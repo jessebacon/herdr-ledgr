@@ -29,7 +29,7 @@ export function isLive(t) {
 
 export function busy(t) {
   const st = agentOf(t)?.status;
-  return st === "working" || st === "blocked";
+  return st === "working" || (st === "blocked" && !ownAttention(t));
 }
 
 // A distinctive 20-40 character slice of the quote, cut at word boundaries.
@@ -92,13 +92,32 @@ export function focusedOn(t) {
 
 // Why stageIntoPrompt will not paste into terminal t (null: it may). "off": ui.pasteIntoPrompt is
 // false; "gone": not live; "plain": no agent runs there (a shell may run what a paste holds);
-// "blocked": the agent waits on its own prompt (a permission menu, not the input box).
+// "blocked": the agent waits on its own prompt (a permission menu, not the input box). Not when the
+// blocked report is ledgr's own attention signal (Asks.md 20, ownAttention): the agent then sits at
+// its input box with a blocking ask open, which is exactly when an answer is pasted.
 export function pasteBlock(t, paste = true) {
   if (!t || !isLive(t)) return "gone";
   if (!paste) return "off";
   const a = agentOf(t);
   if (!a) return "plain";
-  return a.status === "blocked" ? "blocked" : null;
+  return a.status === "blocked" && !ownAttention(t) ? "blocked" : null;
+}
+
+// Whether terminal t's blocked report is the one ledgr's Stop hook wrote for a blocking ask
+// (bin/lib/herdr_attention.py: its message begins "ledgr: "), read from the report Herdr keeps for the
+// terminal. Anything else, the agent's own permission prompt or question above all, is not.
+export const ATTENTION_PREFIX = "ledgr: ";
+export const ATTENTION_PREFIX_B64 = "bGVkZ3I6I";
+export function ownAttention(t) {
+  try {
+    const x = terminals().find((y) => y.address === t);
+    // The report as Herdr hands it on (`report`; `status` when that is the record itself), its message as text or,
+    // should a Herdr pass it on as written, as base64 (ATTENTION_PREFIX_B64: how base64 of that prefix begins).
+    return [x?.report, x?.status].some((r) => r && typeof r === "object" && typeof r.msg === "string"
+      && (r.msg.startsWith(ATTENTION_PREFIX) || r.msg.startsWith(ATTENTION_PREFIX_B64)));
+  } catch {
+    return false;
+  }
 }
 
 // A message staged for a prompt (the answer sheet, one answer, a confluence) ends with one empty line,

@@ -211,6 +211,22 @@ reset([{ address: "t3", app: "claude-code", status: "blocked" }], [], { terminal
 r = await paste(PINS_MSG, "t3");
 A.deepEqual(r.c.clip, [`${PINS_MSG}\n\n`]); A.deepEqual(H.calls, focusOnly("t3")); A.equal(r.ret, "blocked");
 
+// A blocked report that is ledgr's own attention signal (Asks.md 20: its message begins "ledgr: ") does
+// not stop the paste; the agent's own blocked report (no such message, or another's) still does.
+reset([{ address: "t3", app: "claude-code", status: "blocked" }],
+  [{ address: "t3", state: "live", report: { state: "blocked", kind: "question", msg: "ledgr: Choose the cutover night" } }], { terminal: "t3" });
+r = await paste(SHEET, "t3");
+A.deepEqual(H.calls, [...focusOnly("t3"), PASTE], "ledgr's own blocked report: focus, then one paste");
+reset([{ address: "t3", app: "claude-code", status: "blocked" }],
+  [{ address: "t3", state: "live", status: { state: "blocked", msg: Buffer.from("ledgr: Choose the cutover night").toString("base64") } }], { terminal: "t3" });
+r = await paste(SHEET, "t3");
+A.deepEqual(H.calls, [...focusOnly("t3"), PASTE], "ledgr's own report as the record itself, its message base64: pasted too");
+for (const report of [{ state: "blocked", kind: "permission", msg: "Allow the deploy script?" }, { state: "blocked" }, null, "ledgr: text"]) {
+  reset([{ address: "t3", app: "claude-code", status: "blocked" }], [{ address: "t3", state: "live", report }], { terminal: "t3" });
+  r = await paste(SHEET, "t3");
+  A.deepEqual(H.calls, focusOnly("t3"), "the agent's own blocked report: nothing pasted"); A.equal(r.ret, "blocked");
+}
+
 // ── stageMessage (Detail.md 3.2, 6.3): the one staging door. The gate is the copy ({pasting}); say
 // gets (text, r, cx). A paste says twice (r null while it waits, then the result), a reason known at
 // once says once, and a second staging while one is pending stages nothing.
