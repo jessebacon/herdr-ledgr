@@ -1777,4 +1777,61 @@ The writer's half of `docs/design/Asks.md` 20.5 (its second bullet) and 20.7. Th
   contract (20.7). Tests: `test_writer.mjs` section 56. Both written by the builder and not run (the owner's rule: the
   lead tests once on the merged tree).
 
+## 25. Away: the installer's part (2026-12-25, branch `away-installer`)
+
+`docs/design/Asks.md` 21.6, in `setup/ledgr_setup.py`. The hooks, `post-tool.sh` and the MCP server's `ask_now` are
+the other builder's (`BUILD-NOTES-hooks.md`).
+
+- The command file. `mods/ledgr/bin/adapters/claude/ledgr-command.md` (new), a Claude Code custom command named
+  `ledgr`: frontmatter `description` ("away: blocking asks come to this terminal as questions; here: back to ledgr's
+  panel"), `argument-hint` ("away | here | status") and `disable-model-invocation: true`, then two sentences: the
+  switch works only in a Herdr terminal where ledgr is on, so it changed nothing here; say that in one line and do
+  nothing else. Claude Code's documentation (code.claude.com, skills and hooks, read through Context7): a file in
+  `commands/` is a skill without `name` and `paths`, takes the skill's frontmatter, and Claude may invoke it on its
+  own unless `disable-model-invocation: true`, which also keeps its description out of every session's context until
+  the person types it, so the file costs a session nothing; the UserPromptSubmit hook gets `/ledgr away` as typed and
+  runs before the command expands, so a hook that blocks it means the body never reaches the agent. Quoted values in
+  the frontmatter because a plain YAML value may not hold `: ` or begin with `[`.
+- Where it goes. `command_path(settings)`: `<config folder>/commands/ledgr.md` beside each settings file the hooks
+  go into: `apply_hooks` calls `apply_command` per file of `ctx.settings_all` when the hooks were agreed and the file
+  is not declined, whether or not its hooks needed writing. No answers key: it goes where the hooks go.
+- Whose it is (`command_state`): `missing`; `ours`, the repo's text byte for byte; `older`, the text whose sha the
+  install state recorded as written there, since changed in the repo; `foreign`, anything else (a file ledgr did not
+  write, or ledgr's edited since); `unreadable`, a link, a folder or a file that cannot be read. `apply_command`
+  writes a missing one and rewrites an older one (backed up first), says and leaves a foreign or unreadable one
+  ("is not ledgr's; left as it is", with where ledgr's own text is), and records an `ours` it did not write without
+  writing (a file byte for byte ledgr's text is ledgr's; the folder is not claimed). A write that fails (a `commands`
+  that is a file) is a warning in the summary, not a stop. The record: `st.files[<rel path>]` `{written, kind:
+  "command", made_dir}` (`made_dir` only when ledgr made `commands/`) and the key in `st.d["commands"]`.
+- The PostToolUse entry. `HOOKS` is now `(event, script, matcher)`; the fourth row is `("PostToolUse",
+  "post-tool.sh", "AskUserQuestion")`, the others keep `"*"`. `hook_plan`, `apply_hooks_to` and the uninstall are
+  unchanged: ledgr's entry is found by its script in the event's list and appended as an entry of its own, so a
+  person's own PostToolUse entries stay, and the uninstall takes only entries whose command holds `HOOK_MARK`. The
+  matcher is not compared (a ledgr entry for post-tool.sh with another matcher is left as it is). `hook_label`,
+  `hook_names` name it "PostToolUse (AskUserQuestion)" in the plan, the hooks question and the doctor.
+- Upgrade. An install from before has the three entries and no command: the next run's `hook_plan` has one entry to
+  add, which the hooks question shows (with the command file it writes) and `--yes` takes, and the command is
+  added; nothing is removed; the run after writes nothing.
+- The doctor. Per hooked settings file: `hooks_report` (the line, with the events missing; a missing one is a problem
+  that names it, "hooks missing in <file>: PostToolUse (AskUserQuestion) (run ./install.sh again)") and
+  `command_report` (ledgr's; an earlier text, a note; not ledgr's, a note; missing, a problem only where that file
+  carries ledgr's hooks, since elsewhere the hooks' own line counts). One line from `away_state` and `away_report`:
+  `ledgr-data/away.json` read as 21.1 says (`away` exactly true, else here; `at` used when a plausible ms number,
+  "since <date> <time> (<n> ago)"; the session's first 8 characters), "; the closing list is prose ..., so no
+  session is told" when it is on under `prose`. `ago` takes an optional `now`.
+- The uninstall. `command_candidates` (beside every settings file it considers and every one the state records,
+  existing ones only) and `remove_command`: removed, backed up first, only when the state records it and its sha is
+  still the one recorded (`command_ours`: by the install state and by content), and `commands/` with it when ledgr
+  made it and it is empty; otherwise kept, saying "ledgr did not write it" or "changed since ledgr wrote it". A file
+  byte for byte ledgr's text that the state does not record is kept (the contract's "and", read strictly). The
+  "removes:" line names ledgr's files.
+- Tests (`setup/tests/test_ledgr_setup.py`, written and not run, the owner's rule): `test_away_command_and_hook`,
+  `test_away_remove_command`, `test_away_doctor_lines`, `test_away_install_upgrade_uninstall` (three config folders
+  through `cmd_install`, `cmd_check` and `cmd_uninstall`, an install state from before, the run after); and
+  `test_settings_write` counts four events.
+- Not verified: anything run; that Claude Code lists a command with `disable-model-invocation: true` in the slash
+  menu with its description; that `argument-hint` shows as written; that a `commands/` file is read from
+  `CLAUDE_CONFIG_DIR`'s folder (the documentation says the folder holds the personal settings; the hooks rest on the
+  same rule).
+
 Pins (2026-11-07: the PINS lane, search, Ask here, the hold control, the box's ⌘S): `BUILD-NOTES-pins.md`.

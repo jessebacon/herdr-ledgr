@@ -5,8 +5,10 @@
   install     preflight, questions (each with a one-line why; defaults in brackets are the
               current values), a plan, then: deploy the mods, write config.json, store the API
               key in the Keychain, merge key bindings, patch one personal layout, register the
-              Claude Code hooks, run `herdr-app check` and the offline tests, print a summary.
-  check       the doctor: everything the preflight checks, plus whether the hooks fire, whether a
+              Claude Code hooks and put the /ledgr command file (commands/ledgr.md) beside each
+              settings file they go into, run `herdr-app check` and the offline tests, print a summary.
+  check       the doctor: everything the preflight checks, plus whether the hooks and the /ledgr
+              command file are in place and the hooks fire, whether away is on, whether a
               writer holds the role and applies events, store.json's size and retention (the archive,
               housekeeping's last run, the one-time copy, the cold sessions and their held events),
               whether the Keychain item resolves.
@@ -17,7 +19,8 @@
   uninstall   writes the current choices to <state>/last-install.json, then reverses hooks, key
               bindings, layout blocks and mods: it restores the files saved before ledgr first
               touched them when only ledgr's entries differ, and otherwise removes ledgr's entries
-              alone. ledgr-data/ only after a separate yes. Never touches the Keychain item.
+              alone. ledgr-data/ only after a separate yes; the /ledgr command file only while it
+              is still ledgr's. Never touches the Keychain item.
 
 Answers come from (later wins): built-in defaults, what is installed now, --answers FILE
 (ledgr.install.json), and flags. --yes takes every default without asking.
@@ -43,8 +46,22 @@ HOME = os.path.expanduser("~")
 MOD, CHIP = "ledgr", "ledgr-pane"
 MIN_HERDR = (0, 1, 13)
 MIN_PY = (3, 9)
-HOOKS = [("SessionStart", "session-start.sh"), ("UserPromptSubmit", "user-prompt-submit.sh"), ("Stop", "stop.sh")]
+# The Claude Code hook entries ledgr registers in each chosen settings file: (event, script, matcher). PostToolUse
+# (2026-12-25, docs/design/Asks.md 21.4) runs only after the agent's question prompt, the tool AskUserQuestion, so
+# ledgr records the answer to a blocking ask put there while the person is away; a person's own PostToolUse entries
+# for other tools stay as they are (ledgr's is an entry of its own, appended). An install from before it gains it at
+# its next run, and --check names it while it is missing.
+HOOKS = [("SessionStart", "session-start.sh", "*"), ("UserPromptSubmit", "user-prompt-submit.sh", "*"), ("Stop", "stop.sh", "*"),
+         ("PostToolUse", "post-tool.sh", "AskUserQuestion")]
 HOOK_MARK = "mods/ledgr/bin/adapters/"
+# The /ledgr command (2026-12-25, Asks.md 21.1 and 21.6): <config folder>/commands/ledgr.md beside each settings file
+# the hooks go into, so Claude Code takes `/ledgr away` and `/ledgr here` as a command; ledgr's UserPromptSubmit hook
+# answers them before the agent sees them, and the file's own text reaches the agent only where no ledgr hook runs.
+# Written from the repo's copy; a file of that name that ledgr did not write is left as it is (command_state).
+COMMAND_SRC = os.path.join(REPO, "mods", MOD, "bin", "adapters", "claude", "ledgr-command.md")
+COMMAND_NAME = "ledgr.md"
+# ledgr-data/away.json (Asks.md 21.1): {"away": true, "at": <ms>, "session": "<sid>"}; anything else means here.
+AWAY_FILE = "away.json"
 # ledgr's MCP server (mods/ledgr/bin/mcp/README.md): registered with Claude Code at user scope, once per
 # chosen config folder, plus these allow entries in that folder's settings file so a call never prompts.
 # A tool added later goes at the end: an earlier install's file gains it there (apply_mcp appends the
@@ -205,10 +222,10 @@ def vtuple(s):
     return tuple(int(x) for x in m.groups()) if m else None
 
 
-def ago(ts):
+def ago(ts, now=None):
     if not ts:
         return "never"
-    d = max(0, time.time() - ts)
+    d = max(0, (time.time() if now is None else now) - ts)
     return f"{int(d)} s ago" if d < 120 else f"{int(d // 60)} min ago" if d < 7200 else f"{int(d // 3600)} h ago" if d < 172800 else f"{int(d // 86400)} days ago"
 
 
@@ -1218,8 +1235,15 @@ def gather(ctx, st, f, a, file_answers, flags):
                 say(f'    "{ev}": [ ..., {json.dumps(entry)} ]')
             for ev, old, new in fix:
                 say(f"    {ev}: {old}  ->  {new}  (the mod moved)")
-            if ask.yesno(f"Add them to {tilde(path)}?", "Claude Code runs them at session start, at each prompt and at each turn's end; each exits "
-                         "in milliseconds and prints nothing to the model but the ledgr-asks instruction (asks.handoff ledgr or both).", want):
+            cp = command_path(path)
+            cs = command_state(st, cp)
+            if cs in ("missing", "older"):
+                say(f"    and {'writes' if cs == 'missing' else 'rewrites its own'} {tilde(cp)}, the /ledgr command (/ledgr away, /ledgr here, /ledgr status)")
+            elif cs in ("foreign", "unreadable"):
+                say(f"    ({tilde(cp)} is there and is not ledgr's: left as it is)")
+            if ask.yesno(f"Add them to {tilde(path)}?", "Claude Code runs them at session start, at each prompt, at each turn's end and after "
+                         "the agent's question prompt (AskUserQuestion); each exits in milliseconds and prints nothing to the model but "
+                         "the ledgr-asks instruction (asks.handoff ledgr or both).", want):
                 yes = True
             else:
                 ans["_declined"].append(path)
@@ -1834,7 +1858,17 @@ def hook_command(ctx, script):
 
 
 def hook_entries(ctx):
-    return [(ev, {"matcher": "*", "hooks": [{"type": "command", "command": hook_command(ctx, s), "timeout": 5}]}, s) for ev, s in HOOKS]
+    return [(ev, {"matcher": m, "hooks": [{"type": "command", "command": hook_command(ctx, s), "timeout": 5}]}, s) for ev, s, m in HOOKS]
+
+
+def hook_label(ev):
+    """An event as the doctor and the plan name it: PostToolUse with its matcher, the others alone."""
+    m = next((m for e, _, m in HOOKS if e == ev), "*")
+    return ev if m == "*" else f"{ev} ({m})"
+
+
+def hook_names():
+    return ", ".join(hook_label(ev) for ev, _, _ in HOOKS)
 
 
 def hook_plan(ctx, path=None):
@@ -1852,13 +1886,147 @@ def hook_plan(ctx, path=None):
     return todo, fix
 
 
-def apply_hooks(ctx, st, ans, changes):
-    """Registers the hooks in every chosen Claude settings file (ctx.settings_all)."""
+def apply_hooks(ctx, st, ans, changes, warn=None):
+    """Registers the hooks in every chosen Claude settings file (ctx.settings_all), and puts the /ledgr command
+    file into the config folder of each one the hooks go into (not a declined one)."""
     if not ans["agents"]:
         return
     for path in ctx.settings_all:
         apply_hooks_to(ctx, st, ans, path, changes)
+        if ans.get("hooks") and path not in (ans.get("_declined") or []):
+            apply_command(ctx, st, path, changes, warn)
     st.d["hooks"] = [e for _, e, _ in hook_entries(ctx)]
+
+
+# ── the /ledgr command file (Asks.md 21.1, 21.6) ──────────────────────────────────────────────
+def command_text():
+    """The command file's bytes as ledgr ships them (mods/ledgr/bin/adapters/claude/ledgr-command.md), or None."""
+    return read_bytes(COMMAND_SRC)
+
+
+def command_path(settings_path):
+    """Where the command file goes for a Claude settings file: <its config folder>/commands/ledgr.md."""
+    return os.path.join(os.path.dirname(os.path.abspath(settings_path)), "commands", COMMAND_NAME)
+
+
+def command_state(st, path, src=None):
+    """What is at a command file's place, by its content and the install state:
+    'missing'     nothing there;
+    'ours'        ledgr's text as shipped now, byte for byte;
+    'older'       the text the install state says ledgr wrote there, since changed in ledgr (an install rewrites it);
+    'foreign'     anything else: a file ledgr did not write, or one changed since ledgr wrote it;
+    'unreadable'  a link, a folder or a file that cannot be read (left alone, as a foreign one)."""
+    src = command_text() if src is None else src
+    if not os.path.lexists(path):
+        return "missing"
+    cur = read_bytes(path) if os.path.isfile(path) and not os.path.islink(path) else None
+    if cur is None:
+        return "unreadable"
+    if src is not None and cur == src:
+        return "ours"
+    written = st.rec(path).get("written")
+    return "older" if written and sha(cur) == written else "foreign"
+
+
+def command_ours(st, path):
+    """True when the install state says ledgr wrote the command file at path and it is still what ledgr wrote (the
+    uninstall's rule: by the install state and by content)."""
+    if not os.path.isfile(path) or os.path.islink(path):
+        return False
+    written, cur = st.rec(path).get("written"), read_bytes(path)
+    return bool(written) and cur is not None and sha(cur) == written
+
+
+def note_command(st, ctx, path, data, made_dir=False):
+    """Record in the install state that the command file at path is ledgr's, with what it holds."""
+    key = ctx.rel(path)
+    rec = st.files.setdefault(key, {})
+    rec["written"] = sha(data)
+    rec["kind"] = "command"
+    if made_dir:
+        rec["made_dir"] = True
+    cmds = st.d.setdefault("commands", [])
+    if key not in cmds:
+        cmds.append(key)
+
+
+def apply_command(ctx, st, settings_path, changes, warn=None):
+    """Writes the command file for one settings file's config folder: a missing one, or ledgr's own older text
+    (backed up first); records it in the install state. A file of that name ledgr did not write, or one changed since,
+    is left as it is, and the run says so. A second run writes nothing."""
+    def tell(msg):
+        if warn is not None:
+            warn.append(msg)
+        else:
+            say(f"  ! {msg}")
+    src = command_text()
+    p = command_path(settings_path)
+    if src is None:
+        tell(f"the /ledgr command's text ({tilde(COMMAND_SRC)}) is missing from the repo; {tilde(p)} not written")
+        return
+    state = command_state(st, p, src)
+    if state in ("foreign", "unreadable"):
+        say(f"  command: {tilde(p)} is not ledgr's; left as it is (in a Herdr terminal ledgr's hook still answers /ledgr away "
+            f"and /ledgr here; elsewhere Claude Code runs that file). ledgr's own text: {tilde(COMMAND_SRC)}")
+        return
+    if state == "ours":
+        if st.rec(p).get("written") != sha(src) or ctx.rel(p) not in (st.d.get("commands") or []):
+            note_command(st, ctx, p, src)
+        say(f"  command: /ledgr already in {tilde(p)}")
+        return
+    made = not os.path.isdir(os.path.dirname(p))
+    try:
+        if state == "older":
+            ctx.backup(p)
+        write_atomic(p, src)
+    except OSError as ex:
+        tell(f"the /ledgr command was not written to {tilde(p)} ({ex.strerror or ex}); copy {tilde(COMMAND_SRC)} there by hand")
+        return
+    note_command(st, ctx, p, src, made)
+    changes.append(f"{tilde(p)}: the /ledgr command " + ("rewritten (ledgr's text changed)" if state == "older" else "added"))
+
+
+def command_report(ctx, st, settings_path):
+    """--check's line for one config folder's command file, and the problem to count (None when there is none). A
+    missing file counts where that settings file carries ledgr's hooks (an install that should have it; elsewhere
+    the hooks' own line already counts); ledgr's older text and a file that is not ledgr's are notes."""
+    p = command_path(settings_path)
+    state = command_state(st, p)
+    words = {
+        "ours": "ledgr's (/ledgr away, /ledgr here, /ledgr status)",
+        "older": "ledgr's, an earlier text (./install.sh writes the new one)",
+        "missing": "MISSING: Claude Code answers /ledgr away as an unknown command (./install.sh writes it)",
+        "foreign": "not ledgr's, left as it is: in a Herdr terminal ledgr's hook still answers /ledgr away; elsewhere that file runs",
+        "unreadable": "there, but not a file ledgr can read (left as it is)",
+    }[state]
+    line = [f"  command         {tilde(p)}: {words}"]
+    if state == "missing" and hooks_in(settings_path):
+        return line, f"the /ledgr command file missing in {tilde(os.path.dirname(p))} (run ./install.sh again)"
+    return line, None
+
+
+def command_candidates(ctx, st, settings_files):
+    """The command files an uninstall looks at: beside each settings file it considers, and every one the install
+    state records, each once."""
+    out = [command_path(p) for p in settings_files] + [st.path(k) for k in st.d.get("commands") or [] if isinstance(k, str)]
+    return [p for p in dict.fromkeys(os.path.abspath(x) for x in out) if os.path.lexists(p)]
+
+
+def remove_command(ctx, st, p, notes):
+    """Uninstall: removes the command file when it is still ledgr's (command_ours), backed up first, and its commands/
+    folder when ledgr made it and nothing else is in it; otherwise keeps it and says why."""
+    if command_ours(st, p):
+        ctx.backup(p)
+        os.remove(p)
+        d = os.path.dirname(p)
+        gone = ""
+        if st.rec(p).get("made_dir") and os.path.isdir(d) and not os.listdir(d):
+            os.rmdir(d)
+            gone = " and its folder, which ledgr made"
+        notes.append(f"{tilde(p)}: removed (the /ledgr command ledgr wrote){gone}")
+    else:
+        why = "changed since ledgr wrote it" if st.rec(p).get("written") else "ledgr did not write it"
+        notes.append(f"{tilde(p)}: kept ({why})")
 
 
 def apply_hooks_to(ctx, st, ans, path, changes):
@@ -2174,7 +2342,10 @@ def cmd_install(ctx, args, flags):
     say(f"  layout      {('layouts/' + lay['name'] + '.json') if lay.get('name') else 'none'}" +
         (f" (cloned from {lay['clone_from']})" if lay.get("clone_from") else "") +
         (f"; panel {lay.get('panel')}; host {lay.get('host')}; chip {lay.get('chip')}" if lay.get("name") else ""))
-    say(f"  hooks       {'Claude Code: SessionStart, UserPromptSubmit, Stop in ' + ', '.join(tilde(p) for p in ctx.settings_all if p not in ans['_declined']) if ans['agents'] and ans['hooks'] else 'none'}")
+    say(f"  hooks       {'Claude Code: ' + hook_names() + ' in ' + ', '.join(tilde(p) for p in ctx.settings_all if p not in ans['_declined']) if ans['agents'] and ans['hooks'] else 'none'}")
+    if ans["agents"] and ans["hooks"]:
+        say(f"  command     /ledgr (away, here, status) in {', '.join(tilde(command_path(p)) for p in ctx.settings_all if p not in ans['_declined'])}"
+            " (a file of that name that is not ledgr's stays)")
     mfiles = [p for p in ctx.settings_all if p not in ans["_declined"] and p not in ans["_mcp_declined"]] if ans.get("mcp") else []
     say(f"  MCP server  {'ledgr (claude mcp add, user scope) and its allow entries for ' + ', '.join(tilde(os.path.dirname(p)) for p in mfiles) if mfiles else 'not registered (./install.sh --mcp on offers it)'}")
     retiring = retired_mods(ctx, st, {MOD} | ({CHIP} if lay.get("chip") == CHIP else set()) | set((ov or {}).get("mods") or []) | set(host_mods(ctx)))
@@ -2219,7 +2390,7 @@ def cmd_install(ctx, args, flags):
     for k, v in ans.get("_kept") or []:
         changes.append(kept_words(k, v))
     apply_keys(ctx, st, ans, changes)
-    apply_hooks(ctx, st, ans, changes)
+    apply_hooks(ctx, st, ans, changes, f["warn"])
     apply_mcp(ctx, st, ans, changes, f["warn"])
     retire_mods(ctx, st, ans, deployed, changes)
     st.d["toggle_command"] = ans["keys"]["toggle_command"]
@@ -3165,6 +3336,56 @@ def claude_version_report(f):
     return [], None
 
 
+def hooks_report(ctx, p):
+    """--check's line on ledgr's hook entries in one Claude settings file, and the events whose entry is missing (an
+    entry is ledgr's when a command in that event's list names its script; the matcher is not compared)."""
+    try:
+        sett, _, _ = load_json(p) if os.path.exists(p) else (None, None, None)
+    except (ValueError, OSError):
+        sett = None
+    hooks = (sett or {}).get("hooks") if isinstance(sett, dict) else None
+    hooks = hooks if isinstance(hooks, dict) else {}
+    missing = [ev for ev, _, script in hook_entries(ctx)
+               if not any(f"mods/ledgr/bin/adapters/claude/{script}" in (h.get("command") or "")
+                          for e in (hooks.get(ev) if isinstance(hooks.get(ev), list) else []) if isinstance(e, dict)
+                          for h in e.get("hooks") or [] if isinstance(h, dict))]
+    return (f"  hooks in        {tilde(p)}: "
+            + (hook_names() + " registered" if not missing else "NOT registered: " + ", ".join(hook_label(ev) for ev in missing))), missing
+
+
+def away_state(ctx):
+    """ledgr-data/away.json as the hooks read it (Asks.md 21.1): (away, at, session). away is True only when the file
+    is a JSON object whose `away` is exactly true; a missing or unreadable file, or any other value, means here. at is
+    the file's `at` in ms when it is a plausible time, else None; session its `session` when a non-empty string."""
+    try:
+        d, _, _ = load_json(os.path.join(ctx.data, AWAY_FILE))
+    except (ValueError, OSError):
+        return False, None, None
+    if not isinstance(d, dict):
+        return False, None, None
+    at = d.get("at")
+    at = at if isinstance(at, (int, float)) and not isinstance(at, bool) and 0 < at < 1e14 else None
+    sid = d.get("session") if isinstance(d.get("session"), str) and d.get("session") else None
+    return d.get("away") is True, at, sid
+
+
+def away_report(ctx, handoff=None, now=None):
+    """--check's line on the away switch (Asks.md 21.1, 21.6): which holds, and since when the file says."""
+    on, at, sid = away_state(ctx)
+    when = ""
+    if at:
+        try:
+            when = f" since {datetime.datetime.fromtimestamp(at / 1000.0).strftime('%Y-%m-%d %H:%M')} ({ago(at / 1000.0, now)})"
+        except (OverflowError, OSError, ValueError):
+            when = ""
+    if not on:
+        return [f"  away            here{when}: asks are in ledgr's panel (/ledgr away in a Herdr terminal sends blocking asks "
+                "to the agent's own question prompt)"]
+    return [f"  away            ON{when}" + (f", set from session {sid[:8]}" if sid else "")
+            + ": a blocking ask comes to the person as a question in the agent's own prompt; /ledgr here ends it"
+            + ("; the closing list is prose (asks.handoff), so no session is told" if handoff == "prose" else "")]
+
+
 def cmd_check(ctx, args):
     st = State(ctx)
     f = preflight(ctx)
@@ -3199,16 +3420,15 @@ def cmd_check(ctx, args):
         if not okx:
             bad.append(f"hook {ev} script")
     for p in files:
-        try:
-            sett, _, _ = load_json(p) if os.path.exists(p) else (None, None, None)
-        except ValueError:
-            sett = None
-        hooks = (sett or {}).get("hooks") or {}
-        missing = [ev for ev, _, script in hook_entries(ctx)
-                   if not any(f"mods/ledgr/bin/adapters/claude/{script}" in (h.get("command") or "") for e in hooks.get(ev) or [] for h in e.get("hooks") or [])]
-        say(f"  hooks in        {tilde(p)}: {'SessionStart, UserPromptSubmit, Stop registered' if not missing else 'NOT registered: ' + ', '.join(missing)}")
+        line, missing = hooks_report(ctx, p)
+        say(line)
         if missing:
-            bad.append(f"hooks missing in {tilde(p)}")
+            bad.append(f"hooks missing in {tilde(p)}: {', '.join(hook_label(ev) for ev in missing)} (run ./install.sh again)")
+        clines, cproblem = command_report(ctx, st, p)
+        for ln in clines:
+            say(ln)
+        if cproblem:
+            bad.append(cproblem)
     chose = st.d.get("answers", {}).get("mcp") is True
     for p in files:
         lines, problem = mcp_report(ctx, p, chose)
@@ -3257,6 +3477,8 @@ def cmd_check(ctx, args):
     for ln in turn_end_report(mode_of(cfg), ends):
         say(ln)
     for ln in attention_report(attention_on(cfg), hm, atts):
+        say(ln)
+    for ln in away_report(ctx, hm):
         say(ln)
     if agent_mode:
         vlines, vproblem = claude_version_report(f)
@@ -3415,6 +3637,8 @@ def cmd_uninstall(ctx, args):
                               + [p for p, _ in f.get("claude_configs") or []]))
     sett_files = [p for p in cand if hooks_in(p) or len(perms_missing(p)) < len(MCP_TOOLS)]
     mcp_files = [p for p in cand if mcp_registered(ctx, p) == "ok"]
+    cmd_files = command_candidates(ctx, st, cand)
+    cmd_ours = [p for p in cmd_files if command_ours(st, p)]
     lays = []
     for name, shipped in f["layouts"]:
         p = os.path.join(ctx.home, "layouts", name + ".json")
@@ -3424,6 +3648,7 @@ def cmd_uninstall(ctx, args):
     say("  removes: " + ", ".join(filter(None, [
         ("the Claude Code hooks and MCP allow entries in " + ", ".join(tilde(p) for p in sett_files)) if sett_files else None,
         ("the MCP server registration (claude mcp remove) for " + ", ".join(tilde(os.path.dirname(p)) for p in mcp_files)) if mcp_files else None,
+        ("the /ledgr command " + ", ".join(tilde(p) for p in cmd_ours)) if cmd_ours else None,
         "ledgr's key bindings",
         ("ledgr blocks in " + ", ".join(f"layouts/{n}.json" for n, _ in lays)) if lays else None,
         "mods/ledgr" + (", mods/ledgr-pane" if os.path.isdir(os.path.join(ctx.mods, CHIP)) else ""),
@@ -3462,6 +3687,9 @@ def cmd_uninstall(ctx, args):
             if pr is None or "hooks" not in json.loads(pr.decode("utf-8")):
                 del new["hooks"]          # ledgr made the "hooks" object; nothing else is in it
         restore_or_surgical(ctx, st, path, new, style, tilde(path), notes, marked=lambda b: HOOK_MARK.encode() in b)
+    # 2c. the /ledgr command file (Asks.md 21.6): removed only while it is still ledgr's, by the install state and by content
+    for p in cmd_files:
+        remove_command(ctx, st, p, notes)
     # 3. layouts
     chips = {CHIP} | ({ov["chip"]} if ov and ov.get("chip") else set())
     for name, p in lays:
