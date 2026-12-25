@@ -4,7 +4,18 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### The documents for the attention signal (2026-12-24)
+### Published: the attention signal (2026-12-25)
+
+- No code changed. `main` pushed on the owner's word ("Audit on Fable, then push"): 11 commits as a fast-forward,
+  65ed879 to b3d4ac6. Before it, the lead's scan of every added line and an independent read-only audit of the range
+  (every added line, the commit messages, the lines that exist only in intermediate commits): nothing private in any
+  file; one finding, a line in nine commit messages linking to a Claude session, which the lead had also seen. That
+  line was taken out of the unpushed messages before the push, which changed those commits' hashes, and b3d4ac6
+  updates the hashes the documents cite; the files were otherwise byte for byte the audited ones.
+- The push itself was first refused: the key SSH offered signs in as another account. It went through with the key
+  of the repository owner's account named for that one command; no git or SSH setting was changed.
+
+### 9e5c365: the documents for the attention signal
 
 - No code changed. `CLAUDE.md`: a status row for the signal, the architecture's lines 1, 4 and 6 (the Stop's detached
   part now also writes one status report to the agent's terminal device; when it is raised, what is written and how it
