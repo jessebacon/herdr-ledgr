@@ -8,7 +8,7 @@ declares it or the person promotes it (2026-12-07, `docs/design/Asks.md`). So an
 to get the ledgr-asks instruction into the engine's context and to report its turns. Everything else in
 ledgr is agent-neutral.
 
-## The contract: seven capabilities
+## The contract: eight capabilities
 
 Each adapter folder holds an `adapter.json` that names its mechanism for each capability, or `false`.
 The panel reads it to say, per agent, how asks arrive: **declares asks**, **extractor only** or
@@ -23,6 +23,7 @@ The panel reads it to say, per agent, how asks arrive: **declares asks**, **extr
 | `fork`, `resume` (optional) | Branch and Resume session | `claude --resume <sid> --fork-session`, `claude --resume <sid>` |
 | `hand_back` (optional) | with `extract.mode` `"agent"` (`docs/design/Asks.md` 19): at a turn's end whose reply declared nothing (no ledgr tool call marked the turn, no ledgr-asks block at all) but reads like a request (`lib/ledgr_handback.looks_like_ask`), the turn goes back to the agent once with `lib/asks-handback.txt` (or `extract.handbackText`) to declare it or say it is none; then nothing of that turn is recorded until the Stop after the continuation, an ordinary one | Stop hook stdout, `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": …}}` (Claude Code 2.1.163 or newer), never with `stop_hook_active`, never twice in a turn (the session record's `handback`); `claude_hook.handback` |
 | `attention` (optional) | a session with an open, counted, blocking ask shows in Herdr as an agent that needs the person (`docs/design/Asks.md` 20): the tab, the space, the attention sound and Herdr mobile's cue, where no mod is drawn. Herdr's own mechanic: the agent's status report, OSC 7501, written into the terminal's output with `state=blocked:kind=question` and the ask as `msg`, only once the agent reported it had stopped; taken back by the agent's next report or, when the ask closed with no prompt, by `state=idle` | Stop part B (`claude_extract.attention_stop`, after the turn's `asks` event): `lib/herdr_attention.raise_blocked` into the device of the session record's `owner_pid` (`ps -o tty=`), after `hc get <t> --json` shows `done` or `idle`; the record's `attention`, dropped at the next real prompt; `attention-clear.sh <sid>`, run by the writer (`herdr_attention.clear_blocked`); `asks.attention` false turns it off |
+| `away` (optional) | the user away from the desktop (`docs/design/Asks.md` 21), following the terminals from Herdr mobile with no mod drawn: a switch the person flips from the agent's own prompt (`ledgr-data/away.json`, `ledgr_config.away` and `set_away`), the session told once (`lib/asks-away-on.txt`, `-off.txt`), and the answer to a blocking ask the agent put through its own question prompt (`declare_asks`' `ask_now`, kept in the turn file) recorded as a landed answer | UserPromptSubmit: a prompt that is exactly `/ledgr away`, `/ledgr here`, `/ledgr` or `/ledgr status` (or the three without the slash) is answered with `{"decision": "block", "reason": …}` and never reaches the agent (`claude_hook.command`); the on and off texts at the next real prompt and the on text at SessionStart (the record's `away_told`). PostToolUse with the matcher `AskUserQuestion` (`post-tool.sh`, `claude_hook.post_tool`): `answers_landed` with `source: "question"` for each answered question of the turn's `ask_now` |
 
 Without `turn_text` the block cannot be read: the session gets the parked-questions lane only.
 Without `instruction` but with `turn_text`, the extractor is the only channel, and everything it finds
@@ -30,6 +31,8 @@ waits unconfirmed for the person's Promote or Done, or lapses when the next turn
 Without `hand_back` (an agent whose hooks cannot continue a turn), `extract.mode` has `block-first` and
 `block-only` only: `agent` would leave every reply that declared nothing unread.
 Without `attention`, a blocking ask shows only in ledgr's own panel and chip.
+Without `away`, the person away from the desktop sees no ask at all; with the switch but no question tool,
+the on text has the agent write the blocking asks in its reply (`ask_now` and `ask_in_reply` are agent-neutral).
 
 ## Agent-neutral, never per adapter
 

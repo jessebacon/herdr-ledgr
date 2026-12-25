@@ -2387,3 +2387,33 @@ the command file written, kept when foreign, removed on uninstall; the hook entr
 - It rests on the agent asking when told to. One that does not leaves the ask open and blocking, which Section 20's
   signal then shows.
 - The switch is one for the whole machine: a session you are sitting at behaves as away too until `/ledgr here`.
+
+### 21.9 As built
+
+The Python side, built 2026-12-25 on branch `away-python` (21.6, the command file, its install, the PostToolUse entry
+and the doctor, another builder's); `docs/build-notes/BUILD-NOTES-hooks.md` "Away" has the detail. Nothing run by the
+builder.
+
+- 21.1: `ledgr_config.away()` and `set_away()`; `claude_hook.command`, before anything else of a prompt, the block
+  form as the hook's only output. Past the contract: a run of spaces or tabs inside a command line reads as one space
+  (a line break does not), and `away` or `here` typed again over the same state leaves `away.json` as it is, so the
+  status's "since" is when it changed. The status reads "ledgr: away since Dec 25, 14:05. A blocking ask comes to you
+  as a question in this terminal. /ledgr here ends it." or "ledgr: here since …. Asks are in the panel.", without
+  "since" when the file holds no time. Claude Code's documentation confirms the lead's reading: a custom command
+  reaches UserPromptSubmit as typed, before it expands, and the block's `reason` is shown to the user and kept out of
+  the context.
+- 21.2: `lib/asks-away-on.txt` (70 words) and `asks-away-off.txt`; the record's `away_told` (`claude_hook.away_told`,
+  `start_session`), told after a fresh wording again, dropped when the space turns off.
+- 21.3: as written, with two rules the contract does not state: an ask fits only when its labels, cut at 60, all
+  differ, and only an ask whose verdict is open (or pending while the writer is behind) is put to the user, so a
+  deferred or answered one a declaration names is not asked again. `away` is on every `declare_asks` result, not on
+  the other tools'. The turn file keeps `ask_now: {handles}`, merged over the turn's calls.
+- 21.4: `adapters/claude/post-tool.sh` and `claude_hook.post_tool`; the answers read from the response's `answers`
+  (else the input's), the question matched exactly or by its normalized text, a pending handle found by text; a reply
+  typed instead of answering counts when the call held exactly one of the turn's questions; ledgr's " (Recommended)"
+  mark is taken off an answer, and the person's note on it kept after it. The event is `answers_landed` with
+  `source: "question"`, which `store.js` accepts and records as `answeredBy: "sheet"` (it reads no source). Not as
+  written: with the store as it is the ask closes as "answered by you" at the end of the next turn, not of this one,
+  because the Stop's settle re-emits the turn's own declaration of it, which counts as raising it again; it shows
+  answered, uncounted, meanwhile. The lead decides whether the hook marks the entry settled or the store learns the
+  source.
