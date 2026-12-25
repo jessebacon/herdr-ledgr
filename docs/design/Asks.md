@@ -2217,3 +2217,50 @@ transition that runs the clear, and the ones that do not. `setup/tests`: the doc
 - While it shows, `hc send` to that terminal refuses without `--force`, as for any blocked agent.
 - With a background task of the agent's still running the terminal stays `working` and nothing is raised.
 - Claude Code only: `owner_pid` and the Stop's detached part are the Claude adapter's.
+
+### 20.10 As built
+
+Built 2026-12-24 on branch `attention-python`, the Python side of 20 (the writer's run of the clear, `test_writer.mjs`
+and `test_no_keystrokes.py` rule 17 are the JavaScript builder's). The details are in
+`docs/build-notes/BUILD-NOTES-hooks.md`, "The attention signal". Written and not run: the lead runs the tests once on
+the merged tree.
+
+- 20.2: `claude_extract.attention_stop`, last in `hook_mode` (after the `asks` event, the settle and the note's mark,
+  inside a `try`). The conditions in the order cheapest first: 1 with nothing read (`attention_off`; `instruct_block`
+  false counts as prose); 2 (`attention_asks`: the turn file's `withdrawn` handles and one read of `snapshot.json`);
+  then an `owner_pid` on the record, else `skipped why=notty` with no process; then 3 and the wait in
+  `herdr_attention.raise_blocked`, from part B's own start. Condition 2 reconciles this turn's event with a snapshot the
+  writer may not have caught up with, by the event's time: a row that changed at or after it decides, an older one is
+  decided by the event (a revision to another level, a re-raise), an ask closed at or after it keeps the event's copy
+  out. Before each write a guard reads the session record (another turn, or `working`: `why=working`) and the asks
+  again (none left: `why=none`). A terminal hc cannot address (a remote one, the `LEDGR_TERMINAL` override) is
+  `unread`, and so is a record whose state is none of the five words, or null.
+- 20.3: the message's text is cut at 80 characters with an ellipsis as the 80th; "oldest" is the turn asked
+  (`createdTurn`), then the handle's number, the turn's new asks after the snapshot's. The helper cleans every text it
+  puts into base64 (control, format and separator characters a space, one line, at most 240 characters), so a clear
+  compares the cleaned message. `app` and `id` go in only as a word of letters, digits, `_` and `-` (my reading of
+  "the fixed words": a word read from the record, held to a fixed pattern); a record whose app is not such a word gets
+  a report with no `app`. The device is found with `ps -o tty=,comm= -p <pid>`, not `-o tty=`: with the record's
+  `owner_comm` the program must still be the one the hooks recorded, so a pid reused after the agent exited is refused
+  (`--comm` on the command line). The write is non-blocking, bounded at 1 s, and a report cut short is ended with
+  `ESC \`.
+- 20.4: as written, plus `clean_text`, `b64`, `hc_path` and `--comm`. `tty_of` returns a device path or None; the
+  device rule is enforced in `write_report`, which takes `(device, fields)` and builds its payload with `report()`.
+  The test seams: `HERDR_ATTENTION_TEST_DEV_DIR` (a folder standing in for `/dev`: its `ttys<n>` and `pts/<n>`, regular
+  files allowed, never a link, and no `/dev` path while it is set) and `HERDR_ATTENTION_PS` (a stand-in ps, honored only
+  with that folder).
+- 20.5: the record's `attention` is set at the first write, by `raise_blocked`'s `on_write`, not after the recheck.
+  `attention-clear.sh <sid>` runs `claude_extract.py --attention-clear <sid>`, prints one JSON line besides its log
+  line, and drops the field only when it is unchanged since it was read (a raise meanwhile keeps its own). It clears
+  whatever `asks.attention` says now.
+- 20.6: the log lines carry the terminal first, as every hook line does (`<t> attention <sid> turn=<n> raised`); a
+  `notty` skip has a detail in parentheses; besides them, `again skipped why=<word>` when the second write is refused,
+  `failed: <repr>` on an exception, `attention <sid> clear skipped why=<none|bad|usage|unread|working|done|idle|error|
+  other|notty>`. The doctor's line (`attention_report`) also counts the clears.
+- 20.8: `tests/test_attention.py` (in `run-all.sh`; its fake hc is the file itself, a scripted core that takes the
+  reports written to the stand-in device), a section at the end of `test-hooks.sh` (the seams exported at the top, for
+  every section), `setup/tests` `test_attention_report`.
+- Not verified: anything live; whether `hc get --json` shows a record's msg decoded or as base64 (the clear accepts
+  both); whether Herdr takes a blocked report without `app`. A Stop with the switch on and not in prose now reads
+  `snapshot.json` once even when its turn skipped extraction; it starts no process unless there is a blocking ask and a
+  recorded pid.

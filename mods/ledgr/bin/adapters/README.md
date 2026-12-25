@@ -8,7 +8,7 @@ declares it or the person promotes it (2026-12-07, `docs/design/Asks.md`). So an
 to get the ledgr-asks instruction into the engine's context and to report its turns. Everything else in
 ledgr is agent-neutral.
 
-## The contract: six capabilities
+## The contract: seven capabilities
 
 Each adapter folder holds an `adapter.json` that names its mechanism for each capability, or `false`.
 The panel reads it to say, per agent, how asks arrive: **declares asks**, **extractor only** or
@@ -22,12 +22,14 @@ The panel reads it to say, per agent, how asks arrive: **declares asks**, **extr
 | `turn_text` | the turn's last assistant message, where the block is read; when it can, the whole turn's assistant text for `turns/<sid>/<turn>.md` (`fields` `turn_text`, `turn_blocks`, `turn_source` to `lib/ledgr_map.handle`; else the last message is saved, with `turn_lagged` when the whole turn may still come: the adapter's own Stop part B re-reads it and calls `ledgr_map.rewrite_turn`) | Stop hook `last_assistant_message`; the whole turn and the record uuid from the transcript JSONL (`last_assistant.py` `whole_turn`, `find`) |
 | `fork`, `resume` (optional) | Branch and Resume session | `claude --resume <sid> --fork-session`, `claude --resume <sid>` |
 | `hand_back` (optional) | with `extract.mode` `"agent"` (`docs/design/Asks.md` 19): at a turn's end whose reply declared nothing (no ledgr tool call marked the turn, no ledgr-asks block at all) but reads like a request (`lib/ledgr_handback.looks_like_ask`), the turn goes back to the agent once with `lib/asks-handback.txt` (or `extract.handbackText`) to declare it or say it is none; then nothing of that turn is recorded until the Stop after the continuation, an ordinary one | Stop hook stdout, `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": …}}` (Claude Code 2.1.163 or newer), never with `stop_hook_active`, never twice in a turn (the session record's `handback`); `claude_hook.handback` |
+| `attention` (optional) | a session with an open, counted, blocking ask shows in Herdr as an agent that needs the person (`docs/design/Asks.md` 20): the tab, the space, the attention sound and Herdr mobile's cue, where no mod is drawn. Herdr's own mechanic: the agent's status report, OSC 7501, written into the terminal's output with `state=blocked:kind=question` and the ask as `msg`, only once the agent reported it had stopped; taken back by the agent's next report or, when the ask closed with no prompt, by `state=idle` | Stop part B (`claude_extract.attention_stop`, after the turn's `asks` event): `lib/herdr_attention.raise_blocked` into the device of the session record's `owner_pid` (`ps -o tty=`), after `hc get <t> --json` shows `done` or `idle`; the record's `attention`, dropped at the next real prompt; `attention-clear.sh <sid>`, run by the writer (`herdr_attention.clear_blocked`); `asks.attention` false turns it off |
 
 Without `turn_text` the block cannot be read: the session gets the parked-questions lane only.
 Without `instruction` but with `turn_text`, the extractor is the only channel, and everything it finds
 waits unconfirmed for the person's Promote or Done, or lapses when the next turn ends.
 Without `hand_back` (an agent whose hooks cannot continue a turn), `extract.mode` has `block-first` and
 `block-only` only: `agent` would leave every reply that declared nothing unread.
+Without `attention`, a blocking ask shows only in ledgr's own panel and chip.
 
 ## Agent-neutral, never per adapter
 
@@ -76,6 +78,7 @@ Without `hand_back` (an agent whose hooks cannot continue a turn), `extract.mode
   `lib/asks-handback.txt` and `ledgr_config.handback_text` (the person's `extract.handbackText`). An adapter's part
   is only the mechanism that continues a turn, its guards against a loop, and recording nothing of a turn it
   handed back.
+- Herdr's attention signal: `lib/herdr_attention.py`, the standard library only and no import from ledgr, so any mod or script can use it (`show`, `raise`, `clear` on its command line). `report(fields)` is the one place the OSC 7501 sequence is built (fixed words, a number and base64, nothing else) and `write_report(device, fields)` the one place a terminal device is opened (a character device named `/dev/ttys<n>` or `/dev/pts/<n>`, never a link, never created). An adapter's part is the agent's pid (whose terminal device the report goes to), the moment its turn ended, and the wait for the agent's own last report before writing (`raise_blocked` with `settle`).
 - The landing markers: `lib/ledgr_landing.py` (`ledgr confluence …`, `ledgr answers …`, `ledgr pins
   <session id> <item id>`); `detect_all` finds every message in a prompt (two answer sheets pasted
   together land as two events; a pins message and an answer sheet, two). A pins message quotes its

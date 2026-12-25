@@ -90,6 +90,14 @@ def list_back(cfg):
     return a.get("listBack") is not False
 
 
+def attention(cfg):
+    """asks.attention (docs/design/Asks.md 20.6): whether a blocking ask raises Herdr's own attention signal at a Stop
+    (the terminal shown as an agent that needs the person: lib/herdr_attention.py). On unless it is exactly false. Not
+    among the defaults written into a new config.json; no settings row."""
+    a = cfg.get("asks") if isinstance(cfg, dict) and isinstance(cfg.get("asks"), dict) else {}
+    return a.get("attention") is not False
+
+
 LEVELS = ("optional", "needed", "blocking")     # lowest to highest (ledgr_asks.LEVELS, store.js LEVELS)
 BELOW_MODES = ("fold", "drop")
 

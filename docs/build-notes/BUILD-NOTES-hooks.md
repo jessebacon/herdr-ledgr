@@ -1569,3 +1569,172 @@ still passes without it, the passes being linear on their own); the sentence cap
 rule removed (5 questions); the doctor pairing by turn number only, by session only, or before the hand-back, Stops
 counted as turns, `asks=` ignored, the old `derive`, the version check never run, an old version only a note (the
 installer's checks, one to six each).
+
+## The attention signal
+
+Built 2026-12-24 on branch `attention-python`, the contract being `docs/design/Asks.md` 20 (the Python side; the
+writer's call of the clear, `test_writer.mjs` and `test_no_keystrokes.py` rule 17 are the JavaScript builder's). At a
+Stop, when the session has an open, counted, blocking ask, ledgr writes Herdr's own agent status report, OSC 7501
+`state=blocked:kind=question`, into the terminal device of the agent's process, so the tab, the space, the attention
+sound and Herdr mobile's cue show it, where no mod is drawn. Nothing of it was run by the builder: the tests are
+written, the lead runs them once on the merged tree. Every example in the tests is invented (the recipe site).
+
+### Where
+
+| Part | Where | What |
+|---|---|---|
+| The helper | `lib/herdr_attention.py` (new; the standard library only, no import from ledgr) | `report(fields)`, `write_report(device, fields)`, `tty_of(pid, comm)`, `read(terminal)`, `raise_blocked(...)`, `clear_blocked(...)`, `clean_text`, `hc_path`; the command line `show`, `raise`, `clear` (`command`, `main`) |
+| The switch | `lib/ledgr_config.py` `attention(cfg)` | on unless `asks.attention` is exactly `false`; not among the defaults written |
+| The raise | `adapters/claude/claude_extract.py` `attention_stop`, `attention_off`, `attention_asks`, `attention_msg` (`ATTENTION_TEXT` 80) | last in `hook_mode`, after the `asks` event (its time kept as `asks_at`), the settle and the note's mark; inside a `try` that logs one line |
+| The clear | `adapters/claude/attention-clear.sh <sid>` (new) and `claude_extract.py --attention-clear <sid>` (`attention_clear`) | the writer runs the script; the script runs the mode |
+| The prompt | `adapters/claude/claude_hook.py` `prompt_turn` | drops the record's `attention` at every real prompt (on, off, off to on); writes nothing to the terminal |
+| The doctor | `setup/ledgr_setup.py` `ATTENTION_LINE`, `attention_on`, `attention_report`, in `cmd_check` after the turn-ends line | below |
+| The contract | `adapters/README.md` (`attention`, optional; seven capabilities), `adapters/claude/adapter.json` (`attention`) | |
+
+### The report (`report`, the one place it is built)
+
+`ESC ] 7501 ;` then the fields joined by `:` in the order `state, kind, app, msg, title, progress, id` whatever the
+dict's order, then `ESC \`. `state` one of `STATES` (`idle`, `working`, `done`, `blocked`, `error`, `clear`); `kind`
+one of `KINDS` and only with `blocked`; `app` and `id` only as a word, `[A-Za-z0-9][A-Za-z0-9_-]{0,31}` with
+`fullmatch` (so a trailing line break, a colon, a semicolon, a space, an escape or a non-ASCII letter is refused);
+`progress` an int from 0 to 100 (a bool, a float or a string refused); `msg` and `title` strings, cleaned first
+(`clean_text`: every character of category Cc, Cf, Cs, Co, Zl or Zp a space, whitespace runs one space, trimmed, cut
+at `MSG_MAX` 240 or `TITLE_MAX` 120 characters), then base64 of their UTF-8. Anything else is a `ValueError`. The
+finished payload must `fullmatch` `[A-Za-z0-9=+/:_-]{1,2048}` (`PAYLOAD`), checked once more before it is returned,
+so even a later edit that put free text in a field fails closed.
+
+### The device (`write_report`, the one function that opens one)
+
+`_check_device` first, inside `write_report`: by name, `/dev/ttys<1-6 ASCII digits>` or `/dev/pts/<1-6 ASCII digits>`
+with `fullmatch` (no `..`, no doubled slash, no trailing line break); then `lstat`: a character device, never a link.
+Then the report is built (`report(fields)`: the payload comes from it alone), the path opened with `O_WRONLY |
+O_NOCTTY | O_NONBLOCK | O_APPEND | O_NOFOLLOW | O_CLOEXEC` and never `O_CREAT` (a missing path stays missing;
+`O_NOCTTY` matters: the detached part calls `setsid()` and has no controlling terminal, which an open without it could
+make this one), and `fstat` must give the same device, inode and file type as the `lstat`. The write is bounded at
+`WRITE_TIMEOUT_S` (1 s, `select` for writability between tries); a report cut short is ended with `ESC \` (best
+effort), so the terminal's parser does not go on reading output as part of an unfinished sequence. Returns `None`
+when written, else why, a short text; it never raises for the device.
+
+The test seam: `HERDR_ATTENTION_TEST_DEV_DIR`. While it is set, a device is `<the folder's real path>/ttys<n>` or
+`<it>/pts/<n>` (the same name patterns), a regular file or a character device, never a link, and no path under `/dev`
+is accepted at all; set to a relative path or empty, every device is refused. `HERDR_ATTENTION_PS` names a stand-in
+for ps and is honored only together with the folder (`_ps`), so a test whose folder export failed finds no device
+rather than a real one. Both are exported at the top of `test-hooks.sh`, for every section, and by `test_attention.py`.
+
+### The rest of the helper
+
+- `tty_of(pid, comm=None)` (`_tty` with its reason): a pid that is an int over 1, else none and no ps run; `ps -o
+  tty=,comm= -p <pid>` (`/bin/ps`, else `/usr/bin/ps`; bounded at `CALL_TIMEOUT_S`, 2 s, through `subprocess.run`,
+  which kills the child at the timeout and does not wait for a grandchild's pipe); one line, its first word `ttys<n>`
+  or `pts/<n>` (`??`, `?`, `-`, a path, seven digits: none); with `comm`, the rest of the line's base name must equal
+  it, so a pid reused by another program is refused.
+- `hc_path()`: `LEDGR_HC` (set and empty: none), else the first executable `hc` on `PATH`, an empty entry (the current
+  folder) skipped, `DEFAULT_PATH` when `PATH` is unset. `read(terminal)`: a local address only
+  (`[A-Za-z0-9][A-Za-z0-9._-]{0,63}`: a remote `vps/t7`, a leading dash or a line break refused, hc not run), `hc get
+  <t> --json` bounded at 2 s, its top-level `status` (a `{"terminal": {...}}` wrapper also read) as `{state, kind, app,
+  msg, title, progress}`; `{}` when the status is null (the program never reported); `None` when it cannot be read.
+- `raise_blocked(terminal, pid, msg, kind="question", settle=False, started=None, comm=None, guard=None,
+  on_write=None, wait_ms=12000, recheck_ms=3000, poll_ms=250)`: 20.2's condition 3 (`_why_not_stopped`: `done` or
+  `idle` go on; `working`, `blocked`, `error` are their own why; no record, a null status or another word is
+  `unread`), the wait (until a non-empty msg or `wait_ms` after `started`, reading every `poll_ms`, stopping as soon
+  as the state is no longer done or idle), the device, `guard()` before each write (None to go on, else its word
+  becomes the why), the write with the record's app word (left out when it is not a word), `on_write(False)`, then
+  with `settle` one look `recheck_ms` later and a second and last write when the record says `done`
+  (`on_write(True)`; a refused second write is `again_why`). A callback that raises never undoes a write.
+- `clear_blocked(terminal, pid, msg, comm=None)`: only while the record is `blocked`, `question` and its msg is
+  `clean_text(msg)` (or that as base64: which of the two `hc get` shows was not seen, so both count); then
+  `state=idle` with the record's app word. Its whys: `usage`, `unread`, the record's state (`working`, `done`, `idle`,
+  `error`), `other` (blocked but not by this message: the agent's own prompt or another tool's signal), `notty`.
+- The command line prints one JSON line (`ensure_ascii`) and exits 0 whatever happened, argument errors included
+  (`why: "usage"`); `raise` and `clear` take `--comm` besides the contract's options.
+
+### At a Stop (`attention_stop`)
+
+In this order, each stop one `hook.log` line `<t> attention <sid> turn=<n> skipped why=<word>` (a detail in
+parentheses for `notty`):
+
+1. `attention_off`: `asks.attention` false, the closing list in prose (`handoff`, `instruct_block` false included),
+   the recorded space disabled now, or `ledgr_off`: `off`. Nothing read, nothing started. (An off space never
+   reaches part B anyway: part A exits 10.)
+2. `attention_asks` (the turn file for its `withdrawn` handles, and one read of `snapshot.json`): no open, counted,
+   blocking ask: `none`, no process started.
+3. No `owner_pid` (an int over 1) on the session record: `notty`, no process started.
+4. `herdr_attention.raise_blocked(t, owner_pid, msg, settle=True, started=t0, comm=owner_comm, guard, on_write)`:
+   `t0` is part B's own start, a few milliseconds after the Stop. Its why, when it did not raise.
+
+The asks (`attention_asks`): the snapshot's rows whose verdict (`ledgr_extract.verdict` at the snapshot's threshold)
+is `open` with level `blocking`, oldest first by `asked_turn` then the handle's number; and this turn's event's asks
+when it is the agent's declaration (`source` tool or block: the model's guesses are candidates and never count). The
+writer may not have applied the event yet, so it is reconciled with the snapshot by the event's time (`since`,
+`asks_at`): a snapshot row naming the same ask (by `repeat_of_handle`, else by `norm_key` of the text, a live row
+before a closed one) that changed at or after `since` is the writer's newer word and decides; an older one is decided
+by the event (a revision to another level takes it out, a re-raise or a repeat keeps it in its old place with the
+event's text); an ask the snapshot lists closed at or after `since` keeps the event's copy out; a handle the turn's
+`resolve_asks` withdrew is left out; then one per `norm_key`. The message (`attention_msg`): `ledgr: ` and the first
+text, cut at 80 characters with an ellipsis as the 80th when cut, then ` (+N more)`; then `clean_text`.
+
+The guard (before each write): the session record at another turn, or `working` (a prompt came meanwhile): `working`;
+`attention_asks` again empty (the person closed them meanwhile, or the writer has now applied a revision): `none`. A
+failure of that second reading keeps the first. The first write's callback records `attention: {turn, at, msg}`
+(`ledgr_map.set_fields`) and logs `raised`; the second logs `raised again`; a refused second write logs `again skipped
+why=<word>` (not a turn line the doctor reads); an exception anywhere logs `failed: <repr>` and leaves the Stop as it
+is (the `asks` event, the settle and the note's mark come before it).
+
+### The clear (`attention-clear.sh <sid>`, `attention_clear`)
+
+Sources `_env.sh` (PATH, python, `LEDGR_DATA`) without `ledgr_active`, since the writer runs it with no
+`HC_TERMINAL_ID`; sets `LEDGR_INNER`; runs `claude_extract.py --attention-clear "$1"` with stdin closed and stderr to
+`hook.err`; exits 0. The mode: a session id that `ledgr_map.SID_OK` fullmatches (else `why=bad`), the record's
+`attention` with a non-empty msg (else `clear skipped why=none`), then `clear_blocked(record terminal, owner_pid, msg,
+owner_comm)`. Cleared: the field is dropped under the session's lock only when it is still the same dict (a raise
+that came meanwhile keeps its own), and `<t> attention <sid> cleared` is logged; else `<t> attention <sid> clear
+skipped why=<word>` and the field stays. One JSON line on stdout, `{ok, cleared, why[, state]}`, which the writer may
+log or ignore. It does not read `asks.attention`: a signal raised before the switch went off is still taken back.
+Worst case about 4.5 s (Python's start and two 2-s bounded calls), for the writer's own bound.
+
+### The doctor
+
+`ATTENTION_LINE` reads the turn lines (`turn=<n> raised`, `raised again`, `skipped why=<word>`) and the clear's
+(`cleared`, `clear skipped why=<word>`); `attention_report(on, handoff, entries)`: "on: a blocking ask shows its
+terminal in Herdr as an agent that needs you", or "off (asks.attention is false)", or "on, but the closing list is
+prose", then, of the last 200 turns with any attention line (a `!` reply's second Stop is the same turn), how many
+raised, the others by their last reason, and how many signals were cleared with no prompt.
+
+### Tests (written, not run by the builder)
+
+- `tests/test_attention.py` (new, in `run-all.sh`): `report()` on every field, the order, every refusal, hostile text
+  (escape sequences, BEL, line breaks, C1 controls, bidi marks, separators, NUL, a lone surrogate, 10 KB) and 400
+  seeded random texts and app strings; the device rule with and without the seam (names, a link, a FIFO, a folder, a
+  missing file never created, another folder, a real `/dev` path under the seam); `tty_of` (outputs, the program
+  check, exit 1, a ps that hangs, pids that are not one, the stand-in ps without the folder); `read` (a record, null,
+  failures, a hang, addresses that are not one, `LEDGR_HC` empty or missing); `raise_blocked` (stopped, idle, working,
+  blocked, error, unread, no device, another program, the wait's two exits, working during the wait, a deadline
+  already past, a late second `done` and none, the guard both times, an app that is not a word, a callback that
+  raises, usage, hostile text); `clear_blocked` (its own report, base64, another message, the agent's prompt, another
+  tool's question, every other state, unread, no device, raise then clear through the core); the command line (one
+  JSON line, exit 0, usage); the module's imports and its one `os.open`; and the adapter's part (the switch's truth
+  table, the message, `attention_asks` against a scratch `snapshot.json`, `attention_stop` reading and starting
+  nothing when off, one read and no process with no blocking ask, the raise end to end, a prompt before the write, a
+  working terminal, the clear and its skips). Its fake hc is the file itself, `--fake-hc`: a scripted core that takes
+  the reports written to the stand-in device, with writes of the agent's own at a read (`at_read`) or right after the
+  k-th report (`after_report`).
+- `tests/test-hooks.sh`, the section "the attention signal" at the end (the fake hc's core when `<t>.dev` exists, the
+  fake ps printing the pid's real program): raised with a blocking block (the exact bytes, the record's field, the
+  `asks` event as before, part A silent and exit 0, no second write); not with a needed ask, the switch off, prose, an
+  off space (no line at all), a working terminal, the agent's own permission prompt, a recorded program the pid no
+  longer runs; from `snapshot.json` with a reply that asks nothing (the cut and `+1 more`); `attention-clear.sh` with
+  its report showing, again with no field, with no argument; a prompt dropping the field and writing nothing.
+- `setup/tests/test_ledgr_setup.py` `test_attention_report`: the line regex on every line shape and the report.
+
+### Limits and what is not verified
+
+Nothing was run: no suite, no check, no live terminal. By hand, on scratch inputs, the command line against a fake hc,
+a fake ps and a stand-in file: `show`, a `raise` that wrote exactly the expected bytes (a hostile message cleaned),
+the program check, `clear` on a record that was not its own, usage, an address that is not one, and the stand-in ps
+refused without the folder. Not seen: whether `hc get --json` shows a record's msg decoded or as base64 (both count
+for the clear); whether Herdr takes a blocked report with no `app` (sent only when the record's app is not a word);
+what app word Claude Code writes; the timing of 20.1 beyond the lead's probe. A Stop now reads `snapshot.json` once
+when the switch is on and the mode is not prose, which a turn that skipped (short, or block-only without a block) did
+not before; it starts no process unless there is a blocking ask and a recorded pid. Part B lives up to about 15 s
+longer when it raises. A prompt between the guard's read and the write could still leave the report over the agent's
+`working` until the agent's next report (a window of milliseconds; the guard narrows it, nothing closes it).
