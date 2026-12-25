@@ -1941,3 +1941,123 @@ agent puts `ask_now.questions` to the user exactly as given; whether a dismissed
 documentation's failed call, an error text, records nothing either way); the question prompt in Herdr mobile (21.8).
 The answer closes one turn late (above). `answeredBy` reads "sheet" (above). The command's status time is the local
 time in English month names. A command typed while another agent owns the terminal goes to that agent as a prompt.
+
+## Typed checklist lines
+
+Built 2026-12-25 on branch `typed-checklist-store4`, the contract being `docs/design/Asks.md` 22 (the
+declaration side and the store: 22.1 to 22.4; the dialog that draws a checkbox or Yes and No from `checklistTypes`,
+`docs/design/Detail.md` 21, is another builder's). The owner, on the checklists answered in the dialog: many lines
+are steps to perform or yes-or-no questions, and typing "done" four times is awkward. So the agent says, per line, how
+it is answered, and ledgr carries that beside the lines; it guesses nothing from a line's words. The precedent is an
+option's `{label, leads_to}` (Asks.md 16): the strings stay strings and the extra travels beside them in a parallel
+list. Nothing of it was run by the builder: the tests are written, the lead runs them once on the merged tree.
+Every example in the tests is invented (the recipe site).
+
+### Where
+
+| Part | Where | What |
+|---|---|---|
+| The reading | `lib/ledgr_asks.py` `CHECKLIST_TYPES`, `checklist_of(raw)` (now `(lines, types, problems)`), `validate(…, checklist=True)` | an entry a string or `{line, type}`; `checklist_types` beside `checklist` only when the list is not empty and a line is not text |
+| The schema and the words | `bin/mcp/ledgr_mcp.py` `ITEM_SCHEMA` `checklist` (`items` `anyOf` a string and `{line, type}`), its description; the header comment | the event's ask and the turn file's entry carry `checklist_types` as `validate` gives it (nothing else in the server changed: the event is the validated ask, the turn file's entry is the event's ask) |
+| The Stop | `lib/ledgr_extract.py` `tool_asks` (each typed line goes back as `{line, type}`), `snapshot_copy` (pops `checklistTypes`) | the re-emit carries the types exactly when the declaration did |
+| The store | `store.js` `checklistOf(a)` (now `{hasList, checklist, types}`), `on_asks` (`fields.checklistTypes`, `take`), `on_capture`, `snapshot()` | the item's `checklistTypes`, right after `checklist` |
+| The instruction | `lib/asks-instruction-ledgr.txt`, `-both.txt`: one sentence after the checklist sentence | 884 and 822 words (`wc -w`; 860 and 798 before) |
+
+### The reading (22.1, 22.2)
+
+`checklist_of` walks the entries in order and pairs each kept line with its type before any drop or cut, then cuts
+the pairs to the first `MAX_CHECKLIST` and drops the list when fewer than `MIN_CHECKLIST` are left, so `types[i]` is
+always `lines[i]`'s. An entry:
+
+| Entry | Read as | Note (M its place as sent) |
+|---|---|---|
+| a string | a text line | as before (blank: "checklist line M is blank, dropped"; cut: "…cut at 160 characters") |
+| `{line, type}`, `type` `step`, `yesno` or `text` | that line, that type | as a string's line |
+| `{line}`, or `type` null | a text line | none |
+| `type` anything else (another word, another case such as `Step`, a number, a list) | a text line | "checklist line M: unknown type 'checkbox', read as text" (the value as Python's `repr` writes it, cut at 40 characters) |
+| an object whose `line` is missing, null or not a string | dropped | "checklist line M is an object without a line, dropped" |
+| an object whose `line` is blank | dropped | "checklist line M is blank, dropped" (as a blank string), and no note for its type |
+| neither a string nor an object (a number, null, a list, true) | dropped | "checklist line M is neither a string nor an object, dropped" |
+
+The server prefixes "item N: " as for every item note. `types` is None unless a kept line is not text, so a list
+of plain lines, or of objects all text, gives exactly what plain strings give (no `checklist_types` key: tested by
+equality). A typed ninth line is cut with its type; a typed line in a checklist that is then dropped leaves no
+types. The store's `checklistOf` reads the event's `checklist_types` the same way: each entry paired with its line
+by index before the store's own filter (strings, squashed, not blank, the first 8), anything that is not exactly
+`step`, `yesno` or `text` read as text, types longer than the lines ignored, shorter ones padded with text.
+
+In `on_asks` a declaration's checklist puts `checklist` and, when it has types, `checklistTypes` into `fields`, and
+`take` deletes `checklistTypes` when the event brings lines with no typed one, and both when it brings an empty
+list; an event with no `checklist` key (or a list the store reads as none: fewer than 2 lines) keeps both. Where the
+declaration lands is unchanged from 17.4 (a new item, a confirmed candidate, the same item, an open or deferred ask
+it revises take the event's; an answered ask reopens as it was; a closed one raised again is a new item). A model
+event sets none (its `fields` carry no checklist). A parked question's Request loses `checklistTypes` with
+`checklist`. `snapshot()` and `snapshot_copy` leave it out, and `open_asks`, a block and the extractor never see it.
+
+### Decisions the contract left open
+
+- The note for an entry that is neither a string nor an object now says so ("is neither a string nor an object,
+  dropped"); it said "is not a string, dropped", which reads wrong once objects are read. This follows the options'
+  note of Asks.md 16. Asks.md 17.2's table still shows the old words.
+- An object without a usable line has its own note ("is an object without a line, dropped"); an object whose line is
+  blank gets the blank line's note. A line dropped for its own fault says nothing about its type.
+- A type that is not a string (a number, a list, true) gets the unknown-type note too, not only an unknown word: the
+  agent sent something it should hear about. A missing or null type is silent: it is a text line.
+- Types are matched exactly (`Step` is unknown), as `kind` is; no case folding.
+- The schema's `type` has no `enum`: an unknown type is read as text with a note, so a client that checks the schema
+  must not refuse it (17.1's reason). The three words are in the property's description ("step, yesno or text.") and
+  in the field's description. `line`'s description: "The line, as the user reads it."
+- At the Stop, types not as long as the lines (no server writes them so) are not trusted: the lines settle alone,
+  as an older server's entry does.
+- The instruction's sentence, 24 words: "Mark a line step when the user only does or checks it off, yesno for a
+  yes-or-no question; one that needs words stays plain." It sits after "(in a block: a numbered list in the
+  summary)." and before "Keep asks separate …", so the block is not told to type anything.
+
+### Sizes
+
+| Text | Before | After |
+|---|---|---|
+| `asks-instruction-ledgr.txt` (`wc -w`) | 860 | 884 |
+| `asks-instruction-both.txt` (`wc -w`) | 798 | 822 |
+| The `checklist` field's description (characters) | 235 | 435 |
+| The `declare_asks` description (characters) | 1,368 | 1,368 |
+| The server's `INSTRUCTIONS` | unchanged | unchanged |
+
+### Tests (written, not run by the builder)
+
+- `tests/test_mcp.py` `typed_checklist_section` (after `checklist_section`): `CHECKLIST_TYPES`; `checklist_of`'s
+  object form and a mixed list, every line text giving the plain reading, an object's line squashed and cut with its
+  type kept, every malformed entry, an unknown type (another word, another case, a number, a list) and its value cut
+  at 40, a blank line saying nothing of its type, the types following dropped lines, the first 8 with a typed ninth
+  and eighth line, a dropped checklist with no types; `validate` without `checklist` (neither key) and with it (the
+  types, the note), all-text equal to plain strings, an empty list; the schema's `items` word for word with no enum
+  or length anywhere, the description at 435 characters, the server's instructions naming no type; the server: three
+  items (typed, malformed and typed, plain), the notes word for word and in the text, the rows unchanged and alike,
+  the event's ask with its types and its keys, the turn file equal to the event, `tool_asks` carrying the types
+  through, an entry without types and one whose types are not as long as the lines settling with the lines alone,
+  `snapshot_copy` leaving `checklistTypes` out. `checklist_section`'s checks now read `checklist_of`'s three parts,
+  the new note for an entry neither a string nor an object, and the description's new words.
+- `tests/test_store.mjs`, "Typed checklist lines" (its own count, `typedChecks`, after `checklistChecks`):
+  `checklistOf` (types in order, all text, none, not a list, an unknown value, shorter and longer than the lines,
+  alignment when the store's cleaning drops a line, a cut line, the first 8, a single line, an empty list, types
+  alone); `on_asks`: set on a new item right after `checklist`, none for plain lines, all text byte for byte as plain
+  lines, the Stop's re-emit with and without them, types without a checklist kept out, a revise with typed lines, a
+  revise without a checklist, a single line, a revise to plain lines (the types go), an item gaining them, an empty
+  list removing both, a guess (none on its candidate, the recorded ask byte for byte), a confirmed candidate, an
+  answered ask reopened as it was, a closed one raised again; the snapshot, a round trip, a parked question. The
+  checklist section's `checklistOf` checks now carry `types: null`.
+- `tests/test-hooks.sh`: the checklist paragraph's check holds the new sentence word for word, and a new check holds
+  the two files at 884 and 822 words.
+- The corpus: `checklist-typed-lines` (green from 18; `fixtures/corpus/at.json` 18), a step, a yes-or-no and a text
+  line declared as one ask (no note, the row 3, the ledger's lines and types before and after the Stop), revised
+  with `repeat_of` to two plain lines (the types gone, before and after the Stop). `tests/test_corpus.mjs` derives
+  `checklist_types` (the item's `checklistTypes`, null when none) for a ledger row. 59 cases.
+
+### Limits and what is not verified
+
+Nothing was run: no suite, no check, no live session; the Python files were parsed (`ast`), `store.js` and the
+`.mjs` tests read with `node --check`, `test-hooks.sh` with `bash -n`. An older writer ignores `checklist_types` and
+an older dialog draws a field per line, so nothing breaks; after a rollback an item keeps its `checklistTypes` beside
+lines an older build may replace, so a reader should use the types only when they are as long as the lines (as
+`leadsTo`, 16.4). Whether agents mark lines well is not seen; nothing checks that a `step` line is not really a
+question, by design.
