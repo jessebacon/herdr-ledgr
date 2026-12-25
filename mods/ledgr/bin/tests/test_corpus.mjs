@@ -53,7 +53,8 @@
 //                else person; dismissed: dismissedBy lapse: lapsed, clear: cleared, else dismissed), raised_from
 //                (the handle the item's repeatOf names), options and recommended (the item's labels, [] and null
 //                when it has none), leads_to (the item's leadsTo, Asks.md 16; null when it has none), checklist (the
-//                item's checklist, Asks.md 17; null when it has none)
+//                item's checklist, Asks.md 17; null when it has none), checklist_types (the item's checklistTypes,
+//                Asks.md 22; null when it has none)
 //     open_asks  {counted, unconfirmed, closed}: handles. A row of `open` counts by its `counted`, else when its
 //                status is open and suggestion is false; closed is the handles of `closed` and of `dismissed`; an
 //                array the result lacks reads as empty
@@ -453,7 +454,8 @@ class Case {
     return { handle: it.handle, origin: { tool: "declared", extract_block: "declared", extract_model: "extracted" }[it.origin] ?? it.origin ?? null,
       level, state, counted: this.st.counts(it), text: it.text ?? null, summary: it.summary ?? null, turn: it.anchor?.turn ?? null,
       created_turn: it.createdTurn ?? null, how, raised_from: rep,
-      options: it.options ?? [], recommended: it.recommended ?? null, leads_to: it.leadsTo ?? null, checklist: it.checklist ?? null };
+      options: it.options ?? [], recommended: it.recommended ?? null, leads_to: it.leadsTo ?? null, checklist: it.checklist ?? null,
+      checklist_types: it.checklistTypes ?? null };
   }
   panelOf() {
     const now = this.clk.now(), lanes = {}, asks = [];

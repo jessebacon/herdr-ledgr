@@ -189,7 +189,8 @@ session behind that change, seven of the ten asks the extractor made came from s
 - `asks` is the union of the turn's declarations. Each entry is an ask exactly as its event sent it,
   every field included (`text`, `kind`, `level`, `options`, `recommended`, `blocking`, `quote`,
   `repeat_of`, `repeat_of_handle`, `hash`, `origin`, `quote_verified`, `summary`, `leads_to` when an option
-  has a consequence, `checklist` when the declaration carried one, and on a repeat
+  has a consequence, `checklist` when the declaration carried one, `checklist_types` beside it when a line is
+  typed (Asks.md 22), and on a repeat
   `repeat_status` and `repeat_match`), plus `handle` (null until the writer's handle is read), `call`
   (the call that last wrote it) and `settled`. A `declare_asks` merges its accepted asks in
   (`merge_entries`): the entry whose `handle` is the ask's `repeat_of_handle`, else the one with the
@@ -284,6 +285,24 @@ call, not a turn.
   `1. <answer>` per line answered, then any other words (Asks.md 17.3). `ledgr_asks.checklist_of`,
   `validate(…, checklist=True)`; a block and the extractor never read the key (a block keeps a numbered list in
   its summary).
+- A checklist line can say how it is answered (`docs/design/Asks.md` 22): an entry is a string, as before, or
+  `{line, type}`, `type` one of `step` (the user does it or checks it off: the dialog draws a checkbox, the draft
+  holds `N. done` when ticked), `yesno` (a yes-or-no question: Yes or No, `N. yes` or `N. no`) or `text` (typed, as
+  a plain string is). The schema's `items` is `anyOf` a string and that object (`additionalProperties: false`,
+  `line` required, `type` a string with no enum and nothing has a length limit, for the reason above). After the tool
+  `checklist` stays the list of lines as strings and `checklist_types` travels beside it on the event's ask and the
+  turn file's entry: as long as `checklist`, `"step"`, `"yesno"` or `"text"` per line, present only when the list
+  is not empty and a line is not text (so plain lines give exactly what they gave before). Each type is paired
+  with its line before any drop or cut (`ledgr_asks.checklist_of`, which now returns `(lines, types, problems)`),
+  so index i of the types is always line i. Never a refusal: an object without a usable `line` (missing, null or not
+  a string) is dropped, "item N: checklist line M is an object without a line, dropped"; one whose line is blank is
+  "…is blank, dropped", as a blank string; an entry neither a string nor an object, "item N: checklist line M is
+  neither a string nor an object, dropped" (it said "is not a string" before objects were read); a `type` that is
+  missing or null reads as `text` with no note, and any other value that is not one of the three (another word,
+  another case, a number) reads as `text`, "item N: checklist line M: unknown type 'checkbox', read as text" (the
+  value as Python writes it, cut at 40 characters). ledgr guesses no type from a line's words. The result's row is
+  unchanged (`checklist`, the number of lines). The field's description says it in two sentences; the server's
+  instructions are not lengthened.
 - Every item goes through `ledgr_asks.validate`. Items rejected with a reason (`rejected: [{item,
   reason}]`): not an object, empty text, an unknown level, the same text as an earlier item of the call,
   and anything past 20. The rest is recorded. An empty `items` records and spools nothing (`ok: true`);
@@ -629,7 +648,7 @@ says beyond the rows has a field:
 |---|---|
 | `warnings` | present on every result, empty or not: `[{code, text}]`, codes `writer_stalled`, `writer_behind`, `handles_pending`, `cold_unreadable`, `synthetic_session`, `not_checked`; `text` holds the whole sentences, the instruction to tell the user among them |
 | `do_next` | `declare_asks`' closing instruction, one of the four fixed sentences above; on a refused call, "Call declare_asks again with a summary on every item." |
-| `notes` | "quotes are checked against your reply when the turn ends, so keep them verbatim", a cut text or summary, an unknown kind, a malformed option dropped or an option's `leads_to` cut or left out (Asks.md 16), a recommendation not among the options, a `Q` handle |
+| `notes` | "quotes are checked against your reply when the turn ends, so keep them verbatim", a cut text or summary, an unknown kind, a malformed option dropped or an option's `leads_to` cut or left out (Asks.md 16), a checklist line dropped or cut and a checklist dropped (Asks.md 17), a checklist line's unknown type read as text (Asks.md 22), a recommendation not among the options, a `Q` handle |
 | `explain` | why a call was refused |
 | `effect`, `closed`, `suggestion`, `repeat_result` | what each row's bracketed tail says |
 | `below_setting`, `setting` | on every `declare_asks` result (2026-12-07): the items the user's setting kept out, and `{threshold, below}` |
@@ -676,6 +695,14 @@ beside a block's; `docs/design/Asks.md` 3.3):
    cleaned again, 2 to `LIMITS.checklist`, each cut at `LIMITS.checklistLine`). An event that brings one replaces
    it, an empty list takes it away, one without the key (or with a single line) keeps it; a model event sets none,
    a parked question never has one, and `snapshot()` leaves it out, as the summary.
+5c. **`checklist_types`** (Asks.md 22). An ask's `checklist_types` becomes the item's `checklistTypes`, right after
+   `checklist` (`store.js` `checklistOf` returns `{hasList, checklist, types}`: each type paired with its line
+   before the store's own cleaning, anything but `step`, `yesno` or `text` read as `text`, `types` null when every
+   kept line is text). It follows `checklist`: an event that brings a checklist replaces the lines and their types
+   together (lines with no typed one take the types away), an empty list removes both, one without the key (or
+   with a single line) keeps both; a model event sets none, a parked question never has one, and `snapshot()` and
+   `ledgr_extract.snapshot_copy` leave it out. The answer stays one draft (`N. done`, `N. yes`, `N. no`, `N.
+   <words>`), so the answer sheet and the landing are unchanged.
 6. **What the server reads back.** `snapshot()` writes each item's verdict (`state`, `counted`, `level`
    when it has one) and `threshold` at the top, and `asks[sid] = {next, closed}` per session that has
    issued an `A` handle (a cold session `next` only).
@@ -701,7 +728,9 @@ tool returned one, and no block. At Stop, `ledgr_extract.extract()`:
   declaration did; without that the writer, which replaces both with `options`, would drop them at every Stop.
   An entry's `checklist` goes back as it is (validated again with `checklist=True`), so the re-emit carries the key
   exactly when the declaration did, `[]` included; an entry without one re-emits none and the writer keeps the
-  item's own.
+  item's own. Its `checklist_types` go back with the lines (each typed line rebuilt as `{line, type}` and read by the
+  same validator, Asks.md 22), so the re-emit carries the types exactly when the declaration did; types not as long
+  as the lines (no server writes them so) are not trusted, and the lines settle alone.
 - The result carries `settle` (the entries it re-emitted); the adapter (`claude_extract.py`) takes the
   key out, spools the `asks` event with the resolved `message_uuid`, then `settle_declared` marks those
   entries `settled: true` under the same lock. A second Stop of the turn (after a `!` reply, which starts
@@ -749,7 +778,9 @@ saying why, for an ask your own work has since made moot: you no longer need its
 it is old."; the server's instructions say "Withdraw an ask your own work has since made moot the same way, with a
 note saying why: you no longer need its answer. Never withdraw one because it is old."; and the `resolve_asks`
 description's "Never close an ask the user has not addressed" goes on ", unless your own work since means you no
-longer need its answer: then withdraw it and say why in note". Sizes: the `ledgr` wording 860 words, `both` 798 (`wc -w`; 829 and 767 before the list-back's sentence, 828 and 766 before the checklist's lines got their own field, 757 and 695 before the checklist rule, 687 and 625 before the plain-words rule, 596 and 534 before 2026-12-07); the server's
+longer need its answer: then withdraw it and say why in note". Since 2026-12-25 (Asks.md 22.3) both instruction files say, after the checklist sentence, "Mark a line step when the
+user only does or checks it off, yesno for a yes-or-no question; one that needs words stays plain." Sizes: the
+`ledgr` wording 884 words, `both` 822 (`wc -w`; 860 and 798 before the typed lines' sentence, 829 and 767 before the list-back's sentence, 828 and 766 before the checklist's lines got their own field, 757 and 695 before the checklist rule, 687 and 625 before the plain-words rule, 596 and 534 before 2026-12-07); the server's
 instructions 2,519 characters (474 words; 2,362 and 443 before the list-back's sentence), inside the 4,096 Claude
 Code keeps and over the 2,048 it kept before v2.1.296, where its last sentences would be cut (`test_mcp.py` holds
 it under 4,096); the
@@ -823,6 +854,13 @@ scratch `LEDGR_DATA` and covers the following:
   the first 8), `validate` with and without `checklist`, the schema word for word, the server's notes, rows,
   rendered tails, event and turn file, `tool_asks` carrying it through (an older entry without one), `snapshot_copy`
   leaving it out, and a checklist's answer landing whole through `ledgr_landing`;
+- typed checklist lines (`typed_checklist_section`, Asks.md 22): `checklist_of`'s object form, a mixed list, every
+  line text giving the plain reading, every malformed entry and an unknown type (another word, another case, a
+  number, a list; its value cut at 40), the types following a dropped and a cut line and the first 8, a dropped
+  checklist with none; `validate` with and without `checklist`; the schema's `items` word for word (no enum, no
+  length), the field's description at 435 characters; the server's notes, rows (unchanged), event, turn file,
+  `tool_asks` carrying the types through (an older entry without them, types not as long as the lines),
+  `snapshot_copy` leaving `checklistTypes` out;
 - rejected items, and every item rejected;
 - the gate's mark: `resolve_asks` alone makes the turn file with no asks, `open_asks` and
   `parked_questions` mark it too, `tool_declaration` finds it and `extract()` makes no model call; a

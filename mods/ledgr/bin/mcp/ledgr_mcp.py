@@ -65,7 +65,9 @@ than MANY_ASKS open declared asks, `turn_hints: ["many_asks"]` and one note (Ask
 {label, leads_to} (Asks.md 16): the event's ask keeps the labels as `options` and carries `leads_to` beside them,
 and a malformed option is dropped with a note, never the item; an item may carry `checklist`, its lines (Asks.md
 17): 2 to 8, one line each, a single line dropped with a note, an empty list taking the item's away, the row's
-`checklist` the number of lines; open_asks lists
+`checklist` the number of lines; a line may be {line, type}, type step, yesno or text (Asks.md 22): the event's
+ask keeps the lines as `checklist` and carries `checklist_types` beside them when a line is not text, an
+object without a line dropped and an unknown type read as text, each with a note, never the item; open_asks lists
 the open rows (counted first, at most MAX_LIST) with their state, the unconfirmed ones and the ones closed in the
 last 7 days, with `totals`.
 Below the threshold (docs/design/Asks.md 13): with config.json extract.belowThreshold "drop", an item of a
@@ -242,12 +244,22 @@ ITEM_SCHEMA = {
                                    "one line on what choosing it leads to, so the summary need not say it."},
         "recommended": {"type": "string", "description": "The label of the option you recommend, if any."},
         # Asks.md 17: no minItems, maxItems or maxLength: ledgr drops a single line and cuts a long list or line, with
-        # a note, so a client that checks the schema must not refuse one.
-        "checklist": {"type": "array", "items": {"type": "string"},
+        # a note, so a client that checks the schema must not refuse one. Asks.md 22: a line is a string or
+        # {line, type}; no enum on type for the same reason (an unknown word reads as text, with a note).
+        "checklist": {"type": "array",
+                      "items": {"anyOf": [
+                          {"type": "string"},
+                          {"type": "object",
+                           "properties": {"line": {"type": "string", "description": "The line, as the user reads it."},
+                                          "type": {"type": "string", "description": "step, yesno or text."}},
+                           "required": ["line"], "additionalProperties": False}]},
                       "description": "Only when the ask holds several related needs: one short line per need, in "
                                      f"order, unnumbered ({A.MIN_CHECKLIST} to {A.MAX_CHECKLIST}, each cut at "
-                                     f"{A.MAX_CHECKLIST_LINE} characters). The summary says what they are for and "
-                                     "need not repeat them. An empty list removes the item's checklist."},
+                                     f"{A.MAX_CHECKLIST_LINE} characters). A line is a string, or {{line, type}} with "
+                                     "type step when the user only has to do it or check it off, or yesno when it is "
+                                     "a yes-or-no question. Leave a line that needs words a plain string (type text). "
+                                     "The summary says what they are for and need not repeat them. An empty list "
+                                     "removes the item's checklist."},
         "repeat_of": {"type": "string", "description": "The handle (A7) of a recorded ask this item revises (an open "
                                                        "one), confirms (an unconfirmed one) or raises again (a closed "
                                                        "one)."},

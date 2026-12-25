@@ -3,7 +3,7 @@ provider. Provider structured-output modes are never trusted: whatever a provide
 through validate() before it reaches the spool.
 
 Each valid ask: {text, kind, level, options, recommended, blocking, quote, repeat_of, repeat_of_handle, hash, origin,
-[summary], [leads_to], [checklist]}
+[summary], [leads_to], [checklist], [checklist_types]}
   summary = what the user must do, precisely, readable without the reply (2026-11-23): markdown, line
   breaks kept, cut at MAX_SUMMARY; left out when the ask has none (summary_of). Optional here: the MCP
   server's declare_asks requires it itself, a block item may leave it out, the extractor always writes one.
@@ -15,6 +15,10 @@ Each valid ask: {text, kind, level, options, recommended, blocking, quote, repea
   the extractor: docs/design/Asks.md 17) the ordered lines of an ask that holds several related needs: MIN_CHECKLIST
   to MAX_CHECKLIST lines, each one line, squashed, cut at MAX_CHECKLIST_LINE; [] when the declaration sent an empty
   list (the item's checklist goes); left out when it sent none, or one the rules drop (checklist_of).
+  checklist_types = beside `checklist` (docs/design/Asks.md 22): how each line is answered, a list as long as
+  `checklist` of "step" (ticked), "yesno" (Yes or No) or "text" (typed); present only when the checklist is a
+  non-empty list and at least one line is not text. A declaration's entry may be {"line", "type"}; the lines stay
+  strings, the types travel here.
   level =how much the work depends on it: "blocking" (the agent stopped or cannot finish without it),
   "needed" (the person must act for the task to be truly done; the agent went on), "optional" (an
   offer or a suggestion). No level: "needed" ("blocking" when a legacy block says "blocking": true).
@@ -41,6 +45,7 @@ MAX_LEADS_TO = 120                   # config.js LIMITS.leadsTo: one option's co
 MIN_CHECKLIST = 2                    # Asks.md 17: a checklist of one line is the ask itself (dropped, said)
 MAX_CHECKLIST = 8                    # config.js LIMITS.checklist: the first 8 lines kept (said)
 MAX_CHECKLIST_LINE = 160             # config.js LIMITS.checklistLine: one line, cut, never rejected
+CHECKLIST_TYPES = ("step", "yesno", "text")   # Asks.md 22: how a line is answered (ticked, Yes or No, typed)
 HANDLE = re.compile(r"^A\d{1,6}$")
 # JavaScript's whitespace (\s, String.prototype.trim), which store.js cleanSummary cleans a summary with. Python's
 # own differs: it leaves U+FEFF (a summary of only U+FEFF passed declare_asks while the store kept none, review
@@ -136,38 +141,53 @@ def options_of(raw, leads=False):
 
 
 def checklist_of(raw):
-    """(lines, problems) of an ask's `checklist` (docs/design/Asks.md 17), the tool's alone. None or missing: (None,
-    []), none brought (the store keeps the item's own). Not a list: None, said. An empty list: ([], []), the item's
-    checklist goes. Else each entry that is a string with text is squashed to one line and cut at
-    MAX_CHECKLIST_LINE (said); one that is not a string, or is blank, is dropped (said; M its place as sent); the
+    """(lines, types, problems) of an ask's `checklist` (docs/design/Asks.md 17 and 22), the tool's alone. None or
+    missing: (None, None, []), none brought (the store keeps the item's own). Not a list: None, said. An empty list:
+    ([], None, []), the item's checklist goes. Else an entry is a line (a string) or {"line", "type"} (Asks.md 22);
+    one that is neither, or an object whose `line` is missing or not a string, or a line that is blank, is dropped
+    (said; M its place as sent); each line kept is squashed to one line and cut at MAX_CHECKLIST_LINE (said); the
     first MAX_CHECKLIST lines are kept (said when there were more); fewer than MIN_CHECKLIST left: None, said (a
-    single line is the ask itself). Never a refusal."""
+    single line is the ask itself). A line's type is its object's `type` when that is one of CHECKLIST_TYPES; a
+    string line, or a type that is missing or null, is "text"; any other value reads as "text" and is said. Each
+    type is paired with its line before any drop or cut, so types[i] is always lines[i]'s. `types` is None unless
+    at least one kept line is not text (so a checklist of plain lines gives exactly what it gave before). ledgr
+    guesses no type from a line's words. Never a refusal."""
     if raw is None:
-        return None, []
+        return None, None, []
     if not isinstance(raw, list):
-        return None, ["checklist is not a list, left out"]
+        return None, None, ["checklist is not a list, left out"]
     if not raw:
-        return [], []
-    lines, problems = [], []
+        return [], None, []
+    pairs, problems = [], []
     for m, s in enumerate(raw, 1):
-        if not isinstance(s, str):
-            problems.append(f"checklist line {m} is not a string, dropped")
+        t = None                                 # a string line has no type: text
+        if isinstance(s, dict):
+            t, s = s.get("type"), s.get("line")
+            if not isinstance(s, str):
+                problems.append(f"checklist line {m} is an object without a line, dropped")
+                continue
+        elif not isinstance(s, str):
+            problems.append(f"checklist line {m} is neither a string nor an object, dropped")
             continue
         line = squash(s)
         if not line:
             problems.append(f"checklist line {m} is blank, dropped")
             continue
+        kind = t if isinstance(t, str) and t in CHECKLIST_TYPES else "text"
+        if t is not None and kind != t:
+            problems.append(f"checklist line {m}: unknown type {repr(t)[:40]}, read as text")
         if len(line) > MAX_CHECKLIST_LINE:
             line = line[:MAX_CHECKLIST_LINE].rstrip()
             problems.append(f"checklist line {m} cut at {MAX_CHECKLIST_LINE} characters")
-        lines.append(line)
-    if len(lines) > MAX_CHECKLIST:
-        lines = lines[:MAX_CHECKLIST]
+        pairs.append((line, kind))
+    if len(pairs) > MAX_CHECKLIST:
+        pairs = pairs[:MAX_CHECKLIST]
         problems.append(f"checklist cut to its first {MAX_CHECKLIST} lines")
-    if len(lines) < MIN_CHECKLIST:
-        problems.append("checklist dropped: a single line is the ask itself" if lines else "checklist dropped: no line has text")
-        return None, problems
-    return lines, problems
+    if len(pairs) < MIN_CHECKLIST:
+        problems.append("checklist dropped: a single line is the ask itself" if pairs else "checklist dropped: no line has text")
+        return None, None, problems
+    types = [k for _, k in pairs]
+    return [p[0] for p in pairs], (types if any(k != "text" for k in types) else None), problems
 
 
 def validate(items, prose, origin, known=None, rejected=None, leads=False, notes=None, checklist=False):
@@ -180,7 +200,8 @@ def validate(items, prose, origin, known=None, rejected=None, leads=False, notes
     `leads_to` beside the labels only with `leads` and only when an option has one; what options_of
     says of them goes to `notes`, a list, when given (one string per problem, every item's). With
     `checklist` (the tool), `checklist` as checklist_of reads it, the key only when it gives a list (its
-    problems to `notes` too); without it the key is never read (a block, the extractor)."""
+    problems to `notes` too), and `checklist_types` beside it only when the list is not empty and a line is not
+    text (Asks.md 22); without it neither key is ever read (a block, the extractor)."""
     known = known or {}
     norm_prose = squash(prose)
     out = []
@@ -194,7 +215,7 @@ def validate(items, prose, origin, known=None, rejected=None, leads=False, notes
             continue
         text = squash(it["text"])[:MAX_TEXT]
         opts, cons, problems = options_of(it.get("options"), leads)
-        lines, line_problems = checklist_of(it.get("checklist")) if checklist else (None, [])
+        lines, line_types, line_problems = checklist_of(it.get("checklist")) if checklist else (None, None, [])
         if notes is not None:
             notes.extend(problems)
             notes.extend(line_problems)
@@ -226,6 +247,8 @@ def validate(items, prose, origin, known=None, rejected=None, leads=False, notes
             out[-1]["leads_to"] = cons
         if lines is not None:
             out[-1]["checklist"] = lines
+            if lines and line_types:
+                out[-1]["checklist_types"] = line_types
     return out
 
 

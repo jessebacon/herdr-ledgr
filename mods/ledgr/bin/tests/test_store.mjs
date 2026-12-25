@@ -3407,13 +3407,13 @@ const leadsChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks 
   const { checklistOf } = await import(`${dir}/store.js`);
   // 1. checklistOf: what the event says, as the store reads it (it trusts no producer)
   A.equal(CFG.LIMITS.checklist, 8); A.equal(CFG.LIMITS.checklistLine, 160);
-  A.deepEqual(checklistOf({}), { hasList: false, checklist: null }, "no checklist key: none brought, the item keeps its own");
-  A.deepEqual(checklistOf({ checklist: "a\nb" }), { hasList: false, checklist: null }, "not a list: none brought");
-  A.deepEqual(checklistOf({ checklist: [] }), { hasList: true, checklist: null }, "an empty list: the item's goes");
-  A.deepEqual(checklistOf({ checklist: [" The live\nkey ", 4, "", "The\tsupport address"] }), { hasList: true, checklist: ["The live key", "The support address"] },
+  A.deepEqual(checklistOf({}), { hasList: false, checklist: null, types: null }, "no checklist key: none brought, the item keeps its own");
+  A.deepEqual(checklistOf({ checklist: "a\nb" }), { hasList: false, checklist: null, types: null }, "not a list: none brought");
+  A.deepEqual(checklistOf({ checklist: [] }), { hasList: true, checklist: null, types: null }, "an empty list: the item's goes");
+  A.deepEqual(checklistOf({ checklist: [" The live\nkey ", 4, "", "The\tsupport address"] }), { hasList: true, checklist: ["The live key", "The support address"], types: null },
     "lines squashed to one line each, in order; a line that is not a string or is blank dropped");
-  A.deepEqual(checklistOf({ checklist: ["Only this"] }), { hasList: false, checklist: null }, "a single line is the ask itself: none brought");
-  A.deepEqual(checklistOf({ checklist: ["", "  "] }), { hasList: false, checklist: null }, "no line with text: none brought");
+  A.deepEqual(checklistOf({ checklist: ["Only this"] }), { hasList: false, checklist: null, types: null }, "a single line is the ask itself: none brought");
+  A.deepEqual(checklistOf({ checklist: ["", "  "] }), { hasList: false, checklist: null, types: null }, "no line with text: none brought");
   A.deepEqual(checklistOf({ checklist: [`${"x".repeat(159)} tail`, "b"] }).checklist, ["x".repeat(159), "b"], "cut at 160, the trailing space trimmed");
   A.deepEqual(checklistOf({ checklist: ["😀".repeat(161), "b"] }).checklist, ["😀".repeat(160), "b"], "...counted in code points, as Python counts");
   const nineL = Array.from({ length: 9 }, (_, i) => `line ${i + 1}`);
@@ -3538,4 +3538,125 @@ const leadsChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks 
 }
 const checklistChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks - asksChecks - reviewChecks - leadsChecks;
 
-console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}, itemVerdict, ${reviewChecks} the review's: the migration's plan, the person's acts, a declaration's origin and key, a candidate asked about, ${leadsChecks} an option's consequence, ${checklistChecks} a checklist as separate lines), 0 failure(s)`);
+// ── Typed checklist lines (Asks.md 22): `checklistTypes` beside `checklist`, "step", "yesno" or "text" per line, the ──
+// key left out when every line is text. It follows the lines: a declaration that brings a checklist replaces both
+// (lines with no typed one take the types away), an empty list removes both, none keeps both; a model event sets
+// none; snapshot.json leaves it out. The store pairs each type with its line before its own cleaning.
+{
+  const { checklistOf } = await import(`${dir}/store.js`);
+  // 1. checklistOf: the types beside the lines, as the store reads them (it trusts no producer)
+  const L3 = ["Publish the spring menu page on staging", "Keep the winter menu at its old address?", "The launch email's subject line"];
+  A.deepEqual(checklistOf({ checklist: L3, checklist_types: ["step", "yesno", "text"] }), { hasList: true, checklist: L3, types: ["step", "yesno", "text"] },
+    "lines and their types, in order");
+  A.deepEqual(checklistOf({ checklist: L3, checklist_types: ["text", "text", "text"] }), { hasList: true, checklist: L3, types: null }, "every line text: no types");
+  A.deepEqual(checklistOf({ checklist: L3 }), { hasList: true, checklist: L3, types: null }, "no checklist_types: every line text");
+  A.deepEqual(checklistOf({ checklist: L3, checklist_types: "step" }), { hasList: true, checklist: L3, types: null }, "checklist_types not a list: every line text");
+  A.deepEqual(checklistOf({ checklist: L3, checklist_types: ["checkbox", 2, "yesno"] }).types, ["text", "text", "yesno"], "a type not one of the three, or not a string: text");
+  A.deepEqual(checklistOf({ checklist: L3, checklist_types: ["step"] }).types, ["step", "text", "text"], "types shorter than the lines: the rest text");
+  A.deepEqual(checklistOf({ checklist: L3.slice(0, 2), checklist_types: ["text", "text", "step"] }), { hasList: true, checklist: L3.slice(0, 2), types: null },
+    "types longer than the lines: the extra ones belong to no line");
+  A.deepEqual(checklistOf({ checklist: [" Tick\n the box ", 4, "", "Yes or no?", "Typed"], checklist_types: ["step", "yesno", "step", "yesno", "text"] }),
+    { hasList: true, checklist: ["Tick the box", "Yes or no?", "Typed"], types: ["step", "yesno", "text"] },
+    "alignment when the store's own cleaning drops a line: a line that is not a string or is blank takes its type with it");
+  A.deepEqual(checklistOf({ checklist: [`${"x".repeat(159)} tail`, "b"], checklist_types: ["yesno", "step"] }), { hasList: true, checklist: ["x".repeat(159), "b"], types: ["yesno", "step"] },
+    "a cut line keeps its type");
+  const nineT = Array.from({ length: 9 }, (_, i) => `line ${i + 1}`);
+  A.deepEqual(checklistOf({ checklist: nineT, checklist_types: [...Array(8).fill("text"), "step"] }).types, null, "the first 8 lines: a typed ninth line goes with its type");
+  A.deepEqual(checklistOf({ checklist: nineT, checklist_types: [...Array(7).fill("text"), "yesno", "step"] }).types, [...Array(7).fill("text"), "yesno"], "...a typed eighth stays");
+  A.deepEqual(checklistOf({ checklist: ["Only this", 3], checklist_types: ["step", "yesno"] }), { hasList: false, checklist: null, types: null }, "a single line left: none brought, no types");
+  A.deepEqual(checklistOf({ checklist: [], checklist_types: ["step"] }), { hasList: true, checklist: null, types: null }, "an empty list: both go, whatever the types say");
+  A.deepEqual(checklistOf({ checklist_types: ["step", "yesno"] }), { hasList: false, checklist: null, types: null }, "types with no checklist: none brought");
+
+  // 2. on_asks: set on a new item, replaced, removed, kept
+  const ts = Store.fromText(null);
+  const TS = "7d7d7d7d-0000-4000-8000-000000000022", TT = "t73";
+  let tn = 0;
+  const tev = (type, p) => ({ v: 1, id: `tt${++tn}`, type, at: (at += 1000), terminal: TT, session_id: TS, ...p });
+  ts.apply(tev("session_start", { agent: "claude-code", source: "startup", cwd: "/r", session_name: "typed", turn: 0 }));
+  ts.apply(tev("prompt", { turn: 1, prompt_id: "d1", local: false, prompt_head: "go", refs: [] }));
+  const tAsk = (text, extra = {}) => ({ text, kind: "do", level: "needed", options: [], recommended: null, blocking: false, quote: null,
+    repeat_of: null, repeat_of_handle: null, hash: passageHash(text), origin: "tool", quote_verified: null, summary: "Do or answer each line.", ...extra });
+  const ttool = (turn, asks, call = 1) => ts.apply(tev("asks", { turn, prompt_id: `d${turn}`, source: "tool", provider: "mcp", replaces_turn: false, tool_call: call, asks }));
+  const tsettle = (turn, asks) => ts.apply(tev("asks", { turn, prompt_id: `d${turn}`, message_uuid: `u-d${turn}`, source: "tool", provider: "mcp", replaces_turn: false, quotes: "verified", asks }));
+  const tv = (h) => ts.byHandle(TS, h);
+  const MENU = "Get the spring menu ready to launch", PHOTOS = "Send the photo credits for the spring recipes";
+  const T3 = ["step", "yesno", "text"];
+  ttool(1, [tAsk(MENU, { checklist: L3, checklist_types: T3 }), tAsk(PHOTOS, { checklist: ["Who shot the soups", "Who shot the salads"] })]);
+  A.deepEqual(tv("A1").checklist, L3); A.deepEqual(tv("A1").checklistTypes, T3, "a declaration's types on the new item, beside its lines");
+  A.equal(Object.hasOwn(tv("A2"), "checklistTypes"), false, "plain lines: no checklistTypes key");
+  const keys1 = Object.keys(tv("A1"));
+  A.equal(keys1.indexOf("checklistTypes"), keys1.indexOf("checklist") + 1, "checklistTypes right after checklist");
+  // Every line text (types all "text") gives the item byte for byte what plain lines give.
+  const twinT = Store.fromText(null);
+  for (const e of [tev("session_start", { agent: "claude-code", source: "startup", cwd: "/r", session_name: "typed", turn: 0 }),
+    tev("prompt", { turn: 1, prompt_id: "d1", local: false, prompt_head: "go", refs: [] })]) twinT.apply(e);
+  const sameT = (asks) => ({ v: 1, id: "tt-twin", type: "asks", at, terminal: TT, session_id: TS, turn: 1, prompt_id: "d1", source: "tool", provider: "mcp", replaces_turn: false, tool_call: 1, asks });
+  const t1 = Store.fromText(twinT.toText()), t2 = Store.fromText(twinT.toText());
+  t1.apply(sameT([tAsk(PHOTOS, { checklist: ["Who shot the soups", "Who shot the salads"] })]));
+  t2.apply(sameT([tAsk(PHOTOS, { checklist: ["Who shot the soups", "Who shot the salads"], checklist_types: ["text", "text"] })]));
+  const noIdsT = (s) => JSON.stringify([s.itemsOf(TS).map(({ id, ...rest }) => rest), s.d.sessions[TS]]);
+  A.equal(noIdsT(t1), noIdsT(t2), "types all text: the item and its session byte for byte as plain lines");
+  A.equal(t2.toText().includes("checklistTypes"), false, "...no checklistTypes in store.json");
+
+  // 3. the Stop's re-emit: with the same lines and types, unchanged; with no checklist key, both kept
+  tsettle(1, [tAsk(MENU, { checklist: L3, checklist_types: T3, quote_verified: true }), tAsk(PHOTOS, { checklist: ["Who shot the soups", "Who shot the salads"], quote_verified: true })]);
+  A.deepEqual(tv("A1").checklistTypes, T3, "the Stop's re-emit carrying them: unchanged"); A.equal(tv("A1").anchor.uuid, "u-d1");
+  tsettle(1, [tAsk(MENU)]);
+  A.deepEqual(tv("A1").checklist, L3); A.deepEqual(tv("A1").checklistTypes, T3, "an event without a checklist keeps the lines and their types");
+  tsettle(1, [tAsk(MENU, { checklist_types: ["text", "text", "text"] })]);
+  A.deepEqual(tv("A1").checklistTypes, T3, "types with no checklist key: nothing brought, both kept");
+
+  // 4. a later declaration: new lines with new types replace both; new lines with no typed one take the types away;
+  // an empty list removes both; a single line (none brought) keeps both
+  ts.apply(tev("prompt", { turn: 2, prompt_id: "d2", local: false, prompt_head: "on", refs: [] }));
+  const L2 = ["Publish the spring menu page on staging", "Approve the banner's words?"];
+  ttool(2, [tAsk(MENU, { repeat_of_handle: "A1", checklist: L2, checklist_types: ["step", "yesno"] })]);
+  A.deepEqual(tv("A1").checklist, L2); A.deepEqual(tv("A1").checklistTypes, ["step", "yesno"], "a revise with typed lines: lines and types replaced");
+  ttool(2, [tAsk(MENU, { repeat_of_handle: "A1", summary: "The launch waits on two things." })], 2);
+  A.deepEqual(tv("A1").checklistTypes, ["step", "yesno"], "a revise without a checklist: both kept"); A.equal(tv("A1").summary, "The launch waits on two things.");
+  ttool(2, [tAsk(MENU, { repeat_of_handle: "A1", checklist: ["Single", 5] , checklist_types: ["text", "text"] })], 3);
+  A.deepEqual(tv("A1").checklist, L2); A.deepEqual(tv("A1").checklistTypes, ["step", "yesno"], "a checklist of one line (none brought): both kept");
+  ttool(2, [tAsk(MENU, { repeat_of_handle: "A1", checklist: L2 })], 4);
+  A.deepEqual(tv("A1").checklist, L2); A.equal(Object.hasOwn(tv("A1"), "checklistTypes"), false, "a revise to plain lines: the types go, the lines stay");
+  ttool(2, [tAsk(PHOTOS, { checklist: ["Send the soup photos' credits", "Credit the bakery by name?"], checklist_types: ["step", "yesno"] })], 5);
+  A.deepEqual(tv("A2").checklistTypes, ["step", "yesno"], "an item with plain lines gains types");
+  ttool(2, [tAsk(PHOTOS, { checklist: [] })], 6);
+  A.equal(Object.hasOwn(tv("A2"), "checklist"), false); A.equal(Object.hasOwn(tv("A2"), "checklistTypes"), false, "an empty list removes both");
+
+  // 5. a model event sets none: a guess's candidate has none, and a guess naming a recorded ask changes nothing
+  ts.apply(tev("prompt", { turn: 3, prompt_id: "d3", local: false, prompt_head: "more", refs: [] }));
+  ttool(3, [tAsk(PHOTOS, { checklist: ["Send the soup photos' credits", "Credit the bakery by name?"], checklist_types: ["step", "yesno"] })]);
+  const gt = guessOn(tev("asks", { turn: 3, prompt_id: "d3", source: "model", asks: [tAsk(PHOTOS, { checklist: ["x", "y"], checklist_types: ["text", "text"] }),
+    tAsk("Send the spring menu's allergen list", { checklist: ["Nuts", "Gluten"], checklist_types: ["yesno", "yesno"] })] }), ts);
+  A.deepEqual(gt.changed, ["A3"], "a guess: the recorded A2 byte for byte, its types kept, one candidate made");
+  A.equal(gt.c.byHandle(TS, "A3").status, "unconfirmed"); A.equal(Object.hasOwn(gt.c.byHandle(TS, "A3"), "checklistTypes"), false, "...with no types");
+  ts.apply(tev("asks", { turn: 3, prompt_id: "d3", source: "model", asks: [tAsk("Send the spring menu's allergen list", { checklist: ["x", "y"], checklist_types: ["step", "step"] })] }));
+  A.equal(tv("A3").status, "unconfirmed"); A.equal(Object.hasOwn(tv("A3"), "checklistTypes"), false);
+  ts.apply(tev("prompt", { turn: 4, prompt_id: "d4", local: false, prompt_head: "allergens", refs: [] }));
+  ttool(4, [tAsk("Send the spring menu's allergen list", { repeat_of_handle: "A3", checklist: ["Does the pea soup hold nuts?", "Which dishes hold gluten"], checklist_types: ["yesno", "text"] })]);
+  A.equal(tv("A3").status, "open"); A.deepEqual(tv("A3").checklistTypes, ["yesno", "text"], "a candidate confirmed: the declaration's types");
+
+  // 6. an answered ask asked again reopens as it was (its types too); a closed one raised again is a new item with the event's
+  ts.apply(tev("act", { item: tv("A2").id, action: "draft", arg: "1. done\n2. yes" }));
+  A.equal(tv("A2").draft, "1. done\n2. yes", "a typed checklist's answer is the ask's one draft, as before");
+  ts.apply(tev("prompt", { turn: 5, prompt_id: "d5", local: false, prompt_head: "[A2] see the lines", refs: ["A2"] }));
+  A.equal(tv("A2").status, "answered");
+  ttool(5, [tAsk(PHOTOS, { checklist: ["Who shot the breads", "Who shot the cakes"] })]);
+  A.equal(tv("A2").status, "open"); A.deepEqual(tv("A2").checklistTypes, ["step", "yesno"], "reopened as it was, its types unchanged");
+  ts.apply(tev("act", { item: tv("A3").id, action: "resolve" }));
+  ttool(5, [tAsk("Send the spring menu's allergen list", { repeat_of_handle: "A3", checklist: ["Does the tart hold dairy?", "Does it hold eggs?"], checklist_types: ["yesno", "yesno"] })], 2);
+  const againT = ts.itemsOf(TS).find((it) => it.repeatOf === tv("A3").id);
+  A.ok(againT && againT.status === "open"); A.deepEqual(againT.checklistTypes, ["yesno", "yesno"], "raised again: the new item has the event's types");
+  A.deepEqual(tv("A3").checklistTypes, ["yesno", "text"], "(the closed one keeps its own)");
+
+  // 7. snapshot.json leaves it out; store.json keeps it, across a round trip; a parked question never has one
+  const snapT = ts.snapshot(at);
+  A.ok(snapT.items.some((it) => it.handle === "A2" && it.sessionId === TS), "(A2 is in the snapshot)");
+  A.equal(snapT.items.some((it) => "checklistTypes" in it || "checklist" in it), false, "snapshot.json carries no checklistTypes");
+  A.deepEqual(Store.fromText(ts.toText()).byHandle(TS, "A2").checklistTypes, ["step", "yesno"], "store.json keeps them");
+  ts.apply(tev("capture", { turn: 5, agent: "claude-code", request: { ...req("rq_typedq", "why two photographers?", null, {}, TS, 5), checklist: ["x", "y"], checklistTypes: ["step", "step"] } }));
+  A.ok(ts.item("rq_typedq") && !("checklistTypes" in ts.item("rq_typedq")) && !("checklist" in ts.item("rq_typedq")), "a parked question has no checklistTypes, whatever its Request carries");
+}
+const typedChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks - asksChecks - reviewChecks - leadsChecks - checklistChecks;
+
+console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}, itemVerdict, ${reviewChecks} the review's: the migration's plan, the person's acts, a declaration's origin and key, a candidate asked about, ${leadsChecks} an option's consequence, ${checklistChecks} a checklist as separate lines, ${typedChecks} typed checklist lines), 0 failure(s)`);
