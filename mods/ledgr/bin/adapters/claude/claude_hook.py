@@ -75,6 +75,9 @@ showing) and the newest turn in which the session called a ledgr tool (the file 
 result carried the list); and at a SessionStart with source compact or resume, after the wording. Either sets
 listback_turn once snapshot.json was read, rows or none. A prompt at which it is not due reads nothing more and
 imports nothing more. Nothing else is ever printed.
+The attention signal (docs/design/Asks.md 20): a real prompt drops the session record's `attention` (the Stop's part B,
+claude_extract.attention_stop, set it when it raised Herdr's signal; the agent's own `working` report at the prompt
+has replaced that signal). This hook writes nothing to the terminal.
 Exit status for the shell entry: 0 handled,
 10 ignored or handed back (stop.sh starts the extractor only on 0). Never raises.
 """
@@ -174,10 +177,15 @@ def recorded(sid):
 def prompt_turn(t, sid, rec, cfg, mode, off, prompt, pre=None):
     """A real (not local) prompt: tell a change of the space's on/off state once, else as before:
     landing, a change of handoff mode, then the note naming the unconfirmed asks (docs/design/Asks.md
-    6) from what note_pre read before the prompt event. One record write at most."""
+    6) from what note_pre read before the prompt event. The record's `attention` (Asks.md 20.5) is dropped in
+    every case. One record write at most."""
     prev_off = rec.get("ledgr_off") is True
     turn = rec.get("turn")
     upd = {}
+    if rec.get("attention") is not None:
+        # Asks.md 20.5: the agent's own `working` report at this prompt replaced the attention signal a Stop raised; the
+        # record's note of it goes. Nothing is written to the terminal here.
+        upd["attention"] = None
     if off:
         if not prev_off:                             # on -> off (or never told: a record from before)
             new = rec.get("started_at") == rec.get("updated_at")          # first seen at this prompt

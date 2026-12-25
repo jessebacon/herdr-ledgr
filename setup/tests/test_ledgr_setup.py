@@ -1898,6 +1898,45 @@ def test_reinstall_after_uninstall():
         shutil.rmtree(root)
 
 
+def test_attention_report():
+    """Herdr's attention signal (docs/design/Asks.md 20.6): the doctor's line from hook.log's attention lines, as the
+    Stop's part B and attention-clear.sh write them, and the switch read as ledgr_config.attention reads it."""
+    sid, other = "11111111-2222-3333-4444-555555555555", "66666666-0000-0000-0000-0000000000a1"
+    log = [f"1796935990323 t1 attention {sid} turn=3 skipped why=none\n",
+           f"1796935990324 t1 attention {sid} turn=4 raised\n",
+           f"1796935990325 t1 attention {sid} turn=4 raised again\n",
+           f"1796935990326 t1 attention {sid} turn=5 skipped why=working\n",
+           f"1796935990327 t1 attention {sid} turn=5 raised\n",                       # a `!` reply's second Stop raised it
+           f"1796935990328 t2 attention {other} turn=1 skipped why=none\n",
+           f"1796935990329 t2 attention {other} turn=2 skipped why=notty (the agent's process is gone)\n",
+           f"1796935990330 t1 attention {sid} cleared\n",
+           f"1796935990331 t1 attention {sid} clear skipped why=working\n",
+           f"1796935990332 t1 attention {sid} turn=6 again skipped why=working\n",    # not a turn line of its own
+           f"1796935990333 t1 attention {sid} turn=6 failed: ValueError('x')\n",
+           "1796935990334 attention clear skipped why=bad (not a session id)\n",
+           f"1796935990335 t1 extract {sid} turn=6 source=tool asks=1 ms=3 uuid=no err=None\n"]
+    entries = [m.groups() for m in (L.ATTENTION_LINE.search(x) for x in log) if m]
+    ok(len(entries) == 9, f"attention: nine of the lines are the signal's ({len(entries)})")
+    ok(entries[1] == (sid, "4", "raised", None, None, None) and entries[2][2] == "raised", f"attention: raised, and raised again, read ({entries[1:3]})")
+    ok(entries[0] == (sid, "3", "skipped why=none", "none", None, None), f"attention: a skip and its reason ({entries[0]})")
+    ok(entries[7] == (sid, None, None, None, "cleared", None) and entries[8][5] == "working", f"attention: the clear's lines ({entries[7:]})")
+    line = L.attention_report(True, "ledgr", entries)
+    ok(line == ["  attention       on: a blocking ask shows its terminal in Herdr as an agent that needs you; last 5 turns: 2 raised "
+                "(skipped: 2 none, 1 notty); 1 cleared with no prompt"], f"attention: five turns checked, two raised (one after a skip of "
+                                                                         f"the same turn), the others by reason, one clear ({line})")
+    ok(L.attention_report(True, "ledgr", []) == ["  attention       on: a blocking ask shows its terminal in Herdr as an agent that needs you; "
+                                                 "no turn checked yet"], "attention: on, with no line yet")
+    ok(L.attention_report(False, "ledgr", []) == ["  attention       off (asks.attention is false)"], "attention: off, with no line")
+    ok(L.attention_report(False, "ledgr", entries)[0].startswith("  attention       off (asks.attention is false); last 5 turns: 2 raised"),
+       "attention: off now, the earlier lines still counted")
+    ok("closing list is prose" in L.attention_report(True, "prose", [])[0], "attention: on, but prose raises nothing, and the line says so")
+    many = [(sid, str(i), "raised", None, None, None) for i in range(250)]
+    ok("last 200 turns: 200 raised" in L.attention_report(True, "ledgr", many)[0], "attention: the last 200 turns")
+    for cfg, want in (({}, True), ({"asks": {}}, True), ({"asks": {"attention": True}}, True), ({"asks": {"attention": 0}}, True),
+                      ({"asks": {"attention": "false"}}, True), ({"asks": {"attention": False}}, False), ({"asks": None}, True), (None, True)):
+        ok(L.attention_on(cfg) is want, f"attention: asks.attention {json.dumps(cfg)} reads as {'on' if want else 'off'}")
+
+
 def test_layout_blocks():
     """setup/layout-blocks.json gives, by hand, what the installer writes."""
     with open(os.path.join(L.REPO, "setup", "layout-blocks.json"), "rb") as fh:
@@ -1924,7 +1963,7 @@ def test_layout_blocks():
 
 if __name__ == "__main__":
     for t in (test_dump, test_settings_write, test_mend_newline, test_restore_original, test_retire, test_settings_list, test_handoff,
-              test_keep_config_edits, test_turn_end, test_none_through_agent, test_mcp, test_recipe, test_writer_report, test_retention_migration, test_retention_report,
+              test_keep_config_edits, test_turn_end, test_attention_report, test_none_through_agent, test_mcp, test_recipe, test_writer_report, test_retention_migration, test_retention_report,
               test_cold_report, test_thaw_all, test_attachments_report, test_instruction_words, test_layout_panel, test_layout_host, test_host_width,
               test_layout_chip, test_layout_tree, test_layout_apply, test_clone_layout, test_install_new_layout,
               test_reinstall_after_uninstall, test_layout_blocks):

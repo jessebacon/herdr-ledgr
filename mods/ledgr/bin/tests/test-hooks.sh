@@ -10,7 +10,7 @@ ROOT="$(mktemp -d "${TMPDIR:-/tmp}/ledgr-test.XXXXXX")"
 OUTER_T="${HC_TERMINAL_ID:-}"      # this shell's own Herdr terminal, if any: the timing table's real `hc get`
 export LEDGR_DATA="$ROOT/data" HC_TERMINAL_ID=t99 LEDGR_KEYCHAIN_SERVICE=ledgr-test-missing-service
 unset LEDGR_TERMINAL LEDGR_INNER LEDGR_ANTHROPIC_KEY HC_SCOPE LEDGR_OWNER_PID LEDGR_OWNER_COMM LEDGR_PARENT LEDGR_BRANCH CLAUDE_CONFIG_DIR
-unset FAKE_HC_SLEEP FAKE_HC_BAD
+unset FAKE_HC_SLEEP FAKE_HC_BAD FAKE_PS_TTY ATCOMM
 D="$LEDGR_DATA"; SID=11111111-2222-3333-4444-555555555555
 TP="$ROOT/fake.jsonl"; : >"$TP"
 # A fake `hc` (LEDGR_HC) keeps the run hermetic: `hc get <t> --json` prints $FAKE_HC_DIR/<t>.json, else
@@ -22,6 +22,8 @@ cat >"$LEDGR_HC" <<'HC'
 [ -n "${FAKE_HC_SLEEP:-}" ] && sleep "$FAKE_HC_SLEEP" >/dev/null 2>&1
 [ -n "${FAKE_HC_BAD:-}" ] && { echo "not json"; exit 0; }
 f="$FAKE_HC_DIR/$2.json"
+# Asks.md 20: with $FAKE_HC_DIR/<t>.dev naming a stand-in terminal device, the fake core answers (FAKE_HC_CORE below).
+[ -f "$f" ] && [ -f "$FAKE_HC_DIR/$2.dev" ] && exec "$FAKE_HC_PY" -I -B "$FAKE_HC_CORE" "$f" "$(cat "$FAKE_HC_DIR/$2.dev")"
 if [ -f "$f" ]; then cat "$f"; else echo '{"error":{"kind":"not_found"}}'; exit 3; fi
 HC
 chmod +x "$LEDGR_HC"
@@ -33,6 +35,35 @@ run() { printf '%s' "$2" | bash "$(script "$1")"; }
 base='"session_id":"'$SID'","transcript_path":"'$TP'","cwd":"/tmp"'
 PYQ="${LEDGR_PYTHON:-}"
 if [ -z "$PYQ" ] || [ ! -x "$PYQ" ]; then for PYQ in /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do [ -x "$PYQ" ] && break; done; fi
+# Herdr's attention signal (Asks.md 20): no hook run here may reach a real terminal, in any section. A regular file
+# stands in for each terminal device (HERDR_ATTENTION_TEST_DEV_DIR: lib/herdr_attention.py then accepts only
+# <that folder>/ttys<n>, never a path under /dev), and a fake ps (HERDR_ATTENTION_PS, honored only with that folder)
+# prints FAKE_PS_TTY (ttys042 by default) and the pid's own program name, so the helper's program check is real. The
+# fake hc's core: for a terminal with $FAKE_HC_DIR/<t>.dev, `hc get <t> --json` prints <t>.json with its status record
+# replaced by the last report written to that device, as Herdr's core takes one.
+export HERDR_ATTENTION_TEST_DEV_DIR="$ROOT/dev" HERDR_ATTENTION_PS="$ROOT/fake-ps" FAKE_HC_PY="$PYQ" FAKE_HC_CORE="$ROOT/fake-core.py"
+mkdir -p "$HERDR_ATTENTION_TEST_DEV_DIR"
+cat >"$HERDR_ATTENTION_PS" <<'PS'
+#!/bin/bash
+c=$(/bin/ps -o comm= -p "$4" 2>/dev/null) || exit 1
+[ -n "$c" ] || exit 1
+echo "${FAKE_PS_TTY:-ttys042} $c"
+PS
+chmod +x "$HERDR_ATTENTION_PS"
+cat >"$FAKE_HC_CORE" <<'PY'
+import base64, json, re, sys
+term = json.load(open(sys.argv[1]))
+try:
+    data = open(sys.argv[2], "rb").read()
+except OSError:
+    data = b""
+for m in re.finditer(rb"\x1b\]7501;([A-Za-z0-9=+/:_-]*)\x1b\\", data):
+    f = dict(kv.split("=", 1) for kv in m.group(1).decode().split(":") if "=" in kv)
+    st = {k: f[k] for k in ("state", "kind", "app") if k in f}
+    st["msg"] = base64.b64decode(f["msg"]).decode() if "msg" in f else ""
+    term["status"] = st
+print(json.dumps(term))
+PY
 sha12() { $PYQ -I -c 'import sys,re,hashlib; s=re.sub(r"\s+"," ",sys.stdin.read()).strip(); print(hashlib.sha1(s.encode()).hexdigest()[:12])'; }
 J() { $PYQ -I -c 'import json,sys; print(json.dumps({"session_id":sys.argv[1],"transcript_path":sys.argv[2],"cwd":"/tmp","hook_event_name":"Stop","stop_hook_active":False,"last_assistant_message":sys.argv[3]}))' "$@"; }
 ev() { jq -s -c --arg s "$1" --arg ty "$2" 'map(select(.session_id==$s and .type==$ty))' "$D"/spool/*.json 2>/dev/null; }
@@ -1461,6 +1492,116 @@ t "the list-back due (turn 9): one read, ledgr_extract imported, the list printe
 t "both notes due (turn 9, the first real prompt): still one read" test "$(lbreads "$LR-c" 8 first -)" = '[1, true, true]'
 t "asks.listBack false at turn 9: no read, no import" test "$(lbreads "$LR-d" 8 noted -)" = '[0, false, false]'
 t "a ledgr tool call at turn 6 (mcp/<sid>/6.json), turn 9: not due, no read, no import" test "$(lbreads "$LR-e" 8 noted 6)" = '[0, false, false]'
+
+echo "== the attention signal (Asks.md 20: a blocking ask raises Herdr's own signal for the agent's terminal)"
+# Each case its own terminal, stand-in device (ttys0NN under $ROOT/dev) and session; the agent is a sleep process
+# (LEDGR_OWNER_PID), so the fake ps names its real program. The Stops run together; their detached parts wait about 4 s
+# for a uuid the empty transcript never gives, then raise (and look again 3 s later) or not.
+AT="$ROOT/attention"; ATO="$ROOT/attention-off"; ATP="$ROOT/attention-prose"; ATS="$ROOT/attention-space"; ATQ="$ROOT/attention-snap"
+SPAT=spat0000000000000000000000000000000
+for d in "$AT" "$ATO" "$ATP" "$ATS" "$ATQ"; do mkdir -p "$d"; done
+printf '{"instruct_block": true, "extract": {"mode": "block-only"}}\n' | tee "$AT/config.json" >"$ATQ/config.json"
+printf '{"instruct_block": true, "asks": {"attention": false}, "extract": {"mode": "block-only"}}\n' >"$ATO/config.json"
+printf '{"instruct_block": true, "asks": {"handoff": "prose"}, "extract": {"mode": "block-only"}}\n' >"$ATP/config.json"
+printf '{"instruct_block": true, "extract": {"mode": "block-only"}, "spaces": {"disabled": ["%s"]}}\n' "$SPAT" >"$ATS/config.json"
+sleep 300 & ATPID=$!
+# atrun <data> <t> <tty> <event> <json>: one hook, run as the agent (ATCOMM, default sleep, is the program recorded)
+atrun() { printf '%s' "$5" | LEDGR_DATA="$1" HC_TERMINAL_ID="$2" FAKE_PS_TTY="$3" LEDGR_OWNER_PID=$ATPID LEDGR_OWNER_COMM="${ATCOMM:-sleep}" bash "$(script "$4")"; }
+# atterm <t> <tty> <status JSON> [space]: the terminal's record in the fake core, and its stand-in device, empty
+atterm() { local lab='{}'; [ -n "${4:-}" ] && lab="{\"herdr.space\":\"$4\"}"
+  printf '{"address":"%s","labels":%s,"state":"live","status":%s}\n' "$1" "$lab" "$3" >"$FAKE_HC_DIR/$1.json"
+  : >"$ROOT/dev/$2"; printf '%s' "$ROOT/dev/$2" >"$FAKE_HC_DIR/$1.dev"; }
+atsess() { atrun "$1" "$2" "$3" SessionStart "{\"session_id\":\"$4\",\"cwd\":\"/tmp\",\"source\":\"startup\"}" >/dev/null
+  atrun "$1" "$2" "$3" UserPromptSubmit "{\"session_id\":\"$4\",\"cwd\":\"/tmp\",\"prompt_id\":\"p1\",\"prompt\":\"price the spring menu\"}" >/dev/null; }
+atstop() { atrun "$1" "$2" "$3" Stop "$(J "$4" "$TP" "$5")"; }                 # atstop <data> <t> <tty> <sid> <message>
+atlog() { grep -c -- "$2 attention $3 turn=1 $4" "$1/log/hook.log"; }          # atlog <data> <t> <sid> <outcome text>
+atany() { grep -c -- " attention $2 " "$1/log/hook.log"; }                     # atany <data> <sid>: every attention line of it
+# atis <device> <report>...: the device holds exactly these reports, in order: "idle", or a blocked report's message
+atis() { $PYQ -I - "$@" <<'PY'
+import base64, sys
+dev, want = sys.argv[1], sys.argv[2:]
+exp = b"".join(b"\x1b]7501;state=idle:app=claude\x1b\\" if w == "idle" else
+               b"\x1b]7501;state=blocked:kind=question:app=claude:msg=" + base64.b64encode(w.encode()) + b"\x1b\\" for w in want)
+got = open(dev, "rb").read()
+if got != exp:
+    print("device:", got, "expected:", exp)
+sys.exit(0 if got == exp else 1)
+PY
+}
+atwait() { local i; for i in $(seq 120); do pgrep -f "claude_extract.py --input $ROOT/attention" >/dev/null || return 0; sleep 0.25; done; return 1; }
+DONEST='{"state":"done","app":"claude","msg":"Priced the spring starters"}'
+ATB=$'The spring menu draft is ready and the starters are priced.\n\n```ledgr-asks\n- blocking · decide · Pick the flour for the sourdough starter · summary: Rye or spelt; I bake the test loaf with the one you pick.\n```'
+ATN=$'The spring menu draft is ready and the starters are priced.\n\n```ledgr-asks\n- needed · do · Read the launch email draft · summary: Read it and say whether the tone is right.\n```'
+ATQUIET="The menu page is staged and the photos of the starters are uploaded."
+ATL="Choose which of the three spring starters the launch email shows first: the pea soup, the asparagus tart or the radish salad"
+A1=44444444-0000-0000-0000-0000000000a1; A2=44444444-0000-0000-0000-0000000000a2; A3=44444444-0000-0000-0000-0000000000a3
+A4=44444444-0000-0000-0000-0000000000a4; A5=44444444-0000-0000-0000-0000000000a5; A6=44444444-0000-0000-0000-0000000000a6
+A7=44444444-0000-0000-0000-0000000000a7; A8=44444444-0000-0000-0000-0000000000a8; A9=44444444-0000-0000-0000-0000000000a9
+atterm t20 ttys020 "$DONEST"; atsess "$AT" t20 ttys020 $A1
+atterm t21 ttys021 "$DONEST"; atsess "$AT" t21 ttys021 $A2
+atterm t22 ttys022 "$DONEST"; atsess "$ATO" t22 ttys022 $A3
+atterm t23 ttys023 "$DONEST"; atsess "$ATP" t23 ttys023 $A4
+atterm t24 ttys024 "$DONEST" "$SPAT"; atsess "$ATS" t24 ttys024 $A5
+atterm t25 ttys025 '{"state":"working","app":"claude","msg":""}'; atsess "$AT" t25 ttys025 $A6
+atterm t26 ttys026 '{"state":"blocked","kind":"permission","app":"claude","msg":"Allow Bash?"}'; atsess "$AT" t26 ttys026 $A7
+atterm t27 ttys027 "$DONEST"; atsess "$ATQ" t27 ttys027 $A8
+atterm t28 ttys028 "$DONEST"; ATCOMM=claude atsess "$AT" t28 ttys028 $A9
+# A8's earlier turns left two open blocking asks (the oldest with a long text) and a needed one in snapshot.json.
+$PYQ -I - "$ATQ/snapshot.json" $A8 "$ATL" <<'PY'
+import json, sys
+path, sid, long_ = sys.argv[1], sys.argv[2], sys.argv[3]
+def ask(h, turn, level, text):
+    return {"id": "rq_" + h, "handle": h, "direction": "agent_to_human", "kind": "decide", "text": text, "status": "open",
+            "level": level, "origin": "tool", "sessionId": sid, "createdTurn": turn, "updatedAt": 1,
+            "anchor": {"sessionId": sid, "turn": turn}}
+json.dump({"v": 1, "updatedAt": 1, "threshold": "needed", "items": [ask("A2", 1, "blocking", "Send the supplier's price list"),
+          ask("A1", 1, "blocking", long_), ask("A3", 1, "needed", "Read the launch email draft")]}, open(path, "w"))
+PY
+out=$(atstop "$AT" t20 ttys020 $A1 "$ATB"); rc=$?
+t "a Stop with a blocking ask: part A prints nothing and exits 0, as before" test -z "$out" -a "$rc" = 0
+pids=()
+atstop "$AT" t21 ttys021 $A2 "$ATN" >/dev/null & pids+=($!)
+atstop "$ATO" t22 ttys022 $A3 "$ATB" >/dev/null & pids+=($!)
+atstop "$ATP" t23 ttys023 $A4 "$ATB" >/dev/null & pids+=($!)
+atstop "$ATS" t24 ttys024 $A5 "$ATB" >/dev/null & pids+=($!)
+atstop "$AT" t25 ttys025 $A6 "$ATB" >/dev/null & pids+=($!)
+atstop "$AT" t26 ttys026 $A7 "$ATB" >/dev/null & pids+=($!)
+atstop "$ATQ" t27 ttys027 $A8 "$ATQUIET" >/dev/null & pids+=($!)
+ATCOMM=claude atstop "$AT" t28 ttys028 $A9 "$ATB" >/dev/null & pids+=($!)
+wait "${pids[@]}"; sleep 0.5; atwait
+ok $? "every detached part of the attention cases ended within 30 s"
+t "raised: hook.log 'attention <sid> turn=1 raised', once, and no second write (the core showed the report at the recheck)" test "$(atlog "$AT" t20 $A1 'raised$')" = 1 -a "$(atlog "$AT" t20 $A1 'raised again')" = 0
+t "...the device holds exactly the report: state=blocked, kind=question, the record's app word, msg 'ledgr: ' and the ask" atis "$ROOT/dev/ttys020" "ledgr: Pick the flour for the sourdough starter"
+t "...the session record gains attention {turn 1, at, msg}" jq -e '.attention.turn==1 and (.attention.at|type)=="number" and .attention.msg=="ledgr: Pick the flour for the sourdough starter"' "$AT/sessions/$A1.json"
+t "...the turn's asks event was spooled as before (source block, the blocking ask)" jq -e '.[0].source=="block" and .[0].asks[0].level=="blocking"' <<<"$(rev "$AT" $A1 asks)"
+t "a needed ask only: skipped why=none, nothing written, no attention field" test "$(atlog "$AT" t21 $A2 'skipped why=none')" = 1 -a ! -s "$ROOT/dev/ttys021" -a "$(jq -r '.attention // "none"' "$AT/sessions/$A2.json")" = none
+t "asks.attention false: skipped why=off, nothing written" test "$(atlog "$ATO" t22 $A3 'skipped why=off')" = 1 -a ! -s "$ROOT/dev/ttys022"
+t "the closing list in prose: skipped why=off, nothing written" test "$(atlog "$ATP" t23 $A4 'skipped why=off')" = 1 -a ! -s "$ROOT/dev/ttys023"
+t "an off space: no detached part, so no attention line at all, nothing written" test "$(atany "$ATS" $A5)" = 0 -a ! -s "$ROOT/dev/ttys024" -a "$(rev "$ATS" $A5 pending | jq length)" = 0
+t "the terminal working (a background task of the agent's): skipped why=working, nothing written" test "$(atlog "$AT" t25 $A6 'skipped why=working')" = 1 -a ! -s "$ROOT/dev/ttys025"
+t "the agent's own permission prompt showing: skipped why=blocked, nothing written" test "$(atlog "$AT" t26 $A7 'skipped why=blocked')" = 1 -a ! -s "$ROOT/dev/ttys026"
+t "the recorded program no longer the pid's (claude recorded, sleep running): skipped why=notty, nothing written" test "$(atlog "$AT" t28 $A9 'skipped why=notty')" = 1 -a ! -s "$ROOT/dev/ttys028"
+ATLX=$($PYQ -I -c 'import sys; t=sys.argv[1]; print("ledgr: " + t[:79].rstrip() + "\u2026 (+1 more)")' "$ATL")
+t "from snapshot.json (a reply with no ask of its own): the oldest open blocking ask, cut at 80 with an ellipsis, then (+1 more)" atis "$ROOT/dev/ttys027" "$ATLX"
+t "...hook.log raised, the record's msg the same" test "$(atlog "$ATQ" t27 $A8 'raised$')" = 1 -a "$(jq -r .attention.msg "$ATQ/sessions/$A8.json")" = "$ATLX"
+# The clear (attention-clear.sh <sid>, as the writer runs it: no HC_TERMINAL_ID).
+out=$(env -u HC_TERMINAL_ID LEDGR_DATA="$ATQ" FAKE_PS_TTY=ttys027 bash "$AD/attention-clear.sh" $A8); rc=$?
+t "attention-clear.sh: the terminal still shows its report: state=idle written, one JSON line, exit 0" test "$rc" = 0 -a "$(jq -c '[.ok, .cleared]' <<<"$out")" = '[true,true]'
+t "...the device: the report, then idle with the app word" atis "$ROOT/dev/ttys027" "$ATLX" idle
+t "...the field dropped, hook.log 'attention <sid> cleared'" test "$(jq -r '.attention // "none"' "$ATQ/sessions/$A8.json")" = none -a "$(grep -c "t27 attention $A8 cleared\$" "$ATQ/log/hook.log")" = 1
+out=$(env -u HC_TERMINAL_ID LEDGR_DATA="$ATQ" FAKE_PS_TTY=ttys027 bash "$AD/attention-clear.sh" $A8); rc=$?
+t "...run again (no field): clear skipped why=none, exit 0" test "$rc" = 0 -a "$(jq -r .why <<<"$out")" = none -a "$(grep -c "t27 attention $A8 clear skipped why=none" "$ATQ/log/hook.log")" = 1
+t "...and nothing more written" atis "$ROOT/dev/ttys027" "$ATLX" idle
+out=$(env -u HC_TERMINAL_ID LEDGR_DATA="$ATQ" bash "$AD/attention-clear.sh"); rc=$?
+t "attention-clear.sh with no session id: why bad, exit 0" test "$rc" = 0 -a "$(jq -r .why <<<"$out")" = bad
+# The next prompt: the agent's own `working` replaces the signal; the hook drops the field and writes nothing to the terminal.
+atrun "$AT" t20 ttys020 UserPromptSubmit "{\"session_id\":\"$A1\",\"cwd\":\"/tmp\",\"prompt_id\":\"p2\",\"prompt\":\"rye, please\"}" >/dev/null
+t "a prompt drops the record's attention field" test "$(jq -r '.attention // "none"' "$AT/sessions/$A1.json")" = none -a "$(jq -r .turn "$AT/sessions/$A1.json")" = 2
+t "...and writes nothing to the terminal (the device still holds the one report)" atis "$ROOT/dev/ttys020" "ledgr: Pick the flour for the sourdough starter"
+t "no hook errors in the attention runs" test ! -s "$AT/log/hook.err" -a ! -s "$ATQ/log/hook.err" -a ! -s "$AT/log/extract.err" -a ! -s "$ATQ/log/extract.err"
+t "nothing under the stand-in devices but the cases' own files" test "$(ls "$ROOT/dev" | grep -v -c -E '^ttys0(2[0-8]|42)$')" = 0
+kill $ATPID 2>/dev/null
+t "the attention signal left no bytecode in the mod folder" test -z "$(find "$BIN" -name '__pycache__' -o -name '*.pyc')"
 
 for i in $(seq 60); do pgrep -f "$AD/claude_extract.py --input $ROOT" >/dev/null || break; sleep 0.25; done   # detached extractors
 echo

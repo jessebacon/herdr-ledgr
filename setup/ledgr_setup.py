@@ -3094,6 +3094,56 @@ def turn_end_report(mode, ends, last=200):
             f"({declared} then declared, {nothing} nothing to declare){now}"]
 
 
+# The attention signal's hook.log lines (docs/design/Asks.md 20.6): the Stop's "<t> attention <sid> turn=<n> raised"
+# (" again" for its second write) or "... turn=<n> skipped why=<word>", and the writer's clear, "<t> attention <sid>
+# cleared" or "<t> attention <sid> clear skipped why=<word>".
+ATTENTION_LINE = re.compile(r" attention (\S+) (?:turn=(\d+) (raised|skipped why=(\w+))|(cleared)\b|clear skipped why=(\w+))")
+
+
+def attention_on(cfg):
+    """config.json asks.attention, as ledgr_config.attention reads it: on unless it is exactly false."""
+    a = cfg.get("asks") if isinstance(cfg, dict) and isinstance(cfg.get("asks"), dict) else {}
+    return a.get("attention") is not False
+
+
+def attention_report(on, handoff, entries, last=200):
+    """The doctor's line on Herdr's attention signal (Asks.md 20.6): whether it is on, and of the last `last` turns the
+    Stop checked (a session and turn number with any attention line; a `!` reply's second Stop is the same turn), how
+    many raised it, the others by the reason of their last line, and how many signals the writer cleared with no
+    prompt. `entries`: ATTENTION_LINE's groups for hook.log's lines in order, (sid, turn, outcome, why, cleared,
+    clear_why)."""
+    turns = {}
+    cleared = 0
+    for e in entries:
+        sid, turn, outcome, why, did_clear = e[0], e[1], e[2], e[3], e[4]
+        if did_clear:
+            cleared += 1
+        if not turn:
+            continue
+        t = turns.setdefault((sid, turn), {"raised": False, "why": None})
+        if outcome == "raised":
+            t["raised"] = True
+        elif why:
+            t["why"] = why
+    keys = list(turns)[-last:]
+    if not on:
+        state = "off (asks.attention is false)"
+    elif handoff == "prose":
+        state = "on, but the closing list is prose (asks.handoff), so nothing is raised"
+    else:
+        state = "on: a blocking ask shows its terminal in Herdr as an agent that needs you"
+    if not keys:
+        return [f"  attention       {state}" + ("; no turn checked yet" if on else "")]
+    raised = sum(1 for k in keys if turns[k]["raised"])
+    whys = {}
+    for k in keys:
+        if not turns[k]["raised"] and turns[k]["why"]:
+            whys[turns[k]["why"]] = whys.get(turns[k]["why"], 0) + 1
+    skip = ", ".join(f"{n} {w}" for w, n in sorted(whys.items(), key=lambda x: (-x[1], x[0])))
+    return [f"  attention       {state}; last {len(keys)} turns: {raised} raised" + (f" (skipped: {skip})" if skip else "")
+            + (f"; {cleared} cleared with no prompt" if cleared else "")]
+
+
 def claude_version_report(f):
     """In agent mode, a line when the claude found cannot be shown to be 2.1.163 or newer (STOP_CONTEXT_SINCE), from
     preflight's one `claude --version` (f["claude_version"]): ([lines], problem or None). Older is a problem (the
@@ -3181,7 +3231,7 @@ def cmd_check(ctx, args):
     say(f"  hooks fired     last activity under ledgr-data: {ago(newest)}" + ("  (start a Claude session in a Herdr terminal to see it change)" if not newest else ""))
     # How the last turns' asks arrived (log/hook.log): declared by the agent (a block, or the MCP tool:
     # source=tool counts like block), extracted by the model, skipped, or failed.
-    srcs, ends = [], []
+    srcs, ends, atts = [], [], []
     try:
         with open(os.path.join(ctx.data, "log", "hook.log"), encoding="utf-8", errors="replace") as fh:
             for ln in fh.readlines()[-20000:]:
@@ -3193,6 +3243,10 @@ def cmd_check(ctx, args):
                 m = HANDBACK_LINE.search(ln)
                 if m:
                     ends.append(("handback",) + m.groups())
+                    continue
+                m = ATTENTION_LINE.search(ln)
+                if m:
+                    atts.append(m.groups())
     except OSError:
         pass
     srcs = srcs[-200:]
@@ -3201,6 +3255,8 @@ def cmd_check(ctx, args):
         say(f"  extraction      last {len(srcs)} turns: {n('block') + n('tool')} declared by the agent (block {n('block')}, tool {n('tool')}), "
             f"{n('model')} extracted by the model, {n('skip')} skipped, {n('error')} failed")
     for ln in turn_end_report(mode_of(cfg), ends):
+        say(ln)
+    for ln in attention_report(attention_on(cfg), hm, atts):
         say(ln)
     if agent_mode:
         vlines, vproblem = claude_version_report(f)
