@@ -208,11 +208,13 @@ def write_report(device, fields):
         st = os.fstat(fd)
         if (st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode)) != (before.st_dev, before.st_ino, stat.S_IFMT(before.st_mode)):
             return "the device changed while it was opened"
+        rest = data                                  # what is still to write: the report, then slices of it
         sent, deadline = 0, time.monotonic() + WRITE_TIMEOUT_S
-        while sent < len(data):
+        while rest:
             try:
-                n = os.write(fd, data[sent:])
+                n = os.write(fd, rest)
                 sent += n
+                rest = rest[n:]
                 if n:
                     continue
             except (BlockingIOError, InterruptedError):
@@ -221,10 +223,12 @@ def write_report(device, fields):
             if left <= 0:
                 break
             select.select([], [fd], [], min(left, 0.05))
-        if sent < len(data):
+        if rest:
             if sent:
+                end = data                           # the report's own last two bytes, its terminator
+                end = end[-2:]
                 try:
-                    os.write(fd, ST)
+                    os.write(fd, end)
                 except OSError:
                     pass
             return "the device took no write in time"
