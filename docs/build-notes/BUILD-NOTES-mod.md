@@ -1742,4 +1742,39 @@ not from any ask's text:
 Not seen: anything by eye; a new extraction's candidate outside the lead's own session (there one was seen made, named by the note and lapsed at the turn's end, and a second confirmed under its handle by a declaration of its text); a confirm by `repeat_of`;
 the snapshot rewritten after a threshold change; the chips after the migration. Not pushed.
 
+## 24. The attention signal's clear (2026-12-24, branch `attention-writer`)
+
+The writer's half of `docs/design/Asks.md` 20.5 (its second bullet) and 20.7. The raise, the helper
+(`bin/lib/herdr_attention.py`) and `bin/adapters/claude/attention-clear.sh` are the Python side's, built beside it.
+
+- What starts it. `applyPass`'s apply loop takes `blockingSessions(store)` (the sessions with an open, counted,
+  blocking ask among the store's own items, by `itemVerdict` at the store's threshold) before the first event and
+  after each one, and `attentionClears(ev, before, after)` gives the sessions that event left with none. Left out:
+  the session whose own turn's asks event it is (`isTurnAsks`, `on_asks`'s rule: every `asks` event but a
+  `declare_asks` call's mid-turn one; the Stop's Python side raises or leaves the signal itself); the session whose
+  own prompt it is (`PROMPT_EVENTS`: `prompt`, `answers_landed`, `confluence_landed`, `pins_asked`; the agent's
+  `working` replaces the record and the prompt hook drops `attention`, 20.5's first bullet); and a cold stub (its
+  items are in its file, so `blockingSessions` never names it: Forget on a stub starts nothing). A session brought
+  back from `cold/` for its event is warm when the event applies, so its Done is a clear like any other. Forget of a
+  warm session is one, and so is every branch session Forget takes with it.
+- When. The sessions go into `attentionDue`, on the Writer, not the pass; `clearsDue` runs them after the save, with
+  the other effects (retries, launches), and checks each again first: one with a blocking ask again (a later event)
+  or gone cold is skipped. A save that failed leaves them for the next pass that saves (the events are already in the
+  store in memory and ingested, so applying them again finds no transition), and so does a pass the watchdog gave up
+  after its save (the restart keeps the Writer, and with it the set). A takeover by another host loses them (each copy
+  keeps its own), as a copy that lost the role starts none; the next prompt replaces the record anyway.
+- How. `clearAttention(sid, cx)`: ``exec("bash", [`${binDir()}/adapters/claude/attention-clear.sh`, sid], { timeout:
+  ATTENTION_CLEAR_MS })`` inside `within` (10 s and 11 s), in its own `cx.spawn`, never awaited by the pass; a
+  non-zero exit or an error is one `writer.log` line, `attention: clear for <sid8> failed: …`. The id must match
+  `ATTENTION_SID` (no leading dash, slash or line break, at most 200 characters), else nothing runs and one line says
+  so. The path is fixed, the Claude adapter's, not the session's agent's: only that adapter raises, and the script
+  does nothing for a session that never raised. No `fs.exists` first (as `runRetry` has): a missing script is a
+  non-zero exit, so a line.
+- Cost: one pass over the store's items before a batch's first event and one after each event (`blockingSessions`),
+  beside the store's own loops over every item per event; one `bash` and the script per transition.
+- Rule 17 (`tests/test_no_keystrokes.py`) pins the call above as the one place the mod starts the script, from
+  `clearAttention` alone, called from `clearsDue` alone, called from `applyPass` alone, and holds the helper to its
+  contract (20.7). Tests: `test_writer.mjs` section 56. Both written by the builder and not run (the owner's rule: the
+  lead tests once on the merged tree).
+
 Pins (2026-11-07: the PINS lane, search, Ask here, the hold control, the box's ⌘S): `BUILD-NOTES-pins.md`.
