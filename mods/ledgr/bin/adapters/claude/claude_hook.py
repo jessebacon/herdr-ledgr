@@ -629,12 +629,13 @@ def post_tool(t, sid, inp):
         mine = [q for q in got["questions"] if ours(q)]
         if len(mine) == 1:
             pairs = [(mine[0], got["free"])]
-    handles, answers, skipped = [], {}, 0
+    handles, answers, skipped, keys = [], {}, 0, []
     for q, a in pairs:
         key = ours(q)
         if key is None:
             skipped += 1
             continue
+        keys.append(key)
         h = asked.get(key) if isinstance(asked.get(key), str) and asked.get(key) else handle_by_text(sid, turn, key, st)
         if not h:
             C.log(f"{t} {POST_TOOL} {sid} turn={turn}: no handle yet for an asked question, its answer not recorded")
@@ -647,9 +648,39 @@ def post_tool(t, sid, inp):
         return False
     S.answers_landed(t, sid, turn=turn, for_session=sid, handles=handles, answers=answers, prompt_id=rec.get("prompt_id"),
                      source="question")
+    settle_answered(sid, turn, handles, keys)
     C.log(f"{t} {POST_TOOL} {sid} turn={turn} answers_landed handles={','.join(handles)} source=question"
           + (f" (others: {skipped})" if skipped else ""))
     return True
+
+
+def settle_answered(sid, turn, handles, texts):
+    """The turn file's entries for the asks just answered through the question prompt (by handle, or by text for one
+    whose handle was still pending) get `settled: true`, under the lock bin/mcp writes the file under. The Stop then
+    does not re-emit them, so the store does not read the turn's own declaration as the ask raised again after its
+    answer, and the ask closes at this turn's end as answered by the person (store.js settleAnswered). Never raises."""
+    try:
+        import ledgr_asks as A
+        import ledgr_extract as X
+        path = C.path("mcp", X.safe_name(sid), f"{int(turn)}.json")
+        want = {A.norm_key(x) for x in texts if isinstance(x, str)}
+        with C.Lock("mcp-" + sid):
+            d = C.read_json(path)
+            if not (isinstance(d, dict) and d.get("session_id") == sid and isinstance(d.get("asks"), list)):
+                return 0
+            n = 0
+            for e in d["asks"]:
+                if not isinstance(e, dict) or e.get("settled") is True:
+                    continue
+                if e.get("handle") in handles or (isinstance(e.get("text"), str) and A.norm_key(e["text"]) in want):
+                    e["settled"] = True
+                    n += 1
+            if n:
+                C.write_json(path, d)
+            return n
+    except Exception as ex:
+        C.log(f"post-tool settle {sid} failed: {ex!r}")
+        return 0
 
 
 def print_note(rows):

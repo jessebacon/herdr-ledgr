@@ -762,8 +762,10 @@ export class Store {
     // declaration at this Stop that names a candidate confirms it first.
     const noAsks = ev.source === "skip" || ev.source === "error" || !Array.isArray(ev.asks);
     if (!midTurn && noAsks) this.lapse(s, turn, at);
-    // A reply too short to extract ("skip") raised nothing: answered asks settle. An error says nothing.
-    if (ev.source === "skip" && !midTurn) this.settleAnswered(s, turn, new Set(), at);
+    // A reply too short to extract ("skip") raised nothing, and neither did a turn whose declarations were all
+    // settled before its Stop (source "tool" or "block" with no ask left to re-emit: the asks of the turn answered
+    // through the agent's question prompt, Asks.md 21.4): answered asks settle. An error says nothing.
+    if (noAsks && (ev.source === "skip" || ev.source === "tool" || ev.source === "block") && !midTurn) this.settleAnswered(s, turn, new Set(), at);
     if (noAsks) return;
     const tool = ev.source === "tool";
     // Declared (the agent's tool call or its block) or a guess (the extractor's model, and any other source):

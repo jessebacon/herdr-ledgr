@@ -3504,6 +3504,38 @@ const leadsChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks 
   cs.apply(cev("capture", { turn: 5, agent: "claude-code", request: { ...req("rq_lineq", "why two photographers?", null, {}, CS, 5), checklist: ["x", "y"] } }));
   A.ok(cs.item("rq_lineq") && !("checklist" in cs.item("rq_lineq")), "a parked question has no checklist, whatever its Request carries");
 }
+// ── an ask answered through the agent's question prompt closes at its own turn's end (Asks.md 21.4, 2026-12-25) ──
+{
+  const qs = Store.fromText(null), QS = "aaaaaaaa-7777-0000-0000-000000000001";
+  let qn = 0, qat = 1798000000000;
+  const qev = (type, p) => ({ v: 1, id: `q${++qn}`, type, at: (qat += 1000), terminal: "t70", session_id: QS, ...p });
+  const ask = (text, level) => ({ text, kind: "decide", level, options: ["Rye", "Spelt"], recommended: "Rye", origin: "tool", summary: "Pick one." });
+  qs.apply(qev("session_start", { agent: "claude-code", source: "startup", cwd: "/repo", session_name: "away", turn: 0 }));
+  qs.apply(qev("prompt", { turn: 1, prompt_id: "qp1", local: false, prompt_head: "price the spring menu", refs: [] }));
+  qs.apply(qev("asks", { turn: 1, prompt_id: "qp1", source: "tool", provider: "mcp", tool_call: 1, replaces_turn: false, asks: [ask("Pick the flour for the starter", "blocking")] }));
+  const it = qs.itemsOf(QS).find((x) => x.handle === "A1");
+  A.equal(it.status, "open", "declared mid-turn: open");
+  qs.apply(qev("answers_landed", { turn: 1, for_session: QS, handles: ["A1"], answers: { A1: "Rye" }, source: "question" }));
+  A.equal(it.status, "answered", "answered through the question prompt: answered"); A.equal(it.answeredTurn, 1);
+  // The hook marked the turn file's entry settled, so the Stop's own event re-emits nothing for it.
+  qs.apply(qev("asks", { turn: 1, prompt_id: "qp1", source: "tool", provider: "mcp", asks: [] }));
+  A.equal(it.status, "resolved", "the turn's own asks event with nothing left to re-emit: the ask closes at this turn's end");
+  A.equal(it.resolvedBy, "answer", "...as answered by the person");
+  // The same with another ask of the turn still to settle: the event carries that one, and the answered one closes too.
+  qs.apply(qev("prompt", { turn: 2, prompt_id: "qp2", local: false, prompt_head: "go on", refs: [] }));
+  qs.apply(qev("asks", { turn: 2, prompt_id: "qp2", source: "tool", provider: "mcp", tool_call: 1, replaces_turn: false, asks: [ask("Choose the launch day", "blocking"), ask("Send the supplier's price list", "needed")] }));
+  const b = qs.itemsOf(QS).find((x) => x.text === "Choose the launch day"), c = qs.itemsOf(QS).find((x) => x.text === "Send the supplier's price list");
+  qs.apply(qev("answers_landed", { turn: 2, for_session: QS, handles: [b.handle], answers: { [b.handle]: "Friday" }, source: "question" }));
+  qs.apply(qev("asks", { turn: 2, prompt_id: "qp2", source: "tool", provider: "mcp", asks: [ask("Send the supplier's price list", "needed")] }));
+  A.equal(b.status, "resolved", "beside an ask the Stop still settles, the answered one closes"); A.equal(c.status, "open", "...and the other stays open");
+  // An error says nothing: an answered ask stays answered.
+  qs.apply(qev("prompt", { turn: 3, prompt_id: "qp3", local: false, prompt_head: "go on", refs: [] }));
+  qs.apply(qev("asks", { turn: 3, prompt_id: "qp3", source: "tool", provider: "mcp", tool_call: 1, replaces_turn: false, asks: [ask("Approve the banner text", "blocking")] }));
+  const d3 = qs.itemsOf(QS).find((x) => x.text === "Approve the banner text");
+  qs.apply(qev("answers_landed", { turn: 3, for_session: QS, handles: [d3.handle], answers: { [d3.handle]: "Yes" }, source: "question" }));
+  qs.apply(qev("asks", { turn: 3, prompt_id: "qp3", source: "error", error: "timeout", asks: [] }));
+  A.equal(d3.status, "answered", "an error event settles nothing");
+}
 const checklistChecks = checks - phase1 - phase2 - phase3 - sev - prof - toolChecks - settleChecks - spaceChecks - pinChecks - retChecks - coldChecks - summaryChecks - asksChecks - reviewChecks - leadsChecks;
 
 console.log(`OK: store, ${checks} checks (${phase1} phase 1, ${phase2} phase 2, ${phase3} phase 3, ${sev} severity and resume, ${prof} profiles, handoff and paste words, ${toolChecks} tool asks, ${settleChecks} blocking while working, closed by the agent, answered then settled, ${spaceChecks} spaces off and Clear all, ${pinChecks} pins, ${retChecks} retention${retSizes}, ${coldChecks} cold sessions${coldSizes}, ${summaryChecks} ask summary, ${asksChecks} unconfirmed candidates, the lapse and the migration, closedHow and the asks map${asksMapSizes}, itemVerdict, ${reviewChecks} the review's: the migration's plan, the person's acts, a declaration's origin and key, a candidate asked about, ${leadsChecks} an option's consequence, ${checklistChecks} a checklist as separate lines), 0 failure(s)`);

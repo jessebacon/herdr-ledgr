@@ -1723,6 +1723,7 @@ AQQ="[\"$Q2\", \"$Q3\", \"Which oven do you bake in?\"]"
 AQR="{\"answers\": {\"$Q2\": \"Friday\", \"$Q3\": \"Approve it as written\", \"Which oven do you bake in?\": \"Gas\"}, \"annotations\": {\"$Q2\": {\"notes\": \"after the bakery opens\"}}}"
 apost t45 "$(aq $W6 "$AQQ" "$AQR")"       # the JSON built first: this bash misreads it nested inside the substitution
 t "two answers in one call (A3's handle found by its text in the turn file), the note kept after its answer, a question not the turn's left out" jq -e 'length==1 and (.[0] | .handles==["A2","A3"] and .answers=={"A2":"Friday (note: after the bakery opens)","A3":"Approve it as written"} and .source=="question")' <<<"$(aland $W6)"
+t "...and the turn file's entry for an answered ask is settled, so the Stop does not re-emit it as raised again" test "$(jq -r '[.asks[] | select(.handle=="A3") | .settled] | tostring' "$AW/mcp/$W6/1.json")" = "[true]"
 adrop
 apost t45 "$(aq $W6 '["Which oven do you bake in?"]' '{"answers": {"Which oven do you bake in?": "Gas"}}')"
 t "a question that is not one of the turn's: nothing" test "$(aland $W6 | jq length)" = 0
