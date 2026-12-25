@@ -42,7 +42,9 @@
 // the segments under the title, Tab through the rows to the answer field; Detail.md 14; since Detail.md 16 each field a
 // textarea that grows with its text, the outline on the row whose field has the keyboard; since Detail.md 17 the field
 // beside its line again, in a column at the right of the row, and each row one part of the body, so the body brings the
-// field that has the keyboard into view when it takes the keyboard or grows: track's reveal, fieldGrew, revealField), and the answer field ("Add
+// field that has the keyboard into view when it takes the keyboard or grows: track's reveal, fieldGrew, revealField;
+// since Detail.md 21 a line the agent marked a step is ticked by its checkbox and a yes-or-no picked by Yes or No,
+// tickRow, pickRow, markRow, the one head made from every row by rowsHead), and the answer field ("Add
 // to your answer": today's answer box, growing with
 // its text from one row, three for a free ask, to eight; its note icon's tooltip says what the hint under the box
 // said). An image in the answer (2026-11-23, attach.js): a file dropped on the field (dropOnAnswer: copied into
@@ -103,10 +105,11 @@ import { itemWords as H, paneWords as P, trunkWords, originWords, branchWords, s
   restoreFailedWords, archiveGoneWords, ARCHIVED_READONLY, reopenSlowWords, archiveFailedWords, coldLoadingWords, coldErrorWords, coldFaultWords, COLD_RETRY,
   unconfirmedWords, lapsedWords, unconfirmedPromoteTip, PROMOTE_TO_ANSWER, unconfirmedNoAnswerWords, FRAME_WORDS, FRAME_KEYS, frameTip, COPY_TEXT, tileWords,
   railEntryWords, railBarWords, railNameWords, primaryPasteWords, PRIMARY_KEYCAP, NOTHING_TO_PASTE, BODY_WORDS, pickNoRoom, checkNoRoom, railToggleWords } from "./words.js";
-import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine, checklistOf } from "./listing.js";
+import { rowModel, stateOf, laneOf, neighbors, archivedCount, summaryOf, isUnconfirmed, promoteLevel, shownLevel, choicesOf, firstLine, checklistOf,
+  checklistTypesOf } from "./listing.js";
 import { detailProps, kindOf, closesAfterStage, focusAfter, mergeClosed, keptConclude, keepConclude, KEEP_KEY, twoColumns, leftWidth,
   ACTION_STATES, strayBreak, RESTORE_WAIT_MS, railOf, sheetCount, tileOf, bodyOf, fieldRows, draftParts, draftJoin, checklistHead, checklistValues,
-  checkAnswer, CHECK_FIELD, outlinedRow, RAIL_KEY, railPref, railStartsShut } from "./detailing.js";
+  checkAnswer, CHECK_FIELD, outlinedRow, tickStep, pickYesNo, RAIL_KEY, railPref, railStartsShut } from "./detailing.js";
 import { ICON, btn, pill, badge, glyph, tone, chip, menuButton, readable, section, messageBlocks, answerBox, confirmBox,
   branchBody, branchActions, pinNoteBox, subRow, keyHints, rowCtx, attachRow, iconButton, askTile, askRail, quoteLine, primaryButton } from "./views.js";
 import { choiceBody, CARD_CLICK_MS } from "./body-choice.js";
@@ -132,6 +135,9 @@ const STRAY_MS = 300;
 const QUIET_FOCUS_MS = 1500;
 // A line break in a checklist row's text (CR, LF, U+2028, U+2029: the breaks detailing.js checkAnswer makes a space).
 const BREAK = /[\r\n\u2028\u2029]/;
+// What a checklist's rows were made for (makeRows, checkFields, rowsStale): its lines and how each is answered
+// (2026-12-25, Detail.md 21: listing.js checklistTypesOf), so a declaration that changes either makes the rows anew.
+const rowsKey = (it) => `${checklistOf(it).join("\n")}\u0000${checklistTypesOf(it).join(",")}`;
 // How long a source taken in by one route (a drop on the frame, its path pasted or dropped into the text) is not
 // taken again by the other: one file, one attachment, whichever way Herdr delivers it, or both.
 const SAME_SOURCE_MS = 2000;
@@ -502,13 +508,20 @@ export class Detail extends Reader {
   // submit does; a plain Enter's submit, if one comes, does nothing. A row whose field takes the keyboard, or grows while
   // it has it, is brought into view in the body (2026-12-09, Detail.md 17: track's reveal; body-checklist.js tells
   // fieldGrew the row's size).
+  // A line that is ticked or picked (2026-12-25, Detail.md 21; listing.js checklistTypesOf): a step's or a yes-or-no's
+  // row gets no TextareaState (its entry in `fields` is null) and keeps its value, its line's answer, in `values` (a text
+  // row's entry there is null: its field holds its text); a tick or a pick sets it (markRow), a whole draft written sets
+  // it from the head (syncRows), and every change of any row makes the one head from them all (rowsHead).
   makeRows(it) {
     this.checkRows = null;
     const lines = checklistOf(it);
     if (bodyOf(it) !== "checklist" || !lines.length) return;
-    const id = it.id, made = { direction: it.direction, checklist: [...lines] }, values = checklistValues(made, this.fieldHead);
-    const rows = { id, key: lines.join("\n"), made, fields: [], shown: lines.map((_l, i) => values[i] ?? "") };
+    const types = checklistTypesOf(it);
+    const id = it.id, made = { direction: it.direction, checklist: [...lines], checklistTypes: [...types] }, values = checklistValues(made, this.fieldHead);
+    const rows = { id, key: rowsKey(it), made, types, fields: [], values: lines.map((_l, i) => (types[i] === "text" ? null : values[i] ?? "")),
+      shown: lines.map((_l, i) => values[i] ?? "") };
     rows.fields = lines.map((_l, i) => {
+      if (types[i] !== "text") return null;            // a step's or a yes-or-no's row: clicks, no field
       const inp = TextareaState.new({ value: values[i] ?? "", rows: CHECK_FIELD.minRows });
       try { inp.set_auto_grow(CHECK_FIELD.minRows, CHECK_FIELD.maxRows); } catch { /* it keeps one row, and scrolls */ }
       inp.on("change", (_e, cx) => {
@@ -524,7 +537,7 @@ export class Detail extends Reader {
         const shown = BREAK.test(text) ? checkAnswer(text) : text;
         rows.shown[i] = shown;
         if (shown !== text) withCaret(inp).set_value(shown);
-        const head = checklistHead(made, rows.fields.map((f) => f.value()));
+        const head = this.rowsHead(rows);
         if (head === this.fieldHead) return;
         if (!this.setHead(cur, head, cx)) { const back = checklistValues(made, this.fieldHead)[i] ?? ""; rows.shown[i] = back; withCaret(inp).set_value(back); }
       });
@@ -533,6 +546,40 @@ export class Detail extends Reader {
       return inp;
     });
     this.checkRows = rows;
+  }
+
+  // The head the rows make, whatever each row's type (2026-12-25, Detail.md 21.2): the one composer (detailing.js
+  // checklistHead) over one value a line, a text row's field's text, a step's or a yes-or-no's value as kept.
+  rowsHead(rows) {
+    return checklistHead(rows.made, rows.fields.map((f, i) => (f ? f.value() : rows.values[i] ?? "")));
+  }
+
+  // A step's checkbox clicked, or a yes-or-no's Yes or No (2026-12-25, Detail.md 21; body-checklist.js): the row's new
+  // value is what the click writes from its value now (detailing.js tickStep: "done", or "" to untick; pickYesNo: the
+  // pick, or "" when it is the pick already), then the head is made from every row (rowsHead) and written through
+  // setHead, the door a row's typing takes, with its refusal past LIMITS.answer and its status words (checkNoRoom);
+  // refused, the row goes back to what the head holds. A candidate, a closed ask and an archived record take no click
+  // (their rows draw none; this says why should one come); a click from rows a move or a remaking left behind, or on a
+  // text row, writes nothing. true when it was written.
+  tickRow(it, i, cx) {
+    return this.markRow(it, i, (v) => tickStep(v), cx);
+  }
+  pickRow(it, i, pick, cx) {
+    return this.markRow(it, i, (v) => pickYesNo(v, pick), cx);
+  }
+  markRow(it, i, next, cx) {
+    if (!it) return false;
+    if (isUnconfirmed(it)) { this.flash = unconfirmedNoAnswerWords(it); cx.notify(); return false; }
+    if (it.archiveFile) { this.flash = ARCHIVED_READONLY; cx.notify(); return false; }
+    if (!answerable(it)) { this.flash = `${H(it)} is closed: Reopen it to answer it.`; cx.notify(); return false; }
+    const rows = this.checkRows, cur = this.viewStore().item(it.id) ?? it;
+    if (!rows || rows.id !== cur.id || !this.checkFields(cur) || !Number.isInteger(i) || i < 0 || i >= rows.types.length || rows.types[i] === "text") return false;
+    rows.values[i] = next(rows.values[i] ?? "");
+    rows.shown[i] = rows.values[i];
+    const head = this.rowsHead(rows);
+    if (head === this.fieldHead) { cx.notify(); return true; }
+    if (!this.setHead(cur, head, cx)) { rows.values[i] = checklistValues(rows.made, this.fieldHead)[i] ?? ""; rows.shown[i] = rows.values[i]; return false; }
+    return true;
   }
 
   // ⌘Enter's own line break in a row (makeRows; the answer field's is unbreak's): when a row's latest change, under
@@ -546,44 +593,51 @@ export class Detail extends Reader {
     if (!f || !it) return false;
     rows.shown[k.i] = k.was;
     withCaret(f).set_value(k.was);
-    const head = checklistHead(rows.made, rows.fields.map((x) => x.value()));
+    const head = this.rowsHead(rows);
     if (head !== this.fieldHead) this.setHead(it, head, cx);
     return true;
   }
 
   // The rows' TextareaStates for checklistBody when they take typing (the answer field is drawn: an open, live ask whose
   // session is known; not a candidate, a closed ask or an archived record) and were made for the lines the ask has
-  // now; else null (the body draws the answers in fields that take no typing).
+  // now, and for how each is answered (rowsKey); else null (the body draws the answers in fields that take no typing).
+  // One entry a line: a text row's TextareaState, null for a step's or a yes-or-no's row (2026-12-25, Detail.md 21),
+  // which takes clicks while this is not null.
   checkFields(it) {
     const rows = this.checkRows;
     if (!it || !rows || rows.id !== it.id || this.answerFor !== it.id || !this.answer) return null;
-    if (!answerable(it) || it.archiveFile || rows.key !== checklistOf(it).join("\n")) return null;
+    if (!answerable(it) || it.archiveFile || rows.key !== rowsKey(it)) return null;
     return this.viewStore().d.sessions[it.anchor?.sessionId] ? rows.fields : null;
   }
 
   // The rows shown what the head holds now, after the head changed by a whole draft (setDraft: an image's line, a chip,
   // detail:answer) or the cut: a row is set only when its answer differs (checkAnswer), so a row typed in keeps its
-  // text and its caret.
+  // text and its caret. A step's or a yes-or-no's row takes the head's value as its own (it has no text to keep).
   syncRows(it) {
     const rows = this.checkRows;
     if (!rows || rows.id !== it?.id) return;
     const values = checklistValues(rows.made, this.fieldHead);
-    rows.fields.forEach((f, i) => { const v = values[i] ?? ""; if (checkAnswer(f.value()) !== v) { rows.shown[i] = v; withCaret(f).set_value(v); } });
+    rows.fields.forEach((f, i) => {
+      const v = values[i] ?? "";
+      if (!f) { rows.values[i] = v; rows.shown[i] = v; return; }
+      if (checkAnswer(f.value()) !== v) { rows.shown[i] = v; withCaret(f).set_value(v); }
+    });
   }
 
-  // A checklist ask whose rows are missing or were made for other lines (the agent declared it again while the dialog
-  // is open): render makes the field and the rows anew from the draft (makeAnswer, from a timer).
+  // A checklist ask whose rows are missing or were made for other lines, or for other types (the agent declared it again
+  // while the dialog is open): render makes the field and the rows anew from the draft (makeAnswer, from a timer).
   rowsStale(it) {
     if (!it || this.answerFor !== it.id || !this.answer || bodyOf(it) !== "checklist") return false;
-    return this.checkRows?.id !== it.id || this.checkRows.key !== checklistOf(it).join("\n");
+    return this.checkRows?.id !== it.id || this.checkRows.key !== rowsKey(it);
   }
 
   // The row to type in first, on open (the one the body outlines while no row's field has the keyboard: detailing.js
-  // outlinedRow): the first whose answer is empty, while the rows take typing.
+  // outlinedRow): the first text row whose answer is empty, while the rows take typing (2026-12-25, Detail.md 21.3: a
+  // step's or a yes-or-no's row has no field; none, and the keyboard goes to the answer field: focusFirst).
   nextRow(it) {
     const fields = this.checkFields(it);
     if (!fields) return null;
-    const i = outlinedRow(checklistValues(it, this.fieldHead));
+    const i = outlinedRow(checklistValues(it, this.fieldHead), -1, checklistTypesOf(it));
     return i >= 0 ? fields[i] ?? null : null;
   }
 

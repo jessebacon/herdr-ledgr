@@ -16,6 +16,10 @@
 // scale; detail.js's wiring as text. And the one check across the seam to the agent: the draft a filled checklist
 // makes (detailing.js checklistHead and draftJoin) goes through confluence.js answersSheet / answerLines and
 // bin/lib/ledgr_landing.py detect_all (one python3 -I -B run) and comes back as the same lines.
+// Since 2026-12-25 (Detail.md 21): a line the agent marked a step or a yes-or-no (the item's checklistTypes): a step's row
+// with no field and its checkbox (the square, the tick, its hit area, its words, host.tickRow), a yes-or-no's Yes and No
+// in the field's column (accent when picked, host.pickRow), each read back from the head by its type, no click on rows
+// that take no typing, the types following the lines, the text row as before; a mixed draft through the sheet and back.
 //   node tests/test_body_checklist.mjs
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -287,14 +291,108 @@ try {
     A.deepEqual(b2._kids.map((k) => k._bg), [colorOf("raised"), colorOf("raised"), colorOf("raised"), colorOf("done")], "the dialog's head, by line, not by count");
     A.deepEqual([b2._label, texts(b2)], ["1 of 4 answered", []], "...no word on the surface"); }
 
+  // ── a checklist row that is ticked or picked (2026-12-25, Detail.md 21; Asks.md 22: the item's checklistTypes, as long
+  // as checklist): a step's row has no field (its line the row's whole width) and its mark is the checkbox, an empty
+  // rounded square until ticked, then the done tick, a click on it host.tickRow; a yes-or-no's row keeps today's mark and
+  // has Yes and No (views.js segment) in the field's column, the picked one in accent, a click host.pickRow; a text row
+  // as before; rows that take no typing take no click ──
+  { const MX = ["Proof the dough overnight in the fridge", "Is the oven at the staging kitchen gas?", "The flour brand on the bag"];
+    const mixed = (o = {}) => ask({ checklist: MX, checklistTypes: ["step", "yesno", "text"], ...o });
+    const clicks = [], cxc = { stop_propagation() { cxc.stopped = (cxc.stopped ?? 0) + 1; } };
+    const liveHost = (o = {}) => ({ ...mkHost({ head: o.head ?? "", fields: o.fields ?? [null, null, state()] }),
+      tickRow: (it, i, cx) => { clicks.push(["tick", it.id, i, cx]); }, pickRow: (it, i, v, cx) => { clicks.push(["pick", it.id, i, v, cx]); }, ...o.extra });
+    const yes = (i = 1) => UI().ids.get(`dt-check-rq_c1-${i}-yes`), no = (i = 1) => UI().ids.get(`dt-check-rq_c1-${i}-no`), box = (i = 0) => UI().ids.get(`dt-check-rq_c1-${i}-box`);
+    // Drawn with no fields given (no host's states: a row that takes no typing).
+    { const out = draw(mixed());
+      A.deepEqual(out.map((x) => x._id), [0, 1, 2].map((i) => `dt-check-rq_c1-${i}`), "a row per line, whatever its type, each one element");
+      A.deepEqual([kidIds(row(0)), kidIds(row(1)), kidIds(row(2))], [["dt-check-rq_c1-0-line"], ["dt-check-rq_c1-1-line", "dt-check-rq_c1-1-field"], ["dt-check-rq_c1-2-line", "dt-check-rq_c1-2-field"]],
+        "a step's row: its line alone (no field, the line the row's whole width); a yes-or-no's and a text row's: the line, then the field's column");
+      A.deepEqual(kidIds(lineOf(0)), ["dt-check-rq_c1-0-mark", null], "...the step's line: its mark (the checkbox) beside the text");
+      A.ok(called(lineOf(0), "flex_1").length === 1 && !called(lineOf(0), "mt").length, "...the line takes the row (flex_1), not moved down (no field beside it)");
+      A.deepEqual([mark(0)._role, mark(0)._label, mark(0)._tip, mark(0)._h.on_click], ["check_box", W.STEP_WORDS.open, W.STEP_WORDS.open, undefined],
+        "the step's mark: announced as a checkbox, what it shows (not done yet), no click when the rows take none");
+      A.ok(!called(mark(0), "cursor_pointer").length, "...no pointer");
+      A.deepEqual([called(mark(0), "mx"), called(mark(0), "my"), called(mark(0), "self_stretch").length, mark(0)._wpx], [[[-4]], [[-10]], 1, 28],
+        "its hit area: 28 px wide (4 px past the 20 px mark's column each side, so the line stands where a text row's does), the row's full height (stretched, over the row's 10 px padding)");
+      A.ok(box() && JSON.stringify(called(box(), "size")) === "[[14]]" && JSON.stringify(called(box(), "rounded")) === "[[3]]" && box()._border === colorOf("muted") && svgs(mark(0)).length === 0,
+        "not ticked: an empty rounded square (14 px, radius 3, a muted line), no tick");
+      A.deepEqual([mark(1)._role, mark(1)._label, svgs(mark(1)).length], ["image", W.CHECK_WORDS.empty, 0], "the yes-or-no's mark: today's ring");
+      A.deepEqual([field(1)._wpx, called(field(1), "min_w"), field(1)._hpx, called(field(1), "flex_none").length], ["40%", [[220]], D.CHECK_FIELD.band, 1],
+        "the yes-or-no's buttons in the field's column (40 %, at least 220 px), in the line's band (30 px)");
+      A.ok(field(1)._bg === undefined && field(1)._border === undefined, "...no frame of a field around them");
+      A.deepEqual(kidIds(field(1)), ["dt-check-rq_c1-1-yes", "dt-check-rq_c1-1-no"], "...Yes, then No");
+      A.deepEqual([texts(yes()), texts(no())], [[W.YES_NO[0]], [W.YES_NO[1]]], "...their words words.js YES_NO's");
+      A.deepEqual([yes()._h.on_click, no()._h.on_click, called(yes(), "opacity"), yes()._role, yes()._label], [undefined, undefined, [[0.5]], "button", W.yesNoWords("Yes", false, false)],
+        "...no click when the rows take none (segment's disabled look), each a button named by what it shows");
+      A.ok(!called(lineOf(1), "mt").length, "the yes-or-no's line not moved down (no field that takes typing beside it)");
+      A.ok(kinds(field(2)).includes("div") && field(2)._hpx === 30 && field(2)._bg === colorOf("raised"), "the text row: its field as before (one line, 30 px, raised)");
+      A.deepEqual([0, 1, 2].map((i) => row(i)._label), [`${MX[0]}. ${W.STEP_WORDS.open}`, `${MX[1]} ${W.CHECK_WORDS.empty}`, `${MX[2]}. ${W.CHECK_WORDS.empty}`],
+        "each row's name: its line, then its state (the step's in its own words)");
+      A.ok([0, 1, 2].every((i) => row(i)._role === "list_item" && JSON.stringify(called(row(i), "py")) === "[[10]]" && JSON.stringify(called(row(i), "px")) === "[[14]]"),
+        "...each a list item with the row's padding as before"); }
+    // Answered: a step ticked by any answer, a yes-or-no picked by yes or no in any case, neither for another answer.
+    { draw(mixed({ draft: "1. done\n2. yes\n3. Rye 1150" }));
+      A.deepEqual([svgs(mark(0)), mark(0)._kids[0]._color, box()], [["mods/ledgr/icons/done.svg"], colorOf("done"), undefined], "ticked: the done tick in the done color, no square");
+      A.deepEqual([mark(0)._label, row(0)._label], [W.STEP_WORDS.done, `${MX[0]}. ${W.STEP_WORDS.done}`], "...named done");
+      A.deepEqual([yes()._border, no()._border, called(yes(), "font_semibold").length], [colorOf("accent"), colorOf("border"), 1], "Yes picked: drawn in accent, No not");
+      A.deepEqual([svgs(mark(1)).length, row(1)._label, yes()._label], [1, `${MX[1]} ${W.YES_NO[0]}`, W.yesNoWords("Yes", true, false)], "...its mark ticked, its row named by the pick");
+      draw(mixed({ draft: "1. Made it on Friday\n2. NO" }));
+      A.deepEqual([svgs(mark(0)).length, yes()._border, no()._border], [1, colorOf("border"), colorOf("accent")], "any answer ticks a step; `NO` shows No");
+      draw(mixed({ draft: "2. Maybe, ask the bakery" }));
+      A.deepEqual([yes()._border, no()._border, svgs(mark(1)).length, row(1)._label], [colorOf("border"), colorOf("border"), 1, `${MX[1]} ${W.CHECK_WORDS.filled}`],
+        "another answer: neither Yes nor No, the row still answered (its mark, its name)");
+      A.equal(B.checklistSegments(mkHost(), T(), mixed({ draft: "1. done\n2. no" }))._label, "2 of 3 answered", "the segments count a tick and a pick as answers"); }
+    // Live (the dialog's fields given: null for a step's or a yes-or-no's row): clicks to host.tickRow and host.pickRow.
+    { const fs3 = [null, null, state()], it = mixed();
+      draw(it, 1, { onLink }, liveHost({ fields: fs3 }));
+      A.deepEqual([mark(0)._label, mark(0)._tip, called(mark(0), "cursor_pointer").length], [W.STEP_WORDS.tick, W.STEP_WORDS.tick, 1], "the checkbox while the rows take typing: what a click does, a pointer");
+      const stopped = cxc.stopped ?? 0; mark(0)._h.on_click({}, cxc);
+      A.deepEqual([clicks.at(-1).slice(0, 3), clicks.at(-1)[3], cxc.stopped], [["tick", "rq_c1", 0], cxc, stopped + 1], "a click on it: host.tickRow(it, 0, cx), the click stopped there");
+      A.deepEqual([yes()._label, no()._label, called(yes(), "opacity")], [W.yesNoWords("Yes", false), W.yesNoWords("No", false), []], "Yes and No take clicks, named by what they do");
+      yes()._h.on_click({}, cxc); A.deepEqual(clicks.at(-1).slice(0, 4), ["pick", "rq_c1", 1, "yes"], "a click on Yes: host.pickRow(it, 1, \"yes\", cx)");
+      no()._h.on_click({}, cxc); A.deepEqual(clicks.at(-1).slice(0, 4), ["pick", "rq_c1", 1, "no"], "...on No: \"no\"");
+      A.deepEqual([field(2)._kids.find((k) => k?._kind === "textarea")?._state, called(lineOf(2), "mt")], [fs3[2], [[D.CHECK_FIELD.inset]]], "the text row: a Textarea over its state, its line 4 px down, as before");
+      A.ok(!kinds(row(0)).includes("textarea") && !kinds(row(1)).includes("textarea"), "...no textarea in a step's or a yes-or-no's row");
+      A.deepEqual([field(1)._border, field(2)._border], [undefined, colorOf("accent")], "the outline: the first empty text row's field; a yes-or-no's column never outlined");
+      draw(it, 1, { onLink }, liveHost({ fields: fs3, head: "3. Rye" }));
+      A.equal(field(2)._border, colorOf("border"), "the text row answered, no field holding the keyboard: nothing outlined (an empty step or yes-or-no is never the outlined row)");
+      draw(it, 1, { onLink }, liveHost({ fields: fs3, head: "1. done\n2. yes" }));
+      A.deepEqual([mark(0)._label, yes()._label], [W.STEP_WORDS.untick, W.yesNoWords("Yes", true)], "ticked and picked: what a click on each does now (undo, take back)");
+      const grown = []; draw(it, 1, { onLink }, liveHost({ fields: fs3, extra: { fieldGrew: (...a) => grown.push(a) } }));
+      A.deepEqual([row(0)._h.on_size_change, row(1)._h.on_size_change, typeof row(2)._h.on_size_change], [undefined, undefined, "function"], "only the text row's size is watched (no field takes the keyboard in the others)");
+      draw(it, 1, { onLink }, { ...mkHost({ head: "", fields: fs3 }) });
+      A.deepEqual([mark(0)._h.on_click, yes()._h.on_click], [undefined, undefined], "a host with no tickRow or pickRow: no click"); }
+    // A candidate (or a closed ask, an archived record): no fields given, so no click, whatever the host offers.
+    { draw(mixed({ status: "unconfirmed", draft: "1. done" }), 1, { onLink }, { ...liveHost({ head: "1. done" }), checkFields: () => null });
+      A.deepEqual([mark(0)._h.on_click, yes()._h.on_click, mark(0)._label, svgs(mark(0)).length], [undefined, undefined, W.STEP_WORDS.done, 1], "a candidate's rows: their state shown, no click"); }
+    // The types follow the lines (listing.js checklistTypesOf): a line left out takes its type with it; a list not as long
+    // as the checklist, a type unknown, or none: a text row.
+    { draw(ask({ checklist: ["Proof the dough", "  ", 7, "Is the oven gas?"], checklistTypes: ["step", "yesno", "text", "yesno"] }));
+      A.deepEqual([mark(0)._role, kidIds(field(1))], ["check_box", ["dt-check-rq_c1-1-yes", "dt-check-rq_c1-1-no"]], "a blank and a non-string line left out with their types: the step, then the yes-or-no");
+      for (const [types, why] of [[["step"], "shorter than the checklist"], [["step", "yesno", "text"], "longer"], [["toggle", 7], "unknown words"], ["step", "not a list"]]) {
+        draw(ask({ checklist: ["Proof the dough", "Is the oven gas?"], checklistTypes: types }));
+        A.ok([0, 1].every((i) => mark(i)._role === "image" && field(i)?._hpx === 30), `types ${why}: every row a text row`);
+      } }
+    // Every text size through the theme's scale (the buttons' words too).
+    { draw(mixed({ draft: "2. yes" }), 1); const one = [...UI().sizes]; draw(mixed({ draft: "2. yes" }), 1.6); const big = [...UI().sizes];
+      A.deepEqual(big, one.map((n) => scaleText(n, 1.6)), "a mixed checklist: every size at 160 % its 100 % size scaled"); } }
+
   // The words (words.js, directly after the cards').
   A.deepEqual(W.CHECK_WORDS, { filled: "Answered", empty: "Not answered yet" });
+  // A step's and a yes-or-no's (2026-12-25, Detail.md 21), after checkNoRoom.
+  A.deepEqual(W.STEP_WORDS, { tick: "Mark done", untick: "Done: click to undo", done: "Done", open: "Not done yet" }, "STEP_WORDS: the checkbox's name and tooltip");
+  A.deepEqual([W.yesNoWords("Yes", false), W.yesNoWords("No", true), W.yesNoWords("No", true, false), W.yesNoWords("Yes", false, false)],
+    ["Answer yes", "No, picked: click again to take it back", "No, picked", "Yes"], "yesNoWords: what a click does, or what a button shows on a row that takes no click");
+  A.deepEqual([W.checkRowName("Proof the dough", true, W.STEP_WORDS.done), W.checkRowName("Is it gas?", true, "No"), W.checkRowName("Proof the dough", false, null)],
+    ["Proof the dough. Done", "Is it gas? No", "Proof the dough. Not answered yet"], "checkRowName with the row's own state word");
   A.deepEqual([W.checkRowName("Oven model", true), W.checkRowName("Gas or electric?", false), W.checkRowName("  ", false)],
     ["Oven model. Answered", "Gas or electric? Not answered yet", "Not answered yet"], "checkRowName");
   A.equal(W.checkNoRoom("4,000"), "Not added: your answer would pass 4,000 characters. Shorten what you typed first.");
   { const src = fs.readFileSync(path.join(MOD, "words.js"), "utf8"), at = (s) => src.indexOf(s);
     A.ok(at("export const pickNoRoom") < at("export const CHECK_WORDS") && at("export const CHECK_WORDS") < at("export const fieldTip"),
-      "the checklist's words sit directly after the cards' (CARD_WORDS, cardName, pickNoRoom)"); }
+      "the checklist's words sit directly after the cards' (CARD_WORDS, cardName, pickNoRoom)");
+    A.ok(at("export const checkNoRoom") < at("export const STEP_WORDS") && at("export const STEP_WORDS") < at("export const yesNoWords") && at("export const yesNoWords") < at("export const fieldTip"),
+      "...a step's and a yes-or-no's after them (2026-12-25)"); }
 
   // Every text size through the theme's scale.
   { const it = ask({ checklist: ["One", "Two", "Three"], options: ["A", "B"], draft: "1. x" });
@@ -318,19 +416,27 @@ try {
     const draft = D.draftJoin(it, head, "The date: I will tell you tomorrow.");
     A.equal(draft, `${head}\nThe date: I will tell you tomorrow.`, "the draft: the numbered lines, then the words typed");
     const escaped = D.draftJoin(it, head.split("\n").slice(0, 2).join("\n"), "4. Yes, as typed in the answer field");
-    const sheet = [CF.answersSheet("s1", 4, [{ ...it, draft }]), CF.answersSheet("s1", 4, [{ ...it, handle: "A4", draft: escaped }])].join("\n\n");
+    // A mixed checklist (2026-12-25, Detail.md 21.2): a tick, a pick and a line typed make one head of the same form.
+    const mx = ask({ handle: "A5", checklist: ["Proof the dough overnight", "Is the oven gas?", "The flour brand"], checklistTypes: ["step", "yesno", "text"] });
+    const mixedDraft = D.draftJoin(mx, D.checklistHead(mx, [D.tickStep(""), D.pickYesNo("", "no"), "Rye 1150"]), "and the rest after the launch");
+    A.equal(mixedDraft, "1. done\n2. no\n3. Rye 1150\nand the rest after the launch", "a mixed checklist's draft: `1. done`, `2. no`, the typed line, then the words");
+    const sheet = [CF.answersSheet("s1", 4, [{ ...it, draft }]), CF.answersSheet("s1", 4, [{ ...it, handle: "A4", draft: escaped }]),
+      CF.answersSheet("s1", 4, [{ ...mx, draft: mixedDraft }])].join("\n\n");
     const py = spawnSync("python3", ["-I", "-B", "-c",
       "import sys, json\nsys.path.insert(0, sys.argv[1])\nimport ledgr_landing\nprint(json.dumps(ledgr_landing.detect_all(sys.stdin.read())))",
       path.join(MOD, "bin/lib")], { input: sheet, encoding: "utf8" });
     A.equal(py.status, 0, `ledgr_landing.py ran (${String(py.stderr).trim().slice(0, 200)})`);
     const got = JSON.parse(py.stdout);
-    A.equal(got.length, 2, "two sheets landed");
+    A.equal(got.length, 3, "three sheets landed");
     A.deepEqual(got[0].answers, { A3: draft }, "a filled checklist's draft lands as the same lines");
     A.deepEqual(got[1].answers, { A4: escaped.split("\n").filter(Boolean).join("\n") }, "...and one with the escape's blank line lands as its lines, the blank one left out");
     A.deepEqual(D.checklistValues(it, D.draftParts(it, got[0].answers.A3).head), ["In the shared vault, named live", "hello@recipes.example or the team's", "", "Yes"],
-      "what landed reads back into the same rows"); }
+      "what landed reads back into the same rows");
+    A.deepEqual(got[2].answers, { A5: mixedDraft }, "a mixed checklist's draft lands as the same lines");
+    { const v = D.checklistValues(mx, D.draftParts(mx, got[2].answers.A5).head);
+      A.deepEqual([v, D.stepTicked(v[0]), D.yesNoOf(v[1])], [["done", "no", "Rye 1150"], true, "no"], "...and reads back into the same rows: the step ticked, No picked, the line typed"); } }
 
-  console.log(`OK: body-checklist, ${checks} checks (the rows: each its own element, the box drawn by their lines and corners, the body's gap taken back, a mark beside the line whole and linked, beside them a field in a column of 40 % and at least 220 px, at the top, a textarea over the dialog's state or one that takes no typing, a row's size told to fieldGrew, the outline on the row whose field has the keyboard, else the next empty, the answers from the dialog's head or the draft, eight rows, the chips after them, none without a line; the segments; the words; the scale; detail.js's wiring; the draft through the answer sheet and ledgr_landing.py), 0 failure(s)`);
+  console.log(`OK: body-checklist, ${checks} checks (the rows: each its own element, the box drawn by their lines and corners, the body's gap taken back, a mark beside the line whole and linked, beside them a field in a column of 40 % and at least 220 px, at the top, a textarea over the dialog's state or one that takes no typing, a row's size told to fieldGrew, the outline on the row whose field has the keyboard, else the next empty, the answers from the dialog's head or the draft, eight rows, the chips after them, none without a line; a step's checkbox and a yes-or-no's Yes and No, read back by type, clicked or shown; the segments; the words; the scale; detail.js's wiring; the draft through the answer sheet and ledgr_landing.py), 0 failure(s)`);
 } catch (e) {
   console.error(e);
   console.log(`FAIL: body-checklist, after ${checks} checks`);

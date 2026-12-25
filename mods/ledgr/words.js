@@ -273,11 +273,23 @@ export const pickNoRoom = (label, max) => `“${label}” not picked: your answe
 // (the field goes back to what the answer holds). The segments under the title say how many lines are answered as
 // the list's do (checklistBarWords).
 export const CHECK_WORDS = Object.freeze({ filled: "Answered", empty: "Not answered yet" });
-export const checkRowName = (line, filled) => {
-  const t = String(line ?? "").trim(), w = filled ? CHECK_WORDS.filled : CHECK_WORDS.empty;
+// word (2026-12-25, Detail.md 21): what to say in place of "Answered" or "Not answered yet" (a step's STEP_WORDS, a
+// yes-or-no's pick).
+export const checkRowName = (line, filled, word = null) => {
+  const t = String(line ?? "").trim(), w = word ? String(word) : filled ? CHECK_WORDS.filled : CHECK_WORDS.empty;
   return t ? `${t}${/[.?!…:]$/.test(t) ? "" : "."} ${w}` : w;
 };
 export const checkNoRoom = (max) => `Not added: your answer would pass ${max} characters. Shorten what you typed first.`;
+// A checklist row that is ticked or picked (2026-12-25, Detail.md 21.1): on the surface only the line, the step's
+// checkbox (a square, then the tick) and a yes-or-no's two buttons (YES_NO's words). STEP_WORDS: the checkbox's name and
+// tooltip, what a click does (tick, untick) or, on a row that takes no click, what it shows (done, open).
+// yesNoWords(label, picked, live): a Yes or No button's name and tooltip.
+export const STEP_WORDS = Object.freeze({ tick: "Mark done", untick: "Done: click to undo", done: "Done", open: "Not done yet" });
+export const yesNoWords = (label, picked, live = true) => {
+  const l = String(label ?? "");
+  if (picked) return live ? `${l}, picked: click again to take it back` : `${l}, picked`;
+  return live ? `Answer ${l.toLowerCase()}` : l;
+};
 // The answer field's icon's tooltip: what the old hint under the box said, less the image's (the attach control's).
 // Since 2026-12-10 (Detail.md 19) ⌘Enter pastes every answer waiting, whatever its turn, so the tooltip names no turn.
 export const fieldTip = (paste = true) => `${BODY_WORDS.field}: what you type, or the option you pick, is your answer. ⌘Enter ${paste ? "pastes" : "copies"} every answer waiting, whatever its turn (Enter starts a new line); answers reach the agent only that way, and Done only records it here.`;

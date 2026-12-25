@@ -32,7 +32,9 @@
 // ledgr-data/cold/. So the session menu ends with "OLDER SESSIONS (1)", and the session opens: its file read,
 // its lanes as usual (a blocking ask, a decide with options, a suggestion, a parked question, one closed).
 // An ask's summary (2026-11-23): A15 (a short markdown list) and A8 (a paragraph with a file path) carry one
-// (DEMO_SUMMARY_A15, DEMO_SUMMARY_A8), so the dialog shows WHAT TO DO; every other ask has none.
+// (DEMO_SUMMARY_A15, DEMO_SUMMARY_A8), so the dialog shows WHAT TO DO; every other ask has none. A checklist
+// (2026-12-25, Detail.md 21): A11 carries three lines, one of each type (a step, a yes-or-no, a line typed in), so its
+// dialog draws a checkbox, Yes and No, and a field.
 // Drawn when props().demo, FORCE_DEMO (config.js) or `herdr-app do ledgr.demo`. Never saved,
 // never published to shared(), never written to ledgr-data.
 import { passageHash } from "./store.js";
@@ -147,7 +149,12 @@ export function demoData(now = Date.now()) {
     options: ["Tonight, all at once", "Split it across two nights so the nightly reports can be re-run and checked between the schema change and the gateway repointing"],
     recommended: "Split it across two nights so the nightly reports can be re-run and checked between the schema change and the gateway repointing" });
   ask({ handle: "A11", turn: 17, kind: "review", seq: 6, ago: 3,
-    text: "Review the cutover plan before tonight's window. Step one adds the pooler role and grants it read and write on the orders schema, then lowers the direct connection limit on the primary. Step two sets the pool mode to transaction pooling under pool.mode in /etc/pgbouncer/pgbouncer.ini. Step three repoints port 8443 to the new pool so the legacy gateway stops reading the old view. Step four restarts the API and re-runs the load test. If a step fails, the rollback is the dump in /backups/orders-2026-11-05.sql and the old pool config, which I left in place but disabled. Tell me if any step should wait." });
+    text: "Review the cutover plan before tonight's window. Step one adds the pooler role and grants it read and write on the orders schema, then lowers the direct connection limit on the primary. Step two sets the pool mode to transaction pooling under pool.mode in /etc/pgbouncer/pgbouncer.ini. Step three repoints port 8443 to the new pool so the legacy gateway stops reading the old view. Step four restarts the API and re-runs the load test. If a step fails, the rollback is the dump in /backups/orders-2026-11-05.sql and the old pool config, which I left in place but disabled. Tell me if any step should wait.",
+    // The demo's checklist (2026-12-25, Detail.md 21): one line of each type, a step ticked, a yes-or-no picked, a line
+    // typed in (docs/design/Asks.md 22: the store's checklistTypes, as long as checklist).
+    checklist: ["Check that the rollback dump from November 5 opens on your machine", "Can the reporting job stay paused until step four is done?",
+      "Which step, if any, should wait until Thursday"],
+    checklistTypes: ["step", "yesno", "text"] });
   ask({ handle: "A12", turn: 17, kind: "confirm", seq: 7, ago: 3,
     text: "Confirm the migration checksum: 95F8188C77C9FC12763685BA039867E6F60EAAFCF0BCA19C7231D4152CF02433F21E11EAB2886125C71970ED5D7A3A0D426383B325940EA956D0222A" });
   // A13 a candidate (unconfirmed: the extractor's guess, no level of its own); A14 one that lapsed (closed as not
