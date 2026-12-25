@@ -2429,3 +2429,64 @@ builder.
   (`claude_hook.settle_answered`) and `store.js` settles answered asks at a turn's own declared event with no ask left.
   Seen live the same day: an ask answered in the question prompt closed at its own turn's end, `how: answer`. A session
   started before the install needs `/mcp` or a resume before its server returns `ask_now`.
+
+## 22. A checklist line can say how it is answered
+
+Date: 2026-12-25. The owner, on checklists he answers in the dialog: many of their lines are steps to perform or
+yes-or-no questions, and typing "done" four times is awkward. "If the agent determines that a list item is yes or
+no, make it a toggle or checkbox rather than a text input." So the agent says, per line, how the line is answered,
+and the dialog draws the control for it (`docs/design/Detail.md` 21). The answer stays one draft and the answer
+sheet is unchanged (17.3).
+
+### 22.1 The shape
+
+A checklist entry in `declare_asks` is a string, as before, or an object `{line, type}`:
+
+| `type` | What the line is | What the person does | What the draft holds for line N |
+|---|---|---|---|
+| `"step"` | Something the person does or checks off | Ticks a checkbox | `N. done` when ticked, no line when not |
+| `"yesno"` | A yes-or-no question | Picks Yes or No | `N. yes` or `N. no`, no line when neither |
+| `"text"`, or a plain string | Needs words: a value, a name, a choice in their own words | Types | `N. <what was typed>` |
+
+The precedent is an option's `{label, leads_to}` (Section 16): after the tool the lines stay a list of strings and
+the types travel beside them.
+
+| Where | Shape |
+|---|---|
+| `declare_asks` input | `checklist`: each entry a string or `{line, type}`; `line` required, `type` one of `step`, `yesno`, `text`. |
+| The event's ask, the turn file's entry, the Stop's re-emit | `checklist`, the lines as strings, exactly as Section 17; and `checklist_types`, a list as long as `checklist` of `"step"`, `"yesno"` or `"text"`, present only when `checklist` is a non-empty list and at least one line is not `text`. |
+| The store's item | `checklist` as before; `checklistTypes`, as long as `checklist`, the key left out when every line is `text`. |
+| `snapshot.json`, `snapshot_copy`, `open_asks`, a block, the extractor | No types, as no checklist. |
+| The result's row | `checklist`, the number of lines, as before; nothing new. |
+
+### 22.2 Rules
+
+- Types follow the lines: whatever drops, cuts or keeps a line (17.2) does the same to its type, so index i of the
+  types is always line i. Both validators (Python `checklist_of`, `store.js` `checklistOf`) keep the pair together.
+- An entry that is an object without a usable `line` is dropped with a note, as a blank line is. A `type` that is
+  missing, not a string or not one of the three reads as `text`, with a note for an unknown word. Never a refusal.
+- A declaration that brings a checklist replaces the item's lines and its types together: a new checklist with no
+  typed line removes `checklistTypes`. An empty list removes both. No `checklist` key keeps both.
+- The schema's `items` is `anyOf` a string and the object (`additionalProperties: false`, `line` required), with no
+  length limits, for 17.1's reason.
+- An older writer ignores `checklist_types` and an older dialog draws text fields: nothing breaks, the lines are
+  typed into as before. `store.json` stays `v: 1`.
+- ledgr guesses no type from a line's words. The agent says it; a plain string is a text line.
+
+### 22.3 What the agent is told
+
+- The `checklist` field's description gains the object form and the three types, in one or two sentences, with the
+  rule: mark a line `step` when the user only has to do it or check it off, `yesno` when it is a yes-or-no question,
+  and leave a line that needs words a plain string.
+- Both instruction files gain one short clause after the checklist sentence, saying the same in about twenty words.
+- The server's `instructions` are not lengthened.
+
+### 22.4 Tests
+
+- `test_mcp.py`: the object form, a mixed list, every malformed entry, an unknown type, types following a dropped and
+  a cut line, the result unchanged, the description's new length.
+- `test_store.mjs`: `checklistTypes` set, replaced, removed with the checklist, kept with no key, left out of the
+  snapshot; alignment when the store's own cleaning drops a line.
+- The hooks' word counts for both instruction files.
+- The corpus: one new case, a declared checklist with a step, a yes-or-no and a text line, revised once to plain
+  lines; `at.json` 18.

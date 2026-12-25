@@ -2857,3 +2857,51 @@ a card's click picks only 40 ms later through the dialog's timer (`pickCardSoon`
 of that card was clicked within 40 ms before or after it. A card without code picks at once, as before. What a pick
 writes is the label as declared, backticks included. A candidate's, a closed and an archived ask's cards still take no
 click; their code still copies. Not seen drawn, and the handlers' order not known (`BUILD-NOTES-detail.md` 36.6).
+
+## 21. A checklist row that is ticked or picked (2026-12-25)
+
+The owner: a checklist's lines are often steps to perform or yes-or-no questions, and typing into each row is
+awkward. Since `docs/design/Asks.md` 22 an item may carry `checklistTypes`, as long as `checklist`: `"step"`,
+`"yesno"` or `"text"` per line. No key, or any other value, is `text`: today's row, unchanged.
+
+### 21.1 The rows
+
+- **A step row.** The mark at the row's left is the checkbox: an empty rounded square until ticked, the `done` tick
+  in the done color once ticked. A click on it ticks or unticks. There is no field: the line takes the row's whole
+  width. The hit area is the mark's column at the row's full height, at least 28 px wide, with a pointer cursor; its
+  tooltip and accessible name say what a click does ("Mark done", "Done: click to undo"), and its role is a checkbox
+  where Herdr has one.
+- **A yes-or-no row.** The mark at the left as today (a ring, then the tick once answered). In the field's column
+  at the right, two small buttons, Yes and No; the picked one is drawn in the accent color, a click on it again takes
+  the answer back, a click on the other changes it.
+- **A text row.** As it is.
+
+### 21.2 The draft
+
+Nothing new in the draft's form (`detailing.js` `checkSplit`, `checklistHead`, `checklistValues`): a ticked step is
+the line `N. done`, a yes-or-no `N. yes` or `N. no`, and an unticked or unpicked row has no line. One composer makes
+the head from every row whatever its type, so a mixed checklist is one head.
+
+Reading a head back, by the row's type: a step row is ticked when its line has any answer (a draft typed before the
+ask was declared again with types still shows as done, and unticking clears it); a yes-or-no row shows Yes for
+`yes` and No for `no`, any case, and neither for any other answer, which still counts as answered until a pick
+replaces it.
+
+A tick or a pick writes through the same door as a row's typing (`setHead`), with the same refusal past
+`LIMITS.answer`. The segments under the title, the list's segments and tick, the rail's done, the answer sheet and
+the landing read the draft and are unchanged.
+
+### 21.3 The rest of the dialog
+
+- The keyboard starts in the first empty text row; with no text row, in the answer field.
+- The accent outline on a row (16) is for a text row's field; a step or yes-or-no row is never outlined.
+- The dialog's height (`askSize`) measures a step row by its line at the row's full width and a yes-or-no row by
+  its line beside the two buttons.
+- A candidate's, a closed ask's and an archived record's rows show their state and take no click.
+- The demo's checklist ask carries one line of each type.
+
+### 21.4 Tests
+
+`test_body_checklist.mjs` (each row type drawn, ticked and not, taking clicks and not), `test_detail.mjs` (the head
+from mixed rows, read back per type, the round trip with the answer field's text, the refusal, `askSize`), and
+`listing.js`'s copy of the count still held equal.
