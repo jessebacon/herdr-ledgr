@@ -1778,28 +1778,30 @@ def checklist_section():
           (A.MIN_CHECKLIST, A.MAX_CHECKLIST, A.MAX_CHECKLIST_LINE) == (2, 8, 160))
     check("checklist_of: none (missing or null) is none brought; an empty list is kept as []; a list that is not one is "
           "left out, said",
-          CO(None) == (None, []) and CO([]) == ([], []) and CO("1. a\n2. b") == (None, ["checklist is not a list, left out"])
-          and CO({"a": 1}) == (None, ["checklist is not a list, left out"]))
+          CO(None) == (None, None, []) and CO([]) == ([], None, [])
+          and CO("1. a\n2. b") == (None, None, ["checklist is not a list, left out"])
+          and CO({"a": 1}) == (None, None, ["checklist is not a list, left out"]))
     check("...lines squashed to one line each, in order, no problem",
-          CO(["  The live\nkey ", "The\tsupport address"]) == (["The live key", "The support address"], []))
-    check("...a line that is not a string or is blank is dropped, said by its place as sent",
-          CO([3, "", "  \n ", "Live key", None, "Support address"]) == (["Live key", "Support address"], [
-              "checklist line 1 is not a string, dropped", "checklist line 2 is blank, dropped",
-              "checklist line 3 is blank, dropped", "checklist line 5 is not a string, dropped"]))
+          CO(["  The live\nkey ", "The\tsupport address"]) == (["The live key", "The support address"], None, []))
+    check("...a line that is neither a string nor an object (Asks.md 22), or is blank, is dropped, said by its place as sent",
+          CO([3, "", "  \n ", "Live key", None, "Support address"]) == (["Live key", "Support address"], None, [
+              "checklist line 1 is neither a string nor an object, dropped", "checklist line 2 is blank, dropped",
+              "checklist line 3 is blank, dropped", "checklist line 5 is neither a string nor an object, dropped"]))
     check("...a single line is the ask itself: dropped, said; no line with text: dropped, said",
-          CO(["Only this"]) == (None, ["checklist dropped: a single line is the ask itself"])
-          and CO(["", 4]) == (None, ["checklist line 1 is blank, dropped", "checklist line 2 is not a string, dropped",
-                                     "checklist dropped: no line has text"])
-          and CO(["Only this", " "]) == (None, ["checklist line 2 is blank, dropped",
-                                                "checklist dropped: a single line is the ask itself"]))
+          CO(["Only this"]) == (None, None, ["checklist dropped: a single line is the ask itself"])
+          and CO(["", 4]) == (None, None, ["checklist line 1 is blank, dropped",
+                                           "checklist line 2 is neither a string nor an object, dropped",
+                                           "checklist dropped: no line has text"])
+          and CO(["Only this", " "]) == (None, None, ["checklist line 2 is blank, dropped",
+                                                      "checklist dropped: a single line is the ask itself"]))
     long_ = "x" * 159 + " tail of the line"
     check("...a line over 160 characters is cut (the trailing space too), said; one of exactly 160 kept; counted in code "
           "points",
-          CO([long_, "b"]) == (["x" * 159, "b"], ["checklist line 1 cut at 160 characters"])
-          and CO(["y" * 160, "b"]) == (["y" * 160, "b"], []) and CO(["😀" * 161, "b"]) == (["😀" * 160, "b"],
-                                                                                         ["checklist line 1 cut at 160 characters"]))
+          CO([long_, "b"]) == (["x" * 159, "b"], None, ["checklist line 1 cut at 160 characters"])
+          and CO(["y" * 160, "b"]) == (["y" * 160, "b"], None, [])
+          and CO(["😀" * 161, "b"]) == (["😀" * 160, "b"], None, ["checklist line 1 cut at 160 characters"]))
     nine = [f"line {i}" for i in range(1, 10)]
-    check("...the first 8 lines kept, said", CO(nine) == (nine[:8], ["checklist cut to its first 8 lines"]))
+    check("...the first 8 lines kept, said", CO(nine) == (nine[:8], None, ["checklist cut to its first 8 lines"]))
     it_ = {"text": "Send what the spring menu launch still needs", "level": "needed", "kind": "provide",
            "summary": "Answer each line; the launch waits on all four.", "checklist": four}
     check("validate without checklist (a block, the extractor): the key never read",
@@ -1814,18 +1816,22 @@ def checklist_section():
           A.validate([plain], "", "tool", leads=True, checklist=True) == A.validate([plain], "", "tool", leads=True)
           and "checklist" not in A.validate([plain], "", "tool", leads=True, checklist=True)[0])
 
-    # The schema: a list of strings, no counts or lengths a client could refuse on; the rule in its description.
+    # The schema: a list of lines (strings, or {line, type} since Asks.md 22: typed_checklist_section holds the
+    # entries), no counts or lengths a client could refuse on; the rule in its description.
     c = Client()
     c.init()
     item = c.req("tools/list")["result"]["tools"][0]["inputSchema"]["properties"]["items"]["items"]
     cl = item["properties"].get("checklist") or {}
-    check("declare_asks' checklist: an array of strings, not required, no minItems, maxItems or maxLength; the "
-          "description word for word",
-          cl.get("type") == "array" and cl.get("items") == {"type": "string"} and "checklist" not in item["required"]
+    check("declare_asks' checklist: an array, not required, no minItems, maxItems or maxLength; the description word "
+          "for word (Asks.md 22.3: the object form and the three types, the rule)",
+          cl.get("type") == "array" and "checklist" not in item["required"]
           and not {"minItems", "maxItems", "maxLength"} & set(cl)
           and cl.get("description") == "Only when the ask holds several related needs: one short line per need, in "
-                                       "order, unnumbered (2 to 8, each cut at 160 characters). The summary says what "
-                                       "they are for and need not repeat them. An empty list removes the item's checklist.", cl)
+                                       "order, unnumbered (2 to 8, each cut at 160 characters). A line is a string, or "
+                                       "{line, type} with type step when the user only has to do it or check it off, or "
+                                       "yesno when it is a yes-or-no question. Leave a line that needs words a plain "
+                                       "string (type text). The summary says what they are for and need not repeat "
+                                       "them. An empty list removes the item's checklist.", cl)
 
     # The server: the event, the turn file, the notes, the rows; never a refusal.
     take_events()
@@ -1884,6 +1890,188 @@ def checklist_section():
           got and got["handles"] == ["A3", "A4"] and got["answers"]["A3"] == (
               "1. In the shared vault, named live\n2. hello@recipes.example\n4. Yes\nThe date: I will tell you tomorrow.")
           and got["answers"]["A4"] == "Approved", got)
+
+
+def typed_checklist_section():
+    """Asks.md 22: a checklist line can say how it is answered. A declare_asks checklist entry is a string, as before,
+    or {line, type}, type step (ticked), yesno (Yes or No) or text (typed). After the tool the lines stay a list of
+    strings and `checklist_types` travels beside them, as long as `checklist`, only when the list is not empty and a
+    line is not text; the types follow the lines through every drop and cut. An object without a usable line is
+    dropped with a note, an unknown type reads as text with a note; never a refusal. The result's row is unchanged.
+    The event's ask and the turn file carry the types, the Stop's re-emit (tool_asks) carries them through,
+    snapshot_copy leaves checklistTypes out, the block and the extractor never read them."""
+    print("== typed checklist lines (Asks.md 22)")
+    import ledgr_extract as X
+    CO = A.checklist_of
+    S10 = "c2c2c2c2-2222-4000-8000-000000000022"
+    mixed = [{"line": "Publish the spring menu page on staging", "type": "step"},
+             {"line": "Keep the winter menu at its old address?", "type": "yesno"},
+             "The launch email's subject line",
+             {"line": "The supplier named on the menu", "type": "text"}]
+    mixed_lines = ["Publish the spring menu page on staging", "Keep the winter menu at its old address?",
+                   "The launch email's subject line", "The supplier named on the menu"]
+
+    # The library.
+    check("CHECKLIST_TYPES: step, yesno, text", A.CHECKLIST_TYPES == ("step", "yesno", "text"))
+    check("checklist_of: the object form; a mixed list gives the lines as strings and the types beside them, in order",
+          CO(mixed) == (mixed_lines, ["step", "yesno", "text", "text"], []), CO(mixed))
+    check("...every line text (plain strings, an object with type text, with no type or a null one): no types, the "
+          "plain list's reading exactly",
+          CO([{"line": "Soups"}, {"line": "Salads", "type": "text"}, {"line": "Breads", "type": None}, "Cakes"])
+          == (["Soups", "Salads", "Breads", "Cakes"], None, [])
+          and CO([{"line": l} for l in mixed_lines]) == CO(mixed_lines) == (mixed_lines, None, []))
+    check("...an object's line squashed and cut as a string's, its type kept",
+          CO([{"line": "  Tick\n the staging box ", "type": "step"}, {"line": "x" * 159 + " tail", "type": "yesno"}])
+          == (["Tick the staging box", "x" * 159], ["step", "yesno"], ["checklist line 2 cut at 160 characters"]))
+    check("...a malformed entry dropped, said by its place as sent: an object without a line (missing, null, not a "
+          "string), an object whose line is blank (as a blank string), an entry neither a string nor an object",
+          CO([{"type": "step"}, {"line": None, "type": "step"}, {"line": 4}, {"line": "  ", "type": "yesno"}, ["Nested"],
+              True, {"line": "Kept one", "type": "step"}, "Kept two"])
+          == (["Kept one", "Kept two"], ["step", "text"], [
+              "checklist line 1 is an object without a line, dropped",
+              "checklist line 2 is an object without a line, dropped",
+              "checklist line 3 is an object without a line, dropped",
+              "checklist line 4 is blank, dropped",
+              "checklist line 5 is neither a string nor an object, dropped",
+              "checklist line 6 is neither a string nor an object, dropped"]))
+    check("...an unknown type reads as text, said (a word not one of the three, another case, a number, a list); "
+          "none of the three is guessed from the line's words",
+          CO([{"line": "Tick the box", "type": "checkbox"}, {"line": "Done?", "type": "Step"}, {"line": "C", "type": 2},
+              {"line": "D", "type": ["step"]}, {"line": "Yes or no?", "type": "yesno"}])
+          == (["Tick the box", "Done?", "C", "D", "Yes or no?"], ["text", "text", "text", "text", "yesno"], [
+              "checklist line 1: unknown type 'checkbox', read as text", "checklist line 2: unknown type 'Step', read as text",
+              "checklist line 3: unknown type 2, read as text", "checklist line 4: unknown type ['step'], read as text"]))
+    check("...an unknown type is said with its value cut at 40 characters",
+          CO([{"line": "A", "type": "y" * 60}, "B"])[2] == ["checklist line 1: unknown type " + repr("y" * 60)[:40] + ", read as text"])
+    check("...a line dropped for its own fault says nothing of its type",
+          CO([{"line": "", "type": "box"}, "A", "B"]) == (["A", "B"], None, ["checklist line 1 is blank, dropped"]))
+    check("...the types follow the lines: a dropped line takes its type with it, so types[i] is lines[i]'s",
+          CO([{"line": "", "type": "yesno"}, "Text one", 5, {"line": "Step two", "type": "step"},
+              {"type": "yesno"}, {"line": "Yes or no three?", "type": "yesno"}])
+          == (["Text one", "Step two", "Yes or no three?"], ["text", "step", "yesno"],
+              ["checklist line 1 is blank, dropped", "checklist line 3 is neither a string nor an object, dropped",
+               "checklist line 5 is an object without a line, dropped"]))
+    nine = [f"line {i}" for i in range(1, 9)] + [{"line": "line 9", "type": "step"}]
+    eight = [f"line {i}" for i in range(1, 8)] + [{"line": "line 8", "type": "yesno"}, {"line": "line 9", "type": "step"}]
+    check("...the first 8 kept, and their types: a typed ninth line goes with its type (no types left), a typed "
+          "eighth stays",
+          CO(nine) == ([f"line {i}" for i in range(1, 9)], None, ["checklist cut to its first 8 lines"])
+          and CO(eight) == ([f"line {i}" for i in range(1, 9)], ["text"] * 7 + ["yesno"],
+                            ["checklist cut to its first 8 lines"]))
+    check("...a checklist dropped (one line left, or none) has no types either",
+          CO([{"line": "Only this", "type": "step"}, {"type": "step"}])
+          == (None, None, ["checklist line 2 is an object without a line, dropped",
+                           "checklist dropped: a single line is the ask itself"])
+          and CO([{"line": " ", "type": "step"}, {"line": "", "type": "yesno"}])[:2] == (None, None))
+    it_ = {"text": "Get the spring menu ready to launch", "level": "needed", "kind": "do",
+           "summary": "Do each line or answer it; the launch waits on all four.", "checklist": mixed}
+    check("validate without checklist (a block, the extractor): neither key read",
+          not {"checklist", "checklist_types"} & set(A.validate([it_], "", "extract_block")[0])
+          and not {"checklist", "checklist_types"} & set(A.validate([it_], "", "extract_model")[0]))
+    notes_ = []
+    v = A.validate([dict(it_, checklist=mixed + [{"line": "The banner's words", "type": "toggle"}])], "", "tool",
+                   leads=True, notes=notes_, checklist=True)
+    check("validate with checklist (the tool): the lines as `checklist`, the types as `checklist_types` beside them; "
+          "checklist_of's problems go to notes",
+          v[0].get("checklist") == mixed_lines + ["The banner's words"]
+          and v[0].get("checklist_types") == ["step", "yesno", "text", "text", "text"]
+          and notes_ == ["checklist line 5: unknown type 'toggle', read as text"], [v, notes_])
+    as_text = A.validate([dict(it_, checklist=[{"line": l, "type": "text"} for l in mixed_lines])], "", "tool",
+                         leads=True, checklist=True)
+    check("...every line text: exactly what plain strings give (no checklist_types key)",
+          as_text == A.validate([dict(it_, checklist=mixed_lines)], "", "tool", leads=True, checklist=True)
+          and "checklist_types" not in as_text[0] and as_text[0]["checklist"] == mixed_lines, as_text)
+    v0 = A.validate([dict(it_, checklist=[])], "", "tool", leads=True, checklist=True)
+    check("...an empty list: checklist [] and no types", v0[0].get("checklist") == [] and "checklist_types" not in v0[0], v0)
+
+    # The schema: a line is a string or {line, type}; nothing a client could refuse on (no enum, no length, no count).
+    c = Client()
+    c.init()
+    item = c.req("tools/list")["result"]["tools"][0]["inputSchema"]["properties"]["items"]["items"]
+    cl = item["properties"].get("checklist") or {}
+    check("declare_asks' checklist items: anyOf a string and {line, type}, additionalProperties false, line required, "
+          "type a string with no enum; no minItems, maxItems or maxLength anywhere",
+          cl.get("items") == {"anyOf": [
+              {"type": "string"},
+              {"type": "object",
+               "properties": {"line": {"type": "string", "description": "The line, as the user reads it."},
+                              "type": {"type": "string", "description": "step, yesno or text."}},
+               "required": ["line"], "additionalProperties": False}]}
+          and not re.search(r'"(enum|minItems|maxItems|maxLength)"', json.dumps(cl)), cl)
+    check("...the description: the object form and the three types with the rule, 435 characters (235 before)",
+          len(cl.get("description") or "") == 435 and "{line, type}" in cl.get("description", "")
+          and all(w in cl.get("description", "") for w in ("step", "yesno", "text")),
+          [len(cl.get("description") or ""), cl.get("description")])
+    check("...the server's instructions are not lengthened by it (no checklist type named there)",
+          not re.search(r"\byesno\b|\{line, type\}", MCP.INSTRUCTIONS), MCP.INSTRUCTIONS[:200])
+
+    # The server: the event, the turn file, the notes, the rows; never a refusal.
+    take_events()
+    set_map("t99", S10, 2, prompt_id="p2")
+    r = c.call("declare_asks", {"items": [
+        it_,
+        {"level": "needed", "kind": "provide", "text": "Send the photo credits for the spring recipes",
+         "summary": "Say who shot each photo, or tick a line done once you sent it.",
+         "checklist": [{"type": "step"}, {"line": "Send the soup photos' credits", "type": "step"},
+                       {"line": "Who shot the salads", "type": "checkbox"}, 7,
+                       {"line": "Credit the bakery by name?", "type": "yesno"}]},
+        {"level": "needed", "kind": "provide", "text": "Send the allergen notes for the spring menu",
+         "summary": "List which dishes hold nuts and which hold gluten.",
+         "checklist": ["Which dishes hold nuts", "Which dishes hold gluten"]}]})
+    sc, tx = r.get("structuredContent") or {}, text(r)
+    evs = take_events()
+    ea = (evs[0].get("asks") if len(evs) == 1 else None) or [{}, {}, {}]
+    rows = {x.get("item"): x for x in sc.get("items") or []}
+    check("typed lines: recorded (ok, not an error, three items, nothing rejected), the malformed entries and the "
+          "unknown type said in notes, item by item",
+          sc.get("ok") is True and not r.get("isError") and sorted(rows) == [1, 2, 3] and sc.get("rejected") == []
+          and sc.get("notes") == ["item 2: checklist line 1 is an object without a line, dropped",
+                                  "item 2: checklist line 3: unknown type 'checkbox', read as text",
+                                  "item 2: checklist line 4 is neither a string nor an object, dropped"]
+          and "Note: item 2: checklist line 3: unknown type 'checkbox', read as text." in tx
+          and tx == MCP.render("declare_asks", sc), sc)
+    check("...the rows unchanged: `checklist` the number of lines, no types, the same keys as a plain checklist's row",
+          rows[1].get("checklist") == 4 and rows[2].get("checklist") == 3 and rows[3].get("checklist") == 2
+          and set(rows[1]) == set(rows[3]) == set(rows[2]) and not any("type" in k for r_ in rows.values() for k in r_)
+          and tx.count("[checklist: 4 lines]") == 1 and tx.count("[checklist: 3 lines]") == 1
+          and "checklist_types" not in tx and "yesno" not in tx, [rows, tx])
+    check("...the event's ask: the lines as strings, the types beside them, as long as the lines; none for a plain "
+          "checklist",
+          ea[0].get("checklist") == mixed_lines and ea[0].get("checklist_types") == ["step", "yesno", "text", "text"]
+          and ea[1].get("checklist") == ["Send the soup photos' credits", "Who shot the salads", "Credit the bakery by name?"]
+          and ea[1].get("checklist_types") == ["step", "text", "yesno"]
+          and ea[2].get("checklist") == ["Which dishes hold nuts", "Which dishes hold gluten"] and "checklist_types" not in ea[2]
+          and all(isinstance(x, str) for a in ea for x in a.get("checklist") or []), ea)
+    check("...a typed ask's keys: today's with the checklist and its types, nothing else",
+          set(ea[0]) == {"text", "kind", "level", "options", "recommended", "blocking", "quote", "repeat_of",
+                         "repeat_of_handle", "hash", "origin", "summary", "quote_verified", "checklist", "checklist_types"},
+          ea[0])
+    st = rjson(os.path.join(DATA, "mcp", S10, "2.json"), {})
+    check("the turn file keeps each ask as the event sent it, the types included",
+          strip_entries(st.get("asks")) == ea and st["asks"][0].get("checklist_types") == ["step", "yesno", "text", "text"],
+          st.get("asks"))
+    out = X.tool_asks(st, S10, 2, "The spring menu is built on staging.")
+    check("the Stop's re-emit (ledgr_extract.tool_asks) carries the types through with the lines, none where the "
+          "declaration had none",
+          [(a.get("checklist"), a.get("checklist_types", "-")) for a in out] == [
+              (mixed_lines, ["step", "yesno", "text", "text"]),
+              (["Send the soup photos' credits", "Who shot the salads", "Credit the bakery by name?"], ["step", "text", "yesno"]),
+              (["Which dishes hold nuts", "Which dishes hold gluten"], "-")], out)
+    older = [{k: x for k, x in a.items() if k != "checklist_types"} for a in st["asks"][:1]]
+    out = X.tool_asks({"asks": older}, S10, 2, "")
+    check("...an entry with its lines and no types (an older server) settles with the lines alone",
+          len(out) == 1 and out[0].get("checklist") == mixed_lines and "checklist_types" not in out[0], out)
+    odd = [dict(st["asks"][0], checklist_types=["step"])]
+    out = X.tool_asks({"asks": odd}, S10, 2, "")
+    check("...types not as long as the lines are not trusted: the lines settle alone",
+          len(out) == 1 and out[0].get("checklist") == mixed_lines and "checklist_types" not in out[0], out)
+    now = int(time.time() * 1000)
+    copy_ = X.snapshot_copy({"id": "rq_t", "handle": "A1", "direction": "agent_to_human", "status": "open", "text": "t",
+                             "checklist": ["a", "b"], "checklistTypes": ["step", "text"], "anchor": {"sessionId": S10}}, now)
+    check("snapshot_copy (a cold file's item, as snapshot() writes it) leaves checklistTypes out with the checklist",
+          copy_ is not None and "checklistTypes" not in copy_ and "checklist" not in copy_, copy_)
+    check("typed checklist server exits 0", c.close() == 0)
+    take_events()
 
 
 def list_back_section():
@@ -3091,6 +3279,7 @@ def main():
     many_asks_section()
     leads_to_section()
     checklist_section()
+    typed_checklist_section()
     list_back_section()
     away_section()
 

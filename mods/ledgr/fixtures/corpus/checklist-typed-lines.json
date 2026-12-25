@@ -1,0 +1,201 @@
+{
+ "v": 1,
+ "name": "checklist-typed-lines",
+ "about": "Asks.md 22: a checklist line can say how it is answered. An ask declared with three lines, one a step to perform ({line, type: step}), one a yes-or-no question ({line, type: yesno}) and one a plain string that needs words: recorded as declared (A3) with no note, the row saying three lines and nothing more, the ledger holding the lines as strings and their types beside them, before the Stop and after it. The next turn revises it (repeat_of) to two plain lines: the lines are replaced and the types go with the old ones.",
+ "green_from": 18,
+ "threshold": "needed",
+ "handoff": "ledgr",
+ "given": {
+  "turn": 4,
+  "next": {
+   "A": 3
+  },
+  "items": [],
+  "archive": []
+ },
+ "steps": [
+  {
+   "do": "prompt",
+   "text": "Get the spring menu ready to launch."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "level": "needed",
+     "kind": "do",
+     "text": "Do or answer what the spring menu launch still needs from you",
+     "summary": "Tick the first line once it is done, answer the second yes or no, and type the third. The launch email waits on all three; the winter menu stays where it is until you answer.",
+     "checklist": [
+      {
+       "line": "Publish the spring menu page on staging",
+       "type": "step"
+      },
+      {
+       "line": "Keep the winter menu at its old address?",
+       "type": "yesno"
+      },
+      "The launch email's subject line"
+     ]
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "new",
+      "state": "open",
+      "counted": true,
+      "checklist": 3
+     }
+    ],
+    "rejected": [],
+    "notes": [],
+    "pointer": "ledgr: 1 item for you"
+   }
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A3",
+      "state": "open",
+      "checklist": [
+       "Publish the spring menu page on staging",
+       "Keep the winter menu at its old address?",
+       "The launch email's subject line"
+      ],
+      "checklist_types": [
+       "step",
+       "yesno",
+       "text"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The spring menu is built on staging; the launch waits on three things from you, all in ledgr.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A3",
+      "state": "open",
+      "checklist": [
+       "Publish the spring menu page on staging",
+       "Keep the winter menu at its old address?",
+       "The launch email's subject line"
+      ],
+      "checklist_types": [
+       "step",
+       "yesno",
+       "text"
+      ],
+      "turn": 5
+     }
+    ]
+   }
+  },
+  {
+   "do": "prompt",
+   "text": "The page is up and the winter menu stays. I still owe you the subject line, and the sender's name too."
+  },
+  {
+   "do": "declare",
+   "items": [
+    {
+     "repeat_of": "A3",
+     "level": "needed",
+     "kind": "provide",
+     "text": "Send the launch email's subject line and sender name",
+     "summary": "Type each line: the subject line of the spring menu's launch email, and the name it is sent from. The email stays a draft until both are in.",
+     "checklist": [
+      "The launch email's subject line",
+      "The name the launch email is sent from"
+     ]
+    }
+   ],
+   "expect": {
+    "handles": [
+     "A3"
+    ],
+    "items": [
+     {
+      "handle": "A3",
+      "effect": "revised",
+      "checklist": 2
+     }
+    ],
+    "notes": []
+   }
+  },
+  {
+   "do": "check",
+   "expect": {
+    "ledger": [
+     {
+      "handle": "A3",
+      "checklist": [
+       "The launch email's subject line",
+       "The name the launch email is sent from"
+      ],
+      "checklist_types": null
+     }
+    ]
+   }
+  },
+  {
+   "do": "reply",
+   "text": "The launch email waits on its subject line and sender name.\n\nledgr: 1 item for you",
+   "extractor": null,
+   "model_called": false
+  }
+ ],
+ "expect": {
+  "ledger": [
+   {
+    "handle": "A3",
+    "origin": "declared",
+    "level": "needed",
+    "state": "open",
+    "counted": true,
+    "text": "Send the launch email's subject line and sender name",
+    "checklist": [
+     "The launch email's subject line",
+     "The name the launch email is sent from"
+    ],
+    "checklist_types": null,
+    "turn": 6,
+    "created_turn": 5
+   }
+  ],
+  "open_asks": {
+   "counted": [
+    "A3"
+   ],
+   "unconfirmed": [],
+   "closed": []
+  },
+  "panel": {
+   "asks": [
+    "A3"
+   ],
+   "count": 1,
+   "blocking": 0
+  },
+  "chip": {
+   "a": 1,
+   "b": 0
+  }
+ }
+}

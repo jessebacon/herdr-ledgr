@@ -120,7 +120,8 @@ def snapshot_copy(it, now_ms):
     candidate among them) within 7 days; the copy gets
     `sessionId` from its anchor, loses a quote over 200 characters (counted as JavaScript counts), and its
     draft, pins, summary (2026-11-23: the snapshot stays small; nothing that reads it needs one), its options'
-    consequences, leadsTo (Asks.md 16, as the summary), and its checklist (Asks.md 17, as the summary)."""
+    consequences, leadsTo (Asks.md 16, as the summary), and its checklist (Asks.md 17, as the summary) with its
+    lines' types, checklistTypes (Asks.md 22)."""
     st = it.get("status")
     when = it.get("resolvedAt") if it.get("resolvedAt") is not None else it.get("updatedAt")
     if st not in SNAPSHOT_STATES and not (st == "dismissed" and _num(when) >= now_ms - DISMISSED_DAYS * 86400_000):
@@ -137,6 +138,7 @@ def snapshot_copy(it, now_ms):
     c.pop("summary", None)
     c.pop("leadsTo", None)
     c.pop("checklist", None)
+    c.pop("checklistTypes", None)
     return c
 
 
@@ -653,7 +655,10 @@ def tool_asks(decl, sid, turn, text, snapshot_path=None):
     the declaration's options: each label goes back as {label, leads_to} so the one validator reads it again, and
     the re-emit carries `leads_to` exactly when the declaration did (the store replaces both with options). A
     checklist (Asks.md 17) comes from the declaration alone, as the summary: the re-emit carries the key exactly when
-    the declaration did (an empty list included), else leaves it out and the writer keeps the item's own."""
+    the declaration did (an empty list included), else leaves it out and the writer keeps the item's own. Its lines'
+    types (`checklist_types`, Asks.md 22) travel with the lines: each typed line goes back as {line, type} so the one
+    validator reads it again, and the re-emit carries `checklist_types` exactly when the declaration did (the store
+    replaces both with the lines)."""
     sa = session_asks(sid, snapshot_path)
     mine = {}
     for it in sa["rows"]:
@@ -670,6 +675,10 @@ def tool_asks(decl, sid, turn, text, snapshot_path=None):
         r["repeat_of"] = a.get("repeat_of_handle") or a.get("repeat_of")
         if isinstance(a.get("checklist"), list):
             r["checklist"] = a["checklist"]
+            ty = a.get("checklist_types")
+            if isinstance(ty, list) and len(ty) == len(r["checklist"]):
+                r["checklist"] = [{"line": ln, "type": k} if isinstance(ln, str) and isinstance(k, str) and k != "text" else ln
+                                  for ln, k in zip(r["checklist"], ty)]
         src = a if isinstance(a.get("options"), list) else mine.get(A.norm_key(a.get("text") or ""))
         keep_opts = isinstance(src, dict) and isinstance(src.get("options"), list)
         if keep_opts:
