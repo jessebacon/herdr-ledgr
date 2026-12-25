@@ -9,7 +9,9 @@
 // primary button pastes (sheetCount) and the header's tile (tileOf); and the seam by which a body owns the head of
 // the answer's draft (draftParts, draftJoin; Detail.md 13), with a choice's labels and consequences as the cards
 // read them (choiceLabels, leadsOf) and a checklist's answers as its rows read and write them (checklistHead,
-// checklistValues, checkAnswer, checklistCount; Detail.md 14). Imports nothing (no herdr, no gpui, no other
+// checklistValues, checkAnswer, checklistCount; Detail.md 14; since 2026-12-25, Detail.md 21, how each line is
+// answered and what a step's tick or a yes-or-no's pick writes: checklistTypes, stepTicked, yesNoOf, tickStep,
+// pickYesNo). Imports nothing (no herdr, no gpui, no other
 // module of the mod: opener.js and attach.js load it and their tests copy it alone): it loads in Node
 // (bin/tests/test_detail.mjs) as in Herdr. Not an engine file.
 
@@ -130,6 +132,16 @@ export function leadsOf(it) {
 // The lines of its checklist (listing.js checklistOf: the non-empty strings), and how many.
 const checkList = (it) => (isAsk(it) && Array.isArray(it.checklist) ? it.checklist.filter((l) => typeof l === "string" && l.trim()) : []);
 const checkLines = (it) => checkList(it).length;
+// How each of those lines is answered (2026-12-25, docs/design/Asks.md 22, Detail.md 21): "step", "yesno" or "text",
+// one per line checkList keeps (a left-out line's type goes with it); no key, any other value, or a list not as long as
+// the item's `checklist`: "text". A copy of listing.js checklistTypesOf (this module imports nothing), held equal to it
+// by test_detail.mjs.
+const checkTypeOf = (x) => (x === "step" || x === "yesno" ? x : "text");
+export function checklistTypes(it) {
+  if (!isAsk(it) || !Array.isArray(it.checklist)) return [];
+  const types = Array.isArray(it.checklistTypes) && it.checklistTypes.length === it.checklist.length ? it.checklistTypes : [];
+  return it.checklist.flatMap((l, i) => (typeof l === "string" && l.trim() ? [checkTypeOf(types[i])] : []));
+}
 
 // The body an ask is drawn with, the seam for the pieces after the frame: "checklist" (a checklist with a line),
 // "choice" (choices: listing.js choicesOf has options), else "free". Anything but an agent ask: "free".
@@ -158,10 +170,15 @@ export const CHECK_FIELD = Object.freeze({ minRows: 1, maxRows: 6, share: 0.4, m
 // field has the keyboard (focused: its index, -1 when no row's field has it), else the first row not answered (the
 // invitation to type there), else none (-1). values: the rows' answers, "" for a line not answered. So the outline
 // stays on the row being typed in, whatever its text, and follows Tab, Shift-Tab and a click from row to row.
-export function outlinedRow(values, focused = -1) {
-  const v = Array.isArray(values) ? values : [];
-  if (Number.isInteger(focused) && focused >= 0 && focused < v.length) return focused;
-  return v.findIndex((x) => !x);
+// types (2026-12-25, Detail.md 21.3; checklistTypes, one per row, none: every row "text"): the outline is a text row's
+// field's alone, so a step's or a yes-or-no's row is never named: neither as focused (it has no field) nor as the first
+// empty one, and a checklist with no empty text row has none (the keyboard then goes to the answer field: detail.js
+// nextRow).
+export function outlinedRow(values, focused = -1, types = null) {
+  const v = Array.isArray(values) ? values : [], ty = Array.isArray(types) ? types : [];
+  const text = (i) => checkTypeOf(ty[i]) === "text";
+  if (Number.isInteger(focused) && focused >= 0 && focused < v.length && text(focused)) return focused;
+  return v.findIndex((x, i) => !x && text(i));
 }
 
 // ── the answer's draft, shared by a body and the field (2026-12-08, chartr P-0007; Detail.md 13) ─────────────────
@@ -271,6 +288,29 @@ export function checklistValues(it, head) {
 // the panel's row reads the stored draft: listing.js checklistAnswered, a copy test_detail.mjs holds equal to this).
 export const checklistCount = (it, draft) => checklistValues(it, draftParts(it, draft).head).filter(Boolean).length;
 
+// ── a step's tick and a yes-or-no's pick (2026-12-25, docs/design/Asks.md 22.1, Detail.md 21.2) ───────────────────
+// Nothing new in the draft's form: a ticked step is the line `N. done`, a yes-or-no `N. yes` or `N. no`, and a row
+// not ticked or picked has no line, so the one composer (checklistHead) makes the head from every row whatever its
+// type, and checklistValues reads it back. What a row shows of its line's answer, by its type:
+// - a step is ticked when its line has any answer (a draft typed before the ask was declared again with types still
+//   shows as done; unticking clears it): stepTicked;
+// - a yes-or-no shows "yes" for `yes` and "no" for `no`, in any case, and neither (null) for any other answer, which
+//   still counts as answered (its mark, the segments, the rail) until a pick replaces it: yesNoOf.
+// What a click writes, from the line's answer before it: tickStep, "done" when not ticked, "" (no line) when ticked;
+// pickYesNo, the pick ("yes" or "no"), or "" when the row already shows that pick (a click again takes it back); a pick
+// that is neither changes nothing.
+export const CHECK_MARKS = Object.freeze({ done: "done", yes: "yes", no: "no" });
+export const stepTicked = (v) => checkAnswer(v) !== "";
+export function yesNoOf(v) {
+  const a = checkAnswer(v).toLowerCase();
+  return a === CHECK_MARKS.yes || a === CHECK_MARKS.no ? a : null;
+}
+export const tickStep = (v) => (stepTicked(v) ? "" : CHECK_MARKS.done);
+export function pickYesNo(v, pick) {
+  if (pick !== CHECK_MARKS.yes && pick !== CHECK_MARKS.no) return checkAnswer(v);
+  return yesNoOf(v) === pick ? "" : pick;
+}
+
 // One per body bodyOf names.
 const SPLITTERS = Object.freeze({ choice: choiceSplit, checklist: checkSplit, free: plainSplit });
 const splitterOf = (it) => SPLITTERS[bodyOf(it)] ?? plainSplit;
@@ -302,8 +342,12 @@ export const draftJoin = (it, head, rest) => splitterOf(it).join(it, String(head
 // or shut, Detail.md 18) less rowSides (the body's padding, the box's line, the row's padding), the field
 // CHECK_FIELD.share of it and at least CHECK_FIELD.minWidth, the line what is left less rowMark (the mark and the two
 // gaps), a field's row its width less rowFieldPad (its line and padding), at rowCharPx a character of 14 px text times
-// the text scale; chips, a row of option chips (chipsPerRow to a row; a checklist's, after its rows); a
-// choice's cards (Detail.md 13), two to a row (cardsPerRow) cardsGap apart: a card's padding and border, both sides
+// the text scale. Since 2026-12-25 (Detail.md 21.3) a step's row has no field: its line holds the row less
+// rowStepMark (the mark's column and the one gap beside the text; checkStepChars), and the row is its padding plus the
+// taller of its line's text and the line's band (CHECK_FIELD.band); a yes-or-no's row has its two buttons in the
+// field's column, so its line holds what a text row's does (checkChars' line), and the row is its padding plus the
+// taller of that text and the band (the buttons stand in the band); chips, a row of option chips (chipsPerRow to a
+// row; a checklist's, after its rows); a choice's cards (Detail.md 13), two to a row (cardsPerRow) cardsGap apart: a card's padding and border, both sides
 // told (cardPad), its label's lines (cardLabel a line, beside the star and the tick), then, when it has a
 // consequence, the gap under the label (cardGap) and the consequence's lines (cardLine a line), a row as tall as its
 // taller card; field, the answer field at one row, and fieldRow, each row more (of what it shows: the draft less a
@@ -312,7 +356,7 @@ export const draftJoin = (it, head, rest) => splitterOf(it).join(it, String(head
 // card's label and consequence: lineChars (below), from the ask's width.
 export const FRAME = { width: 940, rail: 248, floor: 430, ceil: 720, guess: 600, head: 45, title: 24, segs: 12, foot: 56,
   pad: 24, gap: 12, explain: 21, quote: 32, rowBox: 2, rowSep: 1, rowPad: 20, rowLine: 21,
-  rowField: 36, rowFieldRow: 21, rowSides: 78, rowMark: 52, rowFieldPad: 22, rowCharPx: 7.3,
+  rowField: 36, rowFieldRow: 21, rowSides: 78, rowMark: 52, rowFieldPad: 22, rowCharPx: 7.3, rowStepMark: 36,
   chips: 30, chipsPerRow: 4,
   cardsPerRow: 2, cardsGap: 12, cardPad: 30, cardLabel: 20, cardGap: 6, cardLine: 18,
   field: 36, fieldRow: 21, result: 54 };
@@ -367,6 +411,14 @@ export function checkChars(s = 1, width = askWidth()) {
   const field = Math.max(CHECK_FIELD.minWidth, CHECK_FIELD.share * row);
   return { line: Math.max(1, Math.round((row - field - F.rowMark) / per)), field: Math.max(1, Math.round((field - F.rowFieldPad) / per)) };
 }
+// A step's row (2026-12-25, Detail.md 21.3): no field beside its line, so the characters of 14 px text at text scale s
+// its line holds at the row's whole width, less the mark's column and the one gap beside the text (FRAME.rowStepMark),
+// in an ask `width` px wide (as checkChars). At least 1. (A yes-or-no's line is beside its buttons in the field's
+// column: checkChars(s, width).line.)
+export function checkStepChars(s = 1, width = askWidth()) {
+  const F = FRAME, per = F.rowCharPx * (Number(s) > 0 ? Number(s) : 1), row = (Number(width) > 0 ? Number(width) : askWidth()) - F.rowSides;
+  return Math.max(1, Math.round((row - F.rowStepMark) / per));
+}
 
 // The height of a choice's cards (Detail.md 13) at text scale s, C the line lengths at the ask's width (lineChars):
 // rows of FRAME.cardsPerRow, each as tall as its tallest card. 0 for an ask with no choices.
@@ -403,14 +455,19 @@ export function askSize(it, { scale = 1, shut = false } = {}) {
   // A checklist's rows (Detail.md 14; since 2026-12-09, 17): each the taller of its line's text (at the characters its
   // share of the row holds at the ask's width W, checkChars; CHECK_FIELD.inset lower when the field takes typing) and
   // its field beside it, one row high, or for an ask that takes an answer as many rows as the answer it holds takes, up
-  // to CHECK_FIELD.maxRows (a field that takes no typing shows its answer on one line).
+  // to CHECK_FIELD.maxRows (a field that takes no typing shows its answer on one line). Since 2026-12-25 (Detail.md 21.3)
+  // a step's row is the taller of its line's text at the row's whole width (checkStepChars) and the line's band, and a
+  // yes-or-no's the taller of its line's text beside its buttons (checkChars' line) and the band; neither has a field.
   const rows = checkList(it);
   if (rows.length) {
     const answers = checklistValues(it, draftParts(it, typeof it.draft === "string" ? it.draft : "").head), per = checkChars(s, W);
+    const types = checklistTypes(it), stepPer = checkStepChars(s, W);
     const fieldOf = (i) => (takes ? Math.min(CHECK_FIELD.maxRows, Math.max(CHECK_FIELD.minRows, linesOf(answers[i], per.field))) : CHECK_FIELD.minRows);
     const lineOf = (l) => (takes ? CHECK_FIELD.inset : 0) + px(F.rowLine) * Math.max(1, linesOf(l, per.line));
-    parts.push(F.rowBox + F.rowSep * (rows.length - 1) + rows.reduce((h, l, i) => h + F.rowPad
-      + Math.max(lineOf(l), px(F.rowField) + (fieldOf(i) - 1) * px(F.rowFieldRow)), 0));
+    const banded = (l, chars) => Math.max(px(CHECK_FIELD.band), px(F.rowLine) * Math.max(1, linesOf(l, chars)));
+    const rowOf = (l, i) => (types[i] === "step" ? banded(l, stepPer) : types[i] === "yesno" ? banded(l, per.line)
+      : Math.max(lineOf(l), px(F.rowField) + (fieldOf(i) - 1) * px(F.rowFieldRow)));
+    parts.push(F.rowBox + F.rowSep * (rows.length - 1) + rows.reduce((h, l, i) => h + F.rowPad + rowOf(l, i), 0));
   }
   if (bodyOf(it) === "choice") parts.push(cardsHeight(it, s, C));
   else if (hasChoices(it)) {

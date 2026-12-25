@@ -3746,3 +3746,129 @@ Tests from `mods/ledgr/bin`, after (not run before): `test_settings.mjs` 1365, `
 first run, before the body's unit checks were added), `test_detail.mjs` 4330, `test_no_keystrokes.py` 1240;
 `herdr-app check "$PWD/mods/ledgr"` passes (the scheduler warning as before). Not verified: nothing is seen drawn, and
 which of the link's and the card's handlers Herdr runs first is not known (both orders are tested on stubs).
+
+## 37. A checklist row that is ticked or picked (2026-12-25; branch `typed-checklist-rows9`)
+
+The owner: a checklist's lines are often steps to perform or yes-or-no questions, and typing "done" into each row is
+awkward. Since `docs/design/Asks.md` 22 an item may carry `checklistTypes`, as long as `checklist`, each `"step"`,
+`"yesno"` or `"text"`. The dialog draws a step's row as a checkbox and a yes-or-no's as Yes and No; a text row is as it
+was (the spec as built: `Detail.md` 21). Another builder made the store keep `checklistTypes` at the same time
+(`store.js`, the Python, the instruction texts, the corpus); this piece reads the item's shape only and touches none of
+those files. Nothing of it is seen drawn, and no test was run by this builder.
+
+### 37.1 Where it lives
+
+- `listing.js`: `CHECK_TYPES` and `checklistTypesOf(it)`, one type a line `checklistOf` keeps (index i is line i: a line
+  it leaves out takes its type with it); no key, an unknown value, or a list not as long as `checklist`: `"text"`.
+  `checklistAnswered` is unchanged.
+- `detailing.js` (still importing nothing): `checklistTypes(it)`, a copy of `checklistTypesOf` (held equal by
+  `test_detail.mjs`); `CHECK_MARKS` (`done`, `yes`, `no`), `stepTicked`, `yesNoOf`, `tickStep`, `pickYesNo` (what a row
+  shows of its line's answer by its type, and what a click writes); `outlinedRow(values, focused, types)` (a third,
+  optional argument: only a text row is ever named); `FRAME.rowStepMark` (36) and `checkStepChars(s, width)`;
+  `askSize`'s rows by type.
+- `body-checklist.js`: `checklistBody` reads the types and passes `host.tickRow` / `host.pickRow` to a row while the
+  rows take typing; `row` builds the mark, the field (or none) and the name by type; the text row's field moved into
+  `textField`, its calls unchanged; new `stepMark` (the checkbox) and `yesNoField` (Yes and No, `views.js` `segment`).
+  New ids in the row's family: `dt-check-<id>-<i>-box` (the empty square), `-yes`, `-no`.
+- `detail.js`: `rowsKey(it)` (the lines and their types: `checkFields` and `rowsStale` compare it, so a declaration that
+  changes only the types makes the rows anew); `makeRows` (a `TextareaState` for a text row only, `null` in `fields` for
+  the others; `checkRows` gains `types` and `values`); `rowsHead(rows)`, the one composer over every row (a text row's
+  field's text, the others' kept value); `tickRow`, `pickRow` and `markRow`; `syncRows` (a step's or a yes-or-no's
+  value from the head); `nextRow` (the first empty text row); `unbreakRow` and a row's change go through `rowsHead`.
+- `words.js`, after `checkNoRoom`: `STEP_WORDS` (`tick` "Mark done", `untick` "Done: click to undo", `done`, `open`),
+  `yesNoWords(label, picked, live)`; `checkRowName` takes an optional third argument, the state word.
+- `fixtures.js`: the demo's A11 (the cutover plan, a review whose text is a sequence of steps) carries three lines, one
+  of each type. No demo ask had a checklist before.
+
+### 37.2 UI methods
+
+New to the mod: `self_stretch` (`gpui-kit.d.ts` 18473, `self_stretch<Self extends Element>(this: Self): Self;`, "Sets this
+element to stretch to fill the available space along the container's cross axis.", in `export interface NativeElement`
+at 615, `declare module "gpui-kit"` at 29), on the step's checkbox column; and the `Role` value `"check_box"` (92, in
+`export type Role =` at 77; `role` itself at 1034). Already in use, with values new to them: `mx` (1434) and `my`
+(1436) with negative numbers (`mx(-4)`, `my(-10)`: the mod already passes `mt(-12)`, and Herdr's own `agents` and
+`sheet-side` mods draw with a negative top margin, 32.2; a negative horizontal margin is new to the mod). `views.js` `segment` (the settings dialog's choice) is drawn in the detail dialog for the
+first time. `cursor_pointer`, `hover`, `on_click`, `rounded`, `size`, `border_1`, `tooltip`, `accessibility_label`,
+`opacity`, `font_semibold` were in use. Not used: `checked` (1002: "the controlled value of a `Checkbox`, `Switch` or
+`Radio`", a component, not a plain element), `pressed` (1004, a `Toggle`'s), the gpui-base `Checkbox` component
+(20754: "A controlled toggle. No styling: draw the indicator yourself."), `aria_selected` (1041, an option in a list).
+`herdr-app check` was not run on it.
+
+### 37.3 Decisions (the brief left them open, or the code made them)
+
+- The demo's checklist ask. The brief and Detail.md 21.3 speak of "the demo's checklist ask", and there was none: earlier
+  builders patched scratch copies to give a demo ask a checklist. A11 got one (its text is already four steps), with
+  lines in the demo session's own invented domain (the cutover plan) rather than the recipe site, so the demo reads as
+  one session. Its dialog and its list row change (segments under its line); the preview images, once retaken, would
+  show it.
+- Types and lines out of step. A `checklistTypes` not as long as `checklist` reads as every line text, as `leadsOf`
+  reads consequences not as long as the options: an older writer that replaced the lines (it ignores
+  `checklist_types`, Asks.md 22.2) would leave the old types, and text is today's row. Read by index otherwise.
+- The hit area. 28 px wide over the 20 px mark's column with `mx(-4)`, so a step's line starts where a text row's does
+  in a mixed list; the row's full height by `self_stretch` with `my(-10)` over the row's 10 px padding. A hover tint on
+  the column, rounded 6. The empty square is 14 px, radius 3, a 1 px line in `muted` (the ring is `dim`: a control that
+  takes a click is drawn a step brighter).
+- Yes and No sit in the field's column (40 %, at least 220 px), left-aligned, in the line's band (30 px at the text
+  scale), so a yes-or-no's line has a text row's width; drawn by `segment`, the picked one in accent with its tint and
+  semibold. On a row that takes no click they are `segment`'s disabled look (half opacity, no click), which shows the
+  state as a text row's read-only field shows its answer, muted.
+- Words. The checkbox's name and tooltip say what a click does (21.1's "Mark done", "Done: click to undo"); on a row that
+  takes no click, what it shows ("Done", "Not done yet"). Yes and No: "Answer yes", "Yes, picked: click again to take it
+  back"; read-only "Yes", "Yes, picked". A row's name ends with its state word (a step's "Done" or "Not done yet", a
+  yes-or-no's pick, else "Answered" or "Not answered yet"). No `checked` state: Herdr's typings give one to the
+  `Checkbox` component only, so the state is in the name.
+- `values` holds a step's and a yes-or-no's answer only; a text row's entry is `null` (its field holds its text), so no
+  mirror goes stale. `syncRows` sets them from the head after a whole draft written; a click sets one, then
+  `rowsHead` makes the head from every row and `setHead` writes it (its refusal and `checkNoRoom`); refused, the row goes
+  back to what the head holds.
+- `markRow` guards as `pickChoice` does (a candidate, an archived record, a closed ask: said on the status line; the
+  rows draw no click for them anyway), and writes nothing from rows a move or a remaking left behind, or for a text
+  row's index.
+- `rowsKey` puts the types into the key the rows were made for, so the agent declaring the same lines with other types
+  while the dialog is open remakes the rows (from a timer, as for changed lines); a text row's answer of `done` stays
+  typed text if the types become text.
+- `outlinedRow` takes the types as an optional third argument, so every call and check made without it is unchanged.
+  A focused index that is a step's or a yes-or-no's row is never named (it has no field to focus); with no empty text
+  row, none is outlined and the keyboard goes to the answer field (21.3).
+- `checkChars` and `CHECK_FIELD` are left as they were (tests pin them whole); a step's line count is a function of its
+  own, `checkStepChars`, and `FRAME` gains `rowStepMark`. The yes-or-no's buttons stand in the band, so neither a step's
+  nor a yes-or-no's row counts a field (a long answer on them grows nothing) and neither takes the 4 px inset.
+- No keyboard way to tick or pick: a step's and a yes-or-no's rows have no field, so Tab passes them; the brief did not
+  ask for one and a plain element has no focus of its own without a `FocusHandle` per row.
+- `test_no_keystrokes.py` rules: `makeAnswer` is untouched; `makeRows` keeps its three `withCaret` calls and its pinned
+  `TextareaState.new` and `track` lines; `syncRows` and `unbreakRow` keep one each; no new `set_value`.
+
+### 37.4 Tests
+
+Written, not run (the lead runs them on the merged whole). `test_body_checklist.mjs`: a step's row (no field, its line
+alone and not moved, the checkbox's role, words, hit area, square and tick, a click to `host.tickRow` stopped there,
+none without fields or without the handler), a yes-or-no's (today's mark, Yes and No in the field's column and the band,
+no frame, accent when picked, any case, neither for another answer, a click to `host.pickRow`, disabled when the rows
+take none), the text row as before beside them (its textarea, its inset, its outline, its size watched, the others'
+not), the outline never on a step or a yes-or-no, a candidate's rows, the types following the lines and every bad
+type reading as text, the scale, the words and their place in `words.js`, and a mixed draft through `answersSheet` and
+`ledgr_landing.py` and back (the one `python3 -I -B` run now carries three sheets). `test_detail.mjs`: `checklistTypes`
+held equal to `checklistTypesOf` over twelve shapes; `stepTicked`, `yesNoOf`, `tickStep`, `pickYesNo`; one head from
+mixed rows, read back, and the three rules of the seam over `DRAFTS` with four mixed heads; `checklistAnswered` held
+equal to `checklistCount` on a mixed checklist; `outlinedRow` with types; `checkStepChars` (79 open, 113 shut, 49 at
+1.6, 68 at 612) and `askSize`'s rows (a short step or yes-or-no 6 px under a text row, a line wrapping at its own
+count, no field growing, a closed ask's, the band at 1.6); and the dialog on the demo's A11: a field for the text row
+alone, the keyboard's first stop and Tab's ring, a tick and a click again, Yes, No, No again, one head from a pick, a row
+typed and a tick with the answer field's words after it, an untick keeping both, the round trip through `retarget`, the
+read back by type through `detail:answer`, a pick replacing another answer, an untick clearing a step answered by hand,
+the refusal past the limit and a pick that fits, a text row's index and a move's rows writing nothing, a closed ask's
+rows and `tickRow`'s words, the types changed while open (to text and to no text row: the answer field first), the
+source (one composer, three callers, no `TextareaState` for the others, `markRow` through `setHead`), and a candidate's
+step and yes-or-no. One existing check changed: `test_body_checklist.mjs` "two sheets landed" is now "three sheets
+landed", the run carrying the mixed sheet too; nothing was removed.
+
+### 37.5 Not verified
+
+Nothing is seen drawn: the checkbox column stretched over the row's padding by a negative margin (whether Herdr's layout
+stretches an item with negative cross margins as CSS does; if not, the square may sit off its line), the hover tint's
+shape, Yes and No in the band at every text scale, the disabled look on a closed ask. Not tried live: what VoiceOver
+reads for a plain element with the `check_box` role and no `checked` state, a click on the checkbox inside a row whose
+line is a selectable `TextView` (the handler is on the mark's column, not the line). `herdr-app check` and every suite
+were not run. Stale words outside this piece's files, for the lead: `CLAUDE.md` (Architecture line 8's checklist rows),
+`docs/design/Detail.md` 21 if the hit area or the words above are not what was meant, `README.md` and `RECIPE.md` where
+they describe a checklist's rows, `CHANGELOG.md`, `docs/preview-recipe.md` (A11 now has a checklist).

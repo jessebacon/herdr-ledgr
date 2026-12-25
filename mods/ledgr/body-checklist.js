@@ -18,15 +18,26 @@
 // take no typing. When the ask also has choices (a confirm's Yes and No, or options of its own), today's option chips
 // follow the rows, as the stub drew them (a pick there writes the whole draft). Under the dialog's title the segments,
 // one a line, filled when its field is (checklistSegments; detail.js BODY_HEADS). Not an engine file.
+// A line that is ticked or picked (2026-12-25, Detail.md 21; docs/design/Asks.md 22: listing.js checklistTypesOf, one
+// type a line): a step's row has no field, its line the row's whole width, and its mark is the checkbox (an empty
+// rounded square, then the tick in the done color), a click on it ticking or unticking the line (host.tickRow); a
+// yes-or-no's row keeps today's mark and has, in the field's column, two small buttons, Yes and No (views.js segment),
+// the picked one in accent, a click on it again taking the answer back, on the other changing it (host.pickRow). Both
+// write through the dialog's one door for the head (detail.js markRow, setHead), as a row's typing does. A text row is
+// as it was. Rows that take no typing take no click either: they show their state.
 import { div } from "gpui-kit";
 import { h_flex, Textarea } from "gpui-base";
-import { checklistOf, choicesOf } from "./listing.js";
-import { readable, optionChips, icon } from "./views.js";
-import { draftParts, checklistValues, outlinedRow, CHECK_FIELD } from "./detailing.js";
-import { CHECK_WORDS, checkRowName, checklistBarWords } from "./words.js";
+import { checklistOf, checklistTypesOf, choicesOf } from "./listing.js";
+import { readable, optionChips, icon, segment } from "./views.js";
+import { draftParts, checklistValues, outlinedRow, stepTicked, yesNoOf, CHECK_FIELD, CHECK_MARKS } from "./detailing.js";
+import { CHECK_WORDS, STEP_WORDS, YES_NO, checkRowName, checklistBarWords, yesNoWords } from "./words.js";
 
 // The field's column: CHECK_FIELD.share of the row's width as a percentage (layout, not text).
 const FIELD_W = `${Math.round(CHECK_FIELD.share * 100)}%`;
+// A row's padding above and below; the mark's column; a step's checkbox, at least STEP_HIT px wide (Detail.md 21.1),
+// reaching STEP_OVER px past the mark's column on each side (so its line stands where a text row's does) and ROW_PY over
+// the row's padding above and below (so it is the row's full height). Layout px, kept at any text scale.
+const ROW_PY = 10, MARK_W = 20, STEP_HIT = 28, STEP_OVER = (STEP_HIT - MARK_W) / 2;
 
 // The answers as the dialog shows them: one per line, "" for a line not answered, read from the head the dialog holds
 // (host.answerHead: what the fields wrote), or, for a host without one, from the stored draft.
@@ -39,19 +50,25 @@ const valuesOf = (host, it) => checklistValues(it, typeof host?.answerHead === "
 // else null; fieldOn, the field that has the keyboard; fieldGrew(key, state, size, cx), told a row's size when its
 // field takes typing); t: its theme; it: the ask; o.onLink: the dialog's link handler (detail.js openLink), so a path
 // or a web link in a line opens on a click; o.gap: the body's gap between its elements, which each row after the first
-// takes back (a negative top margin), so the rows touch as one box.
+// takes back (a negative top margin), so the rows touch as one box. Since 2026-12-25 (Detail.md 21) checkFields gives,
+// while the rows take typing, one entry a line: a text row's TextareaState, null for a step's or a yes-or-no's row,
+// which takes clicks then (host.tickRow(it, i, cx), host.pickRow(it, i, "yes" | "no", cx)).
 export function checklistBody(host, t, it, o = {}) {
   const lines = checklistOf(it);
   if (!lines.length) return [];
-  const values = valuesOf(host, it);
+  const types = checklistTypesOf(it), values = valuesOf(host, it);
   const got = typeof host?.checkFields === "function" ? host.checkFields(it) : null;
   const fields = Array.isArray(got) && got.length === lines.length ? got : null;
-  // The outlined row, while the rows take typing: the one whose field has the keyboard, else the first empty one.
-  const lit = fields ? outlinedRow(values, host?.fieldOn ? fields.indexOf(host.fieldOn) : -1) : -1;
+  // The outlined row, while the rows take typing: the text row whose field has the keyboard, else the first empty text
+  // row (a step's or a yes-or-no's row is never outlined: Detail.md 21.3).
+  const lit = fields ? outlinedRow(values, host?.fieldOn ? fields.indexOf(host.fieldOn) : -1, types) : -1;
   const gap = Number(o.gap) > 0 ? Number(o.gap) : 0;
   const grew = typeof host?.fieldGrew === "function" ? (key, f, size, cx) => host.fieldGrew(key, f, size, cx) : null;
+  // A step's tick and a yes-or-no's pick, only while the rows take typing (the dialog gave its fields: an open, live ask).
+  const tick = fields && typeof host?.tickRow === "function" ? (i, cx) => host.tickRow(it, i, cx) : null;
+  const pick = fields && typeof host?.pickRow === "function" ? (i, v, cx) => host.pickRow(it, i, v, cx) : null;
   const rows = lines.map((line, i) => row(t, it, i, line, values[i] ?? "",
-    { field: fields ? fields[i] : null, outlined: i === lit, onLink: o.onLink, first: i === 0, last: i === lines.length - 1, gap, grew }));
+    { type: types[i] ?? "text", field: fields ? fields[i] : null, outlined: i === lit, onLink: o.onLink, first: i === 0, last: i === lines.length - 1, gap, grew, tick, pick }));
   return choicesOf(it).options.length ? [...rows, optionChips(host, t, it)] : rows;
 }
 
@@ -67,28 +84,72 @@ export function checklistBody(host, t, it, o = {}) {
 // the answer whole, as before. The line sits in a band as high as the field's first row (CHECK_FIELD.band, at the text
 // scale; CHECK_FIELD.inset down beside a field that takes typing), its mark and text centred in it: a short line stands
 // by the field's first row and stays there as the field grows; a line of several lines grows the band.
+// c.type (2026-12-25, Detail.md 21.1): "text", as above; "step", no field (the line the row's whole width) and the mark
+// the checkbox (stepMark), c.tick(i, cx) its click while the rows take typing; "yesno", today's mark and, in the
+// field's column, Yes and No (yesNoField), c.pick(i, "yes" | "no", cx) their click. Neither is ever outlined, neither is
+// measured for the dialog (no field takes the keyboard there), and the line is not moved down beside them.
 function row(t, it, i, line, value, c) {
   const id = `dt-check-${it.id}-${i}`, filled = Boolean(value), word = filled ? CHECK_WORDS.filled : CHECK_WORDS.empty;
-  const mark = div().id(`${id}-mark`).w(20).flex_none().flex().items_center().justify_center()
-    .role("image").accessibility_label(word).tooltip(word)
-    .child(filled ? icon("done", t.done) : div().size(8).rounded(4).border_1().border_color(t.dim));
-  const frame = h_flex().id(`${id}-field`).flex_none().w(FIELD_W).min_w(CHECK_FIELD.minWidth).px(10).rounded(6).border_1()
-    .border_color(c.outlined ? t.accent : t.border).bg(t.raised);
-  const field = c.field
-    ? frame.py(3).items_start().child(Textarea.new(c.field).flex_1().min_w(0).text_size(t.ts(14)).text_color(t.foreground))
-    : frame.h(t.ts(30)).items_center().when(filled, (el) => el.tooltip(value)).child(div().flex_1().min_w(0).truncate().text_size(t.ts(14)).text_color(t.muted).child(value));
-  return h_flex().id(id).w_full().px(14).py(10).gap(16).items_start()
+  const step = c.type === "step", yesno = c.type === "yesno", typed = !step && !yesno && Boolean(c.field);
+  const ticked = step && stepTicked(value), picked = yesno ? yesNoOf(value) : null;
+  const mark = step ? stepMark(t, id, ticked, c.tick ? (cx) => c.tick(i, cx) : null)
+    : div().id(`${id}-mark`).w(MARK_W).flex_none().flex().items_center().justify_center()
+      .role("image").accessibility_label(word).tooltip(word)
+      .child(filled ? icon("done", t.done) : div().size(8).rounded(4).border_1().border_color(t.dim));
+  const field = step ? null : yesno ? yesNoField(t, id, picked, c.pick ? (v, cx) => c.pick(i, v, cx) : null) : textField(t, id, value, filled, c);
+  const name = step ? checkRowName(line, ticked, ticked ? STEP_WORDS.done : STEP_WORDS.open)
+    : picked ? checkRowName(line, true, YES_NO[picked === CHECK_MARKS.no ? 1 : 0]) : checkRowName(line, filled);
+  return h_flex().id(id).w_full().px(14).py(ROW_PY).gap(16).items_start()
     .border_x(1).border_t(1).border_color(t.border)
     .when(c.first, (el) => el.rounded_t(8))
     .when(!c.first && c.gap > 0, (el) => el.mt(-c.gap))
     .when(c.last, (el) => el.border_b(1).rounded_b(8))
-    .role("list_item").accessibility_label(checkRowName(line, filled))
-    .when(Boolean(c.field && c.grew), (el) => el.on_size_change((size, cx) => c.grew(id, c.field, size, cx)))
+    .role("list_item").accessibility_label(name)
+    .when(Boolean(typed && c.grew), (el) => el.on_size_change((size, cx) => c.grew(id, c.field, size, cx)))
     .child(h_flex().id(`${id}-line`).flex_1().min_w(0).min_h(t.ts(CHECK_FIELD.band)).gap(16).items_center()
-      .when(Boolean(c.field), (el) => el.mt(CHECK_FIELD.inset))
+      .when(typed, (el) => el.mt(CHECK_FIELD.inset))
       .child(mark)
       .child(div().flex_1().min_w(0).child(readable(t, `dt-check-text-${it.id}-${i}`, line, { size: 14, onLink: c.onLink }))))
-    .child(field);
+    .when(Boolean(field), (el) => el.child(field));
+}
+
+// A text row's field (Detail.md 14, 16, 17): a Textarea over the dialog's state in a raised frame while the rows take
+// typing, else the answer muted on one line, its tooltip the answer whole; outlined in accent when c.outlined.
+function textField(t, id, value, filled, c) {
+  const frame = h_flex().id(`${id}-field`).flex_none().w(FIELD_W).min_w(CHECK_FIELD.minWidth).px(10).rounded(6).border_1()
+    .border_color(c.outlined ? t.accent : t.border).bg(t.raised);
+  return c.field
+    ? frame.py(3).items_start().child(Textarea.new(c.field).flex_1().min_w(0).text_size(t.ts(14)).text_color(t.foreground))
+    : frame.h(t.ts(30)).items_center().when(filled, (el) => el.tooltip(value)).child(div().flex_1().min_w(0).truncate().text_size(t.ts(14)).text_color(t.muted).child(value));
+}
+
+// A step's checkbox (Detail.md 21.1), in the mark's place: an empty rounded square (1 px, muted) until its line is
+// ticked, then the done icon in the done color. Its column is the hit area: STEP_HIT px wide (STEP_OVER past the
+// mark's column each side, so the line beside it stands where a text row's does) and the row's full height (stretched
+// over the line, ROW_PY over the row's padding above and below). Announced as a checkbox, its name and tooltip what a
+// click does (STEP_WORDS tick, untick). onTick(cx): its click, or null (a row that takes no click: the words say what
+// it shows, done or not yet; no pointer).
+function stepMark(t, id, ticked, onTick) {
+  const live = typeof onTick === "function";
+  const word = live ? (ticked ? STEP_WORDS.untick : STEP_WORDS.tick) : ticked ? STEP_WORDS.done : STEP_WORDS.open;
+  return div().id(`${id}-mark`).w(STEP_HIT).mx(-STEP_OVER).my(-ROW_PY).self_stretch().flex_none().flex().items_center().justify_center().rounded(6)
+    .role("check_box").accessibility_label(word).tooltip(word)
+    .when(live, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); onTick(cx); }))
+    .child(ticked ? icon("done", t.done) : div().id(`${id}-box`).size(14).rounded(3).border_1().border_color(t.muted));
+}
+
+// A yes-or-no's two buttons (Detail.md 21.1), Yes then No (words.js YES_NO), in the field's column at the right of the
+// row (FIELD_W, at least CHECK_FIELD.minWidth px), standing in the line's band: views.js segment, the picked one
+// (picked: "yes", "no" or null, detailing.js yesNoOf) in accent. onPick(v, cx): a click, v "yes" or "no" (the dialog
+// takes the answer back when v is the pick already: detailing.js pickYesNo); null: shown, no click (segment's disabled).
+// Each `${id}-yes` and `${id}-no`, a button named by what a click does (words.js yesNoWords).
+function yesNoField(t, id, picked, onPick) {
+  const live = typeof onPick === "function";
+  return h_flex().id(`${id}-field`).flex_none().w(FIELD_W).min_w(CHECK_FIELD.minWidth).h(t.ts(CHECK_FIELD.band)).gap(6).items_center()
+    .children([CHECK_MARKS.yes, CHECK_MARKS.no].map((v, k) => {
+      const on = picked === v, word = yesNoWords(YES_NO[k], on, live);
+      return segment(t, `${id}-${v}`, YES_NO[k], on, (_e, cx) => onPick(v, cx), { tip: word, disabled: !live }).role("button").accessibility_label(word);
+    }));
 }
 
 // The segments under the dialog's title (Asks-UX.md 3: "a bar of segments sits under the title"), where "2 of 4" would be

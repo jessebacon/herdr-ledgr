@@ -45,6 +45,19 @@ export const summaryOf = (it) => (isAgentAsk(it) && typeof it.summary === "strin
 // rows of its own in the dialog this is the only place the person sees them.
 export const checklistOf = (it) => (isAgentAsk(it) && Array.isArray(it.checklist)
   ? it.checklist.filter((l) => typeof l === "string" && l.trim()).map((l) => l.trim()) : []);
+// How each of those lines is answered (2026-12-25, docs/design/Asks.md 22, Detail.md 21; the store's `checklistTypes`,
+// as long as `checklist`): "step" (ticked), "yesno" (Yes or No picked) or "text" (typed), one per line checklistOf
+// keeps, so index i is line i: the type of a line it leaves out (blank, not a string) goes with it. No key, any other
+// value, or a list not as long as `checklist` (an older writer may have replaced the lines and left the types): every
+// line "text", today's row. detailing.js checklistTypes is a copy (neither module may import the other), held equal to
+// this by test_detail.mjs.
+export const CHECK_TYPES = Object.freeze(["step", "yesno", "text"]);
+const checkTypeOf = (x) => (x === "step" || x === "yesno" ? x : "text");
+export function checklistTypesOf(it) {
+  if (!isAgentAsk(it) || !Array.isArray(it.checklist)) return [];
+  const types = Array.isArray(it.checklistTypes) && it.checklistTypes.length === it.checklist.length ? it.checklistTypes : [];
+  return it.checklist.flatMap((l, i) => (typeof l === "string" && l.trim() ? [checkTypeOf(types[i])] : []));
+}
 export const todoOf = (it) => [summaryOf(it), checklistOf(it).map((l, i) => `${i + 1}. ${l}`).join("\n")].filter(Boolean).join("\n\n");
 // How many lines of an ask's checklist its draft answers (2026-12-08, chartr P-0008; Detail.md 14): the head of the
 // draft as the dialog reads it (detailing.js draftParts' checklist splitter, then checklistCount): from the draft's
