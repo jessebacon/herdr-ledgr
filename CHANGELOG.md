@@ -4,7 +4,16 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### A checklist line the user ticks or picks instead of typing (2026-12-25)
+### Pushed: the away switch and typed checklist lines (2026-12-25)
+
+On the owner's word ("Audit on Fable, then push"): 20 commits as a fast-forward of `main` (d326c06). The lead's scan
+of every added line found nothing. The independent audit found one thing: two build notes named a builder's branch by
+the machine-made name its worktree had. The unpushed commits were rewritten with descriptive branch names
+(`typed-checklist-store`, `typed-checklist-rows`) and the documents' cited hashes updated, so no pushed commit holds
+the old names. The audit's list of stale document lines (away's same-turn close in the README and CLAUDE.md, the
+corpus count, a checklist note's wording, the README's missing row) was corrected in d326c06.
+
+### d326c06 and before: a checklist line the user ticks or picks instead of typing
 
 The owner: a checklist's lines are often steps to perform or yes-or-no questions, and typing "done" into each row is
 awkward. "If the agent determines that a list item is yes or no, make it a toggle or checkbox rather than a text
