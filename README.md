@@ -68,6 +68,8 @@ It checks your setup first (Herdr home and version, which layouts are Herdr's ow
 
 ## Upgrading
 
+**If you cloned before 2026-12-25:** the repository's history was rewritten that day (commit metadata only; no file's content changed except the commit hashes the documents cite), so `git pull` will refuse. Run `git fetch origin && git reset --hard origin/main`, or clone again.
+
 Installing this build over an older ledgr (one from before 2026-12-07) changes how the asks the extractor found are kept. Read this first.
 
 - At the writer's first start after the upgrade, every open ask the older build's extractor made, that the agent never declared and you never touched (promoted, answered, drafted, staged or asked about), becomes **unconfirmed**: not counted on the chip or the button, kept in the closed `unconfirmed (N)` line at the bottom of the asks lane. This happens once. On the maintainer's machine it converted 290 asks.

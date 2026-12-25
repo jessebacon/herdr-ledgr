@@ -4,7 +4,18 @@
 
 First public shape of the mod. Built on Herdr 0.1.13, hc 0.1.18, Claude Code 2.1.311.
 
-### Pushed: the away switch and typed checklist lines (2026-12-25)
+### The history rewritten: one author address on every commit (2026-12-25)
+
+The audit before the push below noticed that the ten earliest published commits carried another author address than
+the rest. On the owner's word ("yes") all of `main` was rewritten so that every commit carries the one address, and
+force-pushed. Every commit hash changed. In the same pass every commit hash cited in a file or a commit message was
+replaced by the new hash of the same commit (382 lines in 16 files at the tip, each differing by a hash and nothing
+else), so the hashes in this changelog, in `CLAUDE.md` and in the design documents name commits that exist. Checked
+after the rewrite: 160 commits before and after, the same dates, names and subjects in the same order, one address,
+and every hash that heads a changelog entry in the history. A clone made before that day must be reset or made
+again (`README.md`, Upgrading). The old history is kept on a local branch that is never pushed.
+
+### Pushed: the away switch and typed checklist lines
 
 On the owner's word ("Audit on Fable, then push"): 20 commits as a fast-forward of `main` (d326c06). The lead's scan
 of every added line found nothing. The independent audit found one thing: two build notes named a builder's branch by
